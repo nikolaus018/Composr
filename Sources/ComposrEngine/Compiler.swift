@@ -73,11 +73,11 @@ public final class Compiler: @unchecked Sendable {
             var ins: Instrument?
             if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums {
                 let kind: String
-                if let sm = s.sampler { kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)" } else { kind = p.isDrums ? "kit:\(p.name)" : p.engineName }
+                if let sm = s.sampler { kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)" } else { if case .samples(let ids) = p.engine { kind = "rec:\(ids)" } else { kind = p.isDrums ? "kit:\(p.name)" : p.engineName } }
                 live.insert(key)
                 if instruments[key]?.kind != kind {
                     let node: Instrument
-                    if let sm = s.sampler { node = store.data(sm.file).map { SamplerInstrument($0, root: sm.root, slices: sm.slices) } ?? p.make() } else { node = p.make() }
+                    if let sm = s.sampler { node = store.data(sm.file).map { SamplerInstrument($0, root: sm.root, slices: sm.slices) } ?? p.make(wait: o.wait) } else { node = p.make(wait: o.wait) }
                     instruments[key] = Held(kind: kind, node: node)
                 }
                 ins = instruments[key]!.node

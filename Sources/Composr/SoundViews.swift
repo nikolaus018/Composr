@@ -2,111 +2,6 @@ import SwiftUI
 import ComposrCore
 import ComposrEngine
 
-struct SoundEditor: View {
-    @Environment(AppModel.self) private var app
-    @State private var full = false
-    @State private var pad = 36
-    var body: some View {
-        if let t = app.track, let s = t.sound {
-            let p = s.sampler != nil ? Preset.userAudio : Library.preset(s.preset), v = p.resolve(s), tint = Look.hue(t.color)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .top, spacing: 18) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(s.sampler != nil ? app.song.files.first { $0.id == s.sampler!.file }?.name ?? "Your audio" : s.preset).font(.system(size: 17, weight: .semibold))
-                            Text(p.engineName == p.category ? p.category : "\(p.category), \(p.engineName == "FM" ? "FM" : p.engineName.lowercased())").label()
-                            HStack { Button("Change sound") { app.browser = true }.buttonStyle(Soft()); if !s.params.isEmpty || !s.macros.isEmpty { Button("Reset") { app.editTrack { $0.sound?.params = [:]; $0.sound?.macros = [:] } }.buttonStyle(Soft()) } }
-                            Text("Preset \(app.midiDevices.isEmpty ? "" : "· knobs on \(app.midiDevices[0]) move these controls")").label().opacity(app.midiDevices.isEmpty ? 0 : 1)
-                        }.frame(width: 210, alignment: .leading)
-                        HStack(spacing: 14) {
-                            ForEach(Array(p.macros.enumerated()), id: \.1.id) { i, m in
-                                let d = Double(p.macroDefault(i, s)), x = s.macros[i] ?? d, sp = p.specs.first { $0.id == m.targets[0].param }
-                                Knob(name: m.name, value: x, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "", tint: tint, size: 58, learn: "macro.\(i)") { app.setMacro(i, $0) }
-                            }
-                            if let bus = app.song.buses.first { let db = t.sends[bus.id] ?? -60; Knob(name: bus.name, value: (db + 60) / 66, reset: 40.0 / 66, text: db <= -59 ? "Off" : String(format: "%.0f dB", db), tint: tint, size: 58) { n in app.editTrack(nil, "send") { $0.sends[bus.id] = n < 0.01 ? nil : n * 66 - 60 } } }
-                        }
-                        Spacer(minLength: 0)
-                    }.card(14)
-                    if let sm = s.sampler { SamplerCard(source: sm, tint: tint) }
-                    if p.isDrums {
-                        HStack(alignment: .top, spacing: 12) {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 5)], spacing: 5) { ForEach(DrumKit.slots, id: \.0) { q in Button { pad = q.0; app.engine.audition(t.id, q.0, 0.85) } label: { Text(q.1).frame(maxWidth: .infinity, minHeight: 24) }.buttonStyle(Soft(on: pad == q.0, tint: tint)) } }
-                            VStack(alignment: .leading, spacing: 10) { Text(DrumKit.slots.first { $0.0 == pad }?.1 ?? "").heading(); HStack(spacing: 12) { ForEach(p.specs.filter { $0.id.hasPrefix("p\(pad).") }) { sp in ParamKnob(spec: sp, value: v[sp.id] ?? sp.def, tint: tint, def: p.params[sp.id]) { app.setParam(sp.id, $0) } } } }.card()
-                        }
-                    } else {
-                        Button { full.toggle() } label: { Label(full ? "Hide the full instrument" : "Show the full instrument", systemImage: full ? "chevron.down" : "chevron.right") }.buttonStyle(Soft())
-                        if full {
-                            let groups = p.specs.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
-                            Wrap(spacing: 10) { ForEach(groups, id: \.self) { g in VStack(alignment: .leading, spacing: 10) { Text(g).heading(); Wrap(spacing: 8) { ForEach(p.specs.filter { $0.group == g }) { sp in ParamKnob(spec: sp, value: v[sp.id] ?? sp.def, tint: tint, def: p.params[sp.id]) { app.setParam(sp.id, $0) } } } }.card().frame(maxWidth: 470, alignment: .leading) } }
-                        }
-                    }
-                }.padding(.horizontal, 14).padding(.bottom, 14)
-            }
-        }
-    }
-}
-struct SamplerCard: View {
-    @Environment(AppModel.self) private var app
-    var source: SamplerSource, tint: Color
-    @State private var peaks: [Float] = []
-    var body: some View {
-        let secs = app.song.files.first { $0.id == source.file }?.seconds ?? 1
-        VStack(alignment: .leading, spacing: 8) {
-            HStack { Text(source.slices.isEmpty ? "Whole recording, played at pitch" : "\(source.slices.count) slices, on keys from C2").heading(); Spacer()
-                Picks(items: [(false, "Pitched"), (true, "Sliced")], value: !source.slices.isEmpty, tint: tint) { sl in app.editTrack { t in if sl { let c = app.engine.store.channels(source.file)?[0] ?? []; t.sound?.sampler?.slices = VoiceAnalysis.slices(c, from: 0, length: secs) } else { t.sound?.sampler?.slices = [] } } }
-                if source.slices.isEmpty { Stepper(value: Binding(get: { source.root }, set: { v in app.editTrack(nil, "root") { $0.sound?.sampler?.root = v } }), in: 12...108) { Text("Original pitch \(Pitch.name(source.root))").readout() }.fixedSize(); Button("Detect pitch") { let t = VoiceAnalysis.track(app.engine.store.channels(source.file)?[0] ?? []).midi.filter { $0 > 0 }.sorted(); if t.count > 10 { let m = Int(t[t.count / 2].rounded()); app.editTrack { $0.sound?.sampler?.root = m } } else { app.notice = "No clear pitch found." } }.buttonStyle(Soft(compact: true)) } }
-            GeometryReader { g in ZStack(alignment: .topLeading) { Waveform(peaks: peaks, tint: tint); ForEach(source.slices, id: \.self) { s in Look.text.opacity(0.7).frame(width: 1).offset(x: s / secs * g.size.width) } }.contentShape(Rectangle()).onTapGesture { p in if let t = app.trackID, let i = source.slices.lastIndex(where: { $0 <= p.x / g.size.width * secs }) { app.engine.audition(t, 36 + i, seconds: 1) } } }.frame(height: 64).well()
-        }.card().task(id: source.file) { let c = app.engine.store.channels(source.file)?[0] ?? []; peaks = stride(from: 0, to: c.count, by: 256).map { i in c[i..<min(c.count, i + 256)].reduce(0) { max($0, abs($1)) } } }
-    }
-}
-// MARK: Effects
-
-struct EffectsEditor: View {
-    @Environment(AppModel.self) private var app
-    var track: Track
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectCard(track: track, slot: e, index: i) }
-                AddEffect(track: track).frame(width: 130)
-            }.padding(.horizontal, 14).padding(.bottom, 14)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).defaultScrollAnchor(.topLeading, for: .alignment)
-    }
-}
-struct AddEffect: View {
-    @Environment(AppModel.self) private var app
-    var track: Track
-    var body: some View {
-        Menu { ForEach(["Tone", "Dynamics", "Space", "Colour", "Movement"], id: \.self) { c in Menu(c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { app.editTrack(track.id) { $0.effects.append(EffectSlot(k.id)) } }.help(k.about) } } } } label: { Label("Add effect", systemImage: "plus") }.menuStyle(.button).buttonStyle(Soft()).menuIndicator(.hidden).fixedSize()
-    }
-}
-struct EffectCard: View {
-    @Environment(AppModel.self) private var app
-    var track: Track, slot: EffectSlot, index: Int
-    var body: some View {
-        if let k = EffectKind.find(slot.type) {
-            let tint = Look.hue(track.color), node = nodeFor()
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Button { change { $0.bypass.toggle() } } label: { Image(systemName: "power") }.buttonStyle(Soft(on: !slot.bypass, tint: tint, compact: true)).help(slot.bypass ? "Turn on" : "Turn off").accessibilityLabel(slot.bypass ? "Turn on \(k.name)" : "Turn off \(k.name)")
-                    Text(k.name).heading(); Spacer()
-                    if ["comp", "limiter", "multiband", "deess"].contains(k.id), !slot.bypass, let node { TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in Text(String(format: "%.1f dB", node.meter.value > -0.05 ? 0 : node.meter.value)).readout().frame(width: 52, alignment: .trailing) }.help("Gain reduction") }
-                    Menu {
-                        Button("Move left") { move(-1) }.disabled(index == 0); Button("Move right") { move(1) }.disabled(index == track.effects.count - 1); Button("Reset") { change { $0.params = [:] } }
-                        if k.id == "comp" || k.id == "gate" { Menu("Listen to") { Button("Its own input") { change { $0.sidechain = nil } }; ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { t in Button(t.name) { change { $0.sidechain = t.id } } } } }
-                        Divider(); Button("Remove") { app.editTrack(track.id) { $0.effects.removeAll { $0.id == slot.id } } }
-                    } label: { Image(systemName: "ellipsis") }.menuStyle(.button).buttonStyle(Soft(compact: true)).menuIndicator(.hidden).fixedSize().accessibilityLabel("\(k.name) options")
-                }
-                if let s = slot.sidechain, let t = app.song.track(s) { Text("Ducks when \(t.name) plays").font(.system(size: 11)).foregroundStyle(Look.now) }
-                if k.id == "eq" { EQCurve(slot: slot, tint: tint) { id, v in change("eq") { $0.params[id] = v } }.frame(height: 96) }
-                Wrap(spacing: 8) { ForEach(k.specs) { sp in ParamKnob(spec: sp, value: Float(slot.params[sp.id] ?? Double(sp.def)), tint: tint, size: 38) { v in change(sp.id) { $0.params[sp.id] = v } } } }
-            }.card().frame(width: k.id == "eq" ? 460 : k.specs.count > 6 ? 330 : k.specs.count > 3 ? 262 : 230).opacity(slot.bypass ? 0.55 : 1)
-        }
-    }
-    private func nodeFor() -> Effect? { let on = track.effects.filter { !$0.bypass }; guard let i = on.firstIndex(where: { $0.id == slot.id }), let e = app.engine.currentPlan()?.effects(track.id), e.count == on.count else { return nil }; return e[i] }
-    private func change(_ key: String? = nil, _ f: @escaping (inout EffectSlot) -> Void) { app.editTrack(track.id, key.map { slot.id + $0 }) { t in if let i = t.effects.firstIndex(where: { $0.id == slot.id }) { f(&t.effects[i]) } } }
-    private func move(_ d: Int) { app.editTrack(track.id) { t in if let i = t.effects.firstIndex(where: { $0.id == slot.id }), t.effects.indices.contains(i + d) { t.effects.swapAt(i, i + d) } } }
-}
 struct EQCurve: View {
     var slot: EffectSlot, tint: Color, set: (String, Double) -> Void
     @State private var grab: Int?
@@ -151,8 +46,8 @@ struct AutomationEditor: View {
         let tint = Look.hue(track.color), names = targets(), lane = app.section?.parts[track.id]?.automation.first { $0.target == target }, pts = (lane?.points ?? []).sorted { $0.beat < $1.beat }, len = app.sectionLength
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("Move").label(); Menu(names.first { $0.0 == target }?.1 ?? "Volume") { ForEach(names, id: \.0) { n in Button((has(n.0) ? "● " : "") + n.1) { target = n.0 } } }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
-                Text("Click to add a point, drag to move it, click it again to remove it. Hold Option and drag a line to bend it.").label(); Spacer()
+                Text("Change over time").foregroundStyle(.secondary); Menu(names.first { $0.0 == target }?.1 ?? "Volume") { ForEach(names, id: \.0) { n in Button((has(n.0) ? "● " : "") + n.1) { target = n.0 } } }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
+                Text("Click to add a point. Click a point to remove it.").foregroundStyle(.secondary); Spacer()
                 Menu("Shapes") { Button("Fade in") { put([AutomationPoint(0, 0), AutomationPoint(len, rest())]) }; Button("Fade out") { put([AutomationPoint(0, rest()), AutomationPoint(len, 0)]) }; Button("Rise") { put([AutomationPoint(0, 0.15, curve: 0.4), AutomationPoint(len, 0.95)]) }; Button("Fall") { put([AutomationPoint(0, 0.95), AutomationPoint(len, 0.15)]) }; Button("Pulse every beat") { put((0..<Int(len)).flatMap { [AutomationPoint(Double($0), 0.15), AutomationPoint(Double($0) + 0.98, rest(), hold: true)] }) } }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
                 if lane != nil { Button("Clear") { put([]) }.buttonStyle(Soft()) }
             }

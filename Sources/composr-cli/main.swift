@@ -114,6 +114,16 @@ case "demo-takes":
     var clip = AudioClip(name: "Voice", start: 0, length: 16, takes: takes, tempo: s.tempo, stretch: .voice); clip.choose(take: takes[0].id, from: 4, to: 9)
     s.sections[0].parts[t.id] = Part(feel: "straight", clips: [clip])
     var h = History(); try h.commit(s, message: "Started"); try st.save(s, h); print("made", url.lastPathComponent)
+case "pack":
+    // Builds instrument packs from raw recordings: composr-cli pack <folder with manifest.tsv and raw/> [pack…]
+    let base = URL(fileURLWithPath: args.dropFirst().first!), only = Set(args.dropFirst(2)), out = URL(fileURLWithPath: "Resources/Packs")
+    let rows = try String(contentsOf: base.appendingPathComponent("manifest.tsv"), encoding: .utf8).split(separator: "\n").map { $0.split(separator: "\t").map(String.init) }
+    // pack: seconds kept, sustained, layers, mono
+    let plan: [(String, Double, Bool, Int, Bool)] = [("grand", 7, false, 4, false), ("upright", 6, false, 2, false), ("rhodes", 5, false, 4, false), ("fingerbass", 5, false, 1, true), ("pickbass", 5, false, 1, true), ("nylon", 5, false, 1, true), ("steel", 3, false, 2, true), ("electric", 5, false, 1, true), ("ukulele", 3, false, 1, true),
+        ("violins", 4, true, 2, false), ("violas", 4, true, 2, false), ("cellos", 4, true, 2, false), ("basses", 4, true, 2, false), ("violin", 4, true, 2, false), ("spic_violins", 0.9, false, 2, false), ("spic_violas", 0.9, false, 2, false), ("spic_cellos", 0.9, false, 2, false), ("pizz_violins", 1.6, false, 2, false), ("pizz_cellos", 2, false, 2, false), ("doublebass", 3, false, 2, true),
+        ("horn", 4, true, 3, false), ("trumpet", 3.5, true, 2, false), ("trombone", 4, true, 2, false), ("tuba", 4, true, 2, false), ("flute", 4, true, 1, false), ("oboe", 4, true, 2, false), ("clarinet", 4, true, 2, false), ("bassoon", 4, true, 2, false), ("piccolo", 4, true, 1, false), ("altosax", 3.5, true, 2, true), ("tenorsax", 3.5, true, 2, true),
+        ("harp", 5, false, 1, false), ("glock", 4, false, 1, false), ("marimba", 2.5, false, 1, false), ("xylo", 1.5, false, 1, false), ("kit", 3, false, 6, false)]
+    for p in plan where only.isEmpty || only.contains(p.0) { print(try PackBuilder.build(manifest: rows.filter { $0[0] == p.0 || p.0 == "kit" && $0[0].hasPrefix("kit_") }, raw: base.appendingPathComponent("raw"), pack: p.0, to: out, seconds: p.1, sustain: p.2, layers: p.3, mono: p.4)); fflush(stdout) }
 case "dump":
     // The last moments of a sound, to see why it isn't silent.
     let p = Library.preset(args.last!), x = Exporter.render(soloSong(p, p.center), store: AudioStore(), tail: 14)[0]

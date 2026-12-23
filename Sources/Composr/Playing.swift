@@ -88,7 +88,7 @@ extension AppModel {
         if build == .tap { finishTap() }; build = nil; review = nil; picked = []
         guard let t = track, t.kind != .bus, t.kind != .master else { notice = "Choose the track you want to record on."; return }
         if t.kind == .audio { recordAudio(); return }
-        releaseAll(); pedalled = []; recording = .notes; mark = recent.count; tab = .notes; if midiDevices.isEmpty { keysOpen = true }
+        releaseAll(); pedalled = []; recording = .notes; mark = recent.count; tab = .notes; if midiDevices.isEmpty, !keysOpen { keysOpen = true; keysForRecording = true }
         engine.metronome(true)
         if playing { return }   // join in where the music is
         openEnded = isBlank
@@ -98,7 +98,7 @@ extension AppModel {
     func finishNotes(stop: Bool) {
         releaseAll(); if pedalDown { for p in pedalled { keepPlayed(p) } }; pedalled = []
         let got = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.beat >= -0.2 && !$0.tap }.sorted { $0.on < $1.on }, wasOpen = openEnded
-        recording = nil; openEnded = false; engine.metronome(metronome)
+        recording = nil; openEnded = false; engine.metronome(metronome); if keysForRecording { keysOpen = false; keysForRecording = false }
         if stop || got.isEmpty && wasOpen { engine.stop(); playing = false }
         guard !got.isEmpty else { reload(jump: wasOpen ? 0 : nil); return }
         var offset = 0.0; if !loopSection, !wasOpen, let u = useID { offset = song.startBeat(of: u) ?? 0 }
@@ -290,7 +290,7 @@ extension AppModel {
     func add(_ a: Add) {
         adding = false
         if a == .voice { addTrack(.audio); editTrack { $0.name = "Voice" }; return }
-        let sound: [Add: String] = [.drums: "Studio Kit", .bass: "Finger Bass", .chords: "Grand Piano", .melody: "Tine EP Clean", .arp: "Analog Pluck", .pad: "Warm Analog Pad"]
+        let sound: [Add: String] = [.drums: "Studio Kit", .bass: "Finger Bass", .chords: "Grand Piano", .melody: "Electric Piano", .arp: "Analog Pluck", .pad: "Warm Analog Pad"]
         let kind: [Add: PartIdea.Kind] = [.drums: .drums, .bass: .bass, .chords: .chords, .melody: .melody, .arp: .arp, .pad: .chords]
         addTrack(a == .drums ? .drums : .instrument, preset: sound[a])
         if let i = PartIdea.of(kind[a]!).first(where: { $0.name == [.drums: "Pop", .bass: "With the kick", .chords: "Two a bar", .melody: "Simple hook", .arp: "Up and down", .pad: "Held, wide"][a]! }) { use(i) }
@@ -313,13 +313,14 @@ extension AppModel {
         guard let s = section, s.chords.isEmpty else { return }
         let i = ProgressionLibrary.all.first { $0.name == (song.key.scale.isMinorish ? "Minor pop" : "Four chords") }!
         setChords(ProgressionLibrary.chords(i, in: song.key, barLength: song.barLength).filter { $0.beat < sectionLength - 0.01 })
-        notice = "There were no chords yet, so I put some in. Change them in the row above the tracks."
+        notice = "Added some chords to play over. Click one to change it."
     }
     var ideaKinds: [PartIdea.Kind] { guard let t = track else { return [] }; if t.kind == .drums { return [.drums] }; return Library.preset(t.sound?.preset ?? "").category == "Bass" ? [.bass] : [.chords, .arp, .melody] }
     var idea: PartIdea? {
         guard let l = part?.lanes, let f = l.first else { return nil }
         if isDrums { return PartIdea.of(.drums).first { i in let m = i.make(chords: [], key: song.key, center: 36); return m.lanes.count == l.count && zip(m.rhythms, l).allSatisfy { r, x in song.rhythm(x.rhythm)?.pattern == r.pattern } } }
-        return ideaKinds.flatMap { PartIdea.of($0) }.first { $0.name == f.name && l.count == 1 && song.rhythm(f.rhythm)?.name == $0.name }
+        guard l.count == 1, let r = song.rhythm(f.rhythm) else { return nil }
+        return ideaKinds.flatMap { PartIdea.of($0) }.first { i in i.name == f.name && i.make(chords: [], key: song.key, center: 60).rhythms.first.map { $0.hits == r.hits && $0.length == r.length } == true }
     }
     func stepIdea(_ d: Int) { let l = ideaKinds.flatMap { PartIdea.of($0) }; guard !l.isEmpty else { return }; let i = idea.flatMap { x in l.firstIndex(of: x) }; use(l[mod((i ?? (d > 0 ? -1 : 0)) + d, l.count)]) }
     func stepSound(_ d: Int) {

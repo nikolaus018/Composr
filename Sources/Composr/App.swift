@@ -8,8 +8,8 @@ import ComposrEngine
     @State private var app = AppModel()
     var body: some Scene {
         Window("Composr", id: "main") {
-            RootView().environment(app).frame(minWidth: 1100, minHeight: 700).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "shots" ? await SelfTest.shots(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
-        }.defaultSize(width: 1440, height: 900).windowToolbarStyle(.unified).commands { Menus(app: app) }
+            RootView().environment(app).frame(minWidth: 860, minHeight: 560).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "shots" ? await SelfTest.shots(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
+        }.defaultSize(width: 1180, height: 760).windowToolbarStyle(.unified).commands { Menus(app: app) }
         Settings { SettingsView().environment(app) }
     }
 }
@@ -29,7 +29,7 @@ struct Action: Identifiable {
         [
             Action(title: a.playing ? "Stop" : "Play", group: "Play", keys: "Space", icon: a.playing ? "stop.fill" : "play.fill") { $0.togglePlay() }, Action(title: a.loopSection ? "Play the whole song" : "Loop this section", group: "Play", keys: "⌘L", icon: "repeat") { $0.toggleLoop() }, Action(title: "Click on or off", group: "Play", icon: "metronome") { $0.metronome.toggle() }, Action(title: a.countIn ? "Record without a count-in" : "Count in before recording", group: "Play", icon: "timer") { $0.countIn.toggle() },
             Action(title: "Record", group: "Play in", keys: "⌘R", icon: "record.circle") { $0.record() }, Action(title: "Keep what I just played", group: "Play in", keys: "⇧⌘R", icon: "clock.arrow.circlepath") { $0.keepRecent() }, Action(title: "Notes, then rhythm", group: "Play in", icon: "hand.tap") { $0.beginBuild() }, Action(title: "Tap a new rhythm", group: "Play in", keys: "⌘T", icon: "hand.tap") { $0.beginTap() }, Action(title: a.keysOpen ? "Hide the keyboard" : "Show the keyboard", group: "Play in", icon: "keyboard") { $0.keysOpen.toggle() },
-            Action(title: "Choose a sound", group: "Sound", keys: "⌘B", icon: "square.grid.2x2") { $0.browser.toggle() }, Action(title: "Next pattern", group: "Pattern", keys: "⌘]", icon: "chevron.right") { $0.stepIdea(1) }, Action(title: "Previous pattern", group: "Pattern", keys: "⌘[", icon: "chevron.left") { $0.stepIdea(-1) },
+            Action(title: "Choose a sound", group: "Sound", keys: "⌘B", icon: "square.grid.2x2") { $0.choosing.toggle() }, Action(title: "Next pattern", group: "Pattern", keys: "⌘]", icon: "chevron.right") { $0.stepIdea(1) }, Action(title: "Previous pattern", group: "Pattern", keys: "⌘[", icon: "chevron.left") { $0.stepIdea(-1) },
         ] + Add.allCases.map { k in Action(title: "Add \(k.rawValue.lowercased())", group: "Add", icon: "plus") { $0.add(k) } } + [
             Action(title: "Duplicate track", group: "Track", icon: "plus.square.on.square") { if let t = $0.trackID { $0.duplicateTrack(t) } }, Action(title: "Delete track", group: "Track", icon: "trash") { if let t = $0.trackID { $0.deleteTrack(t) } }, Action(title: "Mute track", group: "Track", icon: "speaker.slash") { $0.editTrack { $0.mute.toggle() } }, Action(title: "Hear only this track", group: "Track", icon: "headphones") { $0.editTrack { $0.solo.toggle() } },
             Action(title: "Import audio…", group: "Track", keys: "⌘I", icon: "waveform") { $0.importPanel() }, Action(title: "Make an instrument from an audio file…", group: "Track", icon: "waveform.badge.plus") { $0.importPanel(asSampler: true) },
@@ -51,8 +51,8 @@ struct Menus: Commands {
             Button(app.playing ? "Stop" : "Play") { app.togglePlay() }; Button(app.recording != nil ? "Finish Recording" : "Record") { app.record() }.keyboardShortcut("r"); Button("Keep What I Just Played") { app.keepRecent() }.keyboardShortcut("r", modifiers: [.command, .shift]); Button("Tap a New Rhythm") { app.beginTap() }.keyboardShortcut("t"); Button(app.loopSection ? "Play Whole Song" : "Loop Section") { app.toggleLoop() }.keyboardShortcut("l"); Divider()
             Button("New Section with the Same Parts") { app.addSection(copying: true) }; Button(app.picked.isEmpty ? "Repeat Section" : "Repeat Notes") { app.picked.isEmpty ? app.duplicateUse() : app.duplicatePicked() }.keyboardShortcut("d"); Button("Double Section Length") { app.doubleSection() }
         }
-        CommandMenu("Track") { ForEach(Add.allCases, id: \.self) { a in Button("Add \(a.rawValue)") { app.add(a) } }; Divider(); Button("Choose a Sound") { app.browser.toggle() }.keyboardShortcut("b"); Button("Next Pattern") { app.stepIdea(1) }.keyboardShortcut("]"); Button("Previous Pattern") { app.stepIdea(-1) }.keyboardShortcut("["); Divider(); Button("Duplicate") { if let t = app.trackID { app.duplicateTrack(t) } }; Button("Delete") { if let t = app.trackID { app.deleteTrack(t) } } }
-        CommandGroup(before: .sidebar) { Button("Song") { app.screen = .song }.keyboardShortcut("1"); Button("Mixer") { app.screen = .mix }.keyboardShortcut("2"); Button("Versions") { app.versions = true }.keyboardShortcut("3"); Button(app.keysOpen ? "Hide Keyboard" : "Show Keyboard") { app.keysOpen.toggle() }; Divider() }
+        CommandMenu("Track") { ForEach(Add.allCases, id: \.self) { a in Button("Add \(a.rawValue)") { app.add(a) } }; Divider(); Button("Choose a Sound") { app.choosing.toggle() }.keyboardShortcut("b"); Button("Next Pattern") { app.stepIdea(1) }.keyboardShortcut("]"); Button("Previous Pattern") { app.stepIdea(-1) }.keyboardShortcut("["); Divider(); Button("Duplicate") { if let t = app.trackID { app.duplicateTrack(t) } }; Button("Delete") { if let t = app.trackID { app.deleteTrack(t) } } }
+        CommandGroup(before: .sidebar) { Button("Song") { app.screen = .song }.keyboardShortcut("1"); Button("Mixer") { app.screen = .mix }.keyboardShortcut("2"); Button("Versions") { app.versions = true }.keyboardShortcut("3"); Button(app.keysOpen ? "Hide Keyboard" : "Show Keyboard") { app.keysOpen.toggle() }.keyboardShortcut("k", modifiers: [.command, .shift]); Button(app.showChords ? "Hide Empty Chord Row" : "Show Chord Row") { app.showChords.toggle() }; Button(app.inspecting ? "Hide Settings" : "Show Settings") { app.inspecting.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]); Divider() }
     }
 }
 
@@ -102,7 +102,7 @@ struct Menus: Commands {
         if [123, 124, 125, 126].contains(k) { return arrow(k, a, shift, opt) }
         return false
     }
-    private static func escape(_ a: AppModel) { if a.build == .tap { a.cancelTap() } else if a.build != nil { a.build = nil } else if a.recording != nil { a.stop() } else if !a.picked.isEmpty { a.picked = [] } else if a.review != nil { a.review = nil } else if a.compare != nil { a.endCompare() } else if a.browser { a.browser = false } }
+    private static func escape(_ a: AppModel) { if a.build == .tap { a.cancelTap() } else if a.build != nil { a.build = nil } else if a.recording != nil { a.stop() } else if !a.picked.isEmpty { a.picked = [] } else if a.review != nil { a.review = nil } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
     /// Home row first: kick, snare, clap, hats. The row above holds the extras.
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
     private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }

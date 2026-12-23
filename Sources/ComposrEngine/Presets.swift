@@ -28,7 +28,33 @@ enum Presets {
         Preset(name: n, category: c, tags: t, engine: .string, params: p, macros: [Macro("Brightness", "bright", [("damp", -0.3)]), Macro("Ring", "decay"), Macro("Palm mute", "mute"), Macro("Pluck position", "pick"), Macro("Pick noise", "noise"), Macro("Body", "bodyMix")], effects: f, center: center, articulation: Articulation(a))
     }
 
-    static let all: [Preset] = keys + organs + mallets + guitars + basses + orchestral + winds + choirs + pads + leads + plucks + world + effectsSounds + kits.map(kitPreset)
+    // MARK: Recorded instruments
+    static func R(_ n: String, _ c: String, _ t: [String], _ center: Int, _ packs: [String], _ p: [String: Float] = [:], _ f: [EffectSlot] = [], _ a: Articulation.Style = .legato) -> Preset {
+        Preset(name: n, category: c, tags: ["recorded"] + t, engine: .samples(packs), params: p, macros: [Macro("Brightness", "bright"), Macro("Warmth", "body"), Macro("Attack", "attack"), Macro("Release", "release"), Macro("Vibrato", "vib")], effects: f, center: center, articulation: Articulation(a))
+    }
+    static let air = fx("reverb", ["type": 2, "decay": 1.9, "mix": 0.16])
+    static let recorded: [Preset] = [
+        R("Grand Piano", "Keys", ["piano", "pop", "classical", "jazz", "ballad"], 60, ["grand"], ["release": 0.22], [], .ring), R("Bright Grand", "Keys", ["piano", "pop", "rock", "house"], 60, ["grand"], ["release": 0.2, "velocity": 0.55], [fx("eq", ["highG": 4, "mid2G": 1.5, "lowG": -2]), fx("comp", ["threshold": -20, "ratio": 2.5, "makeup": 2])], .ring), R("Concert Hall Grand", "Keys", ["piano", "classical", "cinematic"], 60, ["grand"], ["release": 0.35], [fx("reverb", ["type": 2, "decay": 2.8, "mix": 0.24])], .ring),
+        R("Upright Piano", "Keys", ["piano", "indie", "folk", "singer"], 60, ["upright"], ["release": 0.2], [], .ring), R("Felt Piano", "Keys", ["piano", "lofi", "ambient", "intimate"], 60, ["upright"], ["bright": 0.42, "body": 0.35, "attack": 0.004, "release": 0.4, "velocity": 0.5], [fx("reverb", ["type": 0, "decay": 0.9, "mix": 0.14])], .ring), R("Lo-fi Piano", "Keys", ["piano", "lofi", "hiphop"], 60, ["upright"], ["bright": 0.6, "release": 0.3], [fx("lofi", ["wow": 0.45, "age": 0.5, "hiss": 0.2, "crackle": 0.25])], .ring),
+        R("Suitcase EP", "Keys", ["electric piano", "soul", "rnb", "jazz", "neosoul"], 60, ["rhodes"], ["release": 0.25], [fx("tremolo", ["rate": 5, "depth": 0.25, "pan": 1]), fx("chorus", ["mix": 0.15, "rate": 0.4])], .ring), R("Electric Piano", "Keys", ["electric piano", "pop", "ballad"], 60, ["rhodes"], ["release": 0.25], [], .ring), R("Dirty EP", "Keys", ["electric piano", "funk", "rock"], 55, ["rhodes"], ["release": 0.2], [fx("amp", ["model": 1, "gain": 0.25]), fx("phaser", ["mix": 0.35])], .ring),
+        R("Finger Bass", "Bass", ["electric", "pop", "rock", "soul"], 36, ["fingerbass"], ["mono": 1, "release": 0.1], [fx("comp", ["threshold": -22, "ratio": 4, "makeup": 3])]), R("Pick Bass", "Bass", ["electric", "rock", "punk", "indie"], 36, ["pickbass"], ["mono": 1, "release": 0.08], [fx("comp", ["threshold": -22, "ratio": 4, "makeup": 3])]), R("Muted Bass", "Bass", ["electric", "soul", "motown", "neosoul"], 36, ["fingerbass"], ["mono": 1, "bright": 0.42, "length": 0.42, "release": 0.07], [fx("comp", ["threshold": -22, "ratio": 4, "makeup": 4])]), R("Upright Bass", "Bass", ["acoustic", "jazz", "lofi", "folk"], 36, ["doublebass"], ["mono": 1, "release": 0.14], [fx("comp", ["threshold": -20, "ratio": 3, "makeup": 3])]),
+        R("Steel Guitar", "Guitars", ["acoustic", "folk", "pop", "country", "singer"], 55, ["steel"], ["release": 0.2], [], .ring), R("Nylon Guitar", "Guitars", ["acoustic", "latin", "bossa", "lofi", "classical"], 55, ["nylon"], ["release": 0.18], [], .ring), R("Clean Electric", "Guitars", ["electric", "funk", "pop", "indie", "rnb"], 55, ["electric"], ["release": 0.12], [fx("amp", ["model": 0, "gain": 0.3]), fx("chorus", ["mix": 0.16])], .ring), R("Crunch Guitar", "Guitars", ["electric", "rock", "blues", "indie"], 50, ["electric"], ["release": 0.1], [fx("amp", ["model": 1, "gain": 0.55, "mid": 2])], .ring), R("Lead Guitar", "Guitars", ["electric", "rock", "solo"], 62, ["electric"], ["mono": 1, "vib": 0.35, "release": 0.12], [fx("amp", ["model": 2, "gain": 0.6, "mid": 3]), fx("delay", ["mix": 0.18])]), R("Lo-fi Guitar", "Guitars", ["lofi", "hiphop", "chill"], 55, ["nylon"], ["bright": 0.6, "release": 0.25], [fx("lofi", ["wow": 0.5, "age": 0.5])], .ring), R("Harp", "Guitars", ["orchestral", "cinematic", "magical"], 64, ["harp"], ["release": 1.2], [air], .ring), R("Ukulele", "Guitars", ["acoustic", "folk", "happy"], 69, ["ukulele"], ["release": 0.15], [], .ring),
+        R("String Ensemble", "Strings", ["orchestral", "pop", "ballad", "cinematic"], 60, ["cellos", "violas", "violins"], ["attack": 0.06, "release": 0.45], [air]), R("Soft Strings", "Strings", ["orchestral", "ambient", "ballad"], 60, ["cellos", "violas", "violins"], ["attack": 0.35, "release": 0.9, "bright": 0.62, "body": 0.2], [air]), R("Violins", "Strings", ["orchestral"], 72, ["violins"], ["attack": 0.04, "release": 0.35], [air]), R("Violas", "Strings", ["orchestral"], 62, ["violas"], ["attack": 0.04, "release": 0.35], [air]), R("Cellos", "Strings", ["orchestral", "dramatic"], 48, ["cellos"], ["attack": 0.03, "release": 0.35], [air]), R("Double Basses", "Strings", ["orchestral", "dark"], 38, ["basses"], ["attack": 0.03, "release": 0.35], [air]),
+        R("Spiccato Strings", "Strings", ["orchestral", "action", "epic"], 60, ["spic_cellos", "spic_violas", "spic_violins"], ["release": 0.3], [air], .ring), R("Pizzicato Strings", "Strings", ["orchestral", "playful"], 60, ["pizz_cellos", "pizz_violins"], ["release": 0.5], [air], .ring), R("Solo Violin", "Strings", ["orchestral", "solo", "folk"], 72, ["violin"], ["mono": 1, "attack": 0.02, "release": 0.16], [air]), R("Solo Cello", "Strings", ["orchestral", "solo", "dramatic"], 50, ["cellos"], ["mono": 1, "attack": 0.03, "release": 0.25], [air]),
+        R("French Horns", "Brass", ["orchestral", "epic"], 55, ["horn"], ["attack": 0.012, "release": 0.25], [air]), R("Solo Trumpet", "Brass", ["jazz", "latin", "solo"], 67, ["trumpet"], ["mono": 1, "release": 0.12], [air]), R("Trombones", "Brass", ["orchestral", "dark"], 50, ["trombone"], ["release": 0.2], [air]), R("Tuba", "Brass", ["orchestral"], 38, ["tuba"], ["release": 0.2], [air]), R("Brass Section", "Brass", ["pop", "funk", "soul"], 60, ["trombone", "horn", "trumpet"], ["release": 0.15], [air]),
+        R("Flute", "Winds", ["orchestral", "jazz", "folk"], 74, ["flute"], ["mono": 1, "attack": 0.01, "release": 0.12], [air]), R("Piccolo", "Winds", ["orchestral"], 84, ["piccolo"], ["mono": 1, "release": 0.12], [air]), R("Oboe", "Winds", ["orchestral"], 70, ["oboe"], ["mono": 1, "release": 0.12], [air]), R("Clarinet", "Winds", ["orchestral", "jazz"], 64, ["clarinet"], ["mono": 1, "release": 0.12], [air]), R("Bassoon", "Winds", ["orchestral", "playful"], 48, ["bassoon"], ["mono": 1, "release": 0.14], [air]), R("Alto Sax", "Winds", ["jazz", "soul", "pop"], 64, ["altosax"], ["mono": 1, "vib": 0.15, "release": 0.12], [air]), R("Tenor Sax", "Winds", ["jazz", "soul", "rnb"], 57, ["tenorsax"], ["mono": 1, "vib": 0.15, "release": 0.12], [air]),
+        R("Glockenspiel", "Mallets", ["bells", "orchestral", "pop"], 84, ["glock"], ["release": 1.5], [], .ring), R("Marimba", "Mallets", ["mallet", "world", "cinematic"], 60, ["marimba"], ["release": 0.6], [], .ring), R("Xylophone", "Mallets", ["mallet", "orchestral"], 76, ["xylo"], ["release": 0.4], [], .ring),
+    ]
+    /// Recordings replace the synthesised versions they outclass. Without the packs, the synthesised ones still play.
+    static let all: [Preset] = {
+        let made = keys + organs + mallets + guitars + basses + orchestral + winds + choirs + pads + leads + plucks + world + effectsSounds + kits.map(kitPreset)
+        guard SamplePack.folder != nil else { return made }
+        let names = Set(recorded.map(\.name)), gone: Set = ["Honky Tonk", "Tine EP Clean", "Trumpets", "Baritone Sax"]
+        let old = made.filter { !names.contains($0.name) && !gone.contains($0.name) }
+        // Keep each category together, recordings first.
+        var cats: [String] = []; for p in made where !cats.contains(p.category) { cats.append(p.category) }
+        return cats.flatMap { c in recorded.filter { $0.category == c } + old.filter { $0.category == c } }
+    }()
 
     // MARK: Keys
     static let keys: [Preset] = [
@@ -212,9 +238,9 @@ enum Presets {
     ]
 
     // MARK: Drum kits
-    static func kit(_ n: String, _ t: [String], _ over: [Int: DrumHit], base: [Int: DrumHit] = acousticBase) -> DrumKit {
+    static func kit(_ n: String, _ t: [String], _ over: [Int: DrumHit], base: [Int: DrumHit] = acousticBase, recorded: Bool = false) -> DrumKit {
         let m = base.merging(over) { $1 }
-        return DrumKit(name: n, tags: t, pads: DrumKit.slots.compactMap { p, name in m[p].map { DrumKit.Pad(pitch: p, name: name, hit: $0) } })
+        return DrumKit(name: n, tags: t, pads: DrumKit.slots.compactMap { p, name in m[p].map { DrumKit.Pad(pitch: p, name: name, hit: $0) } }, recorded: recorded)
     }
     static let common: [Int: DrumHit] = [54: DrumHit(.tambourine, level: -7, pan: 0.3), 70: DrumHit(.shaker, level: -8, pan: -0.3), 56: DrumHit(.cowbell, level: -8, pan: 0.2), 63: DrumHit(.conga, tune: 3, level: -4, pan: -0.35), 64: DrumHit(.conga, tune: -2, level: -3, pan: 0.3), 75: DrumHit(.clave, level: -9, pan: 0.25), 52: DrumHit(.riser, level: -8), 55: DrumHit(.impact, level: -2), 57: DrumHit(.reverseCymbal, level: -6)]
     static let acousticBase: [Int: DrumHit] = common.merging([
@@ -226,10 +252,10 @@ enum Presets {
     static let e909: [Int: DrumHit] = e808.merging([36: DrumHit(.kick909, level: 1), 38: DrumHit(.snare909, level: -1), 42: DrumHit(.hatMetal, tune: 2, decay: 0.8, snap: 0.8, level: -7, choke: 1), 46: DrumHit(.hatMetal, tune: 2, decay: 6, level: -8, choke: 1), 40: DrumHit(.snare909, tune: 3, decay: 0.7, level: -2)]) { $1 }
 
     static let kits: [DrumKit] = [
-        kit("Studio Kit", ["acoustic", "pop", "rock", "singer"], [:]),
-        kit("Rock Kit", ["acoustic", "rock", "metal", "punk"], [36: DrumHit(.kickAcoustic, tune: -1, snap: 1, drive: 0.15, level: 2), 38: DrumHit(.snareAcoustic, tune: -2, decay: 1.5, tone: 0.8, snap: 0.9, drive: 0.1, level: 1), 49: DrumHit(.crash, tune: -2, decay: 1.2, level: -5, pan: -0.25)]),
-        kit("Jazz Kit", ["acoustic", "jazz", "brushes", "bossa"], [36: DrumHit(.kickSoft, tune: 3, decay: 1.2, level: -1), 38: DrumHit(.snareAcoustic, tune: 3, tone: 0.5, snap: 0.3, level: -3), 40: DrumHit(.snareBrush, level: -4), 51: DrumHit(.ride, tune: -2, decay: 1.2, snap: 0.7, level: -8, pan: 0.3)]),
-        kit("Funk Kit", ["acoustic", "funk", "soul", "disco"], [36: DrumHit(.kickAcoustic, tune: 2, decay: 0.6, snap: 0.7, level: 2), 38: DrumHit(.snareAcoustic, tune: 4, decay: 0.7, tone: 0.7, snap: 0.9), 42: DrumHit(.hatAcoustic, decay: 0.55, snap: 0.9, level: -7, pan: 0.2, choke: 1)]),
+        kit("Studio Kit", ["acoustic", "pop", "rock", "singer", "recorded"], [:], recorded: true),
+        kit("Rock Kit", ["acoustic", "rock", "metal", "punk", "recorded"], [:], recorded: true),
+        kit("Jazz Kit", ["acoustic", "jazz", "bossa", "recorded"], [40: DrumHit(.snareBrush, level: -4)], recorded: true),
+        kit("Funk Kit", ["acoustic", "funk", "soul", "disco", "recorded"], [:], recorded: true),
         kit("Boom Bap Kit", ["hiphop", "90s", "sampled"], [36: DrumHit(.kickAcoustic, tune: -2, decay: 0.9, snap: 0.5, drive: 0.4, level: 3), 38: DrumHit(.snareAcoustic, tune: -1, decay: 0.8, snap: 0.9, drive: 0.4, level: 1), 42: DrumHit(.hatAcoustic, tune: -3, decay: 0.6, drive: 0.2, level: -8, pan: 0.1, choke: 1)]),
         kit("Lo-fi Kit", ["lofi", "hiphop", "chill"], [36: DrumHit(.kickSoft, tune: -1, snap: 0.4, drive: 0.25, level: 3), 38: DrumHit(.snareAcoustic, tune: -3, decay: 0.7, tone: 0.2, snap: 0.4, drive: 0.25, level: -1), 39: DrumHit(.fingerSnap, level: -4), 42: DrumHit(.hatAcoustic, tune: -5, decay: 0.5, level: -11, choke: 1), 46: DrumHit(.hatAcoustic, tune: -5, decay: 4, level: -12, choke: 1), 49: DrumHit(.vinyl, level: -6)]),
         kit("808 Kit", ["808", "hiphop", "electro", "rnb"], [:], base: e808),
@@ -250,7 +276,7 @@ enum Presets {
     ]
     static func kitPreset(_ k: DrumKit) -> Preset {
         Preset(name: k.name, category: "Drums", tags: ["drums"] + k.tags, engine: .drums(k), params: [:], macros: [Macro("Length", "allDecay"), Macro("Tune", "allTune"), Macro("Kick tone", "p36.tone"), Macro("Snare tone", "p38.tone"), Macro("Hats", "p42.level", [("p46.level", 1)])],
-               effects: k.name == "Lo-fi Kit" ? [fx("lofi", ["wow": 0.15, "age": 0.35, "crackle": 0.2]), fx("comp", ["threshold": -20, "ratio": 4, "makeup": 3])] : [], center: 36, articulation: Articulation(.ring))
+               effects: k.name == "Rock Kit" ? [fx("comp", ["threshold": -20, "ratio": 4, "attack": 0.02, "release": 0.12, "makeup": 4]), fx("drive", ["type": 1, "drive": 0.22]), fx("reverb", ["type": 0, "decay": 0.8, "mix": 0.12])] : k.name == "Funk Kit" ? [fx("transient", ["attack": 0.35, "sustain": -0.35]), fx("comp", ["threshold": -18, "ratio": 3, "makeup": 2])] : k.name == "Lo-fi Kit" ? [fx("lofi", ["wow": 0.15, "age": 0.35, "crackle": 0.2]), fx("comp", ["threshold": -20, "ratio": 4, "makeup": 3])] : [], center: 36, articulation: Articulation(.ring))
     }
     static let sampler = Preset(name: "Your audio", category: "Sampler", tags: [], engine: .sampler, params: [:], macros: [Macro("Brightness", "cutoff"), Macro("Attack", "ampA"), Macro("Release", "ampR"), Macro("Tune", "tune"), Macro("Lo-fi", "crush")], effects: [], center: 60, articulation: Articulation(.legato))
 }

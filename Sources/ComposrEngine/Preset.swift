@@ -10,7 +10,7 @@ public struct Macro: Sendable, Identifiable {
 }
 
 public struct Preset: Sendable, Identifiable {
-    public enum Engine: Sendable { case synth, fm, modal, string, drums(DrumKit), sampler }
+    public enum Engine: Sendable { case synth, fm, modal, string, drums(DrumKit), sampler, samples([String]) }
     public var id: String { name }
     public var name: String, category: String, tags: [String]
     public var engine: Engine
@@ -28,20 +28,22 @@ public struct Preset: Sendable, Identifiable {
         case .modal: ModalInstrument.specs
         case .string: StringInstrument.specs
         case .sampler: SamplerInstrument.specs
+        case .samples: SampleInstrument.specs
         case .drums(let k): DrumInstrument.specs(k)
         }
     }
     public var isDrums: Bool { if case .drums = engine { true } else { false } }
     public var engineName: String {
-        switch engine { case .synth: "Wavetable"; case .fm: "FM"; case .modal: "Struck & ringing"; case .string: "Plucked string"; case .drums: "Drum synthesis"; case .sampler: "Sampler" }
+        switch engine { case .synth: "Wavetable"; case .fm: "FM"; case .modal: "Struck & ringing"; case .string: "Plucked string"; case .drums: "Drum synthesis"; case .sampler: "Sampler"; case .samples: "Recorded" }
     }
-    func make() -> Instrument {
+    func make(wait: Bool = false) -> Instrument {
         switch engine {
         case .synth, .sampler: SynthInstrument()
         case .fm: FMInstrument()
         case .modal: ModalInstrument()
         case .string: StringInstrument()
         case .drums(let k): DrumInstrument(k)
+        case .samples(let p): SampleInstrument(p, wait: wait)
         }
     }
 

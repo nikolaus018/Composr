@@ -3,32 +3,41 @@ import UniformTypeIdentifiers
 import ComposrCore
 import ComposrEngine
 
+/// One channel strip per track, the full height of the window.
 struct MixView: View {
     @Environment(AppModel.self) private var app
-    @State private var moves = false
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView([.horizontal, .vertical]) { HStack(alignment: .top, spacing: 4) { ForEach(app.song.tracks.filter { $0.kind != .master }) { ChannelStrip(track: $0) }; if let m = app.song.master { ChannelStrip(track: m) }; Button { app.addTrack(.bus) } label: { Label("Bus", systemImage: "plus") }.buttonStyle(Soft()).padding(.top, 8) }.padding(12) }.defaultScrollAnchor(.topLeading, for: .alignment).frame(maxHeight: .infinity)
-            if let t = app.track { VStack(alignment: .leading, spacing: 8) { HStack { RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4, height: 18); Text(t.name).heading(); Picks(items: [(false, "Effects"), (true, "Automation")], value: moves, tint: t.kind == .master ? Look.now : Look.hue(t.color)) { moves = $0 }; if moves { Text("in \(app.section?.name ?? "this section")").label() } else if t.kind == .master { Text("The last stop before your speakers. The limiter sets how loud the song is.").label() } }.padding(.horizontal, 14).padding(.top, 10); if moves { AutomationEditor(track: t).id(t.id) } else { EffectsEditor(track: t) } }.frame(height: 250).background(Look.panel.opacity(0.75)).overlay(alignment: .top) { Look.line.frame(height: 1) } }
-        }
+        let list = app.song.tracks.filter { $0.kind != .master }
+        GeometryReader { g in
+            HStack(spacing: 0) {
+                ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(list) { t in ChannelStrip(track: t); Divider() } }.frame(height: g.size.height) }
+                if let m = app.song.master { Divider(); ChannelStrip(track: m) }
+            }
+        }.background(Look.desk)
     }
 }
 struct ChannelStrip: View {
     @Environment(AppModel.self) private var app
     var track: Track
     var body: some View {
-        let on = app.trackID == track.id, tint = track.kind == .master ? Look.now : Look.hue(track.color)
-        VStack(spacing: 8) {
-            VStack(spacing: 3) { ForEach(track.effects) { e in Button { app.editTrack(track.id) { t in if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() } } } label: { Text(EffectKind.find(e.type)?.name ?? "").font(.system(size: 10.5, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity).frame(height: 18).background(e.bypass ? Look.well : Look.raised, in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(e.bypass ? Look.faint : Look.text) }.buttonStyle(Plain()).help(e.bypass ? "Turn on" : "Turn off") } }.frame(minHeight: 62, alignment: .top)
-            if track.kind != .master { HStack(spacing: 2) { ForEach(app.song.buses.filter { $0.id != track.id }.prefix(2)) { b in let db = track.sends[b.id] ?? -60; Knob(name: b.name, value: (db + 60) / 66, reset: 0, text: db <= -59 ? "Off" : String(format: "%.0f", db), tint: Look.hue(b.color), size: 28) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.01 ? nil : n * 66 - 60 } }.frame(width: 46) } }.frame(height: 46) } else { Loud().frame(height: 46) }
-            Knob(name: "Pan", value: (track.pan + 1) / 2, reset: 0.5, text: abs(track.pan) < 0.02 ? "Centre" : "\(Int(abs(track.pan) * 100))\(track.pan < 0 ? "L" : "R")", tint: tint, size: 30, bipolar: true) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v - 0.5) < 0.02 ? 0 : v * 2 - 1 } }
-            HStack(spacing: 6) { Fader(db: track.volume, tint: tint) { v in app.editTrack(track.id, "vol") { $0.volume = v } }; Meter(strip: app.engine.currentPlan()?.strip(track.id)).frame(width: 13) }.frame(height: 138)
-            Text(track.volume <= -59.5 ? "−∞" : String(format: "%+.1f", track.volume)).readout()
-            if track.kind != .master { HStack(spacing: 3) { Button("M") { app.editTrack(track.id) { $0.mute.toggle() } }.buttonStyle(Soft(on: track.mute, tint: Look.hues[4], compact: true)).accessibilityLabel("Mute \(track.name)"); Button("S") { app.editTrack(track.id) { $0.solo.toggle() } }.buttonStyle(Soft(on: track.solo, tint: Look.hues[5], compact: true)).accessibilityLabel("Solo \(track.name)") } } else { Color.clear.frame(height: 22) }
-            Text(track.name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 4).background(tint.opacity(on ? 0.9 : 0.25), in: RoundedRectangle(cornerRadius: 5)).foregroundStyle(on ? Color.white : Look.text)
-            if track.kind != .master, app.song.buses.count > 0 { Menu(track.output.flatMap { app.song.track($0)?.name } ?? "Master") { Button("Master") { app.editTrack(track.id) { $0.output = nil } }; ForEach(app.song.buses.filter { $0.id != track.id }) { b in Button(b.name) { app.editTrack(track.id) { $0.output = b.id } } } }.menuStyle(.button).buttonStyle(Soft(compact: true)).font(.system(size: 10)).frame(width: 96).help("Where this goes") }
-        }.padding(8).frame(width: 112).background(on ? Look.raised.opacity(0.55) : Look.panel, in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
-            .contextMenu { Button("Duplicate") { app.duplicateTrack(track.id) }; if track.kind != .master { Button("Delete") { app.deleteTrack(track.id) } } }
+        let on = app.trackID == track.id, tint = track.kind == .master ? Color.secondary : Look.hue(track.color)
+        VStack(spacing: 12) {
+            VStack(spacing: 4) {
+                ForEach(track.effects.prefix(5)) { e in Button { app.trackID = track.id; app.side = .effects } label: { Text(EffectKind.find(e.type)?.name ?? "").font(.caption).lineLimit(1).frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.small).opacity(e.bypass ? 0.45 : 1).contextMenu { Button(e.bypass ? "Turn On" : "Turn Off") { app.editTrack(track.id) { t in if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() } } } } }
+                if track.effects.isEmpty { Text("No Effects").font(.caption).foregroundStyle(.tertiary) }
+            }.frame(height: 136, alignment: .top)
+            VStack(spacing: 2) { Text("Pan").font(.caption2).foregroundStyle(.secondary); Slider(value: Binding(get: { track.pan }, set: { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.04 ? 0 : v } }), in: -1...1).controlSize(.mini).labelsHidden().accessibilityLabel("Pan") }
+            HStack(spacing: 10) { Fader(db: track.volume, tint: tint) { v in app.editTrack(track.id, "vol") { $0.volume = v } }.frame(width: 34); Meter(strip: app.engine.currentPlan()?.strip(track.id)).frame(width: 12) }.frame(minHeight: 120, maxHeight: .infinity)
+            Text(track.volume <= -59.5 ? "−∞ dB" : String(format: "%+.1f dB", track.volume)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            if track.kind != .master {
+                HStack(spacing: 6) {
+                    Toggle("Mute", systemImage: "speaker.slash.fill", isOn: Binding(get: { track.mute }, set: { v in app.editTrack(track.id) { $0.mute = v } })).tint(.red); Toggle("Solo", systemImage: "headphones", isOn: Binding(get: { track.solo }, set: { v in app.editTrack(track.id) { $0.solo = v } })).tint(.yellow)
+                }.toggleStyle(.button).labelStyle(.iconOnly).controlSize(.small)
+            } else { Loud() }
+            HStack(spacing: 5) { Circle().fill(tint).frame(width: 8, height: 8); Text(track.name).font(.callout.weight(.medium)).lineLimit(1) }.frame(maxWidth: .infinity)
+        }.padding(.horizontal, 12).padding(.vertical, 14).frame(width: 118).background(on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
+            .contextMenu { if track.kind != .master { if !app.song.buses.isEmpty { Picker("Output", selection: Binding(get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })) { Text("Master").tag(""); ForEach(app.song.buses.filter { $0.id != track.id }) { Text($0.name).tag($0.id) } } }; Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Delete", role: .destructive) { app.deleteTrack(track.id) } }; Divider(); Button("New Effects Bus") { app.addTrack(.bus) } }
+            .accessibilityElement(children: .contain).accessibilityLabel(track.name)
     }
 }
 struct Fader: View {
@@ -39,11 +48,11 @@ struct Fader: View {
     static func db(_ p: Double) -> Double { pow(min(1, max(0, p)), 1 / 1.9) * 72 - 60 }
     var body: some View {
         GeometryReader { g in
-            let H = g.size.height - 22, y = (1 - Fader.pos(db)) * H
+            let H = g.size.height - 24, y = (1 - Fader.pos(db)) * H
             ZStack(alignment: .top) {
-                Capsule().fill(Look.well).frame(width: 5).padding(.vertical, 11)
-                Rectangle().fill(Color.primary.opacity(0.3)).frame(width: 18, height: 1).offset(y: (1 - Fader.pos(0)) * H + 11)
-                RoundedRectangle(cornerRadius: 4).fill(Look.text).overlay { Rectangle().fill(tint).frame(height: 2.5) }.frame(width: 30, height: 22).offset(y: y)
+                Capsule().fill(.quaternary).frame(width: 4).padding(.vertical, 12); Capsule().fill(Color.accentColor).frame(width: 4, height: max(0, H - y)).offset(y: y + 12)
+                Rectangle().fill(.tertiary).frame(width: 22, height: 1).offset(y: (1 - Fader.pos(0)) * H + 12)
+                RoundedRectangle(cornerRadius: 6).fill(.white).shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5).overlay { Rectangle().fill(.black.opacity(0.35)).frame(width: 16, height: 1.5) }.frame(width: 30, height: 24).offset(y: y)
             }.frame(maxWidth: .infinity).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1).onChanged { d in if from == nil { from = Fader.pos(db) }; set(Fader.db(from! - d.translation.height / H * (NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1))) }.onEnded { _ in from = nil }).simultaneousGesture(TapGesture(count: 2).onEnded { set(0) })
         }.accessibilityElement().accessibilityLabel("Volume").accessibilityValue(String(format: "%.1f decibels", db)).accessibilityAdjustableAction { set(min(12, max(-60, db + ($0 == .increment ? 1 : -1)))) }
@@ -55,55 +64,46 @@ struct Loud: View {
     @State private var value: Double?
     @State private var busy = false
     var body: some View {
-        Button { busy = true; let s = app.song, st = app.engine.store, sc = PlayScope.section(app.sectionID ?? "", use: app.useID); Task { let v = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; value = v; busy = false } } label: { VStack(spacing: 1) { Text(busy ? "…" : value.map { String(format: "%.1f", $0) } ?? "LUFS").font(.system(size: 13, weight: .semibold).monospacedDigit()); Text(value == nil ? "Measure" : "LUFS").font(.system(size: 9.5)).foregroundStyle(Look.dim) } }.buttonStyle(Soft()).help("Measure how loud this section is. Streaming services play at about −14.")
+        Button { busy = true; let s = app.song, st = app.engine.store, sc = PlayScope.section(app.sectionID ?? "", use: app.useID); Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help("Measure how loud this section is. Streaming services play at about −14 LUFS.")
     }
 }
 
+/// Every version you've saved, what changed, and separate tries that don't touch the main one.
 struct VersionsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var picked: String?
+    @State private var naming: Naming?
     @State private var name = ""
-    @State private var alt = ""
+    enum Naming { case version, alternate }
     var body: some View {
-        let h = app.history, clean = h.isClean(app.song), head = h.headCommit?.id, near = head.map { h.ancestors(of: $0) } ?? []
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Save where you are").heading()
-                    TextField(clean ? "No changes since the last version" : app.defaultVersionName(), text: $name).textFieldStyle(.plain).font(.system(size: 13)).padding(.horizontal, 9).frame(height: 30).well().onSubmit(save)
-                    Button("Save version") { save() }.buttonStyle(Soft(on: !clean)).disabled(clean)
-                }.card()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Alternates").heading(); Text("Try something bold without losing what you have.").font(.system(size: 12)).foregroundStyle(Look.dim)
-                    ForEach(h.branches.keys.sorted { $0 == "main" || ($1 != "main" && $0 < $1) }, id: \.self) { b in
-                        Button { if b != h.head { app.switchTo(branch: b) } } label: { HStack { Image(systemName: b == h.head ? "largecircle.fill.circle" : "circle").foregroundStyle(b == h.head ? Look.now : Look.faint); Text(b == "main" ? "Main version" : b).font(.system(size: 13, weight: .medium)); Spacer(); if b != h.head, let c = h.branches[b].flatMap({ h.commits[$0] }) { Button("Compare") { app.startCompare(c) }.buttonStyle(Soft(compact: true)) } }.frame(height: 26).contentShape(Rectangle()) }.buttonStyle(Plain()).contextMenu { if b != h.head { Button("Delete this alternate") { _ = app.history.deleteBranch(b); app.saveNow() } } }
-                    }
-                    HStack { TextField("Name a new alternate", text: $alt).textFieldStyle(.plain).font(.system(size: 13)).padding(.horizontal, 9).frame(height: 28).well().onSubmit(branch); Button("Start") { branch() }.buttonStyle(Soft()).disabled(alt.trimmingCharacters(in: .whitespaces).isEmpty) }
-                }.card()
-            }.frame(width: 320)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { Text("History").heading(); Spacer(); Button("Close") { dismiss() }.buttonStyle(Soft()).keyboardShortcut(.cancelAction) }
-                ScrollView { LazyVStack(spacing: 3) { ForEach(h.log) { c in
-                    let on = app.compare?.id == c.id
-                    HStack(spacing: 10) {
-                        Circle().fill(c.id == head ? Look.now : near.contains(c.id) ? Look.dim : Look.faint.opacity(0.5)).frame(width: 8, height: 8)
-                        VStack(alignment: .leading, spacing: 1) { Text(c.message).font(.system(size: 13, weight: .medium)).lineLimit(1); Text(c.date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 11)).foregroundStyle(Look.dim) }
-                        Spacer(); ForEach(h.branchNames(at: c.id), id: \.self) { b in Text(b == "main" ? "Main" : b).font(.system(size: 10.5, weight: .medium)).padding(.horizontal, 7).padding(.vertical, 2).background(Look.raised, in: Capsule()) }
-                        Button(on ? "Comparing" : "Compare") { on ? app.endCompare() : app.startCompare(c) }.buttonStyle(Soft(on: on, compact: true))
-                    }.padding(.horizontal, 10).frame(height: 42).background(on ? Look.raised : Look.panel, in: RoundedRectangle(cornerRadius: 7))
-                } } }
-            }.frame(maxWidth: .infinity)
-            if let o = app.compare {
-                let ch = SongDiff.changes(from: app.song, to: o.song)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("What's different there").heading(); if ch.isEmpty { Text("Nothing. The two are identical.").label() }
-                    ScrollView { VStack(spacing: 3) { ForEach(ch) { c in HStack { VStack(alignment: .leading, spacing: 1) { Text(c.what).font(.system(size: 12.5, weight: .medium)).lineLimit(1); Text(c.kind == .added ? "Only there\(c.detail.isEmpty ? "" : ", " + c.detail)" : c.kind == .removed ? "Not there" : c.detail).font(.system(size: 11)).foregroundStyle(Look.dim).lineLimit(2) }; Spacer(); Button("Bring over") { app.bring(c) }.buttonStyle(Soft(compact: true)).help(c.track != nil ? "Take this track from that version" : "Take this from that version") }.padding(.horizontal, 10).padding(.vertical, 6).background(Look.panel, in: RoundedRectangle(cornerRadius: 7)) } } }
-                }.frame(width: 320)
-            }
-        }.padding(14)
+        let h = app.history, clean = h.isClean(app.song), names = h.branches.keys.sorted { $0 == "main" || ($1 != "main" && $0 < $1) }
+        HStack(spacing: 0) {
+            List(selection: $picked) {
+                SwiftUI.Section("Versions") { ForEach(h.log) { c in VStack(alignment: .leading, spacing: 2) { Text(c.message).lineLimit(1); Text(c.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }.tag(c.id).padding(.vertical, 2) } }
+            }.listStyle(.sidebar).frame(width: 250)
+            Divider()
+            VStack(spacing: 0) {
+                if let c = picked.flatMap({ h.commits[$0] }), let other = app.compare?.song {
+                    let ch = SongDiff.changes(from: app.song, to: other)
+                    VStack(alignment: .leading, spacing: 4) { Text(c.message).font(.title2.weight(.semibold)).lineLimit(2); Text(ch.isEmpty ? "The same as your song now." : "\(ch.count) difference\(ch.count == 1 ? "" : "s") from your song now").foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                    List(ch) { c in HStack { VStack(alignment: .leading, spacing: 1) { Text(c.what); Text(c.kind == .added ? "Only in that version" : c.kind == .removed ? "Not in that version" : c.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); Button("Bring Over") { app.bring(c) }.help("Take just this into your song") }.padding(.vertical, 2) }
+                    Divider()
+                    HStack { Picker("Listen To", selection: Binding(get: { app.hearingOther }, set: { if $0 != app.hearingOther { app.flip() } })) { Text("Now").tag(false); Text("That Version").tag(true) }.pickerStyle(.segmented).fixedSize(); Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }.labelStyle(.iconOnly); Spacer(); Button("Go Back to This Version") { app.adoptCompared(); dismiss() }.disabled(ch.isEmpty) }.padding(14)
+                } else { ContentUnavailableView("Select a Version", systemImage: "clock.arrow.circlepath", description: Text("Hear it, bring parts of it over, or go back to it.")) }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) { Divider(); HStack {
+                Button("Save Version…") { name = ""; naming = .version }.disabled(clean)
+                Menu(h.head == "main" ? "Main Song" : h.head) { ForEach(names, id: \.self) { b in Button { if b != h.head { app.switchTo(branch: b); picked = nil; app.endCompare() } } label: { if b == h.head { Label(b == "main" ? "Main Song" : b, systemImage: "checkmark") } else { Text(b == "main" ? "Main Song" : b) } } }; Divider(); Button("Try Something Different…") { name = ""; naming = .alternate } }.fixedSize().help("Keep separate tries of the same song")
+                Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }.padding(14) }.background(.bar)
+        }
+        .onChange(of: picked) { if let c = picked.flatMap({ h.commits[$0] }) { app.startCompare(c); app.flip() } else { app.endCompare() } }.onDisappear { if app.compare != nil { app.endCompare() } }
+        .alert(naming == .alternate ? "Try Something Different" : "Save Version", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField(naming == .alternate ? "Name" : app.defaultVersionName(), text: $name); Button(naming == .alternate ? "Start" : "Save") { if naming == .alternate { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { app.branch(n) } } else { app.saveVersion(name) } }; Button("Cancel", role: .cancel) {}
+        } message: { Text(naming == .alternate ? "Your main song stays exactly as it is. You can switch between them at any time." : "Your song is always saved. A version is a point you can come back to.") }
     }
-    private func save() { app.saveVersion(name); name = "" }
-    private func branch() { let n = alt.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; app.branch(n); alt = "" }
 }
 
 /// Type to find any command, sound, rhythm, feel or section, or set the tempo, key or chords directly.
@@ -141,7 +141,7 @@ struct Palette: View {
         all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys") { $0.choose(p) } }
         all += PartIdea.all.filter { app.ideaKinds.contains($0.kind) }.map { i in Action(title: i.name, group: "Pattern", icon: "square.grid.4x3.fill") { $0.use(i) } }
         all += app.song.feels.map { f in Action(title: f.name, group: "Feel", icon: "waveform.path") { $0.editPart { p, _ in p.feel = f.id } } }
-        all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.screen = .song; a.tab = .effects } }
+        all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.side = .effects } }
         all += ProgressionLibrary.all.map { p in Action(title: p.name, group: "Progression", icon: "text.badge.plus") { a in a.setChords(ProgressionLibrary.chords(p, in: a.song.key, barLength: a.song.barLength).filter { $0.beat < a.sectionLength }) } }
         func score(_ a: Action) -> Int? {
             let n = a.title.lowercased(), g = a.group.lowercased(); guard words.allSatisfy({ n.contains($0) || g.contains($0) }) else { return nil }
@@ -165,18 +165,17 @@ struct ExportView: View {
     enum Loudest: String, CaseIterable { case asMixed = "As mixed", streaming = "Streaming, −14 LUFS", loud = "Loud, −9 LUFS", quiet = "Quiet, −18 LUFS"; var target: Double? { switch self { case .asMixed: nil; case .streaming: -14; case .loud: -9; case .quiet: -18 } } }
     final class Flag: @unchecked Sendable { var on = false }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Export \(app.song.name)").font(.system(size: 17, weight: .semibold))
-            Picks(items: [(.song, "Song"), (.section, "This section"), (.stems, "Separate tracks"), (.midi, "MIDI")], value: what) { what = $0; done = nil }
-            if what != .midi {
-                Picker("Format", selection: $o.format) { ForEach(AudioFiles.Format.allCases, id: \.self) { Text($0.title).tag($0) } }
-                if what != .stems { Picker("Loudness", selection: $loud) { ForEach(Loudest.allCases, id: \.self) { Text($0.rawValue).tag($0) } } } else { Text("One file per track, all starting together, before the master effects.").label() }
-            } else { Text("Every part exactly as it plays, one MIDI track each, with tempo and section markers.").label() }
-            if busy { ProgressView(value: progress).tint(Look.now) }
-            if let d = done { HStack { Text(d.0).font(.system(size: 12.5)); Spacer(); Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) }.buttonStyle(Soft()) } }
-            if let f = failed { Text(f).font(.system(size: 12.5)).foregroundStyle(Look.rec) }
-            HStack { Spacer(); Button(busy ? "Cancel" : "Close") { if busy { cancel.on = true } else { app.exporting = false } }.buttonStyle(Soft()).keyboardShortcut(.cancelAction); Button("Export") { go() }.buttonStyle(Soft(on: true)).disabled(busy).keyboardShortcut(.defaultAction) }
-        }.padding(20).frame(width: 470)
+        VStack(spacing: 0) {
+            Form {
+                SwiftUI.Section {
+                    Picker("Export", selection: $what) { Text("Whole Song").tag(What.song); Text("This Section").tag(What.section); Text("Separate Tracks").tag(What.stems); Text("MIDI File").tag(What.midi) }.onChange(of: what) { done = nil }
+                    if what != .midi { Picker("Format", selection: $o.format) { ForEach(AudioFiles.Format.allCases, id: \.self) { Text($0.title).tag($0) } } }
+                    if what == .song || what == .section { Picker("Loudness", selection: $loud) { ForEach(Loudest.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
+                } footer: { if what == .stems { Text("One file per track, all starting together, without the master effects.") } else if what == .midi { Text("Every part exactly as it plays.") } }
+                if busy || done != nil || failed != nil { SwiftUI.Section { if busy { ProgressView(value: progress) }; if let d = done { LabeledContent { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) } } label: { Label(d.0, systemImage: "checkmark.circle.fill").foregroundStyle(.green, .primary) } }; if let f = failed { Label(f, systemImage: "exclamationmark.triangle.fill") } } }
+            }.formStyle(.grouped).scrollDisabled(true)
+            HStack { Spacer(); Button(busy ? "Cancel" : "Done") { if busy { cancel.on = true } else { app.exporting = false } }.keyboardShortcut(.cancelAction); Button("Export…") { go() }.disabled(busy).keyboardShortcut(.defaultAction) }.padding(16)
+        }.frame(width: 440).fixedSize(horizontal: false, vertical: true)
     }
     private func go() {
         failed = nil; done = nil

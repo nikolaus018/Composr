@@ -160,7 +160,7 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
     }
     @Test func pitchedSoundsAreInTune() {
         let skip: Set = ["Singing Bowl", "Church Bell", "Gamelan"], pick = Library.presets.filter { !$0.isDrums && !skip.contains($0.name) && ["Keys", "Guitars", "Strings", "Winds", "Brass", "Voices", "Leads"].contains($0.category) }
-        for p in pick { for n in [p.center - 5, p.center + 7] {
+        for p in pick { for n in [p.center - 5, p.center + 7] where n < 84 {   // the detector reads up to about C6
             let x = Exporter.render(song(Rhythm(name: "r", pattern: "x---------------")!, preset: p.name, pitch: n, tempo: 60, art: Articulation(.legato)), store: AudioStore(), tail: 0)[0]
             let f = VoiceAnalysis.track(x).midi.dropFirst(80).prefix(300).filter { $0 > 0 }.sorted(); guard f.count > 60 else { continue }
             var c = (f[f.count / 2] - Float(n)) * 100; c -= (c / 1200).rounded() * 1200; #expect(abs(c) < 20, "\(p.name) at \(n): \(c) cents")

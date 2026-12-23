@@ -241,6 +241,8 @@ public final class AudioData: @unchecked Sendable {
 public struct DrumKit: Sendable {
     public struct Pad: Sendable { public var pitch: Int, name: String; var hit: DrumHit }
     public var name: String, tags: [String], pads: [Pad]
+    /// Use recorded drums where there are some.
+    var recorded = false
     public static let slots: [(Int, String)] = [(36, "Kick"), (38, "Snare"), (39, "Clap"), (42, "Closed hat"), (46, "Open hat"), (37, "Rim"), (40, "Snare 2"), (44, "Pedal hat"),
         (41, "Low tom"), (45, "Mid tom"), (48, "High tom"), (49, "Crash"), (51, "Ride"), (54, "Tambourine"), (70, "Shaker"), (56, "Cowbell"),
         (63, "Perc high"), (64, "Perc low"), (75, "Clave"), (52, "Riser"), (55, "Impact"), (57, "Reverse")]
@@ -248,7 +250,7 @@ public struct DrumKit: Sendable {
 
 /// Rendered kits, shared by every track that uses them.
 final class KitCache: @unchecked Sendable {
-    struct Rendered { var variants: [Int: [AudioData]] }
+    struct Rendered { var layers: [Int: [[AudioData]]] }
     static let shared = KitCache()
     private let lock = NSLock()
     private var done: [String: Rendered] = [:]
@@ -265,8 +267,19 @@ final class KitCache: @unchecked Sendable {
             let (p, v) = jobs[i], s = DrumSynth.render(p.hit, seed: UInt32(p.pitch * 31 + v * 977 + 1))
             o[i] = AudioData(l: s.l, r: s.r)
         }
-        var r = Rendered(variants: [:])
-        for (i, j) in jobs.enumerated() { r.variants[j.0.pitch, default: []].append(out[i]!) }
+        var one: [Int: [AudioData]] = [:]
+        for (i, j) in jobs.enumerated() { one[j.0.pitch, default: []].append(out[i]!) }
+        var r = Rendered(layers: one.mapValues { [$0] })
+        if kit.recorded, let p = SamplePack.get("kit") {
+            for (pad, zs) in Dictionary(grouping: p.index.zones.filter { $0.pad != nil }, by: { $0.pad! }) where kit.pads.contains(where: { $0.pitch == pad }) {
+                let trims: [Int: Double] = [36: 0, 38: -1, 40: -1, 37: -6, 42: -11, 46: -10, 44: -12, 41: -2, 48: -3, 49: -7, 51: -11]
+                let level = Float(pow(10.0, (trims[pad] ?? -6) / 20.0)) / 32768
+                func copy(_ z: PackIndex.Zone) -> AudioData { AudioData(l: (0..<z.length).map { Float(p.l[z.start + $0]) * level }, r: (0..<z.length).map { Float(p.r[z.start + $0]) * level }) }
+                var ls: [[AudioData]] = []
+                for l in Set(zs.map(\.layer)).sorted() { ls.append(zs.filter { $0.layer == l }.prefix(3).map(copy)) }
+                r.layers[pad] = ls
+            }
+        }
         done[kit.name] = r
         return r
     }
@@ -285,30 +298,31 @@ final class DrumInstrument: Instrument, @unchecked Sendable {
         }
         return o
     }
-    struct Voice { var pos = 0.0, pad = 0, slot = 0, vel: Float = 0, env: Float = 1, rel: Float = 1, lowL: Float = 0, lowR: Float = 0, count = 0 }
+    struct Voice { var pos = 0.0, pad = 0, slot = 0, vel: Float = 0, env: Float = 1, rel: Float = 1, lowL: Float = 0, lowR: Float = 0, count = 0, many = false }
     private let vs: UnsafeMutablePointer<Voice>
     private let keep: KitCache.Rendered
-    private let dataL, dataR: UnsafeMutablePointer<Buf?>, lens: UnsafeMutablePointer<Int>, slotOf, chokeOf, turn: UnsafeMutablePointer<Int>
+    private let dataL, dataR: UnsafeMutablePointer<Buf?>, lens: UnsafeMutablePointer<Int>, slotOf, chokeOf, turn, layersOf, turnsOf: UnsafeMutablePointer<Int>
     init(_ kit: DrumKit) {
         keep = KitCache.shared.get(kit)
         vs = .allocate(capacity: 32); vs.initialize(repeating: Voice(), count: 32)
-        dataL = .allocate(capacity: 384); dataL.initialize(repeating: nil, count: 384); dataR = .allocate(capacity: 384); dataR.initialize(repeating: nil, count: 384)
-        lens = .allocate(capacity: 384); lens.initialize(repeating: 0, count: 384)
+        dataL = .allocate(capacity: 2304); dataL.initialize(repeating: nil, count: 2304); dataR = .allocate(capacity: 2304); dataR.initialize(repeating: nil, count: 2304); layersOf = .allocate(capacity: 128); layersOf.initialize(repeating: 1, count: 128); turnsOf = .allocate(capacity: 768); turnsOf.initialize(repeating: 1, count: 768)
+        lens = .allocate(capacity: 2304); lens.initialize(repeating: 0, count: 2304)
         slotOf = .allocate(capacity: 128); slotOf.initialize(repeating: -1, count: 128); chokeOf = .allocate(capacity: 128); chokeOf.initialize(repeating: 0, count: 128)
         turn = .allocate(capacity: 128); turn.initialize(repeating: 0, count: 128)
         for (i, p) in kit.pads.enumerated() {
             slotOf[p.pitch] = i; chokeOf[p.pitch] = p.hit.choke
-            for (v, d) in keep.variants[p.pitch]!.enumerated() { dataL[p.pitch * 3 + v] = d.l; dataR[p.pitch * 3 + v] = d.r; lens[p.pitch * 3 + v] = d.count }
+            let ls = keep.layers[p.pitch]!; layersOf[p.pitch] = min(6, ls.count)
+            for (k, vs) in ls.prefix(6).enumerated() { turnsOf[p.pitch * 6 + k] = max(1, vs.count); for (v, d) in vs.prefix(3).enumerated() { let i = p.pitch * 18 + k * 3 + v; dataL[i] = d.l; dataR[i] = d.r; lens[i] = d.count } }
         }
         super.init(specs: DrumInstrument.specs(kit), voices: 32)
     }
-    deinit { vs.deallocate(); dataL.deallocate(); dataR.deallocate(); lens.deallocate(); slotOf.deallocate(); chokeOf.deallocate(); turn.deallocate() }
+    deinit { vs.deallocate(); dataL.deallocate(); dataR.deallocate(); lens.deallocate(); slotOf.deallocate(); chokeOf.deallocate(); turn.deallocate(); layersOf.deallocate(); turnsOf.deallocate() }
     override var isOneShot: Bool { true }
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         guard slotOf[pitch] >= 0 else { vs[i] = Voice(); vs[i].count = 0; return }
         if chokeOf[pitch] > 0 { for j in 0..<voices where j != i && st[j].active && chokeOf[Int(st[j].pitch)] == chokeOf[pitch] { vs[j].rel = 0.997 } }
-        turn[pitch] = (turn[pitch] + 1) % 3
-        vs[i] = Voice(pad: pitch * 3 + turn[pitch], slot: slotOf[pitch], vel: velocity, count: lens[pitch * 3 + turn[pitch]])
+        turn[pitch] &+= 1; let k = min(layersOf[pitch] - 1, Int(velocity * Float(layersOf[pitch]))), at = pitch * 18 + k * 3 + turn[pitch] % turnsOf[pitch * 6 + k]
+        vs[i] = Voice(pad: at, slot: slotOf[pitch], vel: velocity, count: lens[at], many: layersOf[pitch] > 1)
     }
     override func release(_ i: Int) { vs[i].rel = min(vs[i].rel, 0.9975) }
     override func render(_ i: Int, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
@@ -316,7 +330,7 @@ final class DrumInstrument: Instrument, @unchecked Sendable {
         guard v.count > 0, let a = dataL[v.pad], let b = dataR[v.pad] else { return false }
         let q = DrumInstrument.global + v.slot * DrumInstrument.perPad
         // Softer hits are darker as well as quieter.
-        let tone = clampf(params[q + 3] + (v.vel - 0.8) * 0.5, -1, 1), hi = 1 + max(-0.95, tone), lo = 1 - max(0, tone) * 0.8
+        let tone = clampf(params[q + 3] + (v.many ? 0 : (v.vel - 0.8) * 0.5), -1, 1), hi = 1 + max(-0.95, tone), lo = 1 - max(0, tone) * 0.8
         let rate = Double(exp2((params[q + 1] + params[2]) / 12 + bend / 6)), dec = params[q + 2] * params[1], pan = params[q + 4]
         let g = dbToGain(params[q]) * dbToGain(params[0]) * v.vel * v.vel * 0.85, gl = g * min(1, 1 - pan), gr = g * min(1, 1 + pan)
         let fall = dec > 0.995 ? Float(1) : exp(-6.9 / (dec * dec * Float(v.count))), end = Double(v.count - 2)

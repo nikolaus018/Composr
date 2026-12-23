@@ -10,7 +10,7 @@ struct ProgressionMenu: View {
             Button("Type a progression…") { typing = true }; Divider()
             ForEach([false, true], id: \.self) { m in Menu(m ? "Minor progressions" : "Major progressions") { ForEach(ProgressionLibrary.all.filter { $0.minor == m }) { p in Button("\(p.name)   \(Progression.format(ProgressionLibrary.chords(p, in: app.song.key, barLength: 4), barLength: 4, length: Double(p.degrees.split(separator: "|").count) * 4, flats: app.song.key.prefersFlats))") { app.setChords(fit(ProgressionLibrary.chords(p, in: app.song.key, barLength: app.song.barLength))) } } } }
             Divider(); Button("Clear chords") { app.setChords([]) }
-        } label: { Image(systemName: "text.badge.plus") }.menuStyle(.button).buttonStyle(Soft(compact: true)).menuIndicator(.hidden).fixedSize().help("Progressions").accessibilityLabel("Progressions")
+        } label: { Image(systemName: "music.note.list") }.menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Progressions").accessibilityLabel("Progressions")
             .popover(isPresented: $typing, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Progression").heading(); Text("One chord per bar, or separate bars with | to fit several in a bar.").font(.system(size: 12)).foregroundStyle(Look.dim)

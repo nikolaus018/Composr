@@ -2,85 +2,77 @@ import SwiftUI
 import ComposrCore
 import ComposrEngine
 
-/// Everything about the chosen part in the chosen section.
+/// The one part you're working on. A single row of controls, then the part itself.
 struct Editor: View {
     @Environment(AppModel.self) private var app
-    private var tabs: [PartTab] { switch app.track?.kind { case .audio: [.notes, .effects, .automation]; case .bus, .master: [.effects, .automation]; default: PartTab.allCases } }
     var body: some View {
-        let tab = tabs.contains(app.tab) ? app.tab : tabs[0], tint = Look.hue(app.track?.color ?? 0)
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                if let t = app.track {
-                    Label { Text(t.name).font(.headline).lineLimit(1) } icon: { Circle().fill(tint).frame(width: 10, height: 10) }.frame(maxWidth: 170, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                    Picks(items: tabs.map { ($0, $0 == .notes ? (t.kind == .audio ? "Recording" : t.kind == .drums ? "Beat" : "Notes") : $0.title) }, value: tab, tint: tint) { app.tab = $0 }
-                    Spacer(minLength: 6)
-                    if tab == .notes, app.isPlayable { PatternPicker() }
-                }
-            }.padding(.horizontal, 14).frame(height: 48)
-            Group {
-                if let t = app.track {
-                    switch tab {
-                    case .notes: if t.kind == .audio { AudioEditor() } else if t.kind == .drums { DrumEditor() } else { NoteEditor() }
-                    case .sound: SoundEditor()
-                    case .effects: EffectsEditor(track: t)
-                    case .automation: AutomationEditor(track: t)
-                    }
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.background(Look.panel)
+        if let t = app.track {
+            VStack(spacing: 0) {
+                Group { if app.build != nil { BuildBar() } else if app.review != nil { ReviewBar() } else { PartBar(track: t) } }.frame(height: 44)
+                if app.tab == .automation || !app.isPlayable && t.kind != .audio { AutomationEditor(track: t) } else if t.kind == .audio { AudioEditor() } else if t.kind == .drums { DrumEditor() } else { NoteGrid().padding(.horizontal, 14).padding(.bottom, 14) }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.panel)
+        }
     }
 }
-/// Ready-made parts that fit the song.
-struct PatternPicker: View {
+struct PartBar: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        @Bindable var app = app
+        let has = app.part?.lanes.isEmpty == false
+        HStack(spacing: 18) {
+            if app.isPlayable {
+                Button { app.choosing.toggle() } label: { HStack(spacing: 5) { Text(track.sound?.sampler != nil ? track.name : track.sound?.preset ?? track.name).font(.title3.weight(.semibold)); Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Change the sound").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) }
+            } else { Text(track.name).font(.title3.weight(.semibold)) }
+            Spacer(minLength: 8)
+            if app.tab == .automation { Button("Done") { app.tab = .notes } } else if app.isPlayable {
+                PatternMenu()
+                if has, !app.isDrums { Menu("Length") { Picker("Length", selection: Binding(get: { app.lane?.articulation.style == .cut ? .legato : app.lane?.articulation.style ?? .legato }, set: { app.setLength($0) })) { Text("Connected").tag(Articulation.Style.legato); Text("Short").tag(Articulation.Style.short); Text("Ring On").tag(Articulation.Style.ring); Text("As Played").tag(Articulation.Style.played) }.pickerStyle(.inline).labelsHidden() }.help("How long every note lasts") }
+                if has { Menu("Feel") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Adjust…") { app.side = .part; app.inspecting = true } }.help("Swing and timing") }
+                MoreMenu()
+            }
+        }.menuStyle(.button).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16)
+    }
+}
+struct PatternMenu: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let now = app.idea
         HStack(spacing: 2) {
-            Text("Pattern").label().padding(.trailing, 4)
-            Button { app.stepIdea(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(Soft()).help("Previous pattern").accessibilityLabel("Previous pattern")
-            Menu(now?.name ?? (app.part?.lanes.isEmpty ?? true ? "Choose one" : "Your own")) {
-                ForEach(app.ideaKinds, id: \.self) { k in if app.ideaKinds.count > 1 { Menu(["chords": "Chords", "arp": "Arpeggios", "melody": "Melodies"][k.rawValue] ?? k.rawValue) { list(k) } } else { list(k) } }
-            }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
-            Button { app.stepIdea(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(Soft()).help("Next pattern").accessibilityLabel("Next pattern")
-        }.help("Ready-made patterns that follow your chords. Undo brings yours back.")
+            Button("Previous Pattern", systemImage: "chevron.left") { app.stepIdea(-1) }.labelStyle(.iconOnly).help("Previous pattern")
+            Menu(app.idea?.name ?? "Pattern") { ForEach(app.ideaKinds, id: \.self) { k in if app.ideaKinds.count > 1 { Menu(["chords": "Chords", "arp": "Arpeggios", "melody": "Melodies"][k.rawValue] ?? "") { list(k) } } else { list(k) } } }.fixedSize().help("Ready-made patterns that fit your song")
+            Button("Next Pattern", systemImage: "chevron.right") { app.stepIdea(1) }.labelStyle(.iconOnly).help("Next pattern")
+        }
     }
     private func list(_ k: PartIdea.Kind) -> some View { ForEach(PartIdea.of(k)) { i in Button(i.name) { app.use(i) } } }
+}
+/// Everything that isn't needed every minute.
+struct MoreMenu: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let has = app.part?.lanes.isEmpty == false, bar = app.song.barLength
+        Menu("More", systemImage: "ellipsis.circle") {
+            if app.isDrums {
+                Menu("Add Drum") { let have = Set((app.part?.lanes ?? []).compactMap { $0.steps.first?.notes.first?.pitch }); ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrum(s.0, s.1) } } }
+                Picker("Pattern Length", selection: Binding(get: { app.drumLength }, set: { app.setDrumLength($0) })) { ForEach([1.0, 2, 4, 8].filter { $0 * bar <= app.sectionLength + 0.01 }, id: \.self) { Text("\(Int($0)) Bar\($0 > 1 ? "s" : "")").tag($0 * bar) } }
+                Picker("Steps", selection: Binding(get: { app.rhythm?.grid ?? 0.25 }, set: { g in app.editPart { p, s in for i in p.lanes.indices { if var r = s.rhythm(p.lanes[i].rhythm) { r.id = newID(); r.grid = g; s.rhythms.append(r); p.lanes[i].rhythm = r.id } } } })) { Text("Normal").tag(0.25); Text("Fine").tag(0.125); Text("Triplets").tag(1.0 / 3) }
+            } else {
+                Button("Play Notes, Then Tap Rhythm") { app.beginBuild() }; Button("Tap a New Rhythm") { app.beginTap() }.disabled(!has)
+                Menu("Swap Rhythm") { ForEach(RhythmLibrary.categories.filter { !["Kick", "Snare", "Hats"].contains($0) }, id: \.self) { c in Menu(c) { ForEach(RhythmLibrary.all.filter { $0.category == c }) { r in Button(r.name) { app.swapRhythm(r.make()) } } } } }.disabled(!has)
+                Divider()
+                if (app.part?.lanes.count ?? 0) > 1 { Picker("Work On", selection: Bindable(app).laneID) { Text("Both Hands").tag(ID?.none); ForEach(app.part?.lanes ?? []) { Text($0.name).tag(ID?.some($0.id)) } } }
+                if app.lane?.source == .written { Picker("When Chords Change", selection: Binding(get: { app.lane?.follow ?? .line }, set: { f in app.editPart { p, _ in for i in p.lanes.indices { p.lanes[i].follow = f } } })) { Text("Move Notes to Fit").tag(Follow.line); Text("Move as Little as Possible").tag(Follow.smooth); Text("Leave Notes Alone").tag(Follow.off) } }
+                Button("Get Chords from This Part") { app.readChords() }.disabled(!has)
+                Toggle("Show Only Notes in \(app.song.key.name.capitalized)", isOn: Bindable(app).onlyKeyNotes)
+                Picker("Snap To", selection: Bindable(app).snap) { Text("Beats").tag(1.0); Text("1/8 Notes").tag(0.5); Text("1/16 Notes").tag(0.25); Text("1/32 Notes").tag(0.125); Text("Triplets").tag(1.0 / 3); Text("Off").tag(1.0 / 96) }
+            }
+            Divider(); Button("Keep What I Just Played") { app.keepRecent() }; Button("Automation") { app.tab = .automation }; Button("Sound and Effects…") { app.side = .sound; app.inspecting = true }
+            Divider(); Button("Clear", role: .destructive) { if app.isDrums { app.editPart { p, _ in p.lanes = [] } } else { app.setNotes([]) } }.disabled(!has)
+        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+    }
 }
 
 // MARK: Notes
 
-struct NoteEditor: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        VStack(spacing: 6) {
-            if app.build != nil { BuildBar() } else if app.review != nil { ReviewBar() } else { NoteBar() }
-            NoteGrid().padding(.horizontal, 14)
-            Hint().padding(.bottom, 8)
-        }
-    }
-}
-struct NoteBar: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        let lanes = app.part?.lanes ?? [], has = !lanes.isEmpty
-        HStack(spacing: 8) {
-            if lanes.count > 1 { Picks(items: [(ID?.none, "Both")] + lanes.map { (ID?.some($0.id), $0.name) }, value: app.laneID) { app.laneID = $0 } }
-            Button { app.beginBuild() } label: { Label("Notes, Then Rhythm", systemImage: "hand.tap") }.help("Play the pitches in your own time, then tap when they hit")
-            Button("Tap New Rhythm") { app.beginTap() }.disabled(!has).help("Keep these notes and tap when they hit (⌘T)")
-            Spacer(minLength: 4)
-            Menu {
-                Menu("Swap Rhythm") { ForEach(RhythmLibrary.categories.filter { !["Kick", "Snare", "Hats"].contains($0) }, id: \.self) { c in Menu(c) { ForEach(RhythmLibrary.all.filter { $0.category == c }) { r in Button(r.name) { app.swapRhythm(r.make()) } } } } }.disabled(!has)
-                Button("Keep What I Just Played") { app.keepRecent() }
-                if has { Button("Get Chords from This Part") { app.readChords() } }
-                if app.lane?.source == .written { Picker("When Chords Change", selection: Binding(get: { app.lane?.follow ?? .line }, set: { f in app.editPart { p, _ in for i in p.lanes.indices { p.lanes[i].follow = f } } })) { Text("Move Notes to Fit").tag(Follow.line); Text("Move as Little as Possible").tag(Follow.smooth); Text("Leave Notes Alone").tag(Follow.off) } }
-                Divider()
-                Toggle("Show Only Notes in \(app.song.key.name.capitalized)", isOn: Bindable(app).onlyKeyNotes)
-                Picker("Snap To", selection: Bindable(app).snap) { Text("Beats").tag(1.0); Text("1/8 Notes").tag(0.5); Text("1/16 Notes").tag(0.25); Text("1/32 Notes").tag(0.125); Text("Triplets").tag(1.0 / 3); Text("Off").tag(1.0 / 96) }
-                Divider(); Button("Clear Notes", role: .destructive) { app.setNotes([]) }.disabled(!has)
-            } label: { Label("Options", systemImage: "ellipsis.circle") }.fixedSize()
-        }.padding(.horizontal, 14).frame(height: 30)
-    }
-}
 /// Several times round were recorded: keep one, or all.
 struct ReviewBar: View {
     @Environment(AppModel.self) private var app
@@ -90,7 +82,7 @@ struct ReviewBar: View {
                 Text("You played it \(r.passes.count) times. Keep:").heading()
                 Picks(items: r.passes.indices.map { (Int?.some($0), $0 == r.passes.count - 1 ? "Last" : "\($0 + 1)") } + [(nil, "All together")], value: r.choice, tint: Look.hue(app.track?.color ?? 0)) { app.choosePass($0) }
                 Spacer(); Button("Done") { app.review = nil }.buttonStyle(Soft(on: true))
-            }.padding(.horizontal, 14).frame(height: 34)
+            }.padding(.horizontal, 16)
         }
     }
 }
@@ -109,24 +101,9 @@ struct BuildBar: View {
                 Text("2. Tap any key in time. Each tap plays your next note.").heading(); Spacer()
                 Button("Start over") { app.restartTap() }.buttonStyle(Soft()); Button("Cancel") { app.cancelTap() }.buttonStyle(Soft()); Button("Keep it") { app.finishTap() }.buttonStyle(Soft(on: true))
             }
-        }.padding(.horizontal, 14).frame(height: 34).background(.tint.opacity(0.1))
+        }.padding(.horizontal, 16).frame(maxHeight: .infinity).background(.tint.opacity(0.1))
     }
 }
-/// One line that always says what you can do right now.
-struct Hint: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        let t: String = {
-            if app.recording != nil { return app.openEnded ? "Play for as long as you like, then press Finish. The section will be as long as what you played." : app.isDrums ? "Hits are added each time round. Press Finish when you're happy." : "It keeps going round, so try again as often as you like. You choose which time to keep afterwards." }
-            switch app.build { case .notes: return "Keys pressed together make a chord. Delete removes the last one."; case .tap: return "Keep going round until it feels right. The last complete time is used."; case nil: break }
-            if !app.picked.isEmpty { return "Drag to move. Arrow keys nudge. Hold Shift to select more. Delete removes." }
-            if app.isDrums { return "Click to add a hit, click it again to remove it. Drag a hit up or down for strength. Right-click for rolls." }
-            return app.part?.lanes.isEmpty ?? true ? "Press Record and play, click in the grid, or choose a pattern." : "Click to add a note. Click a note to select it, drag to move it. Drag across empty space to select several."
-        }()
-        Text(t).font(.callout).foregroundStyle(app.recording != nil || app.build != nil ? Look.text : Look.dim).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14)
-    }
-}
-
 /// Time across, pitch up. Lengths take care of themselves.
 struct NoteGrid: View {
     @Environment(AppModel.self) private var app
@@ -136,7 +113,8 @@ struct NoteGrid: View {
     @State private var offset = CGPoint.zero
     @State private var seen = ""
     struct Drag { var start: [GridNote], picked: Set<NoteKey>, hit: GridNote?, resizing: Bool, moved = false, box: CGRect? = nil }
-    private let rowH: CGFloat = 17, gutter: CGFloat = 54
+    @State private var rowH: CGFloat = 17
+    private let gutter: CGFloat = 54
 
     private func rows(_ notes: [GridNote]) -> [Int] {
         let used = Set(notes.map(\.pitch)), c = Library.preset(app.track?.sound?.preset ?? "").center, lo = min(used.min() ?? c, c) - 14, hi = max(used.max() ?? c, c) + 14, key = app.song.key
@@ -170,20 +148,19 @@ struct NoteGrid: View {
                 }.scrollPosition($scroll).onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, o in offset = o }.padding(.leading, gutter)
                 names(all, tint, g.size.height)
                 if notes.isEmpty, live.isEmpty, app.recording == nil, app.build == nil { empty.padding(.leading, gutter).frame(width: g.size.width, height: g.size.height).allowsHitTesting(true) }
-            }.clipShape(RoundedRectangle(cornerRadius: 7)).onAppear { center(notes, all, g.size.height) }.onChange(of: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)") { center(app.gridNotes, rows(app.gridNotes), g.size.height) }
+            }.clipShape(RoundedRectangle(cornerRadius: 7)).onAppear { fit(all.count, g.size.height); center(notes, all, g.size.height) }.onChange(of: g.size.height) { fit(all.count, g.size.height) }.onChange(of: all.count) { fit(all.count, g.size.height) }.onChange(of: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)") { center(app.gridNotes, rows(app.gridNotes), g.size.height) }
                 .onChange(of: notes.isEmpty) { if !notes.isEmpty, drag == nil { center(notes, all, g.size.height) } }
         }.background(Look.well, in: RoundedRectangle(cornerRadius: 7)).accessibilityElement(children: .contain).accessibilityLabel("Note grid, \(notes.count) notes")
     }
     private var empty: some View {
-        VStack(spacing: 12) {
-            Text("Nothing here yet").font(.system(size: 16, weight: .semibold))
-            HStack(spacing: 8) {
-                Button { app.record() } label: { HStack(spacing: 7) { Circle().fill(.white).frame(width: 10, height: 10); Text("Record yourself playing") } }.buttonStyle(Soft(on: true, tint: Look.rec))
-                Button("Notes, then rhythm") { app.beginBuild() }.buttonStyle(Soft()); Button("Use a ready-made pattern") { app.stepIdea(1); if !app.playing { app.play(from: 0) } }.buttonStyle(Soft())
-            }
-            Text("Or click anywhere in the grid. Letter keys play notes.").font(.system(size: 12.5)).foregroundStyle(Look.dim)
-        }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        VStack(spacing: 14) {
+            Text("Play something").font(.title2.weight(.semibold))
+            HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Use a Pattern") { app.stepIdea(1); if !app.playing { app.play(from: 0) } } }.controlSize(.large)
+            Text("or click in the grid to place notes").font(.callout).foregroundStyle(.secondary)
+        }.padding(26).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
+    /// Rows are at least a comfortable height, and always fill the space.
+    private func fit(_ n: Int, _ h: CGFloat) { rowH = max(17, h / CGFloat(max(1, n))) }
     private func center(_ n: [GridNote], _ all: [Int], _ h: CGFloat) {
         let ps = n.map(\.pitch).sorted(), mid = ps.isEmpty ? Library.preset(app.track?.sound?.preset ?? "").center : (ps.first! + ps.last!) / 2
         let i = all.indices.min { abs(all[$0] - mid) < abs(all[$1] - mid) } ?? 0
@@ -285,29 +262,18 @@ struct SectionPlayhead: View {
 struct DrumEditor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let lanes = app.part?.lanes ?? [], tint = Look.hue(app.track?.color ?? 0), bar = app.song.barLength, len = app.drumLength, have = Set(lanes.compactMap { $0.steps.first?.notes.first?.pitch })
-        VStack(spacing: 6) {
-            if app.build == .tap { BuildBar() } else {
-                HStack(spacing: 8) {
-                    Text("Repeats every").label(); Picks(items: [1.0, 2, 4, 8].filter { $0 * bar <= app.sectionLength + 0.01 }.map { ($0 * bar, "\(Int($0)) bar\($0 > 1 ? "s" : "")") }, value: len, tint: tint) { app.setDrumLength($0) }.disabled(lanes.isEmpty)
-                    Spacer()
-                    Menu { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrum(s.0, s.1); app.hear([s.0], 0.9) } } } label: { Label("Add a drum", systemImage: "plus") }.menuStyle(.button).buttonStyle(Soft()).menuIndicator(.hidden).fixedSize()
-                    Menu("More") { Button("Keep what I just played") { app.keepRecent() }; Button("Finer steps") { grid(0.125) }; Button("Normal steps") { grid(0.25) }; Button("Triplet steps") { grid(1.0 / 3) }; Divider(); Button("Clear the pattern") { app.editPart { p, _ in p.lanes = [] } } }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
-                }.padding(.horizontal, 14).frame(height: 34)
-            }
-            if lanes.isEmpty {
-                VStack(spacing: 12) { Text("No drums here yet").font(.system(size: 16, weight: .semibold)); HStack(spacing: 8) { Button("Use a ready-made beat") { app.stepIdea(1); if !app.playing { app.play(from: 0) } }.buttonStyle(Soft(on: true)); Button { app.record() } label: { HStack(spacing: 7) { Circle().fill(Look.rec).frame(width: 10, height: 10); Text("Record yourself playing") } }.buttonStyle(Soft()) }; Text("The letters on your keyboard are the pads: \(Keys.padLabel(36)) kick, \(Keys.padLabel(38)) snare, \(Keys.padLabel(42)) hat.").font(.system(size: 12.5)).foregroundStyle(Look.dim) }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView { VStack(spacing: 4) { ForEach(lanes) { l in DrumRow(lane: l, length: len, tint: tint) } }.padding(.horizontal, 14) }
-                Hint().padding(.bottom, 8)
-            }
-        }
+        let lanes = app.part?.lanes ?? [], tint = Look.hue(app.track?.color ?? 0)
+        if lanes.isEmpty {
+            VStack(spacing: 14) {
+                Text("Start a beat").font(.title2.weight(.semibold))
+                HStack(spacing: 10) { Button("Use a Pattern") { app.stepIdea(1); if !app.playing { app.play(from: 0) } }.buttonStyle(.borderedProminent); Button { app.record() } label: { Label("Record", systemImage: "record.circle") } }.controlSize(.large)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else { GeometryReader { g in let h = min(58, max(32, (g.size.height - 16) / CGFloat(lanes.count) - 6)); ScrollView { VStack(spacing: 6) { ForEach(lanes) { l in DrumRow(lane: l, length: app.drumLength, tint: tint, height: h) } }.padding(.horizontal, 16).padding(.bottom, 16) } } }
     }
-    private func grid(_ g: Double) { app.editPart { p, s in for i in p.lanes.indices { if var r = s.rhythm(p.lanes[i].rhythm) { r.id = newID(); r.grid = g; s.rhythms.append(r); p.lanes[i].rhythm = r.id } } } }
 }
 struct DrumRow: View {
     @Environment(AppModel.self) private var app
-    var lane: Lane, length: Double, tint: Color
+    var lane: Lane, length: Double, tint: Color, height: CGFloat = 34
     @State private var mode: Mode?
     @State private var seen = Set<Int>()
     @State private var base = 0.0
@@ -317,11 +283,11 @@ struct DrumRow: View {
         let pad = lane.steps.first?.notes.first?.pitch ?? 36, r = app.song.rhythm(lane.rhythm).map { NoteEdit.repeated($0, to: length) } ?? Rhythm(name: "", length: length)
         HStack(spacing: 8) {
             HStack(spacing: 7) {
-                Text(Keys.padLabel(pad)).font(.system(size: 12, weight: .bold)).frame(width: 20, height: 20).background(app.sounding[pad] != nil ? tint : Look.well, in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(app.sounding[pad] != nil ? Color.white : Look.dim)
-                Text(lane.name).font(.system(size: 13, weight: .medium)).lineLimit(1); Spacer(minLength: 0)
-                Button { app.editLane(lane.id) { $0.muted.toggle() } } label: { Image(systemName: lane.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 9.5)).frame(width: 15, height: 12) }.buttonStyle(Tiny(on: lane.muted, tint: Look.rec)).accessibilityLabel("Mute \(lane.name)")
-            }.padding(.horizontal, 7).frame(width: 150, height: 34).background(app.laneID == lane.id ? tint.opacity(0.3) : Look.raised, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()).onTapGesture { app.laneID = lane.id; app.engine.audition(app.trackID ?? "", pad, 0.9) }.help("Click to hear it")
-                .contextMenu { Button("Tap this drum's rhythm") { app.laneID = lane.id; app.beginTap() }; Menu("Change to") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { app.editLane(lane.id) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } }; Menu("Ready-made rhythm") { ForEach(["Kick", "Snare", "Hats", "Pulse", "Syncopated"], id: \.self) { c in Menu(c) { ForEach(RhythmLibrary.all.filter { $0.category == c }) { q in Button(q.name) { app.editDrum(lane.id) { x in let m = NoteEdit.repeated(q.make(), to: x.length); x.hits = m.hits; x.grid = m.grid } } } } } }; Button("Clear") { app.editDrum(lane.id) { $0.hits = [] } }; Divider(); Button("Remove \(lane.name)") { app.editPart { p, _ in p.lanes.removeAll { $0.id == lane.id } } } }
+                Text(lane.name).font(.body).lineLimit(1).foregroundStyle(lane.muted ? .secondary : .primary); Spacer(minLength: 0)
+                if app.keysOpen || app.recording != nil { Text(Keys.padLabel(pad)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                if lane.muted { Image(systemName: "speaker.slash.fill").font(.caption).foregroundStyle(.red) }
+            }.frame(width: 104, height: height).contentShape(Rectangle()).onTapGesture { app.laneID = lane.id; app.engine.audition(app.trackID ?? "", pad, 0.9) }.help("Click to hear it")
+                .contextMenu { Button(lane.muted ? "Unmute" : "Mute") { app.editLane(lane.id) { $0.muted.toggle() } }; Button("Tap This Rhythm") { app.laneID = lane.id; app.beginTap() }; Menu("Change to") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { app.editLane(lane.id) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } }; Menu("Ready-made rhythm") { ForEach(["Kick", "Snare", "Hats", "Pulse", "Syncopated"], id: \.self) { c in Menu(c) { ForEach(RhythmLibrary.all.filter { $0.category == c }) { q in Button(q.name) { app.editDrum(lane.id) { x in let m = NoteEdit.repeated(q.make(), to: x.length); x.hits = m.hits; x.grid = m.grid } } } } } }; Button("Clear") { app.editDrum(lane.id) { $0.hits = [] } }; Divider(); Button("Remove \(lane.name)") { app.editPart { p, _ in p.lanes.removeAll { $0.id == lane.id } } } }
             steps(r)
         }.opacity(lane.muted ? 0.5 : 1)
     }
@@ -330,7 +296,7 @@ struct DrumRow: View {
             let n = r.stepCount, w = g.size.width / CGFloat(n), per = max(1, Int((1 / r.grid).rounded())), perBar = max(1, Int((app.song.barLength / r.grid).rounded()))
             ZStack(alignment: .topLeading) {
                 Canvas { c, s in
-                    for i in 0..<n { let gap: CGFloat = w > 12 ? 1.5 : 0.75; c.fill(Path(roundedRect: CGRect(x: CGFloat(i) * w + gap, y: 0, width: w - gap * 2, height: s.height), cornerRadius: min(5, w * 0.2)), with: .color(over == i && mode == nil ? tint.opacity(0.3) : (i / per) % 2 == 0 ? Look.raised : Look.raised.opacity(0.55))); if i > 0, i % perBar == 0 { c.fill(Path(CGRect(x: CGFloat(i) * w - 1, y: 0, width: 2, height: s.height)), with: .color(Look.text.opacity(0.5))) } }
+                    for i in 0..<n { let gap: CGFloat = w > 12 ? 1.5 : 0.75; c.fill(Path(roundedRect: CGRect(x: CGFloat(i) * w + gap, y: 0, width: w - gap * 2, height: s.height), cornerRadius: min(5, w * 0.2)), with: .color(over == i && mode == nil ? tint.opacity(0.3) : Color.primary.opacity((i / per) % 2 == 0 ? 0.1 : 0.055))); if i > 0, i % perBar == 0 { c.fill(Path(CGRect(x: CGFloat(i) * w - 1, y: 0, width: 2, height: s.height)), with: .color(Look.text.opacity(0.5))) } }
                     for h in r.hits {
                         let i = min(n - 1, max(0, Int((h.time / r.grid).rounded()))), gap: CGFloat = w > 12 ? 1.5 : 0.75, hh = s.height * (0.3 + 0.7 * h.velocity), q = CGRect(x: CGFloat(i) * w + gap, y: s.height - hh, width: w - gap * 2, height: hh)
                         c.fill(Path(roundedRect: q, cornerRadius: min(5, w * 0.2)), with: .color(tint.opacity(h.chance < 1 ? 0.45 : 0.5 + 0.5 * h.velocity)))
@@ -348,7 +314,7 @@ struct DrumRow: View {
                     Button("Remove") { app.editDrum(lane.id) { $0.toggle(step: o) } }; let _ = h
                 } else if let o = over { Button("Add a hit") { app.editDrum(lane.id) { $0.toggle(step: o) } } } }
                 .accessibilityElement(children: .ignore).accessibilityLabel("\(lane.name) steps").accessibilityValue(r.pattern)
-        }.frame(height: 34)
+        }.frame(height: height)
     }
     private func set(_ s: Int, _ f: @escaping (inout Hit) -> Void) { app.editDrum(lane.id) { if let i = $0.hitIndex(atStep: s) { f(&$0.hits[i]) } } }
     private func drag(_ d: DragGesture.Value, _ r: Rhythm, _ n: Int, _ w: CGFloat) {

@@ -8,7 +8,7 @@ import ComposrEngine
 typealias SongSection = ComposrCore.Section
 
 enum Screen: String, CaseIterable { case song, mix }
-enum PartTab: String, CaseIterable { case notes, sound, effects, automation
+enum PartTab: String, CaseIterable { case notes, automation
     var title: String { rawValue.capitalized } }
 /// Building a line in two steps: first which notes, then when.
 enum Build: Equatable { case notes, tap }
@@ -30,8 +30,15 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var canRedo: Bool { !redoStack.isEmpty }
     private(set) var saveError: String?
     // Selection
-    var screen = Screen.song
+    var screen = Screen.song { didSet { if screen == .song, track?.kind == .bus || track?.kind == .master { trackID = song.tracks.first { $0.kind != .bus && $0.kind != .master }?.id } } }
     var tab = PartTab.notes
+    /// The inspector's tab.
+    var side = Side.part
+    var inspecting = false
+    @ObservationIgnored var keysForRecording = false
+    var choosing = false
+    /// Chords are shown once there are some, or when asked for.
+    var showChords = false
     var useID: ID?
     private var looseSection: ID?
     var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; build = nil; review = nil; releaseAll(); updateMIDITarget() } } }
@@ -56,7 +63,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     enum RecordKind { case notes, audio }
     // Playing in
     var build: Build? { didSet { if build != oldValue { updateMIDITarget() } } }
-    var keysOpen = UserDefaults.standard.object(forKey: "keysOpen") as? Bool ?? true { didSet { UserDefaults.standard.set(keysOpen, forKey: "keysOpen") } }
+    var keysOpen = false
     var octave = 60
     var sounding: [Int: Int] = [:]        // pitch → how many sources hold it
     var midiDevices: [String] = []
@@ -144,9 +151,9 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         stop(); saveNow()
         store = st; history = h; song = s; engine.store.reset(folder: st.audio)
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; onlyHere = false; recent = []
-        useID = s.arrangement.last(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
+        useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
-        screen = .song; tab = .notes; showStart = false; loopSection = true; review = nil; build = nil; browser = false
+        screen = .song; tab = .notes; showStart = false; loopSection = true; review = nil; build = nil; browser = false; keysOpen = false; choosing = false; inspecting = false; showChords = false
         reload(jump: 0); Keys.letGo()
     }
     func openPanel() {
@@ -251,7 +258,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         if kind == .instrument || kind == .drums { t.sound = Sound(preset: p); t.effects = freshEffects(Library.preset(p)); t.sends = ["reverb": -20] }
         if kind == .audio { t.sends = ["reverb": -18] }
         edit { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
-        trackID = t.id; tab = kind == .bus ? .effects : .notes
+        trackID = t.id; tab = .notes; if kind == .bus { side = .effects }
     }
     func freshEffects(_ p: Preset) -> [EffectSlot] { p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) } }
     func addDrum(_ pitch: Int, _ name: String) {
