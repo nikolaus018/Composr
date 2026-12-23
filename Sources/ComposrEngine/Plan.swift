@@ -58,6 +58,8 @@ public final class Strip: @unchecked Sendable {
     let params: ParamBlock
     let l = allocate(maxBlock), r = allocate(maxBlock), inL = allocate(maxBlock), inR = allocate(maxBlock)
     let clipL = allocate(maxBlock), clipR = allocate(maxBlock)
+    /// Signal before the fader, so a muted or turned-down track still triggers ducking.
+    let keyL = allocate(maxBlock), keyR = allocate(maxBlock)
     var gl: Float = 0, gr: Float = 0, open: Float = 0, clipGain: Float = 0
     var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, jumped = false
     var quiet = 0, fresh = true
@@ -67,7 +69,7 @@ public final class Strip: @unchecked Sendable {
         params = ParamBlock([ParamSpec("volume", "Volume", -60, 12, 0, .linear, "dB"), ParamSpec("pan", "Pan", -1, 1, 0)] + buses.map { ParamSpec("send." + $0, "Send", -60, 6, -60, .linear, "dB") })
         sendGain = allocate(max(1, buses.count))
     }
-    deinit { for p in [l, r, inL, inR, clipL, clipR, sendGain] { p.deallocate() } }
+    deinit { for p in [l, r, inL, inR, clipL, clipR, keyL, keyR, sendGain] { p.deallocate() } }
 }
 
 /// A short delay that lines parallel paths up when another path has a look-ahead effect.

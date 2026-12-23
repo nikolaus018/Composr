@@ -39,7 +39,7 @@ enum EffectLibrary {
             ParamSpec("depth", "Sweep", 0, 1, 0, .linear, "%"), .pick("rate", "Sweep rate", syncNames, 8), ParamSpec("follow", "Follow level", -1, 1, 0, .linear, "%"), ParamSpec("drive", "Drive", 0, 1, 0, .linear, "%")]) { FilterFX($0) },
         EffectKind(id: "comp", name: "Compressor", category: "Dynamics", about: "Evens out level, or ducks to another track", specs: [
             ParamSpec("threshold", "Threshold", -50, 0, -18, .linear, "dB"), ParamSpec("ratio", "Ratio", 1, 20, 3, .log, ":1"), ParamSpec("attack", "Attack", 0.0002, 0.2, 0.01, .log, "s"), ParamSpec("release", "Release", 0.01, 2, 0.12, .log, "s"),
-            ParamSpec("knee", "Knee", 0, 18, 6, .linear, "dB"), ParamSpec("makeup", "Make-up", 0, 24, 0, .linear, "dB"), ParamSpec("scHP", "Ignore below", 10, 500, 10, .log, "Hz"), mixSpec(1)]) { Compressor($0) },
+            ParamSpec("knee", "Knee", 0, 18, 6, .linear, "dB"), ParamSpec("makeup", "Make-up", 0, 24, 0, .linear, "dB"), ParamSpec("scHP", "Ignore below", 10, 500, 10, .log, "Hz"), mixSpec(1), ParamSpec("scLP", "Ignore above", 60, 20000, 20000, .log, "Hz")]) { Compressor($0) },
         EffectKind(id: "multiband", name: "Multiband", category: "Dynamics", about: "Three-band compression for mastering", specs: [
             ParamSpec("xLow", "Low split", 60, 500, 160, .log, "Hz"), ParamSpec("xHigh", "High split", 1000, 8000, 3200, .log, "Hz"), ParamSpec("amount", "Amount", 0, 1, 0.4, .linear, "%"),
             ParamSpec("low", "Low", -12, 12, 0, .linear, "dB"), ParamSpec("mid", "Mid", -12, 12, 0, .linear, "dB"), ParamSpec("high", "High", -12, 12, 0, .linear, "dB"), ParamSpec("speed", "Speed", 0, 1, 0.5, .linear, "%")]) { Multiband($0) },
@@ -138,14 +138,16 @@ final class FilterFX: Effect, @unchecked Sendable {
     return -slope * q * q / (2 * max(knee, 0.01))
 }
 final class Compressor: Effect, @unchecked Sendable {
-    var gr: Float = 0, hp = SVF(), hr = SVF()
+    var gr: Float = 0, hp = SVF(), hr = SVF(), lp = SVF(), lr = SVF()
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         let slope = 1 - 1 / p(1), at = pole(p(2)), rl = pole(p(3)), mk = p(5), mix = p(7), sl = cx.sideL ?? l, srr = cx.sideR ?? r
         hp.set(p(6), 0.7); hr.copyCoefs(hp)
-        let cut = p(6) > 11
+        let cut = p(6) > 11, top = p(8) < 19500
+        lp.set(p(8), 0.7); lr.copyCoefs(lp)
         for i in 0..<n {
             var a = sl[i], b = srr[i]
             if cut { a = hp.tick(a).hp; b = hr.tick(b).hp }
+            if top { a = lp.tick(a).lp; b = lr.tick(b).lp }
             let want = compCurve(gainToDb(max(abs(a), abs(b))), p(0), slope, p(4))
             gr += (want - gr) * (want < gr ? at : rl)
             let g = dbToGainFine(gr + mk) * mix + 1 - mix
@@ -181,7 +183,7 @@ final class Limiter: Effect, @unchecked Sendable {
     var head = 0, tail = 0, t = 0
     override init(_ k: EffectKind) { for i in 0..<Limiter.look { box[i] = 1 }; super.init(k) }
     deinit { dl.free(); dr.free(); box.deallocate(); dqV.deallocate(); dqI.deallocate() }
-    override var latency: Int { Limiter.look }
+    override var latency: Int { Limiter.look - 1 }   // every averaged gain then already knows about the sample leaving
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         let inG = dbToGainFine(p(0)), ceil = dbToGainFine(p(1)), rel = pole(p(2))
         var low: Float = 1
@@ -292,7 +294,7 @@ final class Amp: Effect, @unchecked Sendable {
         f[0].set(.high, bass ? 35 : 95, 0.7); f[1].set(.peak, bass ? 700 : 800, 0.6, m == 2 ? 5 : 2)
         f[2].set(.lowShelf, 130, 0.7, p(2)); f[3].set(.peak, 620, 0.7, p(3)); f[4].set(.highShelf, 2600, 0.7, p(4))
         f[5].set(.peak, bass ? 90 : 115, 1.3, 4); f[6].set(.peak, bass ? 900 : 2700, 1.1, 4); f[7].set(.low, bass ? 3800 : 5200, 0.8); f[8].set(.low, bass ? 5000 : 6000, 0.6)
-        let lv = dbToGainFine(p(6)) / (0.6 + 0.16 * sqrt(g)), cab = p(5) > 0.5
+        let lv = dbToGainFine(p(6)) * 0.42 / (0.6 + 0.16 * sqrt(g)), cab = p(5) > 0.5
         for i in 0..<n {
             // Amps are mono; the two sides meet at the input jack.
             let x = f[1].tick(f[0].tick((l[i] + r[i]) * 0.5)) * g
@@ -315,22 +317,27 @@ final class Crush: Effect, @unchecked Sendable {
     }
 }
 final class LoFi: Effect, @unchecked Sendable {
-    var dl = DelayLine(4000), dr = DelayLine(4000), ph: Float = 0, ph2: Float = 0, drift: Float = 0, target: Float = 0, nz = Noise(31), lp = (SVF(), SVF()), nl = SVF(), pop: Float = 0, popPan: Float = 0
+    var dl = DelayLine(4000), dr = DelayLine(4000), ph: Float = 0, ph2: Float = 0, drift: Float = 0, target: Float = 0, nz = Noise(31), lp = (SVF(), SVF()), nl = SVF(), pop: Float = 0, popPan: Float = 0, live: Float = 0, since = 1 << 30
     let sine = Wavetable.sine
     deinit { dl.free(); dr.free() }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         lp.0.set(17000 * exp2(-p(2) * 2.9), 0.65); lp.1.copyCoefs(lp.0); nl.set(4200, 0.6)
         let sat = 1 + p(2) * 1.6
+        // The tape runs while music does; its noise shouldn't hang on after Stop.
+        var pk: Float = 0; for i in 0..<n { pk = max(pk, abs(l[i])) }
+        since = pk > 0.0005 || cx.playing ? 0 : min(1 << 30, since + n)
+        let run: Float = since < 48000 ? 1 : 0
         for i in 0..<n {
+            live += (run - live) * 0.0002
             ph += 0.55 / sr; if ph >= 1 { ph -= 1; target = nz.next() }
             ph2 += 7.3 / sr; if ph2 >= 1 { ph2 -= 1 }
             drift += (target - drift) * 0.00003
             let d = 700 + (sinCycles(ph, sine) * 0.7 + drift) * p(0) * 210 + sinCycles(ph2, sine) * p(1) * 11
             dl.write(l[i]); dr.write(r[i])
             var a = lp.0.tick(softclip(dl.read(d) * sat) / sat).lp, b = lp.1.tick(softclip(dr.read(d) * sat) / sat).lp
-            let h = nl.tick(nz.next()).lp * p(3) * p(3) * 0.03; a += h; b += h * 0.8
+            let h = nl.tick(nz.next()).lp * p(3) * p(3) * 0.03 * live; a += h; b += h * 0.8
             if nz.unit() < p(4) * p(4) * 0.0006 { pop = nz.next() * 0.35 * p(4); popPan = nz.unit() }
-            a += pop * popPan; b += pop * (1 - popPan); pop *= -0.72
+            a += pop * popPan * live; b += pop * (1 - popPan) * live; pop *= -0.72
             l[i] = a; r[i] = b
         }
     }

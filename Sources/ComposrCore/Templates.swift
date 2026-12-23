@@ -129,10 +129,10 @@ public struct Starter: Identifiable, Sendable {
         let drumID = newID()
         for (i, v) in voices.enumerated() {
             let id = v.drums.isEmpty ? newID() : drumID
-            var t = Track(id: id, name: v.name, kind: v.drums.isEmpty ? .instrument : .drums, color: i, sound: Sound(preset: v.preset), volume: v.volume, pan: v.pan, sends: [:])
+            var t = Track(id: id, name: v.name, kind: v.drums.isEmpty ? .instrument : .drums, color: i, sound: Sound(preset: v.preset), volume: StarterLevels.db[name + "/" + v.name] ?? v.volume, pan: v.pan, sends: [:])
             if v.space > -59 { t.sends["reverb"] = v.space }
             if v.echo > -59 { t.sends["echo"] = v.echo }
-            if v.duck { t.effects = [EffectSlot("comp", ["threshold": -30, "ratio": 6, "attack": 0.002, "release": 0.16], sidechain: drumID)] }
+            if v.duck { t.effects = [EffectSlot("comp", ["threshold": -22, "ratio": 5, "attack": 0.002, "release": 0.14, "scLP": 130], sidechain: drumID)] }
             s.tracks.append(t)
             var part = Part(feel: v.feel ?? feel)
             if !v.drums.isEmpty {

@@ -1,0 +1,146 @@
+import Foundation
+import CoreAudio
+import AudioToolbox
+import Synchronization
+
+public struct AudioDevice: Identifiable, Hashable, Sendable {
+    public var id: AudioDeviceID, uid: String, name: String, inputs: Int, outputs: Int, rate: Double, isBuiltIn: Bool
+}
+
+public enum Devices {
+    static func addr(_ s: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress { AudioObjectPropertyAddress(mSelector: s, mScope: scope, mElement: kAudioObjectPropertyElementMain) }
+    static func get<T>(_ id: AudioObjectID, _ s: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, _ v: T) -> T? {
+        var a = addr(s, scope), v = v, n = UInt32(MemoryLayout<T>.size)
+        return withUnsafeMutablePointer(to: &v) { AudioObjectGetPropertyData(id, &a, 0, nil, &n, $0) } == noErr ? v : nil
+    }
+    static func string(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> String {
+        var a = addr(s), n = UInt32(MemoryLayout<CFString?>.size), v: Unmanaged<CFString>?
+        return withUnsafeMutablePointer(to: &v) { AudioObjectGetPropertyData(id, &a, 0, nil, &n, $0) } == noErr ? (v?.takeRetainedValue() as String? ?? "") : ""
+    }
+    static func channels(_ id: AudioObjectID, _ scope: AudioObjectPropertyScope) -> Int {
+        var a = addr(kAudioDevicePropertyStreamConfiguration, scope), n: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &n) == noErr, n > 0 else { return 0 }
+        let p = UnsafeMutableRawPointer.allocate(byteCount: Int(n), alignment: 16); defer { p.deallocate() }
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &n, p) == noErr else { return 0 }
+        return UnsafeMutableAudioBufferListPointer(p.assumingMemoryBound(to: AudioBufferList.self)).reduce(0) { $0 + Int($1.mNumberChannels) }
+    }
+    public static func all() -> [AudioDevice] {
+        var a = addr(kAudioHardwarePropertyDevices), n: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &n) == noErr else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(n) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &n, &ids) == noErr else { return [] }
+        return ids.map { d in
+            AudioDevice(id: d, uid: string(d, kAudioDevicePropertyDeviceUID), name: string(d, kAudioObjectPropertyName), inputs: channels(d, kAudioObjectPropertyScopeInput), outputs: channels(d, kAudioObjectPropertyScopeOutput),
+                        rate: get(d, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(0)) ?? 0, isBuiltIn: get(d, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, UInt32(0)) == kAudioDeviceTransportTypeBuiltIn)
+        }.filter { $0.inputs + $0.outputs > 0 }
+    }
+    public static func defaultID(input: Bool) -> AudioDeviceID? { get(AudioObjectID(kAudioObjectSystemObject), input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, AudioDeviceID(0)).flatMap { $0 == 0 ? nil : $0 } }
+    /// Converter and driver delay in frames, beyond what buffer timestamps already include.
+    static func latency(_ d: AudioDeviceID, input: Bool) -> Int {
+        let sc = input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput
+        var t = Int(get(d, kAudioDevicePropertyLatency, sc, UInt32(0)) ?? 0)
+        var a = addr(kAudioDevicePropertyStreams, sc), n = UInt32(MemoryLayout<AudioStreamID>.size), s = AudioStreamID(0)
+        if AudioObjectGetPropertyData(d, &a, 0, nil, &n, &s) == noErr { t += Int(get(s, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal, UInt32(0)) ?? 0) }
+        return t
+    }
+}
+
+func check(_ c: OSStatus, _ w: String) throws { if c != noErr { throw AudioIOError.device(w, c) } }
+
+private func hal(_ dev: AudioDeviceID, input: Bool) throws -> AudioUnit {
+    var d = AudioComponentDescription(componentType: kAudioUnitType_Output, componentSubType: kAudioUnitSubType_HALOutput, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+    guard let c = AudioComponentFindNext(nil, &d) else { throw AudioIOError.device("Finding the audio output", -1) }
+    var u: AudioUnit?
+    try check(AudioComponentInstanceNew(c, &u), "Opening the audio device")
+    let unit = u!
+    var on: UInt32 = input ? 1 : 0, off: UInt32 = input ? 0 : 1, id = dev
+    try check(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &on, 4), "Enabling input")
+    try check(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &off, 4), "Enabling output")
+    try check(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size)), "Selecting the device")
+    return unit
+}
+private func format(_ rate: Double, _ ch: Int) -> AudioStreamBasicDescription {
+    AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: UInt32(ch), mBitsPerChannel: 32, mReserved: 0)
+}
+private func setBuffer(_ d: AudioDeviceID, _ n: Int) { var a = Devices.addr(kAudioDevicePropertyBufferFrameSize), v = UInt32(n); AudioObjectSetPropertyData(d, &a, 0, nil, 4, &v) }
+
+/// Pulls audio from the renderer.
+final class OutputUnit: @unchecked Sendable {
+    let unit: AudioUnit, renderer: Renderer, device: AudioDeviceID
+    private let extra: UInt64      // device latency in host ticks
+    let scratchL = allocate(8192), scratchR = allocate(8192)
+    init(_ dev: AudioDeviceID, renderer: Renderer, buffer: Int) throws {
+        device = dev; self.renderer = renderer
+        let rate = Devices.get(dev, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(48000)) ?? 48000
+        extra = HostTime.host(Double(Devices.latency(dev, input: false)) / max(8000, rate))
+        setBuffer(dev, buffer)
+        unit = try hal(dev, input: false)
+        // The unit converts from the engine's 48 kHz when the device runs at another rate.
+        var f = format(engineRate, 2)
+        try check(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, UInt32(MemoryLayout.size(ofValue: f))), "Setting the output format")
+        var maxF: UInt32 = 8192
+        AudioUnitSetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &maxF, 4)
+        var cb = AURenderCallbackStruct(inputProc: { ref, _, ts, _, n, io in
+            let me = Unmanaged<OutputUnit>.fromOpaque(ref).takeUnretainedValue()
+            guard let io else { return noErr }
+            let b = UnsafeMutableAudioBufferListPointer(io), now = mach_absolute_time(), frames = Int(n)
+            guard b.count >= 1, frames <= 8192, let l = b[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            let r = b.count > 1 ? b[1].mData!.assumingMemoryBound(to: Float.self) : me.scratchR
+            let out = ts.pointee.mFlags.contains(.hostTimeValid) ? ts.pointee.mHostTime + me.extra : now
+            me.renderer.render(l, r, frames, now: now, out: out)
+            let used = Float(HostTime.seconds(Int64(mach_absolute_time() - now)) / (Double(frames) / engineRate))
+            me.renderer.load.value = max(used, me.renderer.load.value * 0.995)
+            if used > 1 { me.renderer.overloads.add(1, ordering: .relaxed) }
+            return noErr
+        }, inputProcRefCon: Unmanaged.passUnretained(self).toOpaque())
+        try check(AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, UInt32(MemoryLayout.size(ofValue: cb))), "Installing the renderer")
+        try check(AudioUnitInitialize(unit), "Starting the output"); try check(AudioOutputUnitStart(unit), "Starting the output")
+    }
+    func stop() { AudioOutputUnitStop(unit); AudioUnitUninitialize(unit); AudioComponentInstanceDispose(unit) }
+    deinit { scratchL.deallocate(); scratchR.deallocate() }
+}
+
+/// Captures from the input device into rings: one for monitoring, one for the disk writer.
+final class InputUnit: @unchecked Sendable {
+    let unit: AudioUnit, device: AudioDeviceID, channels: Int, rate: Double, feed: InputFeed
+    let tape: Ring<Float>                      // frames, channels adjacent
+    let recording = Atomic<Bool>(false), firstHost = Atomic<UInt64>(0), dropped = Atomic<Int>(0)
+    let level = RTFloat()
+    private let extra: UInt64, bufs: [Buf], list: UnsafeMutableAudioBufferListPointer
+    init(_ dev: AudioDeviceID, buffer: Int) throws {
+        device = dev; channels = min(8, max(1, Devices.channels(dev, kAudioObjectPropertyScopeInput)))
+        rate = Devices.get(dev, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(48000)) ?? 48000
+        extra = HostTime.host(Double(Devices.latency(dev, input: true)) / max(8000, rate))
+        feed = InputFeed(channels: channels, rate: rate); tape = Ring(capacity: Int(rate) * channels * 4)
+        bufs = (0..<channels).map { _ in allocate(8192) }
+        list = AudioBufferList.allocate(maximumBuffers: channels)
+        setBuffer(dev, buffer)
+        unit = try hal(dev, input: true)
+        var f = format(rate, channels)
+        try check(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &f, UInt32(MemoryLayout.size(ofValue: f))), "Setting the input format")
+        var maxF: UInt32 = 8192
+        AudioUnitSetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &maxF, 4)
+        var cb = AURenderCallbackStruct(inputProc: { ref, flags, ts, bus, n, _ in
+            Unmanaged<InputUnit>.fromOpaque(ref).takeUnretainedValue().capture(flags, ts, bus, n)
+        }, inputProcRefCon: Unmanaged.passUnretained(self).toOpaque())
+        try check(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &cb, UInt32(MemoryLayout.size(ofValue: cb))), "Installing the recorder")
+        try check(AudioUnitInitialize(unit), "Starting the input"); try check(AudioOutputUnitStart(unit), "Starting the input")
+    }
+    private func capture(_ flags: UnsafeMutablePointer<AudioUnitRenderActionFlags>, _ ts: UnsafePointer<AudioTimeStamp>, _ bus: UInt32, _ n: UInt32) -> OSStatus {
+        guard n <= 8192 else { return noErr }
+        for c in 0..<channels { list[c] = AudioBuffer(mNumberChannels: 1, mDataByteSize: n * 4, mData: UnsafeMutableRawPointer(bufs[c])) }
+        let e = AudioUnitRender(unit, flags, ts, bus, n, list.unsafeMutablePointer)
+        guard e == noErr else { return e }
+        let m = Int(n)
+        var pk: Float = 0
+        for c in 0..<channels { feed.write(c, bufs[c], m); for i in 0..<m { pk = max(pk, abs(bufs[c][i])) } }
+        feed.advance(m); level.peak(pk)
+        if recording.load(ordering: .acquiring) {
+            if firstHost.load(ordering: .relaxed) == 0 { firstHost.store(ts.pointee.mHostTime &- extra, ordering: .releasing) }
+            for i in 0..<m { for c in 0..<channels where !tape.push(bufs[c][i]) { dropped.add(1, ordering: .relaxed) } }
+        }
+        return noErr
+    }
+    func stop() { AudioOutputUnitStop(unit); AudioUnitUninitialize(unit); AudioComponentInstanceDispose(unit) }
+    deinit { bufs.forEach { $0.deallocate() }; free(list.unsafeMutablePointer) }
+}

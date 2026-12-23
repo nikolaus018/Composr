@@ -64,7 +64,14 @@ public struct Preset: Sendable, Identifiable {
 }
 
 public enum Library {
-    public static let presets: [Preset] = Presets.all
+    public static let presets: [Preset] = Presets.all.map(levelled)
+    /// Applies the measured trim, so switching sounds doesn't jump in volume.
+    private static func levelled(_ p: Preset) -> Preset {
+        var p = p
+        guard let t = Trims.db[p.name] else { return p }
+        if let i = p.effects.firstIndex(where: { $0.type == "amp" }) { p.effects[i].params["level", default: 0] += t } else { p.params["level", default: 0] += Float(t) }
+        return p
+    }
     static let byName = Dictionary(uniqueKeysWithValues: presets.map { ($0.name, $0) })
     public static func preset(_ name: String) -> Preset { byName[name] ?? presets[0] }
     public static func exists(_ name: String) -> Bool { byName[name] != nil }
@@ -78,3 +85,5 @@ public enum Library {
         }
     }
 }
+
+extension Library { public static func trim(_ n: String) -> Double { Trims.db[n] ?? 0 } }

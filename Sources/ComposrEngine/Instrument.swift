@@ -44,6 +44,8 @@ public class Instrument: @unchecked Sendable {
 
     // For subclasses.
     var isMono: Bool { false }
+    /// Drums ring on past the end of an ungated note; everything else releases.
+    var isOneShot: Bool { false }
     func start(_ v: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {}
     func release(_ v: Int) {}
     /// Adds `n` samples; returns false once the voice is silent.
@@ -89,7 +91,7 @@ public class Instrument: @unchecked Sendable {
         }
         idle = any ? 0 : idle &+ n
     }
-    private func letGo(_ v: Int) { if !st[v].released { st[v].released = true; st[v].remain = Int.max; if st[v].gated { release(v) } } }
+    private func letGo(_ v: Int) { if !st[v].released { st[v].released = true; st[v].remain = Int.max; if st[v].gated || !isOneShot { release(v) } } }
 
     private func handle(_ e: NoteEvent) {
         switch e.kind {
@@ -104,7 +106,7 @@ public class Instrument: @unchecked Sendable {
                 begin(v, e); start(v, pitch: Int(e.pitch), velocity: e.value, tied: slide, reuse: reuse)
                 return
             }
-            for i in 0..<voices where st[i].active && st[i].pitch == e.pitch && !(st[i].released && st[i].gated) { st[i].gated = true; st[i].released = true; st[i].remain = Int.max; release(i) }
+            for i in 0..<voices where st[i].active && st[i].pitch == e.pitch && !(st[i].released && (st[i].gated || !isOneShot)) { st[i].gated = true; st[i].released = true; st[i].remain = Int.max; release(i) }
             v = freeVoice(); reuse = false
             begin(v, e); start(v, pitch: Int(e.pitch), velocity: e.value, tied: false, reuse: reuse)
         case .off:

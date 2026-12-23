@@ -303,6 +303,7 @@ final class DrumInstrument: Instrument, @unchecked Sendable {
         super.init(specs: DrumInstrument.specs(kit), voices: 32)
     }
     deinit { vs.deallocate(); dataL.deallocate(); dataR.deallocate(); lens.deallocate(); slotOf.deallocate(); chokeOf.deallocate(); turn.deallocate() }
+    override var isOneShot: Bool { true }
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         guard slotOf[pitch] >= 0 else { vs[i] = Voice(); vs[i].count = 0; return }
         if chokeOf[pitch] > 0 { for j in 0..<voices where j != i && st[j].active && chokeOf[Int(st[j].pitch)] == chokeOf[pitch] { vs[j].rel = 0.997 } }

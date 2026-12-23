@@ -197,14 +197,15 @@ public final class Renderer: @unchecked Sendable {
             // Tracks with nothing sounding for ten seconds (longer than any echo) cost nothing.
             var peak: Float = 0
             for i in 0..<n { peak = max(peak, max(abs(l[i]), abs(r[i]))) }
-            if peak < 1e-6, st.quiet > 480_000 { st.quiet += n; if ti == last { finish(l, r, outL, outR, n, p) }; continue }
+            if peak < 1e-6, st.quiet > 480_000 { st.quiet += n; for i in 0..<n { st.keyL[i] = 0; st.keyR[i] = 0 }; if ti == last { finish(l, r, outL, outR, n, p) }; continue }
 
             for (ei, fx) in t.effects.enumerated() {
                 fx.params.smooth()
                 let k = t.side.p[ei]
-                if k >= 0 { cx.sideL = p.tracks[k].strip.l; cx.sideR = p.tracks[k].strip.r } else { cx.sideL = nil; cx.sideR = nil }
+                if k >= 0 { cx.sideL = p.tracks[k].strip.keyL; cx.sideR = p.tracks[k].strip.keyR } else { cx.sideL = nil; cx.sideR = nil }
                 fx.process(l, r, n, cx)
             }
+            for i in 0..<n { st.keyL[i] = l[i]; st.keyR[i] = r[i] }
             // Fader, pan and mute, ramped across the block.
             let g = dbToGain(st.params[0]), pan = st.params[1]
             st.open += ((t.audible ? 1 : 0) - st.open) * (st.fresh ? 1 : 0.12)

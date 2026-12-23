@@ -1,1 +1,203 @@
+import Foundation
 import Testing
+@testable import ComposrCore
+
+private let c4 = SectionContext(chords: [], length: 4, bar: 4, tempo: 120, key: Key(0, .major))
+private func lane(_ notes: String, _ r: Rhythm, _ a: Articulation.Style = .legato, over: Chord? = nil, follow: Follow = .off) -> Lane {
+    guard case .success(let s) = NoteText.parse(notes, chord: over) else { fatalError("bad notes") }
+    return Lane(steps: s, rhythm: r.id, articulation: Articulation(a), follow: follow)
+}
+private func play(_ l: Lane, _ r: Rhythm, feel: Feel = Feel(id: "f", name: "f"), _ cx: SectionContext = c4) -> [ResolvedNote] { Resolver.resolve(Part(lanes: [l], feel: feel.id), in: cx, rhythms: [r], feels: [feel]) }
+private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a - b) < e }
+
+@Suite struct TheoryTests {
+    @Test func chordNamesRoundTrip() {
+        for s in ["C", "Am7", "F#m7b5", "Bbmaj9", "G7sus4", "C/E", "D/F#", "Ebm", "C6/9", "A7#5", "Bdim7"] {
+            let c = Chord.parse(s); #expect(c != nil, "\(s)")
+            #expect(Chord.parse(c!.symbol()) == c)
+        }
+        for bad in ["", "H", "am", "Cfoo", "C/x"] { #expect(Chord.parse(bad) == nil, "\(bad)") }
+    }
+    @Test func bassFollowsItsFunction() {
+        let c = Chord.parse("C")!, am = Chord.parse("Am")!, f = Chord.parse("F")!, key = Key(0, .major)
+        #expect(mod(Chord.follow(36, from: c, to: f, key: key), 12) == 5)          // root stays root
+        #expect(mod(Chord.follow(40, from: c, to: am, key: key), 12) == 0)         // major third becomes minor third
+        #expect(Chord.follow(36, from: c, to: c, key: key) == 36)
+        for p in 48...72 where key.contains(p) { for to in key.diatonicChords() { #expect(key.contains(Chord.follow(p, from: c, to: to, key: key)), "\(p) over \(to.symbol())") } }
+    }
+    @Test func voiceLeadingMovesLittle() {
+        let v = Voicing.close.voice(["C", "Am", "F", "G"].map { Chord.parse($0)! }, center: 60)
+        for (a, b) in zip(v, v.dropFirst()) { #expect(zip(a, b).allSatisfy { abs($0 - $1) <= 4 }, "\(a) → \(b)") }
+        #expect(Set(v[1].map { mod($0, 12) }) == [9, 0, 4])
+    }
+    @Test func progressionsRoundTrip() {
+        let p = Progression.parse("Am7 | F C/E | % | G", barLength: 4)!
+        #expect(p.map(\.beat) == [0, 4, 6, 12])
+        #expect(Progression.format(p, barLength: 4, length: 16, flats: false) == "Am7 | F C/E | % | G")
+        #expect(Progression.parse("C G Am F", barLength: 4)!.map(\.beat) == [0, 4, 8, 12])
+        #expect(Progression.parse("C | what", barLength: 4) == nil)
+    }
+    @Test func romanNumerals() {
+        #expect(Chord.parse("Am")!.roman(in: Key(0, .major)) == "vi"); #expect(Chord.parse("G7")!.roman(in: Key(0, .major)) == "V7"); #expect(Chord.parse("F")!.roman(in: Key(9, .minor)) == "VI")
+    }
+    @Test func suggestionsAreUsable() { for k in Scale.allCases { let s = Progression.suggestions(after: Key(2, k).diatonicChords()[0], key: Key(2, k)); #expect(s.count >= 6); #expect(Set(s).count == s.count) } }
+}
+
+@Suite struct NoteTextTests {
+    @Test func parsesEverything() {
+        guard case .success(let s) = NoteText.parse("c4 eb g [c5 e5 g5] . b3' 60x".replacingOccurrences(of: " 60x", with: " c4*2 d!"), chord: nil) else { Issue.record("parse"); return }
+        #expect(s.count == 9); #expect(s[1].notes[0].pitch == 63); #expect(s[2].notes[0].pitch == 67); #expect(s[3].notes.map(\.pitch) == [72, 76, 79]); #expect(s[4].isRest)
+        #expect(s[5].articulation?.style == .short); #expect(s[8].accent)
+        #expect(NoteText.parse("c4 zz", chord: nil) == .failure(NoteText.Failure(token: "zz")))
+        guard case .success(let d) = NoteText.parse("1 3 5 8", chord: Chord.parse("Am")) else { Issue.record("degrees"); return }
+        #expect(d.map { $0.notes[0].pitch } == [57, 60, 64, 69])
+    }
+    @Test func roundTripsAndKeepsHiddenData() {
+        guard case .success(var s) = NoteText.parse("c4 [e4 g4] . bb3!", chord: Chord.parse("C")) else { return }
+        #expect(NoteText.parse(NoteText.format(s), chord: Chord.parse("C")) == .success(s))
+        s[1].notes[1].offset = 0.03
+        guard case .success(let e) = NoteText.parse("c4 [e4 g4] d4 bb3!", chord: Chord.parse("G")) else { return }
+        let m = NoteText.merge(e, into: s)
+        #expect(m[1].notes[1].offset == 0.03); #expect(m[2].notes[0].pitch == 62); #expect(m[0].over == Chord.parse("C"))
+    }
+}
+
+@Suite struct ResolverTests {
+    let quarters = Rhythm(name: "q", pattern: "x...x...x...x...")!
+    @Test func notesAndRhythmAreIndependent() {
+        let swapped = Rhythm(name: "s", pattern: "x..x..x.........")!
+        let a = play(lane("c4 e4 g4", quarters), quarters), b = play(lane("c4 e4 g4", swapped), swapped)
+        #expect(a.map(\.pitch) == [60, 64, 67, 60]); #expect(a.map(\.start) == [0, 1, 2, 3])
+        #expect(b.map(\.pitch) == [60, 64, 67]); #expect(b.map(\.start) == [0, 0.75, 1.5])
+    }
+    @Test func articulationSetsEveryLength() {
+        let l = play(lane("c4 e4", quarters, .legato), quarters); #expect(l.allSatisfy { near($0.length, 1) }); #expect(l[1].tied && !l[0].tied)
+        #expect(play(lane("c4 e4", quarters, .short), quarters).allSatisfy { near($0.length, 0.4) })
+        #expect(!play(lane("c4 e4", quarters, .cut), quarters)[1].tied)
+        let cx = SectionContext(chords: Progression.parse("C G", barLength: 2)!, length: 4, bar: 4, tempo: 120, key: Key(0, .major))
+        let r = play(lane("c4 e4 g4 b4", quarters, .ring), quarters, cx); #expect(near(r[0].end, 2)); #expect(near(r[1].end, 2)); #expect(near(r[2].end, 4)); #expect(!r[0].gated)
+    }
+    @Test func perNoteOverrideAndTweaks() {
+        guard case .success(let s) = NoteText.parse("c4' e4", chord: nil) else { return }
+        var l = lane("c4 e4", quarters); l.steps = s
+        #expect(play(l, quarters).map(\.length) == [0.4, 1, 0.4, 1])
+        var t = Tweak(); t.shift = 0.1; t.pitch = 12; l.tweaks[2] = t; var m = Tweak(); m.muted = true; l.tweaks[3] = m
+        let n = play(l, quarters); #expect(n.count == 3); #expect(near(n[2].start, 2.1)); #expect(n[2].pitch == 72)
+        // Changing the notes keeps the nudges.
+        l.steps = [NoteStep([50])]; #expect(near(play(l, quarters)[2].start, 2.1))
+    }
+    @Test func sameKeyNeverOverlaps() {
+        let r = Rhythm(name: "x", length: 4, hits: [Hit(0, length: 3), Hit(1, length: 3), Hit(1.5, length: 1)])
+        let n = play(lane("c4", r, .played), r); for (a, b) in zip(n, n.dropFirst()) { #expect(a.end <= b.start + 1e-9) }
+    }
+    @Test func feelIsNonDestructiveAndExact() {
+        let r = Rhythm(name: "x", length: 4, hits: [Hit(0.03), Hit(0.27), Hit(0.48), Hit(0.77)])
+        let l = lane("c4 d4 e4 f4", r)
+        #expect(play(l, r, feel: Feel(id: "f", name: "", tighten: 0)).map(\.start) == [0.03, 0.27, 0.48, 0.77])
+        #expect(zip(play(l, r).map(\.start), [0, 0.25, 0.5, 0.75]).allSatisfy { near($0, $1) })
+        let swung = play(l, r, feel: Feel(id: "f", name: "", swing: 66.6666667)).map(\.start); #expect(near(swung[1], 1.0 / 3, 1e-4)); #expect(near(swung[2], 0.5)); #expect(near(swung[3], 0.5 + 1.0 / 3, 1e-4))
+        let pushed = play(l, r, feel: Feel(id: "f", name: "", push: 25)).map(\.start); #expect(near(pushed[1] - 0.25, 0.05))   // 25 ms at 120 bpm
+        let half = play(l, r, feel: Feel(id: "f", name: "", tighten: 0.5)).map(\.start); #expect(near(half[1], 0.26))
+    }
+    @Test func humaniseRepeatsExactly() { let f = Feel(id: "f", name: "", human: 20, humanVelocity: 0.3), l = lane("c4", quarters); #expect(play(l, quarters, feel: f) == play(l, quarters, feel: f)); #expect(play(l, quarters, feel: f).map(\.start) != [0, 1, 2, 3]) }
+    @Test func rollsAndChance() {
+        let r = Rhythm(name: "x", pattern: "4...")!, n = play(lane("c4", r), r, SectionContext(chords: [], length: 1, bar: 4, tempo: 120, key: Key(0, .major)))
+        #expect(n.count == 4); #expect(near(n[1].start, 0.0625))
+        var h = Hit(0); h.chance = 0; let z = Rhythm(name: "z", hits: [h]); #expect(play(lane("c4", z), z).isEmpty)
+    }
+    @Test func progressionDrivesParts() {
+        let chords = Progression.parse("C | F", barLength: 4)!, cx = SectionContext(chords: chords, length: 8, bar: 4, tempo: 120, key: Key(0, .major))
+        let r = Rhythm(name: "w", pattern: "x...............")!
+        #expect(play(lane("c2", r, over: Chord.parse("C"), follow: .line), r, cx).map { mod($0.pitch, 12) } == [0, 5])
+        #expect(play(lane("c2", r, over: Chord.parse("C"), follow: .off), r, cx).map(\.pitch) == [36, 36])
+        #expect(play(Lane(source: .root, rhythm: r.id, center: 40), r, cx).map(\.pitch) == [36, 29])
+        #expect(Set(play(Lane(source: .chords(.close), rhythm: r.id), r, cx).filter { $0.start >= 4 }.map { mod($0.pitch, 12) }) == [5, 9, 0])
+        // An early downbeat takes the chord it belongs to.
+        #expect(mod(play(Lane(source: .root, rhythm: r.id), r, feel: Feel(id: "f", name: "", push: -30), cx)[1].pitch, 12) == 5)
+    }
+    @Test func transposeLeavesDrumsAlone() {
+        let cx = SectionContext(chords: [], length: 4, bar: 4, tempo: 120, key: Key(0, .major), transpose: 2)
+        #expect(play(lane("c2", quarters, follow: .off), quarters, cx)[0].pitch == 36); #expect(play(lane("c4", quarters, follow: .line), quarters, cx)[0].pitch == 62)
+    }
+    @Test func patternTextRoundTrips() { for x in RhythmLibrary.all { let r = x.make(); let again = Rhythm(name: r.name, pattern: r.pattern, grid: r.grid)!; #expect(again.hits == r.hits, "\(x.name)"); #expect(r.length > 0) } }
+}
+
+@Suite struct VariationTests {
+    @Test func editsReachEveryUseExceptDifferences() {
+        var s = Starter.all.first { $0.name == "House" }!.song()
+        let bass = s.tracks.first { $0.name == "Bass" }!.id, drums = s.tracks[0].id, sid = s.sections[0].id
+        var use = s.arrangement[1]
+        let base = s.sections[0].parts[bass]!; var edited = base; edited.lanes[0].articulation = Articulation(.legato)
+        use.variation.setPart(bass, base: base, edited: edited); s.arrangement[1] = use
+        #expect(use.variation.parts[bass]!.lanes.count == 1); #expect(use.variation.parts[bass]!.changedFields == ["articulation"])
+        // Now change the section: notes reach the varied use, its articulation survives.
+        s.sections[0].parts[bass]!.lanes[0].center = 45; s.sections[0].parts[bass]!.lanes[0].articulation = Articulation(.ring); s.sections[0].parts[drums]!.push = 7
+        let v = s.effective(s.arrangement[1])!.parts[bass]!.lanes[0]
+        #expect(v.center == 45); #expect(v.articulation.style == .legato); #expect(s.effective(s.arrangement[1])!.parts[drums]!.push == 7); #expect(s.section(sid)!.parts[bass]!.lanes[0].articulation.style == .ring)
+    }
+    @Test func patchRoundTrips() {
+        let l = (0..<3).map { Lane(id: "l\($0)", rhythm: "r") }
+        let a = Part(lanes: l), b = Part(lanes: [l[0], { var x = l[1]; x.velocity = 0.5; return x }(), Lane(id: "new", rhythm: "q")], push: 5, automation: [AutomationLane(target: "volume")])
+        #expect(PartPatch(from: a, to: b).apply(to: a) == b); #expect(PartPatch(from: a, to: a).isEmpty)
+    }
+}
+
+@Suite struct HistoryTests {
+    @Test func branchCompareAndTake() throws {
+        var h = History(), s = Starter.all.first { $0.name == "Trap" }!.song()
+        let first = try h.commit(s, message: "start"); #expect(h.isClean(s)); let again = try h.commit(s, message: "again"); #expect(again.id == first.id)
+        let made = h.branch("alt"); #expect(made); let base = s
+        let drums = s.tracks[0].id, lead = s.tracks.first { $0.name == "Lead" }!.id
+        s.tempo = 150; let i = s.rhythms.firstIndex { $0.id == s.sections[0].parts[drums]!.lanes[0].rhythm }!; s.rhythms[i].toggle(step: 3); s.tracks[s.trackIndex(lead)!].volume = -20
+        try h.commit(s, message: "busier")
+        let onMain = try h.checkout("main"), onAlt = try h.checkout("alt"); #expect(onMain == base); #expect(onAlt == s)
+        let d = SongDiff.changes(from: base, to: s); #expect(d.contains { $0.what == "Tempo" }); #expect(d.contains { $0.track == drums && $0.detail.contains("rhythm") }); #expect(d.contains { $0.track == lead && $0.detail == "mix" })
+        // Bring only the drums back; tempo and lead stay.
+        let m = SongDiff.take(track: drums, from: s, into: base)
+        #expect(m.tempo == base.tempo); #expect(m.track(lead)! == base.track(lead)!)
+        #expect(m.rhythm(m.sections[0].parts[drums]!.lanes[0].rhythm)!.hits == s.rhythms[i].hits)
+        #expect(SongDiff.changes(from: base, to: base).isEmpty)
+        let keepsCurrent = !h.deleteBranch("alt"), removesOther = h.deleteBranch("main"); #expect(keepsCurrent); #expect(removesOther); #expect(h.log.count == 2)
+    }
+    @Test func projectSurvivesDisk() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent(newID() + ".composr"); defer { try? FileManager.default.removeItem(at: u) }
+        var h = History(); let s = Starter.all[3].song(); try h.commit(s, message: "a"); _ = h.branch("b")
+        try ProjectStore(url: u).save(s, h)
+        let (s2, h2) = try ProjectStore(url: u).load(); #expect(s2 == s); #expect(h2.branches == h.branches); #expect(try h2.song(at: h2.headCommit!.id) == s); #expect(h2.isClean(s2))
+    }
+}
+
+@Suite struct CaptureTests {
+    @Test func tapsKeepRawTiming() {
+        let r = Capture.rhythm(taps: [PlayedNote(pitch: 0, start: 0.02, length: 0.1, velocity: 0.8), PlayedNote(pitch: 0, start: 1.04, length: 0.1, velocity: 0.8), PlayedNote(pitch: 0, start: 3.97, length: 0.1, velocity: 0.8)], name: "t", length: 4)
+        #expect(r.hits.map(\.time) == [0, 1.04])     // the last tap is an early downbeat and replaces the first
+    }
+    @Test func performanceSplitsAndPlaysBackIdentically() {
+        let played = [(48, 0.01, 1.8), (64, 0.0, 0.9), (67, 0.02, 0.9), (72, 1.03, 0.4), (71, 1.52, 0.3), (65, 2.0, 1.5)].map { PlayedNote(pitch: $0.0, start: $0.1, length: $0.2, velocity: 0.7) }
+        let (s, r) = Capture.split(played, name: "p", length: 4, grid: 0.25, chords: []); #expect(s.count == 4); #expect(s[0].notes.count == 3)
+        let back = play(Lane(steps: s, rhythm: r.id, articulation: Articulation(.played), follow: .off), r, feel: Feel(id: "f", name: "", tighten: 0))
+        #expect(back.count == 6)
+        for p in played { #expect(back.contains { $0.pitch == p.pitch && near($0.start, p.start) }, "\(p.pitch)") }
+    }
+    @Test func handsSeparate() { let p = [36, 43, 40, 72, 76, 79, 74].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }; let h = Capture.hands(p)!; #expect(h.low.count == 3 && h.high.count == 4); #expect(Capture.hands([60, 62, 64].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }) == nil) }
+}
+
+@Suite struct ModelTests {
+    @Test func compingKeepsTheRest() {
+        let t = ["a", "b", "c"].map { Take(id: $0, name: $0, file: "f", offset: 0) }
+        var c = AudioClip(name: "v", start: 0, length: 8, takes: t, tempo: 100); #expect(c.comp == [CompSpan(start: 0, take: "c")])
+        c.choose(take: "a", from: 2, to: 4); #expect(c.comp == [CompSpan(start: 0, take: "c"), CompSpan(start: 2, take: "a"), CompSpan(start: 4, take: "c")])
+        c.choose(take: "b", from: 3, to: 8); #expect(c.comp.map(\.take) == ["c", "a", "b"]); c.choose(take: "c", from: 0, to: 8); #expect(c.comp.count == 1)
+    }
+    @Test func automationInterpolates() { let a = AutomationLane(target: "volume", points: [AutomationPoint(0, 0), AutomationPoint(4, 1), AutomationPoint(6, 1, hold: true), AutomationPoint(8, 0)]); #expect(a.value(at: 2) == 0.5); #expect(a.value(at: 7) == 1); #expect(a.value(at: 9) == 0) }
+    @Test func startersAreSound() {
+        for st in Starter.all {
+            let s = st.song(); #expect(s.master != nil)
+            for sec in s.sections { for p in sec.parts.values { for l in p.lanes { #expect(s.rhythm(l.rhythm) != nil); #expect(l.source != .written || !l.steps.isEmpty, "\(st.name) \(l.name)") }; #expect(s.feel(p.feel) != nil) } }
+            for u in s.arrangement { #expect(s.effective(u) != nil) }
+            #expect(st.chords.isEmpty || Progression.parse(st.chords, barLength: 4) != nil, "\(st.name)"); if let c = st.chorus { #expect(Progression.parse(c, barLength: 4) != nil) }
+        }
+        for p in ProgressionLibrary.all { #expect(Progression.parse(p.degrees, barLength: 4) != nil, "\(p.name)") }
+    }
+    @Test func midiFileIsWellFormed() { let d = MIDIFile.data(Starter.all[4].song()); #expect(d.prefix(4) == Data("MThd".utf8)); #expect(d.count > 1000); #expect(d.suffix(3) == Data([0xFF, 0x2F, 0])) }
+}

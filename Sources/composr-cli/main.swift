@@ -1,3 +1,122 @@
+import Foundation
 import ComposrCore
 import ComposrEngine
-print("composr-cli")
+
+// Developer tool: renders songs and measures every sound without opening the app.
+let args = CommandLine.arguments.dropFirst()
+func db(_ x: Float) -> String { String(format: "%6.1f", 20 * log10(max(x, 1e-6))) }
+
+func soloSong(_ p: Preset, _ pitch: Int, beats: Double = 2, velocity: Double = 0.8, dry: Bool = false) -> Song {
+    var s = Song(name: "check", tempo: 60, key: Key(0, .major))
+    let r = Rhythm(name: "one", length: 4, hits: [Hit(0, velocity: velocity, length: beats)])
+    s.rhythms = [r]
+    let t = Track(id: "t", name: "t", kind: p.isDrums ? .drums : .instrument, sound: Sound(preset: p.name), effects: dry ? [] : p.effects)
+    s.tracks = [t, Track(id: Song.masterID, name: "Master", kind: .master)]
+    var sec = Section(name: "a", bars: 1)
+    sec.parts["t"] = Part(lanes: [Lane(steps: [NoteStep([pitch])], rhythm: r.id, articulation: Articulation(.played), follow: .off)])
+    s.sections = [sec]; s.arrangement = [SectionUse(section: sec.id)]
+    return s
+}
+
+switch args.first {
+case "sounds":
+    // name, peak, loudness, tuning error in cents, level left 3 s after release
+    let list = Library.presets.filter { p in args.count < 2 || p.category == args.dropFirst().first! }
+    var lines = [String](repeating: "", count: list.count)
+    lines.withUnsafeMutableBufferPointer { b in
+        nonisolated(unsafe) let o = b
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+            let p = list[i], t0 = Date()
+            let x = Exporter.render(soloSong(p, p.isDrums ? 36 : p.center), store: AudioStore(), tail: 6), ms = Date().timeIntervalSince(t0) * 1000
+            let peak = max(x[0].map(abs).max()!, x[1].map(abs).max()!), loud = Exporter.measure(x)
+            var cents = "    -"
+            if !p.isDrums {
+                let y = Exporter.render(soloSong(p, p.center, dry: true), store: AudioStore(), tail: 1)
+                let f = VoiceAnalysis.track(y[0]).midi.dropFirst(60).prefix(200).filter { $0 > 0 }.sorted()
+                if f.count > 40 { var d = (f[f.count / 2] - Float(p.center)) * 100; d -= (d / 1200).rounded() * 1200; cents = String(format: "%5.0f", d) }
+            }
+            let late = x[0].count > 288000 ? x[0][288000...].prefix(4800).map(abs).max()! : 0
+            o[i] = p.category.padding(toLength: 10, withPad: " ", startingAt: 0) + p.name.padding(toLength: 22, withPad: " ", startingAt: 0) + db(peak) + String(format: "%7.1f LUFS", loud.integrated) + cents + " ct  tail" + db(late) + String(format: "  %4.0f ms", ms)
+        }
+    }
+    lines.forEach { print($0) }
+case "starters":
+    let dir = URL(fileURLWithPath: args.dropFirst().first ?? "renders"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let list = Starter.all.filter { $0.name != "Empty" }
+    var lines = [String](repeating: "", count: list.count)
+    lines.withUnsafeMutableBufferPointer { b in
+        nonisolated(unsafe) let o = b
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+            let t0 = Date(), s = list[i].song(), x = Exporter.render(s, store: AudioStore()), el = Date().timeIntervalSince(t0), secs = Double(x[0].count) / engineRate, m = Exporter.measure(x)
+            try? AudioFiles.write(x, to: dir.appendingPathComponent(s.name + ".wav"), format: .wav24)
+            o[i] = s.name.padding(toLength: 16, withPad: " ", startingAt: 0) + String(format: "%6.1f s  %6.1f LUFS  peak %5.1f dB  %5.1f× real time", secs, m.integrated, m.peak, secs / el)
+        }
+    }
+    lines.forEach { print($0) }
+case "mix":
+    // How loud each part sits in the chorus of every starter, and the balance of lows, mids and highs.
+    let list = Starter.all.filter { $0.name != "Empty" }
+    var lines = [String](repeating: "", count: list.count)
+    lines.withUnsafeMutableBufferPointer { b in
+        nonisolated(unsafe) let o = b
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+            let s = list[i].song(), sc = PlayScope.section(s.sections[1].id, use: nil), st = AudioStore(), full = Exporter.render(s, store: st, scope: sc, tail: 0)
+            var line = list[i].name + String(format: "  mix %.1f LUFS", Exporter.measure(full).integrated)
+            let bands = VoiceAnalysis.bands(full[0]); line += String(format: "  <120 %.0f  <500 %.0f  <2k %.0f  <8k %.0f  >8k %.0f\n", bands[0], bands[1], bands[2], bands[3], bands[4])
+            for t in s.tracks where t.sound != nil { line += "    " + t.name.padding(toLength: 18, withPad: " ", startingAt: 0) + String(format: "%6.1f\n", Exporter.measure(Exporter.render(s, store: st, scope: sc, stem: t.id, tail: 0)).integrated) }
+            o[i] = line
+        }
+    }
+    lines.forEach { print($0, terminator: "") }
+case "balance":
+    // Sets starter faders from measurements: each role gets a loudness in the finished mix.
+    let list = Starter.all.filter { $0.name != "Empty" }
+    func role(_ t: Track) -> Double {
+        let c = Library.preset(t.sound!.preset).category
+        switch t.name {
+        case "Drums": return -17
+        case "Texture": return -44
+        case "Rumble": return -22
+        case "Piano left", "Low strings": return -23
+        case "Bass", "808", "Log drum": return -19
+        case "Lead", "Melody", "Horn", "Flute", "Sax", "Theme", "Vibes", "Lead guitar": return -21
+        case "Acid": return -24
+        default: return c == "Pads" || c == "Strings" || c == "Voices" ? -26 : t.name == "Arp" || t.name == "Guitar" || t.name == "Rhythm guitar 2" ? -26 : -22
+        }
+    }
+    var out: [String] = [String](repeating: "", count: list.count)
+    out.withUnsafeMutableBufferPointer { b in
+        nonisolated(unsafe) let o = b
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+            let s = list[i].song(), sc = PlayScope.section(s.sections[1].id, use: nil), st = AudioStore()
+            for t in s.tracks where t.sound != nil {
+                let m = Exporter.measure(Exporter.render(s, store: st, scope: sc, stem: t.id, tail: 0)).integrated
+                o[i] += "        \"\(list[i].name)/\(t.name)\": \(String(format: "%.1f", max(-40, min(9, t.volume + role(t) - m)))),\n"
+            }
+        }
+    }
+    try "// Generated by `composr-cli balance`: starter fader positions from measured loudness.\nenum StarterLevels {\n    static let db: [String: Double] = [\n\(out.joined())    ]\n}\n".write(toFile: "Sources/ComposrCore/StarterLevels.swift", atomically: true, encoding: .utf8)
+case "dump":
+    // The last moments of a sound, to see why it isn't silent.
+    let p = Library.preset(args.last!), x = Exporter.render(soloSong(p, p.center), store: AudioStore(), tail: 14)[0]
+    for k in stride(from: 0, to: x.count, by: 48000) { let q = x[k..<min(x.count, k + 2400)]; print(k / 48000, q.max()!, q.min()!) }
+case "calibrate":
+    // Rewrites the loudness trims from measurements. Run until the changes settle.
+    let list = Library.presets
+    var t = [Double](repeating: 0, count: list.count)
+    t.withUnsafeMutableBufferPointer { b in
+        nonisolated(unsafe) let o = b
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+            let p = list[i], x = Exporter.render(soloSong(p, p.isDrums ? 36 : p.center), store: AudioStore(), tail: 1), peak = Exporter.measure(x).peak
+            var loud = -120.0   // loudest 400 ms
+            for k in stride(from: 0, to: x[0].count - 19200, by: 4800) { loud = max(loud, Exporter.measure(x.map { Array($0[k..<k + 19200]) }).integrated) }
+            let want = p.isDrums ? -3 - peak : p.category == "Textures" ? min(-22 - loud, -8 - peak) : min((p.category == "Bass" ? -14 : -17) - loud, -5 - peak)
+            o[i] = max(-22, min(14, Library.trim(p.name) + want))
+        }
+    }
+    let body = zip(list, t).map { "        \"\($0.name)\": \(String(format: "%.1f", $1))," }.joined(separator: "\n")
+    try "// Generated by `composr-cli calibrate`: decibels that bring each sound to a common loudness.\nenum Trims {\n    static let db: [String: Double] = [\n\(body)\n    ]\n}\n".write(toFile: "Sources/ComposrEngine/Trims.swift", atomically: true, encoding: .utf8)
+    print("largest change", zip(list, t).map { abs($1 - Library.trim($0.name)) }.max()!)
+default:
+    print("usage: composr-cli sounds [category] | starters [folder]\n\(Library.presets.count) sounds, \(EffectKind.all.count) effects, \(RhythmLibrary.all.count) rhythms, \(Starter.all.count) starting points")
+}

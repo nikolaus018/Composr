@@ -1,0 +1,234 @@
+import Foundation
+import CoreAudio
+import AVFoundation
+import Synchronization
+import ComposrCore
+
+public struct AudioSettings: Codable, Equatable, Sendable {
+    public var output: String?, input: String?         // device UIDs; nil follows the system
+    public var buffer = 128
+    /// Milliseconds added to the measured recording alignment.
+    public var trim = 0.0
+    public init() {}
+}
+
+/// What a finished recording contains, already split into loop passes.
+public struct Recording: Sendable {
+    public var channels: [[Float]]
+    /// Seconds into the file at which each pass begins, aligned to what was being heard.
+    public var passes: [Double]
+    public var passLength: Double      // seconds
+    /// Timeline beat of the first pass.
+    public var startBeat: Double
+    public var dropped: Int
+}
+
+/// Lines a recording up with the timeline and cuts it into passes.
+public enum Alignment {
+    /// - Parameters:
+    ///   - firstSample: when the first recorded sample reached the microphone (seconds).
+    ///   - heardStart: when the timeline's starting point was heard.
+    public static func passes(firstSample: Double, heardStart: Double, duration: Double, passLength: Double, looping: Bool, trim: Double = 0) -> [Double] {
+        let lead = heardStart - firstSample + trim
+        guard looping, passLength > 0.05 else { return [lead] }
+        var out: [Double] = [], k = 0
+        while true {
+            let at = lead + Double(k) * passLength, got = min(duration, at + passLength) - max(0, at)
+            // A pass counts if at least a third of it was recorded.
+            if at >= duration { break }
+            if got > passLength / 3 { out.append(at) }
+            k += 1
+        }
+        return out.isEmpty ? [lead] : out
+    }
+}
+
+/// The whole audio side: devices, compiling, playback, recording.
+public final class AudioEngine: @unchecked Sendable {
+    public let renderer = Renderer(), store = AudioStore(), midi = MIDIInput()
+    private let compiler: Compiler
+    private let queue = DispatchQueue(label: "composr.compile", qos: .userInteractive)
+    private let lock = NSLock()
+    private var waiting: (Song, CompileOptions)?, scheduled = false, latest: (Song, CompileOptions)?
+    public private(set) var plan: Plan?
+    private var out: OutputUnit?, inp: InputUnit?
+    public private(set) var settings = AudioSettings()
+    public var onError: (@Sendable (String) -> Void)?, onDevicesChanged: (@Sendable () -> Void)?
+    private var deviceListener: AudioObjectPropertyListenerBlock?
+
+    public init() {
+        compiler = Compiler(store: store)
+        store.onReady = { [weak self] in self?.recompile() }
+    }
+
+    // MARK: Devices
+
+    public func start(_ s: AudioSettings) {
+        settings = s
+        openOutput()
+        if deviceListener == nil {
+            let b: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.devicesChanged() }
+            deviceListener = b
+            for sel in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultInputDevice] { var a = Devices.addr(sel); AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, DispatchQueue.main, b) }
+            midi.start()
+        }
+    }
+    public func apply(_ s: AudioSettings) { let hadInput = inp != nil; settings = s; openOutput(); if hadInput { closeInput(); _ = openInput() } }
+    private func resolve(_ uid: String?, input: Bool) -> AudioDeviceID? { uid.flatMap { u in Devices.all().first { $0.uid == u && (input ? $0.inputs : $0.outputs) > 0 }?.id } ?? Devices.defaultID(input: input) }
+    private func openOutput() {
+        out?.stop(); out = nil
+        guard let d = resolve(settings.output, input: false) else { onError?("No audio output is available."); return }
+        do { out = try OutputUnit(d, renderer: renderer, buffer: settings.buffer) } catch { onError?(error.localizedDescription) }
+    }
+    private func devicesChanged() {
+        // Follow the system, or fall back when the chosen interface is unplugged.
+        if let d = resolve(settings.output, input: false), d != out?.device { openOutput() }
+        if let i = inp, resolve(settings.input, input: true) != i.device { closeInput(); _ = openInput() }
+        onDevicesChanged?()
+    }
+    public var inputReady: Bool { inp != nil }
+    public var inputLevel: Float { inp?.level.take() ?? 0 }
+    public var inputChannels: Int { inp?.channels ?? resolve(settings.input, input: true).map { Devices.channels($0, kAudioObjectPropertyScopeInput) } ?? 0 }
+    /// Opens the microphone or interface. Call after permission is granted.
+    @discardableResult public func openInput() -> Bool {
+        if inp != nil { return true }
+        guard let d = resolve(settings.input, input: true) else { onError?("No audio input is available."); return false }
+        do { let i = try InputUnit(d, buffer: settings.buffer); inp = i; renderer.input = i.feed; return true } catch { onError?(error.localizedDescription); return false }
+    }
+    public func closeInput() { let old = inp; renderer.input = nil; inp = nil; old?.stop(); if let old { retiredInputs.append(old) } }
+    /// The renderer may still hold the feed for one more block, so closed inputs are kept a while.
+    private var retiredInputs: [InputUnit] = [] { didSet { if retiredInputs.count > 4 { retiredInputs.removeFirst() } } }
+    public static func requestMicrophone(_ done: @escaping @Sendable (Bool) -> Void) { AVCaptureDevice.requestAccess(for: .audio, completionHandler: done) }
+
+    // MARK: Song
+
+    /// Queues a song for playback. Rapid edits collapse into the newest one.
+    public func load(_ song: Song, _ o: CompileOptions) {
+        lock.lock(); defer { lock.unlock() }
+        var o = o
+        if o.jump == nil, let w = waiting?.1, w.scope == o.scope { o.jump = w.jump }
+        waiting = (song, o); var keep = o; keep.jump = nil; latest = (song, keep)
+        if scheduled { return }
+        scheduled = true
+        queue.async { [weak self] in self?.drain() }
+    }
+    private func drain() {
+        while true {
+            lock.lock()
+            guard let (s, o) = waiting else { scheduled = false; lock.unlock(); return }
+            waiting = nil; lock.unlock()
+            let p = compiler.compile(s, o)
+            renderer.publish(p)
+            lock.lock(); plan = p; lock.unlock()
+        }
+    }
+    private func recompile() { lock.lock(); let l = latest; lock.unlock(); if let l { load(l.0, l.1) } }
+    /// Waits for queued edits to be published.
+    public func flush() { queue.sync {} }
+
+    // MARK: Transport
+
+    public func play(from beat: Double? = nil, countIn: Double = 0) { flush(); renderer.commands.push(Command(.play, beat ?? .infinity, countIn)) }
+    public func stop() { renderer.commands.push(Command(.stop)) }
+    public func seek(_ b: Double) { renderer.commands.push(Command(.seek, b)) }
+    public func metronome(_ on: Bool) { renderer.commands.push(Command(.metronome, on ? 1 : 0)) }
+    public var isPlaying: Bool { renderer.clock.playing }
+    public func currentPlan() -> Plan? { lock.withLock { plan } }
+
+    /// The beat being heard at a moment in host time, folded into the loop.
+    public func beat(at host: UInt64 = HostTime.now) -> Double {
+        let c = renderer.clock
+        guard let p = currentPlan() else { return 0 }
+        var s = Double(c.sample)
+        if c.playing, c.host > 0 { s += (HostTime.seconds(host) - HostTime.seconds(c.host)) * engineRate }
+        let a = Double(p.loopStart), b = Double(p.loopEnd)
+        if c.playing, b > a, Double(c.sample) < b {
+            if s >= b { s = a + (s - a).truncatingRemainder(dividingBy: b - a) }
+            // Just after wrapping, a slightly older moment belongs to the end of the previous pass.
+            else if s < a, renderer.passes.load(ordering: .acquiring) > 0 { s += b - a }
+        }
+        return p.beat(s)
+    }
+
+    // MARK: Playing live
+
+    public func noteOn(_ t: ID, _ pitch: Int, _ v: Double, host: UInt64 = 0, midi: Bool = false) { renderer.play(live: NoteEvent(kind: .on, pitch: Int32(pitch), value: Float(v)), track: t, host: host, midi: midi) }
+    public func noteOff(_ t: ID, _ pitch: Int, host: UInt64 = 0, midi: Bool = false) { renderer.play(live: NoteEvent(kind: .off, pitch: Int32(pitch)), track: t, host: host, midi: midi) }
+    public func pedal(_ t: ID, _ v: Double, midi: Bool = false) { renderer.play(live: NoteEvent(kind: .sustain, value: Float(v)), track: t, host: 0, midi: midi) }
+    public func bend(_ t: ID, _ v: Double, midi: Bool = false) { renderer.play(live: NoteEvent(kind: .bend, value: Float(v)), track: t, host: 0, midi: midi) }
+    public func mod(_ t: ID, _ v: Double, midi: Bool = false) { renderer.play(live: NoteEvent(kind: .mod, value: Float(v)), track: t, host: 0, midi: midi) }
+    /// A note with a set length, for previews.
+    public func audition(_ t: ID, _ pitch: Int, _ v: Double = 0.75, seconds: Double = 0.5) { renderer.play(live: NoteEvent(kind: .on, pitch: Int32(pitch), value: Float(v), length: Int(seconds * engineRate)), track: t, host: 0) }
+
+    // MARK: Recording
+
+    private var writer: Thread?, tape: [[Float]] = [], recStart: (beat: Double, loop: Double, looping: Bool)?
+    private let tapeLock = NSLock(), writing = Atomic<Bool>(false), startHost = Atomic<UInt64>(0)
+    public var isRecording: Bool { recStart != nil }
+
+    /// Starts capture, then playback. `loop` is the pass length in beats, or 0 for a single pass.
+    public func record(from beat: Double, countIn: Double, loop: Double) -> Bool {
+        guard openInput(), let i = inp else { return false }
+        flush()
+        tape = Array(repeating: [], count: i.channels); i.tape.clear(); i.firstHost.store(0, ordering: .relaxed); i.dropped.store(0, ordering: .relaxed)
+        startHost.store(0, ordering: .relaxed); recStart = (beat, loop, loop > 0)
+        writing.store(true, ordering: .releasing); i.recording.store(true, ordering: .releasing)
+        let t = Thread { [weak self] in
+            while let self, self.writing.load(ordering: .acquiring) || i.tape.count > 0 {
+                self.pull(i)
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+        t.qualityOfService = .userInitiated; writer = t; t.start()
+        renderer.commands.push(Command(.play, beat, countIn))
+        return true
+    }
+    private func pull(_ i: InputUnit) {
+        let frames = i.tape.count / i.channels
+        guard frames > 0 else { return }
+        tapeLock.withLock { for _ in 0..<frames { for c in 0..<i.channels { tape[c].append(i.tape.pop() ?? 0) } } }
+        // The clock is read while rolling: it maps the timeline start to when it was heard.
+        if startHost.load(ordering: .relaxed) == 0, let r = recStart, let p = currentPlan() {
+            let c = renderer.clock
+            if c.playing, c.host > 0, renderer.passes.load(ordering: .acquiring) == 0 {
+                let dt = (Double(c.sample) - p.sample(r.beat)) / engineRate
+                startHost.store(HostTime.host(HostTime.seconds(c.host) - dt), ordering: .relaxed)
+            }
+        }
+    }
+    /// Recent input for drawing while recording: peaks per ~10 ms.
+    public func tapePeaks(channel: Int, from: Int) -> [Float] {
+        tapeLock.withLock {
+            guard channel < tape.count else { return [] }
+            let n = tape[channel].count / 480
+            return from < n ? (from..<n).map { k in var m: Float = 0; for j in k * 480..<(k + 1) * 480 { m = max(m, abs(tape[channel][j])) }; return m } : []
+        }
+    }
+    public func finishRecording(channel: Int, stereo: Bool) -> Recording? {
+        guard let i = inp, let r = recStart else { return nil }
+        i.recording.store(false, ordering: .releasing); writing.store(false, ordering: .releasing)
+        renderer.commands.push(Command(.stop))
+        while i.tape.count >= i.channels { Thread.sleep(forTimeInterval: 0.01) }
+        Thread.sleep(forTimeInterval: 0.03)
+        recStart = nil
+        let first = i.firstHost.load(ordering: .acquiring), heard = startHost.load(ordering: .relaxed)
+        var ch = tapeLock.withLock { () -> [[Float]] in let t = tape; tape = []; return t }
+        guard first > 0, heard > 0, channel < ch.count, !ch[channel].isEmpty, let p = currentPlan() else { return nil }
+        ch = stereo && channel + 1 < ch.count ? [ch[channel], ch[channel + 1]] : [ch[channel]]
+        if i.rate != engineRate { ch = ch.map { AudioFiles.resample($0, from: i.rate) } }
+        let passSec = r.looping ? (p.sample(r.beat + r.loop) - p.sample(r.beat)) / engineRate : 0
+        let ps = Alignment.passes(firstSample: HostTime.seconds(first), heardStart: HostTime.seconds(heard), duration: Double(ch[0].count) / engineRate, passLength: passSec, looping: r.looping, trim: settings.trim / 1000)
+        return Recording(channels: ch, passes: ps, passLength: r.looping ? passSec : max(0, Double(ch[0].count) / engineRate - ps[0]), startBeat: r.beat, dropped: i.dropped.load(ordering: .relaxed))
+    }
+}
+
+extension AudioFiles {
+    static func resample(_ x: [Float], from rate: Double) -> [Float] {
+        guard let a = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let b = AVAudioFormat(standardFormatWithSampleRate: engineRate, channels: 1), let c = AVAudioConverter(from: a, to: b),
+              let i = AVAudioPCMBuffer(pcmFormat: a, frameCapacity: AVAudioFrameCount(x.count)), let o = AVAudioPCMBuffer(pcmFormat: b, frameCapacity: AVAudioFrameCount(Double(x.count) * engineRate / rate) + 4096) else { return x }
+        i.frameLength = AVAudioFrameCount(x.count); x.withUnsafeBufferPointer { i.floatChannelData![0].update(from: $0.baseAddress!, count: x.count) }
+        nonisolated(unsafe) var fed = false; nonisolated(unsafe) let src = i
+        c.convert(to: o, error: nil) { _, s in if fed { s.pointee = .endOfStream; return nil }; fed = true; s.pointee = .haveData; return src }
+        return Array(UnsafeBufferPointer(start: o.floatChannelData![0], count: Int(o.frameLength)))
+    }
+}

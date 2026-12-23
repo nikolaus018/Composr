@@ -71,6 +71,12 @@ public enum VoiceAnalysis {
         }
         return out
     }
+    /// Level in dB of five bands split at 120 Hz, 500 Hz, 2 kHz and 8 kHz.
+    public static func bands(_ x: [Float]) -> [Double] {
+        var f = (0..<4).map { i in var a = SVF(); a.set([120, 500, 2000, 8000][i], 0.7); return a }, e = [Double](repeating: 0, count: 5)
+        for v in x { var r = v; for k in 0..<4 { let o = f[k].tick(r); e[k] += Double(o.lp * o.lp); r = o.hp }; e[4] += Double(r * r) }
+        return e.map { 10 * log10($0 / Double(max(1, x.count)) + 1e-12) }
+    }
     /// Attack times in seconds.
     public static func onsets(_ x: [Float], sensitivity: Double = 0.5) -> [Double] {
         let hop = 128, n = x.count / hop
