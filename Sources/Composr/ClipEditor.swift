@@ -7,7 +7,7 @@ import ComposrEngine
 struct AudioEditor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first, hue = app.track?.color ?? 0
+        let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first, hue = app.track?.color ?? 0, _ = app.moves
         if app.recording == .audio { LiveTape() } else if let c = clip {
             VStack(alignment: .leading, spacing: 8) {
                 if app.tuning { TuningView(clip: c, hue: hue) } else {
@@ -54,7 +54,7 @@ final class ClipCanvas: TimeCanvas {
     private static var peaks: [ID: [Float]] = [:]; private var loading = Set<ID>()
     func show(_ n: ClipState) { if n.place != s.place { range = nil; whole = false }; if n.main != s.main { range = nil }; s = n; length = n.length; bar = n.bar; snap = n.snap; tint = NSColor(Look.hue(n.hue)); playing = n.playing; for c in n.clips { for t in c.takes { load(t.file) } } }
     private var main: AudioClip? { s.clips.first { $0.id == s.main } }
-    private func rowH(_ h: CGFloat) -> CGFloat { let n = CGFloat(main?.takes.count ?? 1); return n == 1 ? max(70, h - top - 4) : max(48, min(110, (h - top) / n - gap)) }
+    private func rowH(_ h: CGFloat) -> CGFloat { let n = CGFloat(main?.takes.count ?? 1); return n == 1 ? max(70, h - top - 4) : max(48, min(170, (h - top) / n - gap)) }
     override func tall(_ h: CGFloat) -> CGFloat { let n = CGFloat(main?.takes.count ?? 1); return n == 1 ? h : top + n * (rowH(h) + gap) }
     private func row(_ i: Int) -> (y: CGFloat, h: CGFloat) { let h = rowH(view.height); return (top + CGFloat(i) * (h + gap), h) }
     private func spb(_ c: AudioClip) -> Double { 60 / c.tempo }
@@ -175,6 +175,7 @@ struct TuningView: View {
     @State private var notes: [SungNote] = []
     @State private var ready = false
     var body: some View {
+        let _ = app.moves
         Timeline(app: app, state: TuneState(clip: clip, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.song.key, length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing), make: { TuneCanvas(app: $0) }) { $0.show($1) }
             .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
             .task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)") { let s = app.engine.store, c = clip; let t = await Task.detached { s.pitch(c) }.value; if Task.isCancelled { return }; pitch = t.midi; notes = VoiceAnalysis.notes(t); ready = true }
@@ -200,6 +201,12 @@ final class TuneCanvas: TimeCanvas {
     private func settle() { guard let a = s.goals.min(), let b = s.goals.max() else { return }; resize(); scrollTo(y: y((a + b) / 2) - view.height / 2) }
     private func rect(_ i: Int) -> NSRect { let n = s.notes[i], h = rowH * 0.74; return NSRect(x: x(n.start), y: y(s.goals[i]) - h / 2, width: max(8, x(n.end) - x(n.start) - 1), height: h) }
     func find(_ p: CGPoint) -> Int? { s.notes.indices.filter { rect($0).insetBy(dx: -4, dy: -5).contains(p) }.min { abs(rect($0).midX - p.x) < abs(rect($1).midX - p.x) } }
+    override var side: CGFloat { 40 }
+    override func drawSide(_ z: NSSize, top: CGFloat) {
+        let ink = NSColor.labelColor; for m in Int(span.lo)...Int(span.hi) { let root = mod(m - s.key.tonic, 12) == 0, y = y(Double(m)) - top; if y < -rowH || y > z.height + rowH { continue }
+            ink.withAlphaComponent([1, 3, 6, 8, 10].contains(mod(m, 12)) ? 0.14 : 0.05).setFill(); NSRect(x: 0, y: y - rowH / 2, width: z.width - 2, height: rowH - 1).fill(using: .sourceOver)
+            let t = NSAttributedString(string: Pitch.name(m, flats: s.key.prefersFlats), attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: root ? .bold : .medium), .foregroundColor: root ? NSColor.controlAccentColor : ink.withAlphaComponent(s.key.contains(m) ? 0.8 : 0.4)]); t.draw(at: NSPoint(x: (z.width - 2 - t.size().width) / 2, y: y - t.size().height / 2)) }
+    }
     override func cursor(at p: CGPoint) -> NSCursor { find(p) != nil ? .resizeUpDown : .arrow }
     override func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         let more = f.contains(.shift) || f.contains(.command); area = nil; grab = find(p)
@@ -242,9 +249,6 @@ final class TuneCanvas: TimeCanvas {
         let hop = Double(PitchTrack.hop) / engineRate, p = NSBezierPath(), i0 = max(0, Int(((Double(r.minX) / Double(beatW)) - s.clip.start) * 60 / s.clip.tempo / hop) - 1); var pen = false
         for i in i0..<max(i0, s.midi.count) { let X = x(Double(i) * hop); if X > r.maxX + 4 { break }; let m = s.midi[i]; if m > 0 { let q = CGPoint(x: X, y: y(Double(m))); pen ? p.line(to: q) : p.move(to: q); pen = true } else { pen = false } }
         p.lineWidth = 1.5; ink.withAlphaComponent(0.85).setStroke(); p.stroke()
-        // Note names stay at the left edge while you scroll.
-        let v = visibleRect; NSColor.textBackgroundColor.withAlphaComponent(0.85).setFill(); NSRect(x: v.minX, y: v.minY, width: 34, height: v.height).fill(using: .sourceOver)
-        for m in Int(lo)...Int(hi) { let t = NSAttributedString(string: Pitch.name(m, flats: s.key.prefersFlats), attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: mod(m - s.key.tonic, 12) == 0 ? .bold : .medium), .foregroundColor: mod(m - s.key.tonic, 12) == 0 ? NSColor.controlAccentColor : ink.withAlphaComponent(s.key.contains(m) ? 0.8 : 0.4)]); t.draw(at: NSPoint(x: v.minX + 17 - t.size().width / 2, y: y(Double(m)) - t.size().height / 2)) }
         if let a = area { box(a) }
         if let i = hot, s.goals.indices.contains(i) { let g = s.goals[i], c = Int(((g - g.rounded()) * 100).rounded()); bubble(Pitch.name(Int(g.rounded()), flats: s.key.prefersFlats) + (c == 0 ? "" : String(format: " %+d cents", c)), at: CGPoint(x: rect(i).midX, y: rect(i).minY + 8)) }
         if !s.ready { note("Finding the notes…") } else if s.notes.isEmpty { note("No clear single pitch here. Tuning works on one voice or instrument at a time.") }

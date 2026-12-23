@@ -46,12 +46,12 @@ struct Inspector: View {
 }
 /// One engine parameter as a standard form row.
 struct ParamRow: View {
-    var spec: ParamSpec, value: Float, def: Float? = nil, set: (Double) -> Void
+    var spec: ParamSpec, value: Float, def: Float? = nil, over: (track: ID, target: String)? = nil, set: (Double) -> Void
     var body: some View {
         switch spec.kind {
         case .choice(let o): Picker(spec.name, selection: Binding(get: { Int(value.rounded()) }, set: { set(Double($0)) })) { ForEach(o.indices, id: \.self) { Text(o[$0]).tag($0) } }
         case .toggle: Toggle(spec.name, isOn: Binding(get: { value > 0.5 }, set: { set($0 ? 1 : 0) }))
-        default: Slide(name: spec.name, value: Double(spec.normalized(value)), range: 0...1, reset: Double(spec.normalized(def ?? spec.def)), text: spec.text(value)) { set(Double(spec.value(Float($0)))) }
+        default: Slide(name: spec.name, value: Double(spec.normalized(value)), range: 0...1, reset: Double(spec.normalized(def ?? spec.def)), text: spec.text(value), over: over) { set(Double(spec.value(Float($0)))) }
         }
     }
 }
@@ -101,8 +101,8 @@ struct TrackSettings: View {
     var body: some View {
         SwiftUI.Section("Track") {
             if track.kind != .master { TextField("Name", text: Binding(get: { track.name }, set: { n in app.editTrack(track.id, "name") { $0.name = n } })) }
-            Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : dB(track.volume)) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
-            Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int(abs(track.pan) * 100)) \(track.pan < 0 ? "Left" : "Right")") { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
+            Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : dB(track.volume), over: (track.id, "volume")) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
+            Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int(abs(track.pan) * 100)) \(track.pan < 0 ? "Left" : "Right")", over: (track.id, "pan")) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
         }
     }
 }
@@ -117,8 +117,7 @@ struct SoundSettings: View {
             if let s = sound.sampler { SamplerRows(source: s) }
             ForEach(Array(p.macros.enumerated()), id: \.1.id) { i, m in
                 let d = Double(p.macroDefault(i, sound)), x = sound.macros[i] ?? d, sp = p.specs.first { $0.id == m.targets[0].param }
-                Slide(name: m.name, value: min(1, max(0, x)), range: 0...1, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "") { app.setMacro(i, $0) }
-                    .contextMenu { Button("Assign MIDI Controller…") { app.learn = "macro.\(i)" }; if app.controllers.values.contains("macro.\(i)") { Button("Remove MIDI Assignment") { app.controllers = app.controllers.filter { $0.value != "macro.\(i)" } } } }
+                Slide(name: m.name, value: min(1, max(0, x)), range: 0...1, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "", over: (track.id, "macro.\(i)"), learn: "macro.\(i)") { app.setMacro(i, $0) }
             }
             if !sound.macros.isEmpty || !sound.params.isEmpty { Button("Reset Sound") { app.editTrack { $0.sound?.params = [:]; $0.sound?.macros = [:] } } }
         }
@@ -154,7 +153,7 @@ struct EffectSettings: View {
     var body: some View {
         let sends = track.kind == .master ? [] : app.song.buses.filter { $0.id != track.id }
         if !sends.isEmpty {
-            SwiftUI.Section("Space") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: (db + 60) / 66, range: 0...1, reset: 0, text: db <= -59 ? "Off" : "\(Int(((db + 60) / 66 * 100).rounded()))%") { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.01 ? nil : n * 66 - 60 } } } }
+            SwiftUI.Section("Space") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: (db + 60) / 66, range: 0...1, reset: 0, text: db <= -59 ? "Off" : "\(Int(((db + 60) / 66 * 100).rounded()))%", over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.01 ? nil : n * 66 - 60 } } } }
         }
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }
         SwiftUI.Section { AddEffect(track: track) }
@@ -170,7 +169,7 @@ struct EffectSection: View {
                 if open, !slot.bypass {
                     if k.id == "eq" { EQCurve(slot: slot, tint: .accentColor) { id, v in change("eq") { $0.params[id] = v } }.frame(height: 110) }
                     if k.id == "comp" || k.id == "gate" { Picker("Listens To", selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })) { Text("This Track").tag(""); ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { Text($0.name).tag($0.id) } } }
-                    ForEach(k.specs) { sp in ParamRow(spec: sp, value: Float(slot.params[sp.id] ?? Double(sp.def))) { v in change(sp.id) { $0.params[sp.id] = v } } }
+                    ForEach(k.specs) { sp in ParamRow(spec: sp, value: Float(slot.params[sp.id] ?? Double(sp.def)), over: (track.id, "fx.\(slot.id).\(sp.id)")) { v in change(sp.id) { $0.params[sp.id] = v } } }
                 }
             } header: {
                 HStack {

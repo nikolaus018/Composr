@@ -8,7 +8,7 @@ import ComposrEngine
     @State private var app = AppModel()
     var body: some Scene {
         Window("Composr", id: "main") {
-            RootView().environment(app).frame(minWidth: 860, minHeight: 560).onAppear { Keys.install(app); MediaKeys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "shots" ? await SelfTest.shots(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "hands" ? await SelfTest.hands(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
+            RootView().environment(app).frame(minWidth: 860, minHeight: 560).onAppear { Keys.install(app); MediaKeys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "shots" ? await SelfTest.shots(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "hands" ? await SelfTest.hands(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "speed" ? await SelfTest.speed(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1180, height: 760).windowToolbarStyle(.unified).commands { Menus(app: app) }
         Settings { SettingsView().environment(app) }
     }
@@ -43,7 +43,7 @@ struct Menus: Commands {
     var app: AppModel
     var body: some Commands {
         CommandGroup(replacing: .newItem) { Button("New Song…") { app.stop(); app.showStart = true }.keyboardShortcut("n"); Button("Open…") { app.openPanel() }.keyboardShortcut("o")
-            Menu("Open Recent") { ForEach(app.recents().prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } } }
+            Menu("Open Recent") { ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } } }
         CommandGroup(replacing: .saveItem) { Button("Save Version") { app.saveNamed() }.keyboardShortcut("s").disabled(!app.isOpen); Button("Rename…") { app.renaming = true }.disabled(!app.isOpen); Button("Duplicate") { app.duplicateSong() }.disabled(!app.isOpen); Button("Show in Finder") { if let u = app.store?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }.disabled(!app.isOpen); Divider(); Button("Import Audio…") { app.importPanel() }.keyboardShortcut("i").disabled(!app.isOpen); Button("Export…") { app.exporting = true }.keyboardShortcut("e").disabled(!app.isOpen) }
         CommandGroup(replacing: .undoRedo) { Button("Undo") { app.undo() }.keyboardShortcut("z").disabled(!app.canUndo); Button("Redo") { app.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.canRedo) }
         CommandGroup(replacing: .pasteboard) {
@@ -109,7 +109,7 @@ struct Menus: Commands {
         if [123, 124, 125, 126].contains(k) { return arrow(k, a, shift, opt) }
         return false
     }
-    private static func escape(_ a: AppModel) { if a.build == .tap { a.cancelTap() } else if a.build != nil { a.build = nil } else if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.review != nil { a.review = nil } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
+    private static func escape(_ a: AppModel) { if a.build == .tap { a.cancelTap() } else if a.build != nil { a.build = nil } else if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
     /// Home row first: kick, snare, clap, hats. The row above holds the extras.
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
     private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }

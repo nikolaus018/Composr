@@ -62,6 +62,11 @@ class TimeCanvas: NSView, EditSurface {
     func cursor(at p: CGPoint) -> NSCursor { .arrow }
     func erase(at p: CGPoint) {}
     func fill(_ m: NSMenu, at p: CGPoint) {}
+    /// Width of a fixed column on the left, and what's in it.
+    var side: CGFloat { 0 }
+    func drawSide(_ size: NSSize, top: CGFloat) {}
+    weak var sideView: NSView?
+    override var needsDisplay: Bool { didSet { sideView?.needsDisplay = true } }
     func dropSelection() -> Bool { false }
     func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { false }
     func copyOut() -> Bool { false }
@@ -130,13 +135,13 @@ class TimeCanvas: NSView, EditSurface {
     func note(_ s: String) { let t = NSAttributedString(string: s, attributes: [.font: NSFont.preferredFont(forTextStyle: .callout), .foregroundColor: NSColor.secondaryLabelColor]), z = t.size(), v = visibleRect; t.draw(at: NSPoint(x: v.midX - z.width / 2, y: v.midY - z.height / 2)) }
 
     // MARK: Playhead
-    func runHead() { if playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; head.isHidden = true } }
+    func runHead() { if playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; tick() } }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { link?.invalidate(); link = nil; timer?.invalidate(); timer = nil; if app?.surface === self { app?.surface = nil } } else { app?.surface = self; runHead() } }
     @objc private func tick() {
-        guard let b = headBeat, b >= 0, b <= length else { head.isHidden = true; return }
+        guard let b = headBeat, b >= 0, b <= length, playing || b > 0.01 else { head.isHidden = true; return }
         let x = b * beatW, v = visibleRect; effectiveAppearance.performAsCurrentDrawingAppearance { head.backgroundColor = NSColor.labelColor.cgColor }
         head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: v.minY, width: 1.5, height: v.height)
-        if frame.width > view.width + 2, !held, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
+        if playing, frame.width > view.width + 2, !held, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
     }
 }
 
@@ -152,16 +157,23 @@ final class TimeScroll: NSScrollView {
     override func magnify(with e: NSEvent) { canvas?.magnify(with: e) }
     override func smartMagnify(with e: NSEvent) { canvas?.smartMagnify(with: e) }
 }
+final class SideView: NSView {
+    unowned let canvas: TimeCanvas; init(_ c: TimeCanvas) { canvas = c; super.init(frame: .zero); clipsToBounds = true; setAccessibilityElement(false) }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func scrollWheel(with e: NSEvent) { canvas.enclosingScrollView?.scrollWheel(with: e) }
+    override func draw(_ r: NSRect) { canvas.drawSide(bounds.size, top: canvas.enclosingScrollView?.contentView.bounds.minY ?? 0) }
+}
 final class TimeHost<V: TimeCanvas>: NSView {
-    let canvas: V, scroll = TimeScroll(); private var size = NSSize.zero
+    let canvas: V, scroll = TimeScroll(), names: SideView; private var size = NSSize.zero
     init(_ c: V) {
-        canvas = c; super.init(frame: .zero); scroll.documentView = c; scroll.canvas = c; scroll.drawsBackground = false; scroll.hasHorizontalScroller = true; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.usesPredominantAxisScrolling = true; addSubview(scroll)
+        canvas = c; names = SideView(c); super.init(frame: .zero); c.sideView = names; if c.side > 0 { addSubview(names) }; scroll.documentView = c; scroll.canvas = c; scroll.drawsBackground = false; scroll.hasHorizontalScroller = true; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.usesPredominantAxisScrolling = true; addSubview(scroll)
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.canvas.needsDisplay = true } }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-    override func layout() { super.layout(); scroll.frame = bounds; if size != bounds.size { size = bounds.size; canvas.resize() } }
+    override func layout() { super.layout(); names.frame = NSRect(x: 0, y: 0, width: canvas.side, height: bounds.height); scroll.frame = NSRect(x: canvas.side, y: 0, width: max(0, bounds.width - canvas.side), height: bounds.height); if size != bounds.size { size = bounds.size; canvas.resize() } }
 }
 /// Shows a canvas in SwiftUI. The canvas draws ahead while you drag, so every update puts it back in step with the song.
 struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {

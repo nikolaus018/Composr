@@ -60,7 +60,8 @@ struct MainToolbar: ToolbarContent {
 struct Position: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 20)) { _ in
+        let _ = app.moves
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !app.playing && app.recording == nil)) { _ in
             let b = app.engine.beat(), bar = app.song.barLength, neg = b < -0.001, x = max(0, b + 0.003), k = Int(x / bar), q = Int(x.truncatingRemainder(dividingBy: bar))
             Text(neg ? "\(Int((-b).rounded(.up)))…" : "\(k + 1).\(q + 1)").font(.headline.monospacedDigit()).foregroundStyle(app.recording != nil || neg ? Color.red : .primary).frame(width: 44).accessibilityLabel(neg ? "Counting in" : "Bar \(k + 1), beat \(q + 1)")
         }
@@ -92,7 +93,7 @@ struct WorkView: View {
             GeometryReader { g in
                 // The song takes the room it needs and the part gets the rest, until you drag the divider.
                 let n = CGFloat(app.song.tracks.filter { $0.kind != .bus && $0.kind != .master }.count), chords: CGFloat = app.showChords || app.song.sections.contains { !$0.chords.isEmpty } ? 30 : 0
-                let fit = min(38 + chords + n * 50 + 44, g.size.height * 0.52), top = min(max(110, dragged ?? fit), max(110, g.size.height - 200))
+                let fit = min(52 + chords + n * 50 + 44, g.size.height * 0.52), top = min(max(110, dragged ?? fit), max(110, g.size.height - 200))
                 VStack(spacing: 0) {
                     SongCanvas().frame(height: top)
                     Divider().overlay { Color.clear.frame(height: 9).contentShape(Rectangle()).pointerStyle(.rowResize).gesture(DragGesture(coordinateSpace: .global).onChanged { d in if from == nil { from = top }; dragged = from! + d.translation.height }.onEnded { _ in from = nil }) }
@@ -160,9 +161,8 @@ struct KeyStrip: View {
 struct StartView: View {
     @Environment(AppModel.self) private var app
     @State private var styles = false
-    @State private var trashed = 0
     var body: some View {
-        let recent = app.recents(), _ = trashed
+        let recent = app.recents
         VStack(spacing: 34) {
             Spacer(minLength: 0)
             Text("How do you want to start?").font(.largeTitle.weight(.semibold))
@@ -176,7 +176,7 @@ struct StartView: View {
                 Button("Empty Song") { app.create(Starter.all[0]) }
                 Button("Open…") { app.openPanel() }
             }.controlSize(.large)
-            if !recent.isEmpty { VStack(spacing: 8) { Text("Recent").font(.callout).foregroundStyle(.secondary); HStack(spacing: 6) { ForEach(recent.prefix(5), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) }.buttonStyle(.link).contextMenu { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Button("Move to Trash") { try? FileManager.default.trashItem(at: u, resultingItemURL: nil); trashed += 1 } }.padding(.horizontal, 6) } } } }
+            if !recent.isEmpty { VStack(spacing: 8) { Text("Recent").font(.callout).foregroundStyle(.secondary); HStack(spacing: 6) { ForEach(recent.prefix(5), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) }.buttonStyle(.link).contextMenu { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Button("Move to Trash") { try? FileManager.default.trashItem(at: u, resultingItemURL: nil); app.findRecents() } }.padding(.horizontal, 6) } } } }
             Spacer(minLength: 0)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.desk).toolbar { if app.isOpen { ToolbarItem(placement: .navigation) { Button("Back to Song", systemImage: "chevron.backward") { app.showStart = false } } } }
     }

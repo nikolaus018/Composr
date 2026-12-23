@@ -32,6 +32,9 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     // Selection
     var screen = Screen.song { didSet { if screen == .song, track?.kind == .bus || track?.kind == .master { trackID = song.tracks.first { $0.kind != .bus && $0.kind != .master }?.id } } }
     var tab = PartTab.notes
+    /// What the automation editor shows.
+    var automating = "volume"
+    func automate(_ target: String, _ track: ID) { if trackID != track { trackID = track }; screen = .song; automating = target; tab = .automation }
     /// Shows the notes of a recording instead of its takes.
     var tuning = false
     /// The inspector's tab.
@@ -101,7 +104,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var exporting = false
     var versions = false
     var adding = false
-    var showStart = true
+    var showStart = true { didSet { if showStart { findRecents() } } }
     var notice: String?
     var learn: String?
     var controllers: [Int: String] = (UserDefaults.standard.dictionary(forKey: "controllers") as? [String: String])?.reduce(into: [:]) { if let k = Int($1.key) { $0[k] = $1.value } } ?? [:]
@@ -128,7 +131,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         AppModel.shared = self
         engine.start(audio)
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { _ in Task { @MainActor in AppModel.shared?.tick() } }
-        DispatchQueue.global(qos: .utility).async { _ = Library.presets.count; Exporter.warmUp() }
+        findRecents(); DispatchQueue.global(qos: .utility).async { _ = Library.presets.count; Exporter.warmUp() }
     }
     static weak var shared: AppModel?
 
@@ -138,10 +141,13 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         if let p = ProcessInfo.processInfo.environment["COMPOSR_HOME"] { return URL(fileURLWithPath: p) }
         return FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Composr")
     }
-    func recents() -> [URL] {
+    /// Songs on disk, newest first. Read when it may have changed, never while editing.
+    private(set) var recents: [URL] = []
+    func findRecents() { recents = readRecents() }
+    private func readRecents() -> [URL] {
         let u = (try? FileManager.default.contentsOfDirectory(at: AppModel.home, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         func date(_ u: URL) -> Date { ((try? FileManager.default.attributesOfItem(atPath: u.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? .distantPast }
-        return u.filter { $0.pathExtension == ProjectStore.fileExtension }.sorted { date($0) > date($1) }
+        return u.filter { $0.pathExtension == ProjectStore.fileExtension }.map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
     func create(_ s: Starter) {
         try? FileManager.default.createDirectory(at: AppModel.home, withIntermediateDirectories: true)
@@ -163,7 +169,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; onlyHere = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
-        screen = .song; tab = .notes; showStart = false; loopSection = true; review = nil; build = nil; browser = false; keysOpen = false; choosing = false; inspecting = false; showChords = false
+        findRecents(); screen = .song; tab = .notes; showStart = false; loopSection = true; review = nil; build = nil; browser = false; keysOpen = false; choosing = false; inspecting = false; showChords = false
         reload(jump: 0); Keys.letGo()
     }
     /// The song's name is its file's name, so both change together.
@@ -172,7 +178,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
         guard !FileManager.default.fileExists(atPath: new.path) else { notice = "There's already a song called \(n)."; return }
         saveNow()
-        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; edit { $0.name = n }; saveNow() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
+        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; edit { $0.name = n }; saveNow(); findRecents() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
     }
     func duplicateSong() {
         guard let old = store?.url else { return }; saveNow()
@@ -340,6 +346,13 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         if useID == id { select(use: song.arrangement.indices.contains(i) ? song.arrangement[i].id : song.arrangement.last?.id) }
     }
     func deleteSection(_ id: ID) { guard song.sections.count > 1 else { return }; edit { s in s.sections.removeAll { $0.id == id }; s.arrangement.removeAll { $0.section == id } }; select(use: song.arrangement.first?.id); if useID == nil { looseSection = song.sections.first?.id; reload() } }
+    /// Moves or copies one track's part into another section.
+    func carry(_ track: ID, from a: SectionUse, to b: SectionUse, copy: Bool) {
+        guard a.section != b.section, let p = song.effective(a)?.parts[track], !p.isEmpty else { return }
+        edit { s in if let i = s.sectionIndex(b.section) { s.sections[i].parts[track] = p }; if let k = s.arrangement.firstIndex(where: { $0.id == b.id }) { s.arrangement[k].variation.parts[track] = nil }
+            if !copy, let i = s.sectionIndex(a.section) { s.sections[i].parts[track] = nil; for k in s.arrangement.indices where s.arrangement[k].section == a.section { s.arrangement[k].variation.parts[track] = nil } } }
+        select(use: b.id); trackID = track
+    }
     func moveUse(_ id: ID, to i: Int) { edit { s in guard let a = s.arrangement.firstIndex(where: { $0.id == id }) else { return }; let u = s.arrangement.remove(at: a); s.arrangement.insert(u, at: min(max(0, i), s.arrangement.count)) } }
     /// Turns a block with differences into a section of its own.
     func makeSeparate(_ id: ID) {
@@ -400,22 +413,24 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         if build == .tap { finishTap(); return }
         engine.stop(); playing = false
     }
-    func rewind() { engine.seek(0) }
+    func rewind() { seek(0) }
     /// The previous key. Paused, it starts again from the top. Playing, it goes back to where this section starts, or to the one before if it only just started.
     func skipBack() {
         guard isOpen, recording == nil, build == nil else { return }; let b = engine.beat(), uses = song.arrangement
         if !playing { if !loopSection, let u = uses.first { select(use: u.id) }; play(from: 0); return }
         if loopSection || uses.isEmpty { if b > 1 || uses.isEmpty { rewind(); return }; if let i = uses.firstIndex(where: { $0.id == useID }), i > 0 { select(use: uses[i - 1].id) }; rewind(); return }
         let i = section(at: b), start = song.startBeat(of: uses[i].id) ?? 0, to = b - start > 1 || i == 0 ? i : i - 1
-        select(use: uses[to].id); engine.seek(song.startBeat(of: uses[to].id) ?? 0)
+        select(use: uses[to].id); seek(song.startBeat(of: uses[to].id) ?? 0)
     }
     func skipAhead() {
         guard isOpen, recording == nil, build == nil else { return }; let uses = song.arrangement
         guard let i = loopSection ? uses.firstIndex(where: { $0.id == useID }) : uses.isEmpty ? nil : section(at: engine.beat()), i + 1 < uses.count else { return }
-        select(use: uses[i + 1].id); engine.seek(loopSection ? 0 : song.startBeat(of: uses[i + 1].id) ?? 0)
+        select(use: uses[i + 1].id); seek(loopSection ? 0 : song.startBeat(of: uses[i + 1].id) ?? 0)
     }
     private func section(at b: Double) -> Int { song.arrangement.lastIndex { (song.startBeat(of: $0.id) ?? 0) <= b + 0.01 } ?? 0 }
-    func seek(_ b: Double) { engine.seek(max(0, b)) }
+    /// Counts deliberate moves of the playhead, so views can show it while nothing plays.
+    var moves = 0
+    func seek(_ b: Double) { engine.seek(max(0, b)); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.moves += 1 } }
     private func tick() {
         engine.renderer.collect()
         let c = engine.renderer.clock.playing

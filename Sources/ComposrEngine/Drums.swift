@@ -253,9 +253,12 @@ final class KitCache: @unchecked Sendable {
     struct Rendered { var layers: [Int: [[AudioData]]] }
     static let shared = KitCache()
     private let lock = NSLock()
-    private var done: [String: Rendered] = [:]
+    private var done: [String: Rendered] = [:], recent: [String] = []
+    /// Recorded hits, shared by every kit that uses them.
+    private var recorded: [Int: [[AudioData]]] = [:]
     func get(_ kit: DrumKit) -> Rendered {
         lock.lock(); defer { lock.unlock() }
+        recent.removeAll { $0 == kit.name }; recent.append(kit.name)
         if let r = done[kit.name] { return r }
         // Three takes of each hit so repeats aren't identical.
         let jobs = kit.pads.flatMap { p in (0..<3).map { (p, $0) } }
@@ -272,15 +275,18 @@ final class KitCache: @unchecked Sendable {
         var r = Rendered(layers: one.mapValues { [$0] })
         if kit.recorded, let p = SamplePack.get("kit") {
             for (pad, zs) in Dictionary(grouping: p.index.zones.filter { $0.pad != nil }, by: { $0.pad! }) where kit.pads.contains(where: { $0.pitch == pad }) {
+                if let ready = recorded[pad] { r.layers[pad] = ready; continue }
                 let trims: [Int: Double] = [36: 0, 38: -1, 40: -1, 37: -6, 42: -11, 46: -10, 44: -12, 41: -2, 48: -3, 49: -7, 51: -11]
                 let level = Float(pow(10.0, (trims[pad] ?? -6) / 20.0)) / 32768
                 func copy(_ z: PackIndex.Zone) -> AudioData { AudioData(l: (0..<z.length).map { Float(p.l[z.start + $0]) * level }, r: (0..<z.length).map { Float(p.r[z.start + $0]) * level }) }
                 var ls: [[AudioData]] = []
                 for l in Set(zs.map(\.layer)).sorted() { ls.append(zs.filter { $0.layer == l }.prefix(3).map(copy)) }
-                r.layers[pad] = ls
+                r.layers[pad] = ls; recorded[pad] = ls
             }
         }
         done[kit.name] = r
+        // Kits in use are held by their instruments; beyond those, only the last few stay ready.
+        while recent.count > 3 { done[recent.removeFirst()] = nil }
         return r
     }
 }

@@ -7,9 +7,10 @@ import ComposrEngine
 struct AutomationEditor: View {
     @Environment(AppModel.self) private var app
     var track: Track
-    @State private var target = "volume"
+    private var target: String { valid(app.automating) ? app.automating : "volume" }
+    private func valid(_ t: String) -> Bool { let q = split(t); switch q[0] { case "fx": return spec(q) != nil; case "macro": return macros().contains { $0.0 == t }; case "send": return app.song.buses.contains { $0.id == q[1] && $0.id != track.id }; default: return true } }
     var body: some View {
-        let lane = app.section?.parts[track.id]?.automation.first { $0.target == target }, pts = (lane?.points ?? []).sorted { $0.beat < $1.beat }, len = app.sectionLength, name = name(target)
+        let lane = app.section?.parts[track.id]?.automation.first { $0.target == target }, pts = (lane?.points ?? []).sorted { $0.beat < $1.beat }, len = app.sectionLength, name = name(target), _ = app.moves
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Menu(name) {
@@ -31,7 +32,7 @@ struct AutomationEditor: View {
             }.background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
         }.padding(.horizontal, 16).padding(.bottom, 14)
     }
-    private func pick(_ t: String, _ n: String) -> some View { Button { target = t } label: { if app.section?.parts[track.id]?.automation.contains(where: { $0.target == t }) == true { Label(n, systemImage: "checkmark") } else { Text(n) } } }
+    private func pick(_ t: String, _ n: String) -> some View { Button { app.automating = t } label: { if app.section?.parts[track.id]?.automation.contains(where: { $0.target == t }) == true { Label(n, systemImage: "checkmark") } else { Text(n) } } }
     private func macros() -> [(String, String)] { guard let s = track.sound else { return [] }; return (s.sampler != nil ? Preset.userAudio : Library.preset(s.preset)).macros.enumerated().map { ("macro.\($0.offset)", $0.element.name) } }
     private func split(_ t: String) -> [String] { t.split(separator: ".", maxSplits: 2).map(String.init) }
     private func spec(_ q: [String]) -> (EffectSlot, EffectKind, ParamSpec)? { guard q.count > 2, let e = track.effects.first(where: { $0.id == q[1] }), let k = EffectKind.find(e.type), let s = k.specs.first(where: { $0.id == q[2] }) else { return nil }; return (e, k, s) }

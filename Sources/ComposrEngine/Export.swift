@@ -113,5 +113,5 @@ public enum Exporter {
 
 extension Exporter {
     /// Builds wavetables and drum hits ahead of first use, so nothing stalls later.
-    public static func warmUp() { _ = Wavetable.all; for k in Presets.kits { _ = KitCache.shared.get(k) }; _ = SamplePack.get("grand"); _ = SamplePack.get("fingerbass") }
+    public static func warmUp() { _ = Wavetable.all; if let k = Presets.kits.first(where: { $0.name == "Studio Kit" }) { _ = KitCache.shared.get(k) }; _ = SamplePack.get("grand"); _ = SamplePack.get("fingerbass") }
 }

@@ -64,9 +64,13 @@ struct ParamKnob: View {
 }
 /// A slider row for forms and popovers.
 struct Slide: View {
-    var name: String, value: Double, range: ClosedRange<Double>, reset: Double, text: String, tint: Color = .accentColor, set: (Double) -> Void
+    var name: String, value: Double, range: ClosedRange<Double>, reset: Double, text: String, tint: Color = .accentColor, over: (track: ID, target: String)? = nil, learn: String? = nil, set: (Double) -> Void
+    @Environment(AppModel.self) private var app
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) { LabeledContent(name) { Text(text).monospacedDigit().foregroundStyle(.secondary) }; Slider(value: Binding(get: { value }, set: set), in: range).labelsHidden().controlSize(.small) }
+        let auto = over.map { o in app.section?.parts[o.track]?.automation.contains { $0.target == o.target } == true } ?? false
+        VStack(alignment: .leading, spacing: 2) { LabeledContent { Text(text).monospacedDigit().foregroundStyle(.secondary) } label: { HStack(spacing: 5) { Text(name); if auto, let o = over { Button("Changes over time", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { app.automate(o.target, o.track) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption).help("This changes over time. Click to see it.") } } }; Slider(value: Binding(get: { value }, set: set), in: range).labelsHidden().controlSize(.small) }
+            
+            .contextMenu { Button("Reset to Default") { set(reset) }; if let o = over { Button("Change Over Time…") { app.automate(o.target, o.track) } }; if let k = learn { Divider(); Button("Assign MIDI Controller…") { app.learn = k }; if app.controllers.values.contains(k) { Button("Remove MIDI Assignment") { app.controllers = app.controllers.filter { $0.value != k } } } } }
             .simultaneousGesture(TapGesture(count: 2).onEnded { set(reset) }).accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(text).accessibilityAdjustableAction { set(min(range.upperBound, max(range.lowerBound, value + ($0 == .increment ? 0.05 : -0.05) * (range.upperBound - range.lowerBound)))) }
     }
 }

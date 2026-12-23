@@ -12,7 +12,7 @@ struct NoteGrid: View {
             notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.song.key, chords: app.context?.chords ?? [],
             length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
             sounding: Set(app.sounding.keys), playing: app.playing, busy: app.build != nil || app.recording != nil, mark: app.pasteAt,
-            place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.idea?.id ?? "")\(app.recording == nil)", home: Library.preset(app.track?.sound?.preset ?? "").center))
+            place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.idea?.id ?? "")\(app.recording == nil)", home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves))
             .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil, app.build == nil { empty.padding(.leading, KeyNames.width) } }
             .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
     }
@@ -36,7 +36,7 @@ struct GridState: Equatable {
     var notes: [GridNote] = [], spans: [NoteKey: Span] = [:], rows: [Int] = [], live: [GridNote] = [], picked: Set<NoteKey> = [], key = Key(0, .major), chords: [ChordEvent] = []
     var length = 16.0, bar = 4.0, snap = 0.25, hue = 0, lane: ID?, sounding: Set<Int> = [], playing = false, busy = false, mark: Double?
     /// Changes when a different set of notes is shown, so the view can bring them into sight.
-    var place = "", home = 60
+    var place = "", home = 60, moves = 0
 }
 
 struct GridSurface: NSViewRepresentable {
@@ -362,14 +362,14 @@ final class NoteCanvas: NSView {
 
     // MARK: Playhead
 
-    func runHead() { if state.playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; head.isHidden = true } }
+    func runHead() { if state.playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; tick() } }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { link?.invalidate(); link = nil; timer?.invalidate(); timer = nil } else { runHead() } }
     @objc private func tick() {
-        guard let app, let b = local(app), b <= state.length else { head.isHidden = true; return }
+        guard let app, let b = local(app), b <= state.length, state.playing || b > 0.01 else { head.isHidden = true; return }
         let x = b * beatW, v = visibleRect; effectiveAppearance.performAsCurrentDrawingAppearance { head.backgroundColor = NSColor.labelColor.cgColor }
         head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: v.minY, width: 1.5, height: v.height)
         // Zoomed in, the view turns the page with the music, unless you're busy looking elsewhere.
-        if frame.width > view.width + 2, !drags, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
+        if state.playing, frame.width > view.width + 2, !drags, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
     }
 
     // MARK: Accessibility

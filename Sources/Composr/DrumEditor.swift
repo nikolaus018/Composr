@@ -8,7 +8,7 @@ struct DrumEditor: View {
     @Environment(AppModel.self) private var app
     static let gap: CGFloat = 6
     var body: some View {
-        let lanes = app.part?.lanes ?? [], len = app.drumLength
+        let lanes = app.part?.lanes ?? [], len = app.drumLength, _ = app.moves
         if lanes.isEmpty {
             VStack(spacing: 14) {
                 Text("Start a beat").font(.title2.weight(.semibold))
@@ -16,7 +16,7 @@ struct DrumEditor: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             GeometryReader { g in
-                let h = min(58, max(34, (g.size.height - 60) / CGFloat(lanes.count) - Self.gap)), all = CGFloat(lanes.count) * (h + Self.gap)
+                let h = min(76, max(34, (g.size.height - 60) / CGFloat(lanes.count) - Self.gap)), all = CGFloat(lanes.count) * (h + Self.gap)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .top, spacing: 8) {

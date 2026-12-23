@@ -33,15 +33,19 @@ final class SamplePack: @unchecked Sendable {
     }()
     static func has(_ id: String) -> Bool { folder.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent(id + ".json").path) } ?? false }
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var loaded: [String: SamplePack] = [:]
+    nonisolated(unsafe) private static var loaded: [String: SamplePack] = [:], recent: [String] = []
+    /// Instruments hold their own recordings. This only keeps the last few around, so going back to one is instant.
+    private static let keep = 4
     static func get(_ id: String) -> SamplePack? {
         lock.lock(); defer { lock.unlock() }
+        recent.removeAll { $0 == id }; recent.append(id)
         if let p = loaded[id] { return p }
         guard let f = folder, let d = try? Data(contentsOf: f.appendingPathComponent(id + ".json")), let i = try? JSONDecoder().decode(PackIndex.self, from: d), let a = try? AudioFiles.read(f.appendingPathComponent(id + ".m4a")) else { return nil }
         // The encoder pads the front; a click at a known place says by how much.
         let head = a.channels[0].prefix(9600), at = head.indices.max { abs(head[$0]) < abs(head[$1]) } ?? 4800, off = at - 4800
         let ch = a.channels.map { c -> [Float] in off > 0 ? Array(c[off...]) : off < 0 ? [Float](repeating: 0, count: -off) + c : c }
         let p = SamplePack(index: i, channels: ch); loaded[id] = p
+        while recent.count > keep { loaded[recent.removeFirst()] = nil }
         return p
     }
 }
