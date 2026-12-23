@@ -256,6 +256,8 @@ final class KitCache: @unchecked Sendable {
     private var done: [String: Rendered] = [:], recent: [String] = []
     /// Recorded hits, shared by every kit that uses them.
     private var recorded: [Int: [[AudioData]]] = [:]
+    /// Every pad there's a recording for, once that's known.
+    private var pads: Set<Int>?
     func get(_ kit: DrumKit) -> Rendered {
         lock.lock(); defer { lock.unlock() }
         recent.removeAll { $0 == kit.name }; recent.append(kit.name)
@@ -273,7 +275,9 @@ final class KitCache: @unchecked Sendable {
         var one: [Int: [AudioData]] = [:]
         for (i, j) in jobs.enumerated() { one[j.0.pitch, default: []].append(out[i]!) }
         var r = Rendered(layers: one.mapValues { [$0] })
-        if kit.recorded, let p = SamplePack.get("kit") {
+        // Unpacking the recordings takes a while, so it only happens for hits that aren't ready yet.
+        if kit.recorded, let known = pads, case let need = known.intersection(kit.pads.map(\.pitch)), need.isSubset(of: recorded.keys) { for pad in need { r.layers[pad] = recorded[pad] } } else if kit.recorded, let p = SamplePack.get("kit") {
+            pads = Set(p.index.zones.compactMap(\.pad))
             for (pad, zs) in Dictionary(grouping: p.index.zones.filter { $0.pad != nil }, by: { $0.pad! }) where kit.pads.contains(where: { $0.pitch == pad }) {
                 if let ready = recorded[pad] { r.layers[pad] = ready; continue }
                 let trims: [Int: Double] = [36: 0, 38: -1, 40: -1, 37: -6, 42: -11, 46: -10, 44: -12, 41: -2, 48: -3, 49: -7, 51: -11]

@@ -70,8 +70,9 @@ final class GridHost: NSView {
         super.layout(); let w = KeyNames.width; names.frame = NSRect(x: 0, y: 0, width: w, height: bounds.height); scroll.frame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: bounds.height)
         guard bounds.width > w + 20, bounds.height > 20, size != bounds.size else { return }
         // Whatever is in the middle stays in the middle when the space changes.
-        let mid = settled ? (canvas.visibleRect.midY / canvas.rowH) : nil; size = bounds.size; canvas.resize()
-        if let mid { canvas.scrollTo(y: mid * canvas.rowH - bounds.height / 2) } else { settled = true; canvas.center() }
+        let mid = settled ? (canvas.visibleRect.midY / canvas.rowH) : nil, all = canvas.notesInView; size = bounds.size; canvas.resize()
+        // Notes that were all in sight stay in sight, for example when the keyboard slides in.
+        if let mid { canvas.scrollTo(y: mid * canvas.rowH - bounds.height / 2); if all, !canvas.notesInView { canvas.centerRows() } } else { settled = true; canvas.center() }
         names.needsDisplay = true
     }
 }
@@ -157,6 +158,9 @@ final class NoteCanvas: NSView {
         let mid = at.isEmpty ? state.rows.indices.min { abs(state.rows[$0] - state.home) < abs(state.rows[$1] - state.home) } ?? 0 : (at.first! + at.last!) / 2
         scrollTo(x: 0, y: (CGFloat(mid) + 0.5) * rowH - view.height / 2)
     }
+    private var noteRows: ClosedRange<CGFloat>? { let r = state.notes.compactMap { n in state.rows.firstIndex(of: n.pitch) }; return r.min().map { CGFloat($0) * rowH ... CGFloat(r.max()! + 1) * rowH } }
+    var notesInView: Bool { guard let r = noteRows else { return false }; let v = visibleRect; return r.lowerBound >= v.minY - 1 && r.upperBound <= v.maxY + 1 }
+    func centerRows() { if let r = noteRows { scrollTo(y: (r.lowerBound + r.upperBound) / 2 - view.height / 2) } }
     /// Zooms around a point, which stays under the fingers.
     func zoom(_ kx: CGFloat, _ ky: CGFloat, at p: CGPoint) {
         let o = visibleRect.origin, dx = p.x - o.x, dy = p.y - o.y, b = p.x / beatW, r = p.y / rowH

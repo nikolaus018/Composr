@@ -89,7 +89,8 @@ public struct Key: Codable, Hashable, Sendable {
     public func contains(_ midi: Int) -> Bool { scale.steps.contains(mod(midi - tonic, 12)) }
     public var prefersFlats: Bool {
         let relativeMajor = scale.isMinorish ? mod(tonic + 3, 12) : tonic
-        return [5, 10, 3, 8, 1].contains(relativeMajor)
+        // Six sharps and six flats are equally many; players say E flat minor, but F sharp major.
+        return [5, 10, 3, 8, 1].contains(relativeMajor) || scale.isMinorish && relativeMajor == 6
     }
     public var name: String { Pitch.className(tonic, flats: prefersFlats) + " " + scale.title }
 

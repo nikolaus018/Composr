@@ -30,6 +30,7 @@ import Testing
         let out = Resolver.resolve(Part(lanes: [l], feel: straight.id), in: cx, rhythms: [r], feels: [straight]).map(\.start)
         #expect(zip(out, [0.0, 1, 2]).allSatisfy { abs($0 - $1) < 0.001 }, "\(out)")
     }
+    @Test func keysAreNamedTheWayPlayersSayThem() { #expect(Key(3, .minor).name == "Eb minor"); #expect(Key(6, .major).name == "F# major"); #expect(Key(6, .minor).name == "F# minor") }
     @Test func olderSongsStillOpen() throws {
         let h = try JSONDecoder().decode(Hit.self, from: Data(#"{"time":1,"velocity":0.8,"chance":1,"roll":1}"#.utf8))
         #expect(h.time == 1 && h.exact == nil)

@@ -274,6 +274,10 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
         var c = AudioClip(name: "c", start: 0, length: 4, takes: [Take(id: "a", name: "", file: "a", offset: 0), Take(id: "b", name: "", file: "b", offset: 0)], tempo: 120); c.choose(take: "a", from: 1, to: 2)
         let x = s.flatten(c)[0]; #expect(x.count == 96000); #expect(x.allSatisfy { $0 > 0.49 && $0 < 0.72 })
     }
+    @Test func recordedKitsShareTheirHits() {
+        let kits = Presets.kits.filter(\.recorded); #expect(kits.count > 2)
+        for k in kits + kits { let r = KitCache.shared.get(k); for p in k.pads { #expect(r.layers[p.pitch]?.first?.isEmpty == false, "\(k.name) \(p.name)") }; #expect(r.layers[36]!.count > 1, "\(k.name) uses the recorded kick") }
+    }
     @Test func ownSampleReplacesOneDrum() {
         let st = AudioStore(); st.insert("mine", [[Float](repeating: 0, count: 4800) + (0..<24000).map { sin(Float($0) * 0.2) * 0.1 }])
         var s = song(Rhythm(name: "r", pattern: "x...............")!, pitch: 36); let kit = Exporter.render(s, store: st, tail: 0)[0]; s.tracks[0].sound?.pads = [36: "mine"]; let own = Exporter.render(s, store: st, tail: 0)[0]

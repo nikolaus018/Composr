@@ -34,7 +34,7 @@ struct ChannelStrip: View {
                 HStack(spacing: 6) {
                     Toggle("Mute", systemImage: "speaker.slash.fill", isOn: Binding(get: { track.mute }, set: { v in app.editTrack(track.id) { $0.mute = v } })).tint(track.mute ? .red : .secondary); Toggle("Solo", systemImage: "headphones", isOn: Binding(get: { track.solo }, set: { v in app.editTrack(track.id) { $0.solo = v } })).tint(track.solo ? .yellow : .secondary)
                 }.toggleStyle(.button).labelStyle(.iconOnly).controlSize(.small)
-            } else { Button(app.balancing ? "Balancing…" : "Balance") { app.balance() }.font(.caption).buttonStyle(.bordered).controlSize(.small).disabled(app.balancing).help("Sets every track's volume from how loud it really is. A good place to start."); Loud() }
+            } else { HStack(spacing: 5) { Loud(); Button("Balance All Levels", systemImage: "wand.and.rays") { app.balance() }.labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.small).disabled(app.balancing).help("Balance all levels: sets every track's volume from how loud it really is") } }
             HStack(spacing: 5) { Circle().fill(tint).frame(width: 8, height: 8); Text(track.name).font(.callout.weight(.medium)).lineLimit(1) }.frame(maxWidth: .infinity)
         }.padding(.horizontal, 12).padding(.vertical, 14).frame(width: 118).background(on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
             .contextMenu { if track.kind != .master { if !app.song.buses.isEmpty { Picker("Output", selection: Binding(get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })) { Text("Master").tag(""); ForEach(app.song.buses.filter { $0.id != track.id }) { Text($0.name).tag($0.id) } } }; Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Delete", role: .destructive) { app.deleteTrack(track.id) } }; Divider(); Button("New Effects Bus") { app.addTrack(.bus) } }
@@ -66,7 +66,7 @@ struct Loud: View {
     @State private var value: Double?
     @State private var busy = false
     var body: some View {
-        Button { busy = true; let s = app.song, st = app.engine.store, sc = PlayScope.section(app.sectionID ?? "", use: app.useID); Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help("Measure how loud this section is. Streaming services play at about −14 LUFS.")
+        Button { busy = true; let s = app.song, st = app.engine.store, sc = PlayScope.section(app.sectionID ?? "", use: app.useID); Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption).lineLimit(1).minimumScaleFactor(0.8) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help("Measure how loud this section is. Streaming services play at about −14 LUFS.")
     }
 }
 

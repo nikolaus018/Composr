@@ -13,6 +13,9 @@ Everything in the brief is built. The interface was then rebuilt from scratch, a
 | Previous, play/pause and next keys | Real key presses sent to the Mac |
 | Key and chord detection, parts that follow them | Unit tests; self-test |
 | Sections, versions, alternates, copying a track between versions, renaming | Unit tests; self-test |
+| AI assistants: every tool, ideas, waiting, undo, errors | Self-test drives the running app through the real helper; unit tests |
+| A whole beat made only through the AI tools | By hand: written, mixed, arranged, exported |
+| Songs from before version 1.1 | Eight real songs rendered with the old and new version: identical loudness, section by section |
 | Note timing | Offline renders: every note within 1 sample at five tempos and buffer sizes, through loops, live edits, tempo changes |
 | Audio thread | Heap watched while songs play: zero allocations |
 | 187 sounds, 23 effects | Each rendered: plays, stops, in tune, stable at extreme settings, similar loudness |
@@ -36,6 +39,8 @@ Everything in the brief is built. The interface was then rebuilt from scratch, a
 - A physical MIDI keyboard, and an external audio interface.
 - Hearing yourself through effects while recording (needs headphones).
 - Recording alignment in the latest build: the speakers were muted. It measured 0.0 ms off in an earlier build, and that code hasn't changed.
+- Asking Claude from inside the app (⌘J): Claude Code isn't signed in on this Mac. The connection it uses is tested; the conversation isn't.
+- The Connect buttons for Claude Code, Claude and Cursor: they change those apps' settings, so they were left for you.
 - The save and open dialogs and drag and drop by hand; the code behind them is tested, except for replacing an existing file on export.
 
 ## Continue from here

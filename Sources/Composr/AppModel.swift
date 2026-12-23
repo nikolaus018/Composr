@@ -249,10 +249,12 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     }
     func undo() { guard let s = undoStack.popLast() else { return }; redoStack.append(Step(song: song, label: s.label, by: s.by)); restore(s.song) }
     func redo() { guard let s = redoStack.popLast() else { return }; undoStack.append(Step(song: song, label: s.label, by: s.by)); restore(s.song) }
-    /// Forgets the newest undo step after its change was taken back another way.
-    func dropStep() { _ = undoStack.popLast(); lastKey = nil }
+    /// Forgets the newest undo step after its change was taken back another way. Only if it's really that one.
+    func dropStep(_ label: String, by: String) { lastKey = nil; if let s = undoStack.last, s.label == label, s.by == by { undoStack.removeLast() } }
+    /// Whatever comes next is a step of its own.
+    func endStep() { lastKey = nil }
     private func restore(_ s: Song) {
-        song = s; lastKey = nil; hearingOther = false; assistant.edited()
+        song = s; lastKey = nil; hearingOther = false; assistant.edited(undone: true)
         picked = []; review = nil; settle(); reload(); saveSoon()
     }
     /// Keeps the selection pointing at things that exist.
@@ -321,7 +323,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
             if editsHere, let i = s.arrangement.firstIndex(where: { $0.id == useID }) { s.arrangement[i].variation.chords = c == s.section(s.arrangement[i].section)?.chords ? nil : c } else if let id = sectionID, let i = s.sectionIndex(id) { s.sections[i].chords = c }
         }
     }
-    func editTrack(_ id: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Track) -> Void) { guard let id = id ?? trackID else { return }; edit(key, label: label) { s in if let i = s.trackIndex(id) { f(&s.tracks[i]) } } }
+    func editTrack(_ id: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Track) -> Void) { guard let id = id ?? trackID else { return }; edit(key.map { $0 + id }, label: label) { s in if let i = s.trackIndex(id) { f(&s.tracks[i]) } } }
     func resetUse(_ track: ID) { edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == useID }) { s.arrangement[i].variation.parts[track] = nil } } }
 
     // MARK: Tracks, lines, sections

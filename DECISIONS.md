@@ -8,18 +8,32 @@ Each line: the choice, then why.
 - **Drums use the same model as everything else.** A drum pad is a lane with one pitch and a rhythm, so rhythms can move freely between drums, bass and chords.
 - **Playing normally still works.** A recorded performance is decomposed into notes + rhythm, keeping raw timing and lengths, because the user plays piano.
 - **Raw timing is always stored; "tighten" is part of Feel.** Quantising is then reversible at any time.
+- **Tightening applies to playing, not to placing.** Notes put on a spot by hand, and rhythms in triplets or 1/32 steps, stay exactly there.
 - **Notes remember the chord they were written over.** They can be remapped when the progression changes, while the editor still shows real pitches.
 - **Lanes can also be driven directly by the chord track** (chord voicings, arpeggio, root). Often no notes need entering at all.
 - **Small nudges are stored as per-occurrence tweaks on top of the lane.** Changing notes or rhythm never destroys them silently, and they can be cleared.
 - **Section uses store a typed patch against the section.** Editing the section still updates every use except the fields that use changed.
-- **Automation and audio live inside section parts, on every track including buses and master.** One mechanism covers loops, one-off changes and song-length moves.
+- **Automation and audio live inside section parts, on every track including buses and master.** One mechanism covers loops, one-off changes and song-length moves. Sections without automation use the control's own setting.
 - **Letters always play notes, and nothing else is ever on a letter.** One rule is easier to trust than modes; shortcuts use ⌘.
 - **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
+
+## Working with AI
+- **Assistants use the same edits as the interface, over a private socket.** Screen control is slow, breaks easily and takes the Mac away from you. No network port, so no permission dialogs.
+- **The helper only opens Composr when a tool is used.** Assistants start their helpers with every session, and that mustn't open an app.
+- **Few tools, one `change` with many ops.** Related edits become one undo step, and either all happen or none.
+- **Taste goes through `suggest`.** Ideas are heard over the music before anything counts.
+- **Music is text a musician could read.** `X..x` and `1:2.5 Eb4 0.5` take little space, and what is read can be written back.
+- **Errors say what would have worked,** so an assistant can correct itself without asking.
+- **Edits wait while you record, tap or drag.** Otherwise one of you loses work.
+- **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
 
 ## Interface
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
 - **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** The user asked for software that looks made by Apple.
 - **Three toolbar buttons: mixer, settings, export.** The mixer was only in the menu bar, where few people would find it.
+- **Volume, mute and solo are always visible, in the same place.** They used to appear under the pointer, and balancing meant leaving the song.
+- **A song nobody changed is removed when you leave it.** The folder used to fill up with "Untitled 27".
+- **A failed save stays on screen until it works.** It used to be recorded and never shown.
 - **The Add row never changes.** Buttons that come and go make people miss.
 - **The note grid always covers the whole keyboard.** Rows that appear as you add notes move the grid under the pointer.
 - **One click selects, two add or delete.** On a trackpad a near miss is common, and a near miss must never change the music.
@@ -29,7 +43,6 @@ Each line: the choice, then why.
 - **A first take starts at the first note, to the bar.** Bars spent getting ready aren't music.
 - **Automation starts from the slider it changes.** A separate screen with a list of targets was hard to find and to connect to a sound.
 - **Drum kits and recordings are kept only while in use.** Loading everything up front took 1.3 GB.
-- **Track names never turn into something else under the pointer.** A volume slider used to appear there and catch the click.
 - **Test songs live outside Documents, and builds are signed with one certificate.** Otherwise macOS asks for permission again after every build.
 - **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.
 - **The first recording has no fixed length.** You don't have to know how long the idea is before playing it.

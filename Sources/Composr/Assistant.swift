@@ -28,7 +28,10 @@ import ComposrAssist
     @ObservationIgnored private var glowing: Task<Void, Never>?
     private var app: AppModel { AppModel.shared! }
 
+    @ObservationIgnored private var watching = false
     func start() {
+        // Another copy may have been in the way and is gone by now.
+        if !watching { watching = true; NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { AppModel.shared?.assistant.start() } } }
         guard on, server == nil else { return }
         // Test copies only listen when their test gives them a socket of their own.
         let env = ProcessInfo.processInfo.environment; if env["COMPOSR_HOME"] != nil, env["COMPOSR_SOCKET"] == nil { return }
@@ -168,10 +171,10 @@ import ComposrAssist
         if let h = hit.first, !hit.contains(where: { $0.section == app.sectionID }) { app.select(section: h.section) }; if let h = hit.first(where: { $0.section == app.sectionID }), !hit.contains(where: { $0.section == app.sectionID && $0.track == app.trackID }) { app.trackID = h.track }
         if !app.playing { app.play(from: app.loopSection ? 0 : nil) }
     }
-    func keep() { guard let q = offer, let i = q.choice else { return }; let n = q.options[i].name; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(n)\"."; log.append(Entry(by: q.by, what: "\(q.title): \(n)", place: app.sectionID.map { Place($0) }, track: app.trackID)); app.edit("offer done") { _ in } }
-    func dismiss() { guard let q = offer else { return }; if q.choice != nil { tryOut(nil); app.dropStep() }; offer = nil; outcome = "Last ideas (\(q.title)): the musician didn't keep any." }
+    func keep() { guard let q = offer, let i = q.choice else { return }; let n = q.options[i].name; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(n)\"."; log.append(Entry(by: q.by, what: "\(q.title): \(n)", place: app.sectionID.map { Place($0) }, track: app.trackID)); app.endStep() }
+    func dismiss() { guard let q = offer, app.recording == nil, app.build == nil else { return }; if q.choice != nil { tryOut(nil); app.dropStep(q.title, by: q.by) }; offer = nil; outcome = "Last ideas (\(q.title)): the musician didn't keep any." }
     /// The song was changed some other way. An idea in use counts as kept; otherwise the ideas now start from the new song.
-    func edited() { guard var q = offer else { return }; if q.choice != nil { let i = q.choice!; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(q.options[i].name)\" and went on from there." } else { q.base = app.song; offer = q } }
+    func edited(undone: Bool = false) { guard var q = offer else { return }; if undone, q.choice != nil { offer = nil; outcome = "Last ideas (\(q.title)): the musician tried them and undid them." } else if q.choice != nil { let i = q.choice!; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(q.options[i].name)\" and went on from there." } else { q.base = app.song; offer = q } }
 }
 extension String { func ifEmpty(_ o: String) -> String { isEmpty ? o : self } }
 
