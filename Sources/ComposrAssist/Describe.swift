@@ -29,7 +29,7 @@ public enum Describe {
         var d: [String] = [t.kind == .bus ? "bus" : t.kind == .master ? "everything" : t.kind == .audio ? "recordings" : t.sound?.sampler != nil ? "plays the musician's own audio" : t.sound?.preset ?? "no sound", "\(Notation.short(t.volume, 1)) dB"]
         if let n = t.sound?.pads?.count, n > 0 { d.append("\(n) of the musician's own samples") }
         if abs(t.pan) > 0.01 { d.append("\(Int(abs(t.pan) * 100)) \(t.pan < 0 ? "left" : "right")") }; if t.mute { d.append("MUTED") }; if t.solo { d.append("SOLO") }
-        for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 { if let n = s.track(b)?.name { d.append("\(n) \(Int(((v + 60) / 66 * 100).rounded()))%") } }
+        for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 { if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))") } }
         let fx = t.effects.compactMap { e in EffectKind.find(e.type).map { $0.name + (e.bypass ? " (off)" : "") + (e.sidechain.flatMap { s.track($0) }.map { " ducking to \($0.name)" } ?? "") } }; if !fx.isEmpty { d.append("effects: " + fx.joined(separator: " → ")) }
         if t.kind != .bus, t.kind != .master { let on = s.sections.filter { $0.parts[t.id]?.isEmpty == false }.map(\.name); d.append(on.isEmpty ? "plays nothing yet" : "plays in \(on.joined(separator: ", "))") }
         return "\(t.name): " + d.joined(separator: ", ")

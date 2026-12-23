@@ -97,6 +97,11 @@ extension SelfTest {
             }
             if worst.count > 5 { break }
         }
+        // The sidebar: opened and closed at every size, with and without the panel. The window never changes by itself.
+        for size in [NSSize(width: 960, height: 652), NSSize(width: 1090, height: 700), all] where worst.isEmpty {
+            w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true); a.panelOpen = false; a.browsing = false; await wait(1); w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true); await wait(0.3); let real = w.frame.size
+            for step in 0..<10 { switch step % 5 { case 0, 2: a.browsing = true; case 1: a.browsing = false; case 3: a.panelOpen = true; default: a.panelOpen = false }; await wait(step < 5 ? 1.1 : 0.1); tried += 1; if let x = broken(w, real) { worst.append("sidebar step \(step) at \(Int(size.width)): \(x)") } }; await wait(0.5); if let x = broken(w, real) { worst.append("sidebar at rest at \(Int(size.width)): \(x)") }
+        }
         check(worst.isEmpty, "everything stays in the window, \(tried) times", worst.prefix(6).joined(separator: "\n      ")); a.leave(); print(failures == 0 ? "all in place" : "\(failures) failed"); exit(failures == 0 ? 0 : 1)
     }
 }

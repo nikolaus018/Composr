@@ -29,4 +29,6 @@ if [ -n "$1" ]; then run $1 $1; exit; fi
 run hands hands > build/hands.log 2>&1 & H=$!
 run assist assist > build/assist.log 2>&1 & A=$!
 COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py" run window window > build/window.log 2>&1 & W=$!
-run 1 self; a=$?; wait $H; b=$?; wait $A; c=$?; wait $W; d=$?; cat build/hands.log build/assist.log build/window.log; exit $((a + b + c + d))
+wait $H; b=$?; wait $A; c=$?; wait $W; d=$?
+# Playing in time needs the Mac to itself.
+run 1 self; a=$?; cat build/hands.log build/assist.log build/window.log; exit $((a + b + c + d))

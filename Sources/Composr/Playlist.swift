@@ -57,13 +57,15 @@ struct PatternList: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) { Text("Patterns").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Duplicate Pattern", systemImage: "plus.square.on.square") { app.newPattern(copy: true) }.help("Copy this pattern"); Button("New Pattern", systemImage: "plus") { app.newPattern() }.help("New pattern (⌘P)") }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 12).frame(height: 28)
-            List(selection: Binding(get: { app.sectionID }, set: { x in DispatchQueue.main.async { if let i = x, i != app.sectionID { app.open(pattern: i) } } })) {
-                ForEach(app.song.sections) { s in
+            // Plain rows on purpose: the system's list can crash when it goes away while its rows are changing, as they do here all the time.
+            ScrollViewReader { sv in
+                ScrollView { LazyVStack(spacing: 1) { ForEach(app.song.sections) { s in
                     HStack(spacing: 7) { RoundedRectangle(cornerRadius: 2).fill(Look.hue(s.color)).frame(width: 4, height: 18); if renaming == s.id { Field(value: s.name) { app.rename(pattern: s.id, $0); renaming = nil; return true } } else { Text(s.name).lineLimit(1) }; Spacer(minLength: 0); Text("\(s.bars)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).help("\(s.bars) bar\(s.bars == 1 ? "" : "s")") }
-                        .tag(s.id).contentShape(Rectangle()).onDrag { NSItemProvider(object: "composr-pattern:\(s.id)" as NSString) }
+                        .padding(.horizontal, 8).frame(height: 26).frame(maxWidth: .infinity).background(app.sectionID == s.id ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()).id(s.id).onTapGesture { if s.id != app.sectionID { app.open(pattern: s.id) } }.onDrag { NSItemProvider(object: "composr-pattern:\(s.id)" as NSString) }
                         .contextMenu { Button("Rename") { app.open(pattern: s.id); renaming = s.id }; Button("Duplicate") { app.open(pattern: s.id); app.newPattern(copy: true) }; Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.color(pattern: s.id, i) } } }; Button("Ask Claude About This…") { app.open(pattern: s.id); app.assistant.point(at: "the pattern \(s.name)") }; Divider(); Button("Delete", role: .destructive) { app.delete(pattern: s.id) }.disabled(app.song.sections.count < 2) }
-                }
-            }.listStyle(.inset).scrollContentBackground(.hidden)
+                        .accessibilityElement(children: .combine).accessibilityAddTraits(app.sectionID == s.id ? [.isButton, .isSelected] : .isButton).accessibilityAction { app.open(pattern: s.id) }
+                } }.padding(.horizontal, 8) }.onChange(of: app.sectionID) { if let i = app.sectionID { sv.scrollTo(i) } }
+            }
         }
     }
 }

@@ -45,7 +45,7 @@ struct AutomationEditor: View {
         let q = split(target)
         switch q[0] {
         case "volume": return v < 0.008 ? "−∞ dB" : dB(v * 72 - 60)
-        case "send": return v < 0.008 ? "−∞ dB" : dB(v * 66 - 60)
+        case "send": return Send.text(v * 66 - 60)
         case "pan": let p = Int(((v - 0.5) * 200).rounded()); return p == 0 ? "Center" : p < 0 ? "\(-p) Left" : "\(p) Right"
         case "fx": if let s = spec(q)?.2 { return s.text(s.value(Float(v))) }; return ""
         default: return "\(Int((v * 100).rounded()))%"

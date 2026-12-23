@@ -102,7 +102,7 @@ public enum Changes {
             var t: Track
             if kind == "sound" {
                 let p = try sound(c.need("sound")); t = Track(name: c.text("name") ?? p.name, kind: p.isDrums ? .drums : .instrument, color: c.song.parts.count % 10, sound: Sound(preset: p.name), volume: -6)
-                t.effects = p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass) }; if c.song.track("reverb") != nil, p.category != "Bass" { t.sends["reverb"] = p.isDrums ? -34 : -24 }
+                t.effects = p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass) }; if c.song.track("reverb") != nil, p.category != "Bass" { t.sends["reverb"] = p.isDrums ? -30 : -18 }
             } else { t = Track(name: c.text("name") ?? (kind == "bus" ? "Bus" : "Audio"), kind: kind == "bus" ? .bus : .audio, color: c.song.parts.count % 10, volume: kind == "bus" ? 0 : -6) }
             if c.song.tracks.contains(where: { $0.name.lowercased() == t.name.lowercased() }) { let b = t.name; var k = 2; while c.song.tracks.contains(where: { $0.name.lowercased() == "\(b) \(k)".lowercased() }) { k += 1 }; t.name = "\(b) \(k)"; c.notes.append("\(b) was taken, so it's called \(t.name)") }
             c.song.tracks.insert(t, at: c.song.insertion); _ = try mix(&c, t.id); let n = c.song.track(t.id)!
@@ -273,7 +273,7 @@ public enum Changes {
         for (k, j) in sends.sorted(by: { $0.key < $1.key }) {
             guard let b = match(k, c.song.buses, { $0.name }).first, b.id != id else { throw AssistError("There's no bus called \(k). Buses: \(c.song.buses.map(\.name).joined(separator: ", ")).") }
             guard let v = j.number, (0...100).contains(v) else { throw AssistError("\(b.name) goes from 0 (off) to 100.") }
-            try c.edit(id) { $0.sends[b.id] = v < 1 ? nil : v / 100 * 66 - 60 }; did.append("\(b.name) \(Int(v))%")
+            try c.edit(id) { $0.sends[b.id] = v < 1.5 ? nil : Send.db(v) }; did.append("\(b.name) \(Int(v))%")
         }
         if let o = c.text("output") { if o.lowercased() == "master" { try c.edit(id) { $0.output = nil }; did.append("goes to the master") } else { let b = try c.song.find(track: o, c.focus, any: true); guard b.kind == .bus, b.id != id else { throw AssistError("\(b.name) isn't a bus.") }; try c.edit(id) { $0.output = b.id }; did.append("goes to \(b.name)") } }
         return did
@@ -327,7 +327,7 @@ public enum Controls {
         let n = q.lowercased(); let vol = ParamSpec("volume", "Volume", -60, 12, 0, .linear, "dB")
         if n == "volume" { return Target(id: "volume", name: "volume", read: { Double(vol.normalized(Float(try Value.parse($0, vol)))) }, show: { vol.text(vol.value(Float($0))) }) }
         if n == "pan" { return Target(id: "pan", name: "pan", read: { guard let v = $0.number, (-100...100).contains(v) else { throw AssistError("Pan goes from -100 to 100.") }; return (v / 100 + 1) / 2 }, show: { Notation.short($0 * 200 - 100, 0) }) }
-        if let b = s.buses.first(where: { $0.name.lowercased() == n || "\($0.name) send".lowercased() == n }), b.id != t.id { return Target(id: "send.\(b.id)", name: "\(b.name) send", read: { guard let v = $0.number, (0...100).contains(v) else { throw AssistError("Sends go from 0 to 100.") }; return v / 100 }, show: { "\(Int(($0 * 100).rounded()))%" }) }
+        if let b = s.buses.first(where: { $0.name.lowercased() == n || "\($0.name) send".lowercased() == n }), b.id != t.id { return Target(id: "send.\(b.id)", name: "\(b.name) send", read: { guard let v = $0.number, (0...100).contains(v) else { throw AssistError("Sends go from 0 to 100.") }; return (Send.db(v) + 60) / 66 }, show: { Send.text($0 * 66 - 60) }) }
         if let x = t.sound, t.kind == .instrument || t.kind == .drums { let p = Library.preset(x.preset); if let i = p.macros.firstIndex(where: { $0.name.lowercased() == n }) { return Target(id: "macro.\(i)", name: p.macros[i].name, read: { guard let v = $0.number ?? $0.text.flatMap({ Double($0.replacingOccurrences(of: "%", with: "")) }), (0...100).contains(v) else { throw AssistError("\(p.macros[i].name) goes from 0 to 100.") }; return v / 100 }, show: { "\(Int(($0 * 100).rounded()))%" }) } }
         for e in t.effects { if let k = EffectKind.find(e.type) { for sp in k.specs where sp.kind == .linear || sp.kind == .log { if "\(k.name) \(sp.name)".lowercased() == n { return Target(id: "fx.\(e.id).\(sp.id)", name: "\(k.name) \(sp.name)", read: { Double(sp.normalized(Float(try Value.parse($0, sp)))) }, show: { sp.text(sp.value(Float($0))) }) } } } }
         let sound = t.sound.map { Library.preset($0.preset).macros.map(\.name) } ?? [], fx = t.effects.compactMap { e in EffectKind.find(e.type) }.flatMap { k in k.specs.filter { $0.kind == .linear || $0.kind == .log }.map { "\(k.name) \($0.name)" } }

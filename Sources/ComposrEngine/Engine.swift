@@ -1,5 +1,6 @@
 import Foundation
 import CoreAudio
+import IOKit
 import AVFoundation
 import Synchronization
 import ComposrCore
@@ -125,6 +126,24 @@ public final class AudioEngine: @unchecked Sendable {
         }
         onDevicesChanged?()
     }
+    /// A closed MacBook cuts its built-in microphone off in hardware.
+    public var lidMutesInput: Bool {
+        guard let d = resolve(settings.input, input: true), Devices.get(d, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, UInt32(0)) == kAudioDeviceTransportTypeBuiltIn else { return false }
+        let s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain")); defer { IOObjectRelease(s) }
+        return s != 0 && IORegistryEntryCreateCFProperty(s, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool == true
+    }
+    // MARK: Keeping the sound alive
+
+    private var seen: (host: UInt64, at: Double, tries: Int) = (0, 0, 0)
+    /// Called now and then. When the output has gone quiet by itself, after sleep or a cable mishap, it's opened again.
+    public func revive() {
+        guard out != nil, !isRecording else { return }; let h = renderer.clock.host, now = ProcessInfo.processInfo.systemUptime
+        if h != seen.host || seen.at == 0 { seen = (h, now, 0); return }
+        // A device that stays dead is tried less and less often.
+        guard now - seen.at > 1.5 * Double(1 << min(seen.tries, 5)) else { return }; seen = (h, now, seen.tries + 1); openOutput()
+    }
+    /// For tests: the output stops the way a stalled device does.
+    public func stall() { if let u = out { AudioOutputUnitStop(u.unit) } }
     public var inputReady: Bool { inp != nil }
     public var inputLevel: Float { inp?.level.take() ?? 0 }
     public var inputChannels: Int { inp?.channels ?? resolve(settings.input, input: true).map { Devices.channels($0, kAudioObjectPropertyScopeInput) } ?? 0 }

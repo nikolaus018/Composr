@@ -58,7 +58,7 @@ public enum Tools {
     - playlist {blocks: [{pattern, bar, bars?, row?, transpose?, muted?}], add?: true to keep what's there} lays out the song
     - edit_block {pattern, bar, row?, to_bar?, to_row?, bars?, transpose?, muted?, copy?, unique?: give it a pattern of its own, remove?} changes one block
     CHANNELS AND MIX
-    - add_track {name, sound: exact name from find (or kind: "audio" for recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} · edit_track {track, name?, sound?, volume?, pan?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?} · duplicate_track {track, name?} · delete_track {track}
+    - add_track {name, sound: exact name from find (or kind: "audio" for recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} (10 is a touch, 25 clearly there, 45 deep, more is washed out; drums and bass little or none) · edit_track {track, name?, sound?, volume?, pan?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?} · duplicate_track {track, name?} · delete_track {track}
     - sound {track, set: {"Brightness": 60}} controls from find
     - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second}
     - automate {track, pattern, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "1:1 -20, 4:1 0, end 0"} · balance {} sets every fader from measured loudness

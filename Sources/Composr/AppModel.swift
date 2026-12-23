@@ -16,7 +16,9 @@ enum Build: Equatable { case notes, tap }
 @MainActor @Observable final class AppModel {
     let engine = AudioEngine()
     // Document
-    var song = Song(name: "Untitled") { didSet { let h = Head(song); if h != head { head = h } } }
+    var song = Song(name: "Untitled") { didSet { let h = Head(song); if h != head { head = h }; if song.lyrics != lyrics { lyrics = song.lyrics } } }
+    /// The words on their own, so the lyrics page rests while notes change.
+    private(set) var lyrics: String?
     /// What the window's frame shows of the song. It changes far less often than the song, so typing a note doesn't rebuild the toolbar and the menus.
     struct Head: Equatable { var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0; init(_ s: Song) { name = s.name; tempo = s.tempo; key = s.key; bar = s.barLength } }
     private(set) var head = Head(Song(name: "Untitled"))
@@ -51,7 +53,7 @@ enum Build: Equatable { case notes, tap }
     /// Steps or piano roll.
     var pane = Pane.steps { didSet { if pane == .roll, isDrums, let t = lastTune.flatMap({ song.track($0) }) ?? song.parts.first(where: { $0.kind != .drums }) { trackID = t.id }; if pane != oldValue { tab = .notes } } }
     @ObservationIgnored var lastTune: ID?
-    var browsing = UserDefaults.standard.object(forKey: "browsing") as? Bool ?? true { didSet { UserDefaults.standard.set(browsing, forKey: "browsing"); if browsing, !oldValue, room < 1080, panelOpen { panelOpen = false } } }
+    var browsing = UserDefaults.standard.object(forKey: "browsing") as? Bool ?? true { willSet { if newValue != browsing { WindowHold.shared.hold() } } didSet { UserDefaults.standard.set(browsing, forKey: "browsing"); if browsing, !oldValue, room < 1080, panelOpen { panelOpen = false } } }
     /// How wide the window is. In a small one the browser and the panel take turns, so there's always room to work.
     @ObservationIgnored var room: CGFloat = 1400 { didSet { if room < 1080, oldValue >= 1080, browsing, panelOpen { browsing = false }; let c = room < 1080; if c != compact { compact = c } } }
     /// Little room: labels keep to the essentials.
@@ -63,7 +65,7 @@ enum Build: Equatable { case notes, tap }
     /// The panel on the right: one at a time, and it stays the way you left it.
     enum Panel: String, CaseIterable { case claude = "Claude", lyrics = "Lyrics", channel = "Channel" }
     var panel = Panel(rawValue: UserDefaults.standard.string(forKey: "panel") ?? "") ?? .claude { didSet { UserDefaults.standard.set(panel.rawValue, forKey: "panel") } }
-    var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true { didSet { UserDefaults.standard.set(panelOpen, forKey: "panelOpen"); if panelOpen, !oldValue, room < 1080, browsing { browsing = false } } }
+    var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true { willSet { if newValue != panelOpen { WindowHold.shared.hold() } } didSet { UserDefaults.standard.set(panelOpen, forKey: "panelOpen"); if panelOpen, !oldValue, room < 1080, browsing { browsing = false } } }
     func panel(_ p: Panel, _ on: Bool) { if on { panel = p; panelOpen = true } else if panelOpen, panel == p { panelOpen = false } }
     var writing: Bool { get { panelOpen && panel == .lyrics } set { panel(.lyrics, newValue) } }
     var inspecting: Bool { get { panelOpen && panel == .channel } set { panel(.channel, newValue) } }
@@ -331,7 +333,7 @@ enum Build: Equatable { case notes, tap }
 
     /// Changes one track's part: in the section itself, or only in the selected block.
     func editPart(_ track: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Part, inout Song) -> Void) {
-        guard let t = track ?? trackID, let sid = sectionID else { return }
+        guard let t = track ?? trackID, song.track(t) != nil, let sid = sectionID else { return }   // an editor may still be showing a channel that was just deleted
         edit(key, label: label) { s in
             guard let si = s.sectionIndex(sid) else { return }
             if let ui = s.arrangement.firstIndex(where: { $0.id == useID }), s.arrangement[ui].section == sid, s.arrangement[ui].variation.parts[t] != nil {
@@ -377,8 +379,8 @@ enum Build: Equatable { case notes, tap }
     func addTrack(_ kind: TrackKind, preset: String? = nil) {
         let p = preset ?? (kind == .drums ? "808 Kit" : "Grand Piano"), names: [TrackKind: String] = [.audio: "Audio", .bus: "Bus"]
         var t = Track(name: names[kind] ?? p, kind: kind, color: song.tracks.count % 10, volume: kind == .bus ? 0 : -6)
-        if kind == .instrument || kind == .drums { t.sound = Sound(preset: p); t.effects = freshEffects(Library.preset(p)); t.sends = kind == .drums ? [:] : ["reverb": -26] }
-        if kind == .audio { t.sends = ["reverb": -24] }
+        if kind == .instrument || kind == .drums { t.sound = Sound(preset: p); t.effects = freshEffects(Library.preset(p)); t.sends = kind == .drums ? [:] : ["reverb": -20] }
+        if kind == .audio { t.sends = ["reverb": -20] }
         t.name = freeName(t.name); t.sends = t.sends.filter { song.track($0.key) != nil }   // the reverb may have been deleted
         edit(label: "Add \(t.name)") { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
         trackID = t.id; tab = .notes; if kind == .bus { side = .effects }
@@ -457,7 +459,7 @@ enum Build: Equatable { case notes, tap }
     var moves = 0
     func seek(_ b: Double) { guard recording == nil, build == nil else { return }; engine.seek(max(0, b)); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.moves += 1 } }
     private func tick() {
-        engine.renderer.collect()
+        engine.renderer.collect(); engine.revive()
         let c = engine.renderer.clock.playing
         if playing, !c, recording == nil { playing = false } else if !playing, c { playing = true }
         if playing, !loopSection, engine.beat() > song.totalBeats + 2, recording == nil { stop(); seek(0) }
@@ -482,7 +484,7 @@ enum Build: Equatable { case notes, tap }
     private func finishAudio() {
         recording = nil; backToRecording(); playing = false; engine.metronome(metronome)
         guard let t = track, let r = engine.finishRecording(channel: t.input, stereo: t.stereoInput), let folder = store?.audio else { notice = "Nothing was recorded. Check the input in Settings."; return }
-        if r.channels[0].map(abs).max() ?? 0 < 0.0001 { notice = "The recording is silent. Check the input device and level in Settings." }
+        if r.channels[0].map(abs).max() ?? 0 < 0.0001 { notice = engine.lidMutesInput ? "The recording is silent: a MacBook turns its own microphone off while the lid is closed." : "The recording is silent. Check the input device and level in Settings." }
         if r.dropped > 0 { notice = "Some audio was lost because the Mac was too busy (\(r.dropped) samples)." }
         let id = newID(), file = AudioFile(id: id, name: "\(t.name) take", seconds: Double(r.channels[0].count) / engineRate, channels: r.channels.count)
         do { try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")) } catch { notice = "Couldn't save the recording: \(error.localizedDescription)"; return }

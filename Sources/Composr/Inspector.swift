@@ -150,7 +150,7 @@ struct EffectSettings: View {
     var body: some View {
         let sends = track.kind == .master ? [] : app.song.buses.filter { $0.id != track.id }
         if !sends.isEmpty {
-            SwiftUI.Section("Space") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: (db + 60) / 66, range: 0...1, reset: 0, text: db <= -59 ? "Off" : "\(Int(((db + 60) / 66 * 100).rounded()))%", over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.01 ? nil : n * 66 - 60 } } } }
+            SwiftUI.Section("Space") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: Send.percent(db) / 100, range: 0...1, reset: 0, text: Send.text(db), over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } } } }
         }
         SwiftUI.Section("Effects") { if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }; AddEffect(track: track) }.id(Side.effects)
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }

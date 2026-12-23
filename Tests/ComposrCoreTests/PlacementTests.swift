@@ -54,4 +54,7 @@ import Testing
         s.setMeter(4, 4); #expect(s.placed.map(\.start) == was.placed.map(\.start) && s.placed.map(\.length) == was.placed.map(\.length) && s.sections[0].chords.map(\.beat) == [0, 2, 4])
         let n = s; s.setMeter(0, 4); s.setMeter(4, 3); #expect(s == n, "nonsense changes nothing")
     }
+    @Test func sendsReadTheWayTheySound() {
+        for p in [2.0, 5, 10, 25, 50, 75, 100] { #expect(abs(Send.percent(Send.db(p)) - p) < 0.01) }; #expect(Send.db(0) == -60 && Send.text(Send.db(1)) == "Off" && Send.percent(-60) == 0 && Send.db(100) == 6); #expect((-5 ... -2).contains(Send.db(50)) && (-15 ... -12).contains(Send.db(25)) && (-28 ... -25).contains(Send.db(10)))
+    }
 }

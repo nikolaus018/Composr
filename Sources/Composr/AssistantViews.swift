@@ -45,7 +45,7 @@ struct AssistantPanel: View {
                 Spacer()
                 Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
             }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
-            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { suggestions(chat) } } else {
+            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { Suggestions(text: $text) { focus = true } } } else {
                 ScrollViewReader { sv in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -68,18 +68,13 @@ struct AssistantPanel: View {
     private func input(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider().padding(.bottom, 4)
-            HStack(spacing: 5) {
-                Image(systemName: "eye").foregroundStyle(.tertiary); Text("Sees \(chat.about ?? seen)").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                if chat.about != nil { Button("Clear", systemImage: "xmark.circle.fill") { chat.about = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary) }
-            }.font(.caption).padding(.horizontal, 16).help("What Claude sees along with your message")
+            Sees()
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(chat.busy ? "Add something for after this" : "Message Claude", text: $text, axis: .vertical).lineLimit(1...8).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
                 if chat.busy, text.isEmpty { Button("Stop", systemImage: "stop.circle.fill") { chat.cancel() }.help("Stop") } else { Button("Send", systemImage: "arrow.up.circle.fill", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).help("Send (Return)") }
             }.labelStyle(.iconOnly).buttonStyle(.borderless).imageScale(.large).padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 7).background(Look.well, in: RoundedRectangle(cornerRadius: 16)).overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Look.line) }.padding(.horizontal, 12).padding(.bottom, 12)
         }
     }
-    /// What's open, in a few words.
-    private var seen: String { let n = app.pickedNotes.count; return [app.section?.name, app.track?.name, n > 0 ? "\(n) note\(n == 1 ? "" : "s") selected" : nil].compactMap { $0 }.joined(separator: ", ") }
     private func send() { let t = text; guard !t.trimmingCharacters(in: .whitespaces).isEmpty else { return }; text = ""; app.assistant.chat.ask(t) }
     private func words(_ t: String) -> some View { Text((try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
     @ViewBuilder private func bubble(_ l: Chat.Line, last: Bool) -> some View {
@@ -109,18 +104,37 @@ struct AssistantPanel: View {
             Text("Ask Claude").font(.title3.weight(.semibold)); Text("Claude knows this song and can do anything here that you can. Say it in your own words.").foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.padding(.horizontal, 24)
     }
-    /// Starting points, never the only way in. Ones that end in … go in the box for you to finish.
-    private func suggestions(_ chat: Chat) -> some View {
-        Wrap(spacing: 6) {
-            if app.isBlank { ForEach([("Make a Beat…", "Make a beat that feels like "), ("Write a Melody…", "Write a melody that "), ("Find a Sound…", "Find me a sound that's ")], id: \.0) { p in Button(p.0) { text = p.1; focus = true } } } else { ForEach(Tools.prompts, id: \.name) { p in Button(p.title) { chat.ask(p.text, shown: p.title) } } }
-        }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .leading)
-    }
     @ViewBuilder private func setup(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if Chat.claude == nil { Text("Work with an AI").font(.headline); Text("Install Claude Code to ask for things right here, or connect another assistant. It works in this song while you keep playing."); SettingsLink { Text("Connect…") } } else if chat.signedIn == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity) } else {
                 Text("Ask Claude from Here").font(.headline); Text("Claude Code is on this Mac but not signed in. Sign in once to ask for things right here."); Button("Sign In…") { chat.signIn() }.buttonStyle(.borderedProminent)
             }
         }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+    }
+}
+
+/// The line above the message box. On its own, so moving notes doesn't redraw the conversation.
+private struct Sees: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let chat = app.assistant.chat
+        HStack(spacing: 5) {
+            Image(systemName: "eye").foregroundStyle(.tertiary); Text("Sees \(chat.about ?? seen)").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+            if chat.about != nil { Button("Clear", systemImage: "xmark.circle.fill") { chat.about = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary) }
+        }.font(.caption).padding(.horizontal, 16).help("What Claude sees along with your message")
+    }
+    /// What's open, in a few words.
+    private var seen: String { let n = app.picked.count; return [app.section?.name, app.track?.name, n > 0 ? "\(n) note\(n == 1 ? "" : "s") selected" : nil].compactMap { $0 }.joined(separator: ", ") }
+}
+/// Starting points, never the only way in. Ones that end in … go in the box for you to finish.
+private struct Suggestions: View {
+    @Environment(AppModel.self) private var app
+    @Binding var text: String
+    var ready: () -> Void
+    var body: some View {
+        Wrap(spacing: 6) {
+            if app.isBlank { ForEach([("Make a Beat…", "Make a beat that feels like "), ("Write a Melody…", "Write a melody that "), ("Find a Sound…", "Find me a sound that's ")], id: \.0) { p in Button(p.0) { text = p.1; ready() } } } else { ForEach(Tools.prompts, id: \.name) { p in Button(p.title) { app.assistant.chat.ask(p.text, shown: p.title) } } }
+        }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -188,5 +202,5 @@ struct HelpView: View {
         ("Playlist", [("Double-click", "Place the open pattern, or open a block"), ("Drag", "Move a block. ⌥ copies"), ("Pull the right edge", "Repeat a pattern, or cut it short"), ("Click the bar numbers", "Play from there"), ("⌘D", "Repeat the selected blocks")]),
         ("Everything Else", [("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘P, ⇧⌘P", "New pattern, copy this pattern"), ("⌘B, ⌘[ and ⌘]", "Choose a sound, previous and next sound"), ("⌘K", "Find any command or sound. Also: tempo 96, key F minor"), ("⌘J", "Ask Claude"), ("Two-finger click a slider", "Make it change over time"), ("⌘S", "Save a version you can come back to. The song itself is always saved")]),
     ]
-    var body: some View { Form { ForEach(groups, id: \.0) { g in SwiftUI.Section(g.0) { ForEach(g.1, id: \.0) { r in LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) } } } } }.formStyle(.grouped).frame(width: 560).frame(minHeight: 420, idealHeight: 640) }
+    var body: some View { Form { ForEach(groups, id: \.0) { g in SwiftUI.Section(g.0) { ForEach(g.1, id: \.0) { r in LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) } } } } }.formStyle(.grouped).frame(width: 680).frame(minHeight: 420, idealHeight: 640) }
 }

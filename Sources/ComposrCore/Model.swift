@@ -428,6 +428,14 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// How much of a sound goes to a shared effect, as people think of it: 10 is a touch, 30 is clearly there, 100 is drenched.
+/// Kept in decibels, where half the slider used to be too quiet to hear.
+public enum Send {
+    public static func db(_ percent: Double) -> Double { percent < 1.5 ? -60 : min(6, 6 + 33 * log10(min(100, percent) / 100)) }
+    public static func percent(_ db: Double) -> Double { db <= -59.5 ? 0 : min(100, 100 * pow(10, (db - 6) / 33)) }
+    public static func text(_ db: Double) -> String { let p = percent(db); return p < 1 ? "Off" : "\(Int(p.rounded()))%" }
+}
+
 // MARK: - Song
 
 public struct Song: Codable, Hashable, Sendable {
@@ -484,6 +492,10 @@ public struct Song: Codable, Hashable, Sendable {
         for s in sections { for p in s.parts.values { for l in p.lanes { r.insert(l.rhythm) }; if let x = p.feel { f.insert(x) } } }
         for u in arrangement { for p in u.variation.parts.values { for l in p.lanes.values { if let x = l.rhythm { r.insert(x) } }; for l in p.added { r.insert(l.rhythm) }; if let x = p.feel { f.insert(x) } } }
         if rhythms.contains(where: { !r.contains($0.id) }) { rhythms.removeAll { !r.contains($0.id) } }
+        // Nothing may be left behind for a channel that's gone.
+        let there = Set(tracks.map(\.id))
+        for i in sections.indices { for k in sections[i].parts.keys where !there.contains(k) { sections[i].parts[k] = nil } }
+        for i in arrangement.indices { for k in arrangement[i].variation.parts.keys where !there.contains(k) { arrangement[i].variation.parts[k] = nil } }
         let own = Set(FeelLibrary.all.map(\.id) + ["straight12"])
         if feels.contains(where: { !own.contains($0.id) && !f.contains($0.id) }) { feels.removeAll { !own.contains($0.id) && !f.contains($0.id) } }
     }

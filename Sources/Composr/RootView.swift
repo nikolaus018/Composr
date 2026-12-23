@@ -49,6 +49,15 @@ struct Steady<C: View>: View {
     var width: CGFloat = 0; @ViewBuilder var content: C
     var body: some View { GeometryReader { g in content.frame(width: max(width, g.size.width), height: g.size.height, alignment: .top).frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped() } }
 }
+/// By itself SwiftUI makes a small window wider when a sidebar opens. Here the sidebar takes its room from the song, and the window stays as you left it.
+@MainActor final class WindowHold {
+    static let shared = WindowHold(); private var limit: NSLayoutConstraint?, job: Task<Void, Never>?
+    func hold() {
+        guard let c = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.contentView, c.bounds.width > 0 else { return }
+        if limit == nil { let l = c.widthAnchor.constraint(lessThanOrEqualToConstant: c.bounds.width); l.isActive = true; limit = l }
+        job?.cancel(); job = Task { try? await Task.sleep(for: .seconds(0.7)); if !Task.isCancelled { limit?.isActive = false; limit = nil } }
+    }
+}
 /// Claude, the lyrics and the channel's settings, in the place where Mac apps keep what belongs to the document.
 struct SidePanel: View {
     @Environment(AppModel.self) private var app
@@ -104,7 +113,7 @@ struct SongSettings: View {
             Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) { ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) } }
             Picker("Scale", selection: Binding(get: { app.song.key.scale }, set: { s in app.edit { $0.key = Key($0.key.tonic, s) } })) { ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) } }
             LabeledContent("Not Sure?") { Button("Find the Key") { app.findKey() } }.help("Works out the key from the notes in your song")
-            LabeledContent("Transpose Song") { HStack { Button("Down", systemImage: "minus") { app.transposeSong(-1) }.labelStyle(.iconOnly); Button("Up", systemImage: "plus") { app.transposeSong(1) }.labelStyle(.iconOnly) } }
+            LabeledContent("Transpose Song") { HStack { ForEach([("Down", "minus", -1), ("Up", "plus", 1)], id: \.0) { n, i, d in Button { app.transposeSong(d) } label: { Image(systemName: i).frame(width: 12, height: 12) }.accessibilityLabel("Transpose \(n)") } } }
             Picker("Time Signature", selection: Binding(get: { "\(app.song.meterTop)/\(app.song.meterBottom)" }, set: { v in let p = v.split(separator: "/").compactMap { Int($0) }; app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1]) } })) { ForEach(["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"], id: \.self) { Text($0).tag($0) } }
         }.formStyle(.grouped)
     }

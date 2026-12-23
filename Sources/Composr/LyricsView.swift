@@ -10,7 +10,7 @@ struct LyricsPanel: View {
     /// Something was asked from here, so the answer belongs here too.
     @State private var asked = false
     var body: some View {
-        let a = app.assistant, chat = a.chat, words = app.song.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? lines[line].trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn == true
+        let a = app.assistant, chat = a.chat, words = app.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? lines[line].trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn == true
         VStack(spacing: 0) {
             HStack { Spacer(); Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("Add a heading like Verse or Hook") }.padding(.horizontal, 14).padding(.bottom, 8)
             LyricsText(text: words, line: $line) { t in app.edit("lyrics", label: "Edit Lyrics") { $0.lyrics = t.isEmpty ? nil : t } }.overlay(alignment: .topLeading) { if words.isEmpty { Text("Write your lyrics here.\n\nThe number beside a line is its syllables. Lines with the same color rhyme.").foregroundStyle(.tertiary).padding(.leading, 47).padding(.top, 8).padding(.trailing, 14).allowsHitTesting(false) } }
@@ -46,6 +46,9 @@ struct LyricsText: NSViewRepresentable {
     var text: String, line: Binding<Int>, set: (String) -> Void
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: LyricsText; weak var margin: Margin?; init(_ p: LyricsText) { parent = p }
+        /// The words have an undo of their own. Shared with the window, steps from an earlier text could be applied to this one and eat it.
+        let undo = UndoManager()
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
         func textDidChange(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; parent.set(v.string); margin?.needsDisplay = true }
         func textViewDidChangeSelection(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; let at = v.selectedRange().location, s = v.string as NSString, l = s.substring(to: min(at, s.length)).components(separatedBy: "\n").count - 1; if l != parent.line.wrappedValue { DispatchQueue.main.async { self.parent.line.wrappedValue = l } }; margin?.current = l; margin?.needsDisplay = true }
     }
@@ -56,7 +59,7 @@ struct LyricsText: NSViewRepresentable {
         let p = NSMutableParagraphStyle(); p.lineSpacing = 4; v.defaultParagraphStyle = p; v.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor, .paragraphStyle: p]; v.string = text
         s.documentView = v; let m = Margin(s, v); s.verticalRulerView = m; s.hasVerticalRuler = true; s.rulersVisible = true; context.coordinator.margin = m; return s
     }
-    func updateNSView(_ s: NSScrollView, context: Context) { context.coordinator.parent = self; guard let v = s.documentView as? NSTextView else { return }; if v.string != text { let r = v.selectedRange(); v.string = text; v.setSelectedRange(NSRange(location: min(r.location, (text as NSString).length), length: 0)) }; context.coordinator.margin?.needsDisplay = true }
+    func updateNSView(_ s: NSScrollView, context: Context) { context.coordinator.parent = self; guard let v = s.documentView as? NSTextView else { return }; if v.string != text, !v.hasMarkedText() { let r = v.selectedRange(); v.string = text; context.coordinator.undo.removeAllActions(); v.setSelectedRange(NSRange(location: min(r.location, (text as NSString).length), length: 0)) }; context.coordinator.margin?.needsDisplay = true }
     final class Margin: NSRulerView {
         weak var text: NSTextView?; var current = 0
         init(_ s: NSScrollView, _ t: NSTextView) { text = t; super.init(scrollView: s, orientation: .verticalRuler); clientView = t; ruleThickness = 42; clipsToBounds = true }
