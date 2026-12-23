@@ -131,9 +131,11 @@ extension AppModel {
         guard var r = review else { return }
         r.choice = i; put(i.map { r.passes[$0] } ?? r.passes.flatMap { $0 }, on: r.before, open: false); review = r
     }
-    private func put(_ played: [PlayedNote], on base: Song, open: Bool) {
+    private func put(_ all: [PlayedNote], on base: Song, open: Bool) {
         guard let t = track, let sid = sectionID else { return }
-        let bar = song.barLength, blank = isBlank && song == base || open
+        // A first take starts where you started playing. Bars spent getting ready aren't part of it.
+        let bar = song.barLength, wait = open ? (((all.map(\.start).min() ?? 0) + 0.13) / bar).rounded(.down) * bar : 0, played = wait > 0 ? all.map { var n = $0; n.start = max(0, n.start - wait); return n } : all
+        let blank = isBlank && song == base || open
         let bars = open ? Listen.bars(played, bar: bar) : nil, len = bars.map { Double($0) * bar } ?? sectionLength
         let notes = played.map { n -> PlayedNote in var n = n; n.start = n.start.truncatingRemainder(dividingBy: len); if len - n.start < 0.12 { n.start = 0 }; return n }
         let triplet = Capture.isTriplet(notes.map(\.start)), grid = triplet ? 1.0 / 3 : 0.25

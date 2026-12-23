@@ -34,7 +34,18 @@ Needs macOS 26 and Xcode's command-line tools. Songs are saved by themselves in 
 | Pinch | Zoom time (fingers side by side) or pitch (one above the other). Double-tap with two fingers zooms in and back |
 | ⌘C, ⌘X, ⌘V | Copy, cut, paste where you last clicked, also into other parts |
 
-Drag section names and track names to reorder them. Pinch in the song to zoom it.
+The other editors follow the same rules: one click selects, a double-click adds or deletes, dragging moves, Delete takes what's
+selected or under the pointer.
+
+- **Beat:** click a box to add or remove a hit, or paint along a row. Drag a hit sideways to move it, up and down for strength.
+- **Recordings:** drag the bar on top to move one, its ends to trim, its corners to fade. Drag across a take to use it there. With one
+  take, drag across the sound and press Delete to cut a piece out.
+- **Tuning:** drag a sung note up or down. Double-click puts it back.
+- **Automation:** right-click any slider and choose Change Over Time. Drag points or the line, or double-click and keep holding to draw.
+
+### The song
+Click the bar numbers to play from there. Drag a section by its name to move it, by its end to change its length. Drag a chord to move it,
+a part to put it in another section (⌥ copies), and a track name to reorder. Double-click a section or track to rename it. Pinch zooms.
 
 ### Keys
 | Key | |
@@ -60,6 +71,6 @@ Drag section names and track names to reorder them. Pinch in the song to zoom it
 
 ## Checks
 - `Scripts/test.sh`: unit tests, and offline renders that measure when notes start.
-- `Scripts/selftest.sh`: plays the real app through its features, silently. Add `hands` for only the grid gestures, `mic` to test recording (turn the speakers on), or
+- `Scripts/selftest.sh`: plays the real app through its features, silently. Add `hands` for only the editing gestures, `speed` to measure dragging, `mic` to test recording (turn the speakers on), or
   `shots` to photograph every screen.
 - `Scripts/try.sh loud`: opens a separate copy with its own songs, for trying things out.

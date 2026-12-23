@@ -25,6 +25,10 @@ Each line: the choice, then why.
 - **One click selects, two add or delete.** On a trackpad a near miss is common, and a near miss must never change the music.
 - **The note grid is an AppKit view.** Pinch around the fingers, momentum, haptics and exact two-finger clicks need real trackpad events.
 - **Editing one note never changes another.** Notes keep the lengths you see, even in parts that connect their notes automatically.
+- **Every editor follows the note grid's rules.** Learn one, know them all.
+- **A first take starts at the first note, to the bar.** Bars spent getting ready aren't music.
+- **Automation starts from the slider it changes.** A separate screen with a list of targets was hard to find and to connect to a sound.
+- **Drum kits and recordings are kept only while in use.** Loading everything up front took 1.3 GB.
 - **Track names never turn into something else under the pointer.** A volume slider used to appear there and catch the click.
 - **Test songs live outside Documents, and builds are signed with one certificate.** Otherwise macOS asks for permission again after every build.
 - **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.

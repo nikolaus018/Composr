@@ -8,6 +8,8 @@ Everything in the brief is built. The interface was then rebuilt from scratch, a
 | Making a song from a blank start | By hand in the running app: beat, chords, bass, melody, clap, second section, chord change, mix |
 | Playing, recording, pass choosing, notes-then-tap, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
 | Grid gestures: select, add, delete, move, resize, copy, paste, zoom, edge scrolling | Self-test with real mouse events, and by hand. Pinch itself and haptics need fingers |
+| Beat, takes, tuning and automation: every gesture | Self-test with real mouse events, and by hand |
+| Speed of editing | Measured in the busiest starters while playing: a drag step takes 8 to 15 ms |
 | Previous, play/pause and next keys | Real key presses sent to the Mac |
 | Key and chord detection, parts that follow them | Unit tests; self-test |
 | Sections, versions, alternates, copying a track between versions, renaming | Unit tests; self-test |

@@ -10,8 +10,18 @@ struct Editor: View {
             VStack(spacing: 0) {
                 Group { if app.build != nil { BuildBar() } else if app.review != nil { ReviewBar() } else { PartBar(track: t) } }.frame(height: 44)
                 if app.tab == .automation || !app.isPlayable && t.kind != .audio { AutomationEditor(track: t) } else if t.kind == .audio { AudioEditor() } else if t.kind == .drums { DrumEditor() } else { NoteGrid().padding(.horizontal, 14).padding(.bottom, 14) }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.panel)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.panel).overlay { if app.recording != nil { CountIn() } }
         }
+    }
+}
+/// The count-in, big enough to see while your hands are on the keys.
+struct CountIn: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+            let b = app.engine.beat(), n = Int((-b).rounded(.up)), part = 1 - (-b - Double(n - 1))
+            if b < -0.001, n < 32 { Text("\(n)").font(.system(size: 150, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.red).opacity(1 - part * 0.6).scaleEffect(1 - part * 0.12).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 struct PartBar: View {
@@ -25,7 +35,7 @@ struct PartBar: View {
                 Button { app.choosing.toggle() } label: { HStack(spacing: 5) { Text(track.sound?.sampler != nil ? track.name : track.sound?.preset ?? track.name).font(.title3.weight(.semibold)); Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Change the sound").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) }
             } else { Text(track.name).font(.title3.weight(.semibold)) }
             Spacer(minLength: 8)
-            if app.tab == .automation { Button("Done") { app.tab = .notes } } else if track.kind == .instrument, !app.picked.isEmpty { SelectionBar() } else if track.kind == .audio {
+            if app.recording != nil { Text(app.openEnded ? "Play as long as you like" : "It repeats until you stop").foregroundStyle(.secondary); Button { app.togglePlay() } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)") } else if app.tab == .automation { Button("Done") { app.tab = .notes } } else if track.kind == .instrument, !app.picked.isEmpty { SelectionBar() } else if track.kind == .audio {
                 if let clips = app.part?.clips, let c = clips.first(where: { $0.id == app.clipID }) ?? clips.first {
                     if clips.count > 1 { Picker("Recording", selection: Binding(get: { c.id }, set: { app.clipID = $0 })) { ForEach(clips) { x in Text("\(x.name), Bar \(Int(x.start / app.song.barLength) + 1)").tag(x.id) } }.labelsHidden().fixedSize() }
                     if app.tuning { Toggle("Correct Pitch", isOn: Binding(get: { c.tuning.on }, set: { v in app.editPart { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { p.clips[i].tuning.on = v; if v, p.clips[i].stretch == .off { p.clips[i].stretch = .voice } } } })).toggleStyle(.switch).controlSize(.small) }

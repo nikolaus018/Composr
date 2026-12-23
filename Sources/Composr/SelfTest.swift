@@ -181,6 +181,12 @@ import ComposrEngine
             await double(g, mid(1)); await wait(0.1); check(a.part?.clips[0].tuning.edits.isEmpty == true, "tuning: double-click puts it back")
         } else { check(false, "the sung notes are on screen") }
         a.tuning = false; try? FileManager.default.removeItem(at: wav)
+
+        // A first take that begins two bars late.
+        let was = a.store!.url; a.saveNow(); a.create(Starter.all[0]); if was.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: was) }
+        a.addTrack(.instrument, preset: "Grand Piano"); a.edit { $0.tempo = 240 }; a.countIn = false; a.record(); while a.engine.beat() < 8.4 { await wait(0.01) }
+        for p in [60, 64, 67, 72] { a.down(p, 0.8, host: HostTime.now); await wait(0.2); a.up(p, host: HostTime.now); await wait(0.05) }; a.stop(); await wait(0.2)
+        check(a.gridNotes.count == 4 && (a.gridNotes.first?.time ?? 9) < 1 && (a.section?.bars ?? 9) <= 2, "recording: bars spent getting ready aren't kept", String(format: "starts at %.2f, %d bars", a.gridNotes.first?.time ?? -1, a.section?.bars ?? 0))
     }
 
     /// How quickly the busiest songs answer while you drag, playing at the same time.
