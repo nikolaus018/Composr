@@ -207,7 +207,7 @@ enum Build: Equatable { case notes, tap }
         let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
         guard !FileManager.default.fileExists(atPath: new.path) else { notice = "There's already a song called \(n)."; return }
         saveNow()
-        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; edit(label: "Rename") { $0.name = n }; saveNow(); findRecents() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
+        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; assistant.chat.moved(to: new); edit(label: "Rename") { $0.name = n }; saveNow(); findRecents() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
     }
     func duplicateSong() {
         guard let old = store?.url else { return }; saveNow()
@@ -217,6 +217,9 @@ enum Build: Equatable { case notes, tap }
     }
     var renaming = false
     var balancing = false
+    /// A song an assistant wants to throw away. Only the musician can say yes.
+    var trashing: URL?
+    func use(audio a: AudioSettings) { let reopen = a.output != audio.output || a.input != audio.input || a.buffer != audio.buffer; audio = a; UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: "audio"); if reopen { engine.apply(a) } }
     /// The click that closes a popover should do only that.
     @ObservationIgnored private var swallowing = false
     @ObservationIgnored var popoverClosed = 0.0
@@ -259,6 +262,8 @@ enum Build: Equatable { case notes, tap }
     func redo() { guard let s = redoStack.popLast() else { return }; undoStack.append(Step(song: song, label: s.label, by: s.by)); restore(s.song) }
     /// Forgets the newest undo step after its change was taken back another way. Only if it's really that one.
     func dropStep(_ label: String, by: String) { lastKey = nil; if let s = undoStack.last, s.label == label, s.by == by { undoStack.removeLast() } }
+    /// Puts an assistant's name on the steps it just caused, and makes them one.
+    func markSteps(from n: Int, by: String, label: String) { guard undoStack.count > n else { return }; undoStack.removeSubrange((n + 1)...); undoStack[n].by = by; undoStack[n].label = label; lastKey = nil }
     /// Whatever comes next is a step of its own.
     func endStep() { lastKey = nil }
     private func restore(_ s: Song) {

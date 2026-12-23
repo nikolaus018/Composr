@@ -53,4 +53,36 @@ extension Song {
             for k in tracks[i].effects.indices where tracks[i].effects[k].sidechain == id { tracks[i].effects[k].sidechain = nil }
         }
     }
+
+    /// How finely the drums' steps divide the bar. Steps that already hold something stay where they are.
+    public mutating func setGrid(_ g: Double, section id: ID) {
+        guard let i = sectionIndex(id) else { return }
+        for t in tracks where t.kind == .drums { guard var p = sections[i].parts[t.id] else { continue }; for k in p.lanes.indices { if var r = rhythm(p.lanes[k].rhythm) { r.id = newID(); r.grid = g; rhythms.append(r); p.lanes[k].rhythm = r.id } }; sections[i].parts[t.id] = p }
+    }
+    /// One swing for everything in the pattern. Feels used elsewhere, and the ones every song comes with, are copied first.
+    public mutating func setSwing(_ v: Double, section id: ID) {
+        guard let i = sectionIndex(id) else { return }; var made: [ID: ID] = [:]
+        for t in sections[i].parts.keys.sorted() {
+            let old = sections[i].parts[t]?.feel ?? "straight"
+            if made[old] == nil {
+                var f = feel(old) ?? FeelLibrary.all[0]; f.swing = v
+                if FeelLibrary.all.contains(where: { $0.id == f.id }) || f.id == "straight12" || sections.contains(where: { $0.id != id && $0.parts.values.contains { $0.feel == old } }) || arrangement.contains(where: { $0.variation.parts.values.contains { $0.feel == old } }) { f.id = newID(); f.name = "Pattern feel"; feels.append(f) } else if let k = feels.firstIndex(where: { $0.id == f.id }) { feels[k] = f }
+                made[old] = f.id
+            }
+            sections[i].parts[t]?.feel = made[old]
+        }
+    }
+    /// Twice as long. Notes and steps go on by themselves; recordings and curves are written out again.
+    public mutating func double(section id: ID) {
+        guard let i = sectionIndex(id), sections[i].bars <= 128 else { return }; let l = length(of: sections[i]); setBars(sections[i].bars * 2, section: id)
+        for (t, var p) in sections[i].parts { p.clips += p.clips.map { var c = $0; c.id = newID(); c.start += l; return c }; for k in p.automation.indices { p.automation[k].points += p.automation[k].points.map { var q = $0; q.beat += l; return q } }; sections[i].parts[t] = p }
+    }
+    /// Takes out everything that's played, but leaves the drum rows ready for new steps.
+    public mutating func clear(section id: ID) {
+        guard let i = sectionIndex(id) else { return }
+        for (t, var p) in sections[i].parts {
+            if track(t)?.kind == .drums { for k in p.lanes.indices { let r = Rhythm(name: p.lanes[k].name, length: barLength, grid: rhythm(p.lanes[k].rhythm)?.grid ?? 0.25); rhythms.append(r); p.lanes[k].rhythm = r.id }; p.automation = [] } else { p = Part(feel: p.feel) }
+            sections[i].parts[t] = p.isEmpty ? nil : p
+        }
+    }
 }

@@ -1,0 +1,143 @@
+import AppKit
+import Observation
+import ComposrCore
+import ComposrEngine
+import ComposrAssist
+
+/// Talking to Claude inside Composr. One Claude stays running per song, so answers start quickly and it remembers what you said.
+/// It uses the Claude Code already on this Mac, with nothing but Composr's own tools.
+@MainActor @Observable final class Chat {
+    struct Line: Identifiable, Codable { var id = UUID(); var mine: Bool, text: String, at = Date(), failed: Bool? }
+    private(set) var lines: [Line] = []
+    /// What Claude is writing right now.
+    private(set) var writing = ""
+    private(set) var busy = false
+    private(set) var doing = ""
+    /// Typed while Claude was busy. Sent as soon as it's done.
+    private(set) var waiting: [(q: String, shown: String?)] = []
+    /// Something you pointed at with Ask Claude, until the next message.
+    var about: String?
+    /// Counts requests to put the cursor in the box.
+    var focus = 0
+    private(set) var signedIn: Bool?
+    @ObservationIgnored private var process: Process?
+    @ObservationIgnored private var input: FileHandle?
+    @ObservationIgnored private var session: String?
+    @ObservationIgnored private var resumed = false
+    @ObservationIgnored private var folder: URL?
+    @ObservationIgnored private var turn = 0
+    @ObservationIgnored private var asked: (q: String, shown: String?)?
+    @ObservationIgnored private var idle: Task<Void, Never>?
+
+    /// A stand-in can be used in tests, so they don't cost anything.
+    static var claude: URL? { if let p = ProcessInfo.processInfo.environment["COMPOSR_CLAUDE"] { return URL(fileURLWithPath: p) }; let h = FileManager.default.homeDirectoryForCurrentUser.path; return [h + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", h + "/.claude/local"].map { $0 + "/claude" }.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) } }
+    static var helper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/composr-mcp") }
+    private static var clean: [String: String] { ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") } }
+    /// Always the same place, so a conversation can be picked up again another day.
+    private static var home: URL { let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Composr/Claude"); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u }
+
+    // MARK: Signing in
+
+    func checkSignIn() {
+        guard let exe = Chat.claude, signedIn != true else { return }; let env = Chat.clean
+        Task { signedIn = await Task.detached { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = ["auth", "status"]; p.environment = env; p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice; do { try p.run() } catch { return false }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return JSON.parse(d)?["loggedIn"].bool ?? (p.terminationStatus == 0) }.value }
+    }
+    /// Signing in is between you and Claude, so it happens in a Terminal window of its own.
+    func signIn() {
+        guard let exe = Chat.claude else { return }; let f = FileManager.default.temporaryDirectory.appendingPathComponent("Sign In to Claude.command")
+        do { try "#!/bin/zsh\nclear; '\(exe.path)' auth login && echo && echo 'Done. You can close this window and go back to Composr.'\n".write(to: f, atomically: true, encoding: .utf8); try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: f.path); NSWorkspace.shared.open(f) } catch { say("Couldn't open Terminal. Run claude auth login there yourself.", failed: true) }
+        Task { for _ in 0..<100 where signedIn != true { try? await Task.sleep(for: .seconds(3)); checkSignIn() } }
+    }
+
+    // MARK: The conversation
+
+    private struct File: Codable { var session: String?, lines: [Line] }
+    /// Every song keeps its own conversation, next to its notes.
+    func open(_ song: URL?) {
+        quit(); lines = []; session = nil; waiting = []; about = nil; writing = ""; busy = false; folder = song
+        if let u = song, let d = try? Data(contentsOf: u.appendingPathComponent("chat.json")), let f = try? JSONDecoder().decode(File.self, from: d) { lines = f.lines; session = f.session }
+    }
+    func moved(to u: URL) { folder = u }
+    /// Claude itself opened another song, so the conversation goes along instead of being cut off.
+    func carry(to u: URL?) { folder = u; save() }
+    private func save() { guard let u = folder, FileManager.default.fileExists(atPath: u.path) else { return }; let f = File(session: session, lines: Array(lines.suffix(200))); try? JSONEncoder().encode(f).write(to: u.appendingPathComponent("chat.json"), options: .atomic) }
+    func startOver() { quit(); lines = []; session = nil; waiting = []; writing = ""; busy = false; doing = ""; save() }
+    private func say(_ t: String, mine: Bool = false, failed: Bool = false) { lines.append(Line(mine: mine, text: t, failed: failed ? true : nil)); save() }
+
+    /// `shown` is what appears in the conversation when a button asked instead of the keyboard.
+    func ask(_ q: String, shown: String? = nil) {
+        let q = q.trimmingCharacters(in: .whitespacesAndNewlines); guard !q.isEmpty, Chat.claude != nil else { return }
+        if busy { waiting.append((q, shown)); return }
+        let what = about; about = nil; say((shown ?? q) + (what.map { "\n\u{2192} \($0)" } ?? ""), mine: true); send(what.map { "About \($0): \(q)" } ?? q, shown)
+    }
+    func unqueue(_ i: Int) { if waiting.indices.contains(i) { waiting.remove(at: i) } }
+    private func send(_ q: String, _ shown: String?) {
+        guard start() else { return }; asked = (q, shown); busy = true; doing = "Thinking…"; writing = ""; turn += 1; idle?.cancel()
+        // What's open goes along, so Claude doesn't have to look first.
+        let now = AppModel.shared.map { a in a.isOpen ? "<now>\n\(a.assistant.glance)\n</now>" : "<now>No song is open.</now>" } ?? ""
+        let m: JSON = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": .string(now)], ["type": "text", "text": .string(q)]]]]
+        do { try input?.write(contentsOf: m.data + [10]) } catch { fail("Claude stopped unexpectedly. Try again.") }
+    }
+    /// Stops what Claude is doing. The conversation goes on from here.
+    func cancel() {
+        guard busy else { return }; waiting = []; let t = turn, p = process; try? input?.write(contentsOf: JSON.object(["type": "control_request", "request_id": .string("stop\(turn)"), "request": ["subtype": "interrupt"]]).data + [10]); skip += 1; finish(writing); doing = ""
+        Task { try? await Task.sleep(for: .seconds(2)); if p === process, skip > 0 { let again = busy ? asked : nil; quit(); if turn != t, let again { send(again.q, again.shown) } } }
+    }
+    @ObservationIgnored private var settled = true
+    /// Answers still to come for questions that were stopped. They're thrown away, so they can't pass for the next one.
+    @ObservationIgnored private var skip = 0
+
+    private func start() -> Bool {
+        settled = false; if process?.isRunning == true { return true }; guard let exe = Chat.claude else { return false }
+        var env = Chat.clean; env["PATH"] = exe.deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin"; var server: [String: JSON] = ["command": .string(Chat.helper.path)]; if let s = env["COMPOSR_SOCKET"] { server["env"] = ["COMPOSR_SOCKET": .string(s)] }
+        let p = Process(), i = Pipe(), o = Pipe(), e = Pipe(); p.executableURL = exe; p.environment = env; p.currentDirectoryURL = Chat.home; p.standardInput = i; p.standardOutput = o; p.standardError = e; resumed = session != nil
+        p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--strict-mcp-config", "--mcp-config", String(decoding: JSON.object(["mcpServers": ["composr": .object(server)]]).data, as: UTF8.self), "--tools", "", "--allowedTools", "mcp__composr", "--append-system-prompt", Chat.manner] + (session.map { ["--resume", $0] } ?? [])
+        let box = LineBox { l in Task { @MainActor in AppModel.shared?.assistant.chat.got(l, p) } }; o.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { box.add(d) } }
+        let err = Tail(); e.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { err.add(d) } }
+        p.terminationHandler = { p in Task { @MainActor in try? await Task.sleep(for: .milliseconds(200)); AppModel.shared?.assistant.chat.ended(p, err.text) } }
+        do { try p.run(); process = p; input = i.fileHandleForWriting; return true } catch { busy = false; say("Couldn't start Claude: \(error.localizedDescription)", failed: true); return false }
+    }
+    private static let manner = """
+    You are talking to a musician inside Composr, in a narrow panel beside their song. You can do everything in the app that they can. Every message comes with <now>: the song and what they have open at that moment, so you rarely need the look tool. \
+    Put your effort into the music and keep the talking to one or two short plain sentences: what they'll hear and what stands out. No lists, headings, code, op names, chord spellings, apologies or explanations of your process. Answer in the language they write in. \
+    When they ask a question, answer it; don't change the song unless they want that.
+    """
+    func quit() { idle?.cancel(); let p = process; process = nil; input = nil; settled = true; skip = 0; p?.terminate() }
+
+    private func got(_ l: Data, _ p: Process) {
+        guard p === process, let j = JSON.parse(l) else { return }; if let s = j["session_id"].text, s != session { session = s; save() }
+        if skip > 0 { if j["type"].text == "result" { skip -= 1; settled = skip == 0 && !busy }; return }
+        switch j["type"].text {
+        case "stream_event" where busy:
+            let e = j["event"]; if e["type"].text == "content_block_delta", let t = e["delta"]["text"].text { writing += t; doing = "" } else if e["type"].text == "message_start" { if !writing.isEmpty { writing += "\n\n" } } else if e["type"].text == "content_block_start", e["content_block"]["type"].text == "tool_use" { doing = Chat.verb(e["content_block"]["name"].text ?? "") }
+        case "assistant" where busy: for c in j["message"]["content"].list ?? [] where c["type"].text == "tool_use" { doing = Chat.verb(c["name"].text ?? "") }
+        case "result": settled = true; guard busy else { return }
+            let t = j["result"].text ?? "", bad = j["is_error"].bool == true
+            // A conversation from long ago may be gone. Then this one starts afresh with the same question.
+            if bad, resumed, t.lowercased().contains("no conversation") || t.isEmpty, let a = asked { session = nil; quit(); send(a.q, a.shown); return }
+            if bad, t.lowercased().contains("login") || t.lowercased().contains("authenticat") { signedIn = false }
+            bad ? fail(t.isEmpty ? "Something went wrong. Try asking again." : t) : finish(t.isEmpty ? writing : t)
+        default: break
+        }
+    }
+    static func verb(_ n: String) -> String { ["look": "Looking closer…", "find": "Looking through sounds…", "listen": "Listening to it…", "change": "Writing…", "suggest": "Preparing ideas…", "samples": "Going through your samples…", "lyrics": "Reading your lyrics…", "play": "Starting playback…", "export": "Exporting…"][n.replacingOccurrences(of: "mcp__composr__", with: "")] ?? "Working…" }
+    private func finish(_ t: String) {
+        let t = t.trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty { say(t) }; writing = ""; busy = false; doing = ""
+        if !waiting.isEmpty { let n = waiting.removeFirst(); ask(n.q, shown: n.shown) } else { idle = Task { try? await Task.sleep(for: .seconds(900)); if !Task.isCancelled, !busy { quit() } } }
+    }
+    private func fail(_ t: String) { say(t, failed: true); writing = ""; busy = false; doing = ""; waiting = []; quit() }
+    private func ended(_ p: Process, _ e: String) {
+        guard p === process else { return }; process = nil; input = nil; guard busy else { return }
+        if resumed, let a = asked { session = nil; send(a.q, a.shown); return }
+        fail("Claude couldn't answer. " + (e.isEmpty ? "Try again in a moment." : e.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+    /// Asks the last question again after something went wrong.
+    func retry() { guard let a = asked, !busy else { return }; if lines.last?.failed == true { lines.removeLast() }; send(a.q, a.shown) }
+}
+/// Cuts a stream into lines. Fed from one background queue.
+final class LineBox: @unchecked Sendable {
+    private var rest = Data(); private let f: @Sendable (Data) -> Void; init(_ f: @escaping @Sendable (Data) -> Void) { self.f = f }
+    func add(_ d: Data) { rest.append(d); while let i = rest.firstIndex(of: 10) { f(Data(rest[rest.startIndex..<i])); rest = Data(rest[rest.index(after: i)...]) } }
+}
+/// The last words of a program that failed.
+final class Tail: @unchecked Sendable { private let lock = NSLock(); private var d = Data(); func add(_ x: Data) { lock.withLock { d.append(x); if d.count > 4000 { d = Data(d.suffix(2000)) } } }; var text: String { lock.withLock { String(decoding: d.suffix(300), as: UTF8.self) } } }

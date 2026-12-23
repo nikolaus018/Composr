@@ -48,7 +48,10 @@ public enum Describe {
             let n = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels), text = Notation.text(n, bar: cx.bar, flats: s.key.prefersFlats)
             o.append("  \(n.count) notes\(full ? ": " + text : "")")
         }
-        for c in p.clips { o.append("  recording \"\(c.name)\" from \(Notation.position(c.start, bar: cx.bar)), \(Notation.short(c.length / cx.bar, 2)) bars, \(c.takes.count) take\(c.takes.count == 1 ? "" : "s")" + (c.tuning.on ? ", pitch corrected" : "")) }
+        for c in p.clips {
+            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]; if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }; if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }; if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }; if c.useFeel { d.append("timing tightened") }; if c.tuning.on { d.append("pitch corrected \(Int(c.tuning.strength * 100))% to the \(c.tuning.target.rawValue)") }; if c.takes.count > 1 { d.append("takes: \(c.takes.map(\.name).joined(separator: ", ")); used: \(c.compRegions.map { "\($0.take.name) from \(Notation.position($0.start, bar: cx.bar))" }.joined(separator: ", "))") }
+            o.append("  recording \"\(c.name)\": " + d.joined(separator: ", "))
+        }
         for a in p.automation where !a.points.isEmpty { if let g = Controls.title(a.target, t, s) { o.append("  \(g.name) changes: \(a.points.sorted { $0.beat < $1.beat }.map { "\(Notation.position($0.beat, bar: cx.bar)) \(g.show($0.value))" }.joined(separator: ", "))") } }
         return o.joined(separator: "\n")
     }

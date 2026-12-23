@@ -37,7 +37,7 @@ struct ChannelStrip: View {
             } else { HStack(spacing: 5) { Loud(); Button("Balance All Levels", systemImage: "wand.and.rays") { app.balance() }.labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.small).disabled(app.balancing).help("Balance all levels: sets every track's volume from how loud it really is") } }
             HStack(spacing: 5) { Circle().fill(tint).frame(width: 8, height: 8); Text(track.name).font(.callout.weight(.medium)).lineLimit(1) }.frame(maxWidth: .infinity)
         }.padding(.horizontal, 12).padding(.vertical, 14).frame(width: 118).background(on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
-            .contextMenu { if track.kind != .master { if !app.song.buses.isEmpty { Picker("Output", selection: Binding(get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })) { Text("Master").tag(""); ForEach(app.song.buses.filter { $0.id != track.id }) { Text($0.name).tag($0.id) } } }; Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Delete", role: .destructive) { app.deleteTrack(track.id) } }; Divider(); Button("New Effects Bus") { app.addTrack(.bus) } }
+            .contextMenu { if track.kind != .master { if !app.song.buses.isEmpty { Picker("Output", selection: Binding(get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })) { Text("Master").tag(""); ForEach(app.song.buses.filter { $0.id != track.id }) { Text($0.name).tag($0.id) } } }; Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Ask Claude About This…") { app.trackID = track.id; app.assistant.point(at: "\(track.name) in the mix") }; Button("Delete", role: .destructive) { app.deleteTrack(track.id) } }; Divider(); Button("New Effects Bus") { app.addTrack(.bus) } }
             .accessibilityElement(children: .contain).accessibilityLabel(track.name)
     }
     private func open() { app.trackID = track.id; app.side = .effects; app.inspecting = true }
@@ -134,15 +134,15 @@ struct Palette: View {
         if t.isEmpty { return Action.all(app) }
         var o: [Action] = []
         let words = low.split(separator: " ").map(String.init)
-        if words[0] == "tempo" || words[0] == "bpm", words.count > 1, let v = Double(words[1]), (20...300).contains(v) { o.append(Action(title: "Set the Tempo to \(words[1])", group: "Song", icon: "metronome") { $0.edit { $0.tempo = v } }) } else if words.count == 1, let v = Double(low), (40...300).contains(v) { o.append(Action(title: "Set the Tempo to \(low)", group: "Song", icon: "metronome") { $0.edit { $0.tempo = v } }) }
-        if words[0] == "key", let k = Key.parse(String(t.dropFirst(3))) { o.append(Action(title: "Set the Key to \(k.name)", group: "Song", icon: "music.note") { $0.edit { $0.key = k } }) }
-        if t.contains("|") || t.split(separator: " ").count > 1, let c = Progression.parse(t, barLength: app.song.barLength), !c.isEmpty { o.append(Action(title: "Use the Chords \(t)", group: "Chords", icon: "pianokeys") { $0.setChords(c) }) }
+        if words[0] == "tempo" || words[0] == "bpm", words.count > 1, let v = Double(words[1]), (20...300).contains(v) { o.append(Action(title: "Set the Tempo to \(words[1])", group: "Song", icon: "metronome", ai: "change song") { $0.edit { $0.tempo = v } }) } else if words.count == 1, let v = Double(low), (40...300).contains(v) { o.append(Action(title: "Set the Tempo to \(low)", group: "Song", icon: "metronome", ai: "change song") { $0.edit { $0.tempo = v } }) }
+        if words[0] == "key", let k = Key.parse(String(t.dropFirst(3))) { o.append(Action(title: "Set the Key to \(k.name)", group: "Song", icon: "music.note", ai: "change song") { $0.edit { $0.key = k } }) }
+        if t.contains("|") || t.split(separator: " ").count > 1, let c = Progression.parse(t, barLength: app.song.barLength), !c.isEmpty { o.append(Action(title: "Use the Chords \(t)", group: "Chords", icon: "pianokeys", ai: "change chords") { $0.setChords(c) }) }
         var all = Action.all(app)
-        all += app.song.tracks.map { t in Action(title: t.name, group: "Go to channel", icon: "slider.vertical.3") { $0.trackID = t.id } }
-        all += app.song.sections.map { s in Action(title: s.name, group: "Go to pattern", icon: "rectangle") { $0.open(pattern: s.id); $0.screen = .song } }
-        all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys") { $0.addSound(p) } }
-        all += app.song.feels.map { f in Action(title: f.name, group: "Feel", icon: "waveform.path") { $0.editPart { p, _ in p.feel = f.id } } }
-        all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.side = .effects } }
+        all += app.song.tracks.map { t in Action(title: t.name, group: "Go to channel", icon: "slider.vertical.3", ai: "show") { $0.trackID = t.id } }
+        all += app.song.sections.map { s in Action(title: s.name, group: "Go to pattern", icon: "rectangle", ai: "show") { $0.open(pattern: s.id); $0.screen = .song } }
+        all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys", ai: "change add_track") { $0.addSound(p) } }
+        all += app.song.feels.map { f in Action(title: f.name, group: "Feel", icon: "waveform.path", ai: "change feel") { $0.editPart { p, _ in p.feel = f.id } } }
+        all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays", ai: "change effect") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.side = .effects } }
         func score(_ a: Action) -> Int? {
             let n = a.title.lowercased(), g = a.group.lowercased(); guard words.allSatisfy({ n.contains($0) || g.contains($0) }) else { return nil }
             return n == low ? 0 : n.hasPrefix(low) ? 1 : n.split(separator: " ").contains { $0.hasPrefix(words[0]) } ? 2 : n.contains(low) ? 3 : 4
@@ -235,5 +235,5 @@ struct AudioSettingsView: View {
         }.formStyle(.grouped).onAppear { devices = Devices.all(); app.engine.onDevicesChanged = { Task { @MainActor in devices = Devices.all() } } }
     }
     private func bind<T>(_ k: WritableKeyPath<AudioSettings, T>) -> Binding<T> { Binding(get: { app.audio[keyPath: k] }, set: { var a = app.audio; a[keyPath: k] = $0; save(a) }) }
-    private func save(_ a: AudioSettings) { let reopen = a.output != app.audio.output || a.input != app.audio.input || a.buffer != app.audio.buffer; app.audio = a; UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: "audio"); if reopen { app.engine.apply(a) } }
+    private func save(_ a: AudioSettings) { app.use(audio: a) }
 }

@@ -71,8 +71,11 @@ extension Song {
     }
 }
 
-/// Sets every fader from how loud each part really is.
+/// Sets every fader from how loud each part really is, and hears what key it's all in.
 public enum Balancer {
+    public static func key(_ s: Song) -> Key? {
+        Listen.key(s.sections.flatMap { x in s.parts.filter { $0.kind == .instrument }.flatMap { t in x.parts[t.id].map { NoteEdit.solid($0, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.length ?? 0.5, velocity: $0.velocity) } } ?? [] } })
+    }
     enum Role { case drums, bass, chords, lead, pad, voice, other }
     static func role(_ t: Track, _ p: Part?) -> Role {
         if t.kind == .drums { return .drums }; if t.kind == .audio { return .voice }

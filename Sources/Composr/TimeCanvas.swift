@@ -179,7 +179,10 @@ final class TimeHost<V: TimeCanvas>: NSView {
 /// Shows a canvas in SwiftUI. The canvas draws ahead while you drag, so every update puts it back in step with the song.
 struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     var app: AppModel, state: S, make: (AppModel) -> V, show: (V, S) -> Void
-    func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); apply(h.canvas); return h }
-    func updateNSView(_ h: TimeHost<V>, context: Context) { apply(h.canvas) }
+    final class Coordinator { var last: S? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); context.coordinator.last = state; apply(h.canvas); return h }
+    /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
+    func updateNSView(_ h: TimeHost<V>, context: Context) { let c = context.coordinator; if c.last == state, !h.canvas.held, app.surface !== h.canvas { h.canvas.runHead(); return }; c.last = state; apply(h.canvas) }
     private func apply(_ v: V) { let l = v.length; show(v, state); if v.length != l || v.view.height > 0 && v.tall(v.view.height) != v.frame.height { v.resize() }; v.needsDisplay = true; v.runHead() }
 }

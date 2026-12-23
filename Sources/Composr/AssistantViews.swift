@@ -30,42 +30,58 @@ struct SaveWarning: View {
     var body: some View { HStack(spacing: 12) { Label("Your song can't be saved. \(why)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow).lineLimit(2); Spacer(); Button("Try Again") { app.retrySave() } }.padding(.horizontal, 16).padding(.vertical, 8).background(.yellow.opacity(0.15)) }
 }
 
-/// Claude beside the song: the conversation, with every change in the place it happened, and a box to type in at the bottom.
+/// Claude beside the song: the conversation, with every change and idea in the place it happened, and a box to type in at the bottom.
 struct AssistantPanel: View {
     @Environment(AppModel.self) private var app
     @State private var text = ""
+    @State private var over = false
     @FocusState private var focus: Bool
     private enum Item: Identifiable { case line(Chat.Line), done(Assistant.Entry); var id: UUID { switch self { case .line(let l): l.id; case .done(let e): e.id } }; var at: Date { switch self { case .line(let l): l.at; case .done(let e): e.at } } }
     var body: some View {
         let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn == true
         VStack(spacing: 0) {
+            HStack { Text("Claude").font(.headline); Spacer(); if !chat.lines.isEmpty { Button("New Conversation", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Start a new conversation. The song stays as it is.") } }.padding(.horizontal, 16).frame(height: 40)
             if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { ideas(chat) } else { setup(chat) }; Spacer(minLength: 0) } else {
                 ScrollViewReader { sv in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
-                            ForEach(items) { i in switch i { case .line(let l): bubble(l); case .done(let e): done(e, last: e.id == a.log.last?.id) } }
-                            if chat.busy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(chat.doing).foregroundStyle(.secondary) } }
+                            ForEach(items) { i in switch i { case .line(let l): bubble(l, last: l.id == chat.lines.last?.id); case .done(let e): done(e, last: e.id == a.log.last?.id) } }
+                            if !chat.writing.isEmpty { words(chat.writing) }
+                            if chat.busy, chat.writing.isEmpty || !chat.doing.isEmpty { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(chat.doing).foregroundStyle(.secondary) } }
+                            if let o = a.offer { offer(o) }
+                            ForEach(Array(chat.waiting.enumerated()), id: \.0) { i, q in HStack(spacing: 6) { Text(q.shown ?? q.q).lineLimit(2); Button("Remove", systemImage: "xmark.circle.fill") { chat.unqueue(i) }.labelStyle(.iconOnly).buttonStyle(.borderless) }.foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 7).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.line) }.frame(maxWidth: .infinity, alignment: .trailing).help("Sent when Claude is done") }
                             Color.clear.frame(height: 1).id("end")
-                        }.padding(16)
-                    }.defaultScrollAnchor(.bottom).onChange(of: items.count) { withAnimation { sv.scrollTo("end") } }.onChange(of: chat.doing) { sv.scrollTo("end") }
+                        }.padding(.horizontal, 16).padding(.bottom, 12)
+                    }.defaultScrollAnchor(.bottom).onChange(of: items.count) { withAnimation { sv.scrollTo("end") } }.onChange(of: chat.writing) { sv.scrollTo("end") }.onChange(of: chat.doing) { sv.scrollTo("end") }.onChange(of: a.offer?.id) { withAnimation { sv.scrollTo("end") } }
                 }
                 if !ready { Divider(); setup(chat) }
             }
             if ready { input(chat) }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { chat.checkSignIn(); focus = ready }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { chat.checkSignIn(); focus = ready }.onChange(of: chat.focus) { focus = true }.onChange(of: ready) { focus = ready }
+            .overlay { if over { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2).padding(4) } }
+            .onDrop(of: [.fileURL], isTargeted: $over) { l in for i in l { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in text += (text.isEmpty ? "" : " ") + "\"\(u.path)\" "; focus = true } } } }; return true }
     }
     private func input(_ chat: Chat) -> some View {
-        VStack(spacing: 0) {
-            Divider()
+        VStack(alignment: .leading, spacing: 6) {
+            Divider().padding(.bottom, 4)
+            HStack(spacing: 5) {
+                Image(systemName: "eye").foregroundStyle(.tertiary); Text(chat.about ?? seen).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                if chat.about != nil { Button("Clear", systemImage: "xmark.circle.fill") { chat.about = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary) }
+            }.font(.caption).padding(.horizontal, 16).help("What Claude sees along with your message")
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Ask Claude", text: $text, axis: .vertical).lineLimit(1...6).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
-                if chat.busy { Button("Stop", systemImage: "stop.circle.fill") { chat.cancel() }.help("Stop") } else { Button("Send", systemImage: "arrow.up.circle.fill", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).help("Send (Return)") }
-            }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.title2).environment(\.font, .body).padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 7).background(Look.well, in: RoundedRectangle(cornerRadius: 16)).overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Look.line) }.padding(12)
+                TextField(chat.busy ? "Add something for after this" : "Ask for anything", text: $text, axis: .vertical).lineLimit(1...8).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
+                if chat.busy, text.isEmpty { Button("Stop", systemImage: "stop.circle.fill") { chat.cancel() }.help("Stop") } else { Button("Send", systemImage: "arrow.up.circle.fill", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).help("Send (Return)") }
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).imageScale(.large).padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 7).background(Look.well, in: RoundedRectangle(cornerRadius: 16)).overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Look.line) }.padding(.horizontal, 12).padding(.bottom, 12)
         }
     }
-    private func send() { let t = text; guard !app.assistant.chat.busy, !t.trimmingCharacters(in: .whitespaces).isEmpty else { return }; text = ""; app.assistant.chat.ask(t) }
-    @ViewBuilder private func bubble(_ l: Chat.Line) -> some View {
-        if l.mine { Text(l.text).textSelection(.enabled).padding(.horizontal, 12).padding(.vertical, 7).background(.quaternary, in: RoundedRectangle(cornerRadius: 14)).frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 36) } else { Text(l.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+    /// What's open, in a few words.
+    private var seen: String { let n = app.pickedNotes.count; return [app.section?.name, app.track?.name, n > 0 ? "\(n) note\(n == 1 ? "" : "s") selected" : nil].compactMap { $0 }.joined(separator: ", ") }
+    private func send() { let t = text; guard !t.trimmingCharacters(in: .whitespaces).isEmpty else { return }; text = ""; app.assistant.chat.ask(t) }
+    private func words(_ t: String) -> some View { Text((try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+    @ViewBuilder private func bubble(_ l: Chat.Line, last: Bool) -> some View {
+        if l.mine { Text(l.text).textSelection(.enabled).padding(.horizontal, 12).padding(.vertical, 7).background(.quaternary, in: RoundedRectangle(cornerRadius: 14)).frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 36) } else if l.failed == true {
+            HStack(alignment: .firstTextBaseline) { Label(l.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow); Spacer(minLength: 0); if last { Button("Try Again") { app.assistant.chat.retry() }.controlSize(.small) } }
+        } else { words(l.text) }
     }
     /// One change, where it happened in the conversation. Click it to see the part.
     private func done(_ e: Assistant.Entry, last: Bool) -> some View {
@@ -75,20 +91,27 @@ struct AssistantPanel: View {
             if last, let s = app.undoStack.last, s.by != nil { Button("Undo") { app.undo() }.buttonStyle(.borderless).help("Take this back") }
         }.font(.callout).foregroundStyle(.secondary)
     }
+    /// The ideas on offer, to try without leaving the conversation.
+    private func offer(_ o: Assistant.Offer) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(o.title).font(.callout.weight(.semibold))
+            ForEach([Int?.none] + o.options.indices.map { $0 }, id: \.self) { i in Button { app.assistant.tryOut(i) } label: { HStack { Image(systemName: o.choice == i ? "speaker.wave.2.fill" : "play.fill").foregroundStyle(o.choice == i ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 18); Text(i.map { o.options[$0].name } ?? "As it was"); Spacer(minLength: 0) }.padding(.horizontal, 10).padding(.vertical, 6).background(o.choice == i ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }.buttonStyle(Plain()) }
+            HStack { Button("Discard") { app.assistant.dismiss() }; Spacer(); Button("Keep") { app.assistant.keep() }.buttonStyle(.borderedProminent).disabled(o.choice == nil) }.controlSize(.small)
+        }.padding(12).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Look.line) }
+    }
     private func ideas(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("What should Claude help with?").font(.headline)
             ForEach(Tools.prompts, id: \.name) { p in Button { chat.ask(p.text, shown: p.title) } label: { Label(p.title, systemImage: ["whats_missing": "puzzlepiece.extension", "drums_for_this": "circle.grid.2x2", "fix_mix": "slider.vertical.3", "variation": "shuffle"][p.name] ?? "sparkles").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered).controlSize(.large) }
-            Text("Or say what you hear in your head: the mood, the sounds, a song it should feel like.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Or say what you hear in your head: the mood, the sounds, a song it should feel like. Claude can do anything here that you can.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.padding(16).disabled(!app.isOpen)
     }
     @ViewBuilder private func setup(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if Chat.claude == nil { Text("Work with an AI").font(.headline); Text("Connect Claude or another assistant, then ask it for beats, ideas or a better mix. It works in this song while you keep playing."); SettingsLink { Text("Connect…") } } else if chat.signedIn == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity) } else {
+            if Chat.claude == nil { Text("Work with an AI").font(.headline); Text("Install Claude Code to ask for things right here, or connect another assistant. It works in this song while you keep playing."); SettingsLink { Text("Connect…") } } else if chat.signedIn == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity) } else {
                 Text("Ask Claude from Here").font(.headline); Text("Claude Code is on this Mac but not signed in. Sign in once to ask for things right here."); Button("Sign In…") { chat.signIn() }.buttonStyle(.borderedProminent)
-                Text("Already use the Claude app? Connect it instead, and ask for changes from there.").padding(.top, 6); SettingsLink { Text("Connect…") }
             }
-        }.foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+        }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(16)
     }
 }
 

@@ -12,7 +12,7 @@ struct RootView: View {
             if app.isOpen, !app.showStart {
                 VStack(spacing: 0) {
                     if let e = app.saveError { SaveWarning(why: e); Divider() }
-                    if let o = app.assistant.offer { OfferBar(offer: o); Divider() }
+                    if let o = app.assistant.offer, !app.assistant.open { OfferBar(offer: o); Divider() }
                     if app.screen == .mix { MixView() } else { WorkView() }
                     if app.keysOpen, app.screen == .song, app.isPlayable { Divider(); KeyStrip().transition(.move(edge: .bottom)) }
                 }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk).inspector(isPresented: Binding(get: { app.inspecting || app.assistant.open || app.writing }, set: { if !$0 { app.inspecting = false; app.assistant.open = false; app.writing = false } })) { Group { if app.assistant.open { AssistantPanel() } else if app.writing { LyricsPanel() } else { Inspector() } }.inspectorColumnWidth(min: 270, ideal: 310, max: 420) }.toolbar { MainToolbar() }
@@ -22,6 +22,7 @@ struct RootView: View {
         .overlay { if app.palette { Palette() } }
         .overlay(alignment: .bottom) { if let n = app.notice { Notice(text: n).padding(.bottom, app.keysOpen ? 104 : 16) } }.animation(.default, value: app.notice)
         .alert("Rename Song", isPresented: $app.renaming) { TextField("Name", text: $name); Button("Rename") { app.rename(name) }; Button("Cancel", role: .cancel) {} }.onChange(of: app.renaming) { if app.renaming { name = app.song.name } }
+        .alert("Move \u{201C}\(app.trashing?.deletingPathExtension().lastPathComponent ?? "")\u{201D} to the Trash?", isPresented: Binding(get: { app.trashing != nil }, set: { if !$0 { app.trashing = nil } })) { Button("Move to Trash", role: .destructive) { if let u = app.trashing { app.trash(u) } }; Button("Cancel", role: .cancel) {} }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }
         .alert("Move a knob or press a button on your controller", isPresented: Binding(get: { app.learn != nil }, set: { if !$0 { app.learn = nil } })) { Button("Cancel", role: .cancel) { app.learn = nil } } message: { Text("Composr will use it for this control from now on.") }

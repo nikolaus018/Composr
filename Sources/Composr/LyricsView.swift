@@ -22,7 +22,7 @@ struct LyricsPanel: View {
                     ask("Rework", "Other ways to say this line", now) { "Offer 4 other ways to say line \(line + 1) of my lyrics (\"\(now)\"): same meaning, same rhyme, about the same syllables, more concrete and less expected. Use the lyrics tool with kind replace." }
                     ask("Flow", "Does this line fit the beat?", now) { "Check how line \(line + 1) of my lyrics (\"\(now)\") sits on my beat: tempo, bars, syllables against the lines around it. If it's too full or too empty, offer 3 versions that sit better with the lyrics tool and kind replace. Say in one short sentence what was off." }
                 }.controlSize(.small).disabled(chat.busy).padding(.horizontal, 14).padding(.vertical, 10)
-                if let l = chat.lines.last, !l.mine, a.words != nil || chat.lines.count > 1 { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
+                if let l = chat.lines.last, !l.mine, a.words != nil { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
             } else { Text(Chat.claude == nil ? "Install Claude Code to get rhymes and line ideas here." : "Sign in to Claude to get rhymes and line ideas here.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
         }.onAppear { chat.checkSignIn() }
     }

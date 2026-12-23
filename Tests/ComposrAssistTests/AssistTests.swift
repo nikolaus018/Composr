@@ -76,6 +76,26 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
     }
 }
 
+@Suite struct HandworkTests {
+    private func ops(_ l: [JSON], _ s: inout Song) throws { _ = try Changes.apply(l, to: &s, Focus(section: s.sections[0].id)) }
+    @Test func singleStepsAndRows() throws {
+        var s = beat(); try ops([["op": "hits", "track": "Drums", "drum": "Kick", "hits": "1:1 v100, 1:2.33 v40, 2:4 r3 c50"]], &s); let d = try s.find(track: "Drums", Focus()).id, k = s.rhythm(s.sections[0].parts[d]!.lanes[0].rhythm)!.hits; #expect(k.count == 3 && k[1].velocity == 0.4 && abs(k[1].time - 4.0 / 3) < 0.001 && k[2].roll == 3 && k[2].chance == 0.5)
+        try ops([["op": "hits", "track": "Drums", "drum": "Kick", "hits": "1:1", "mode": "remove"], ["op": "drum_row", "track": "Drums", "drum": "Snare", "change_to": "Clap", "muted": true]], &s); let l = s.sections[0].parts[d]!.lanes; #expect(s.rhythm(l[0].rhythm)!.hits.count == 2 && l[1].name == "Clap" && l[1].muted)
+        try ops([["op": "edit_pattern", "steps": "1/32", "swing": 60, "color": 3, "double": true]], &s); #expect(s.sections[0].bars == 8 && s.sections[0].color == 3 && s.sections[0].parts.values.allSatisfy { s.feel($0.feel)?.swing == 60 } && s.rhythm(s.sections[0].parts[d]!.lanes[0].rhythm)!.grid == 0.125)
+        try ops([["op": "edit_pattern", "clear": true]], &s); #expect(s.sections[0].parts[d]!.lanes.count == 3 && s.sections[0].parts.count == 1)
+    }
+    @Test func singleBlocks() throws {
+        var s = beat(); let n = JSON.string(s.sections[0].name); try ops([["op": "playlist", "blocks": [["pattern": n, "bar": 1], ["pattern": n, "bar": 9]]], ["op": "edit_block", "pattern": n, "bar": 9, "to_bar": 5, "to_row": 2, "bars": 2, "transpose": -12], ["op": "edit_block", "pattern": n, "bar": 1, "copy": true, "to_bar": 20, "muted": true], ["op": "edit_block", "pattern": n, "bar": 5, "unique": true]], &s)
+        let p = s.placed.sorted { $0.start < $1.start }; #expect(p.map(\.start) == [0, 16, 76] && p[1].length == 8 && p[1].use.row == 1 && p[1].use.variation.transpose == -12 && p[2].use.muted == true && s.sections.count == 2 && p[1].use.section != p[0].use.section)
+        try ops([["op": "edit_block", "pattern": n, "bar": 20, "remove": true]], &s); #expect(s.arrangement.count == 2)
+    }
+    @Test func recordingsAndWords() throws {
+        var s = beat(); let t = Track(name: "Voice", kind: .audio); s.tracks.insert(t, at: 0); s.sections[0].parts[t.id] = Part(clips: [AudioClip(name: "Take", start: 0, length: 16, takes: [Take(name: "Take 1", file: "a", offset: 0), Take(name: "Take 2", file: "a", offset: 8)], tempo: 100)])
+        try ops([["op": "recording", "track": "Voice", "level": -3, "fade_in": "200 ms", "use_takes": [["take": "Take 1", "from": "1:1", "to": "3:1"]], "tune": ["to": "chords", "amount": 60, "notes": "2:1 C4"]]], &s); let c = s.sections[0].parts[t.id]!.clips[0]; #expect(c.gain == -3 && c.fadeIn == 0.2 && c.comp.count == 2 && c.comp[0].take == c.takes[0].id && c.tuning.on && c.tuning.strength == 0.6 && c.tuning.edits[0].pitch == 60)
+        try ops([["op": "lyrics", "mode": "all", "text": "one\ntwo"], ["op": "lyrics", "line": 1, "text": "and a half"], ["op": "lyrics", "mode": "replace", "line": 3, "text": "three"]], &s); #expect(s.lyrics == "one\nand a half\nthree"); try ops([["op": "note_length", "track": "Keys", "length": "short", "amount": 30], ["op": "song", "key": "find"], ["op": "chords", "read_from": "Keys"]], &s)
+    }
+}
+
 /// The beat that started this: chords everybody uses, every part on autopilot, bars copied, a bass too low to hear.
 @Suite struct CriticTests {
     private func verdict(_ ops: [JSON], bars: Int = 8) throws -> Critic.Verdict { var s = Library.song(Starter.all[0]); s.key = Key(4, .minor); s.tempo = 150; s.sections[0].bars = bars; let was = s; try Changes.apply(ops, to: &s, Focus(section: s.sections[0].id)); return Critic.review(ops, from: was, to: s) }
@@ -108,6 +128,7 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
         let c = await send(m, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"look","arguments":{"x":"y"}}}"#); #expect(c["result"]["content"].list?[0]["text"].text == "look y Claude Code" && c["result"]["isError"].bool == false)
         #expect(await send(m, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"undo"}}"#)["result"]["isError"].bool == true); #expect(await send(m, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope"}}"#)["error"]["code"].number == -32602); #expect(await send(m, "{oops")["error"]["code"].number == -32700); #expect(await send(m, #"{"jsonrpc":"2.0","id":5,"method":"x/y"}"#)["error"]["code"].number == -32601)
     }
+    @Test func aiCanDoWhatAPersonCan() { for p in Tools.parity { #expect(Tools.exists(p.ai), "\(p.person): \(p.ai)") }; let used = Set(Tools.parity.map(\.ai)); for op in Changes.names where !["add_pattern", "add_track", "clear", "mute_part", "strength", "duplicate_track", "delete_track", "balance"].contains(op) { #expect(used.contains("change \(op)"), "\(op) isn't in the parity list") } }
     @Test func guideCoversEveryOp() { for k in Changes.all.keys { #expect(Tools.guide.contains(k), "\(k) isn't explained") } }
     @Test func socketCarriesCalls() {
         let p = NSTemporaryDirectory() + "t\(getpid()).sock", s = Wire.Server(path: p) { t, a, c in Reply("\(t):\(a["n"].text ?? ""):\(c)") }; #expect(Wire.ask("look", .null, client: "x", path: p) == nil); #expect(s.start()); #expect(!Wire.Server(path: p) { _, _, _ in Reply("") }.start())

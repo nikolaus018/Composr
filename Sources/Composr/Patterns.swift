@@ -88,11 +88,7 @@ extension AppModel {
 
     /// One swing for everything in the pattern.
     var swing: Double { section?.parts.values.compactMap { song.feel($0.feel)?.swing }.max() ?? 50 }
-    func setSwing(_ v: Double) {
-        guard let id = sectionID else { return }; let v = v < 50.5 ? 50 : v
-        edit("swing", label: "Change Swing") { s in guard let i = s.sectionIndex(id) else { return }; var made: [ID: ID] = [:]
-            for t in s.sections[i].parts.keys.sorted() { let old = s.sections[i].parts[t]?.feel ?? "straight"; if made[old] == nil { var f = s.feel(old) ?? FeelLibrary.all[0]; f.swing = v; if FeelLibrary.all.contains(where: { $0.id == f.id }) || s.sections.contains(where: { $0.id != id && $0.parts.values.contains { $0.feel == old } }) { f.id = newID(); f.name = "Pattern feel"; s.feels.append(f) } else if let k = s.feels.firstIndex(where: { $0.id == f.id }) { s.feels[k] = f }; made[old] = f.id }; s.sections[i].parts[t]?.feel = made[old] } }
-    }
+    func setSwing(_ v: Double) { guard let id = sectionID else { return }; edit("swing", label: "Change Swing") { $0.setSwing(v < 50.5 ? 50 : v, section: id) } }
 }
 
 /// Plays a sound from the browser without touching the song.
@@ -116,7 +112,6 @@ extension AppModel {
     }
 }
 extension AppModel {
-    /// How finely the drums' steps divide the bar. Steps that already hold something stay where they are.
-    func setGrid(_ g: Double) { guard let id = sectionID else { return }; edit(label: "Change Steps") { s in guard let i = s.sectionIndex(id) else { return }; for t in s.parts where t.kind == .drums { guard var p = s.sections[i].parts[t.id] else { continue }; for k in p.lanes.indices { if var r = s.rhythm(p.lanes[k].rhythm) { r.id = newID(); r.grid = g; s.rhythms.append(r); p.lanes[k].rhythm = r.id } }; s.sections[i].parts[t.id] = p } } }
-    func clearPattern() { guard let id = sectionID else { return }; edit(label: "Clear Pattern") { s in guard let i = s.sectionIndex(id) else { return }; for (t, var p) in s.sections[i].parts { if s.track(t)?.kind == .drums { for k in p.lanes.indices { let r = Rhythm(name: p.lanes[k].name, length: s.barLength, grid: s.rhythm(p.lanes[k].rhythm)?.grid ?? 0.25); s.rhythms.append(r); p.lanes[k].rhythm = r.id }; p.automation = [] } else { p = Part(feel: p.feel) }; s.sections[i].parts[t] = p.isEmpty ? nil : p } } }
+    func setGrid(_ g: Double) { guard let id = sectionID else { return }; edit(label: "Change Steps") { $0.setGrid(g, section: id) } }
+    func clearPattern() { guard let id = sectionID else { return }; edit(label: "Clear Pattern") { $0.clear(section: id) } }
 }

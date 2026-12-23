@@ -339,9 +339,7 @@ extension AppModel {
     }
     /// Works out the key from everything that's played.
     func findKey() {
-        var all: [PlayedNote] = []
-        for x in song.sections { for t in song.parts where t.kind == .instrument { if let p = x.parts[t.id] { all += NoteEdit.solid(p, in: SectionContext(song: song, section: x), rhythms: song.rhythms, feels: song.feels).map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.length ?? 0.5, velocity: $0.velocity) } } } }
-        guard let k = Listen.key(all) else { notice = "There aren't enough different notes yet to tell the key."; return }
+        guard let k = Balancer.key(song) else { notice = "There aren't enough different notes yet to tell the key."; return }
         if k == song.key { notice = "It's in \(k.name), as set." } else { edit(label: "Change Key") { $0.key = k }; notice = "It sounds like \(k.name)." }
     }
     func trash(_ u: URL) {
@@ -366,8 +364,5 @@ extension AppModel {
     }
     func cancelTap() { build = nil; typed = []; engine.metronome(metronome); reload() }
     func setBars(_ n: Int) { guard let id = sectionID else { return }; edit("bars", label: "Change Length") { $0.setBars(n, section: id) } }
-    func doubleSection() {
-        guard let s = section else { return }; let l = song.length(of: s); setBars(s.bars * 2)
-        editSection { x in for (t, var p) in x.parts { p.clips += p.clips.map { var c = $0; c.id = newID(); c.start += l; return c }; for i in p.automation.indices { p.automation[i].points += p.automation[i].points.map { var q = $0; q.beat += l; return q } }; x.parts[t] = p } }
-    }
+    func doubleSection() { guard let id = sectionID else { return }; edit(label: "Double the Pattern") { $0.double(section: id) } }
 }

@@ -5,7 +5,7 @@ import ComposrEngine
 /// Applies a list of requests to a song: all of them, or none.
 public enum Changes {
     /// - Returns: one line per request saying what is now true, with anything worth a second look.
-    @discardableResult public static func apply(_ list: [JSON], to song: inout Song, _ focus: Focus, volumes: [ID: Double]? = nil) throws -> [String] {
+    @discardableResult public static func apply(_ list: [JSON], to song: inout Song, _ focus: Focus, volumes: [ID: Double]? = nil, store: AudioStore? = nil) throws -> [String] {
         guard !list.isEmpty else { throw AssistError("There's nothing in \"do\". Give a list of changes, each with an \"op\".") }
         var s = song, said: [String] = []
         for (i, j) in list.enumerated() {
@@ -14,7 +14,7 @@ public enum Changes {
             do {
                 guard let f = all[op] else { throw AssistError("There's no op called \"\(op)\". Ops: \(all.keys.sorted().joined(separator: ", ")).") }
                 if let extra = o.keys.first(where: { $0 != "op" && !f.keys.contains($0) }) { throw AssistError("It doesn't take \"\(extra)\". It takes: \(f.keys.joined(separator: ", ")).") }
-                var c = Call(o: .object(o), song: s, focus: focus, volumes: volumes); try f.run(&c); s = c.song; said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
+                var c = Call(o: .object(o), song: s, focus: focus, volumes: volumes, store: store); try f.run(&c); s = c.song; said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
             } catch let e as AssistError { throw AssistError("Change \(i + 1) (\(op)) didn't work, so none were made. \(e.message)") }
         }
         s.prune(); song = s; return said
@@ -22,27 +22,32 @@ public enum Changes {
     public static func needsLevels(_ list: [JSON]) -> Bool { list.contains { $0["op"].text == "balance" } }
 
     struct Call {
-        var o: JSON, song: Song, focus: Focus, volumes: [ID: Double]?, said = "", notes: [String] = []
+        var o: JSON, song: Song, focus: Focus, volumes: [ID: Double]?, store: AudioStore?, said = "", notes: [String] = []
         func text(_ k: String) -> String? { let t = o[k].text?.trimmingCharacters(in: .whitespacesAndNewlines); return t?.isEmpty == false ? t : nil }
         func need(_ k: String) throws -> String { guard let t = text(k) else { throw AssistError("It needs \"\(k)\".") }; return t }
         func number(_ k: String, _ r: ClosedRange<Double>) throws -> Double? { let j = o[k]; if j.isNull { return nil }; guard let n = j.number, r.contains(n) else { throw AssistError("\"\(k)\" has to be a number from \(Notation.short(r.lowerBound)) to \(Notation.short(r.upperBound)).") }; return n }
         func track(any: Bool = false) throws -> Track { try song.find(track: text("track"), focus, any: any) }
+        /// A drum row by the name it has there, or by the drum it plays.
+        func row(_ t: Track, _ at: Place, _ q: String) throws -> (pitch: Int, name: String) { if t.sound?.sampler != nil { return (60, t.name) }; return try Notation.drum(q, in: song.part(t.id, at)) }
         func place() throws -> Place { try song.find(section: text("pattern"), focus) }
         mutating func edit(_ t: ID, _ f: (inout Track) throws -> Void) throws { guard let i = song.trackIndex(t) else { return }; try f(&song.tracks[i]) }
     }
     struct Op { var keys: [String]; var run: (inout Call) throws -> Void }
 
-    static let all: [String: Op] = [
+    public static var names: [String] { all.keys.sorted() }
+    static let all = basic.merging(more) { a, _ in a }
+    private static let basic: [String: Op] = [
         "song": Op(keys: ["tempo", "key", "meter", "transpose"]) { c in
             var did: [String] = []
             if let t = try c.number("tempo", 20...300) { c.song.tempo = t; did.append("\(Notation.short(t)) bpm") }
-            if let k = c.text("key") { guard let k = Key.parse(k) else { throw AssistError("\"\(k)\" isn't a key. Write it like \"F minor\", \"Eb major\" or \"D dorian\".") }; c.song.key = k; did.append(k.name) }
+            if c.text("key")?.lowercased() == "find" { guard let k = Balancer.key(c.song) else { throw AssistError("There aren't enough different notes yet to tell the key.") }; c.song.key = k; did.append("it sounds like \(k.name)") } else if let k = c.text("key") { guard let k = Key.parse(k) else { throw AssistError("\"\(k)\" isn't a key. Write it like \"F minor\", \"Eb major\" or \"D dorian\".") }; c.song.key = k; did.append(k.name) }
             if let m = c.text("meter") { let p = m.split(separator: "/").compactMap { Int($0) }; guard p.count == 2, (1...15).contains(p[0]), [2, 4, 8, 16].contains(p[1]) else { throw AssistError("\"\(m)\" isn't a time signature like 4/4 or 6/8.") }; c.song.meterTop = p[0]; c.song.meterBottom = p[1]; did.append(m) }
             if let n = try c.number("transpose", -12...12), n != 0 { c.song.transpose(Int(n)); did.append("everything moved \(Int(n)) semitones, now in \(c.song.key.name)") }
             guard !did.isEmpty else { throw AssistError("Give it a tempo, key, meter or transpose.") }; c.said = "Song: " + did.joined(separator: ", ")
         },
-        "chords": Op(keys: ["pattern", "chords", "repeat"]) { c in
-            let at = try c.place(), bar = c.song.barLength, t = c.o["chords"].text ?? ""
+        "chords": Op(keys: ["pattern", "chords", "repeat", "read_from"]) { c in
+            let at = try c.place(), bar = c.song.barLength; var t = c.o["chords"].text ?? ""
+            if let q = c.text("read_from") { let k = try c.song.find(track: q, c.focus); guard let p = c.song.part(k.id, at), let cx = c.song.context(at) else { throw AssistError("\(k.name) has nothing in \(c.song.title(at)).") }; let h = Listen.chords(NoteEdit.solid(p, in: cx, rhythms: c.song.rhythms, feels: c.song.feels).map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.length ?? 1, velocity: $0.velocity) }, length: cx.length, bar: bar, key: c.song.key); guard !h.isEmpty else { throw AssistError("There are no clear chords in \(k.name).") }; t = Progression.format(h, barLength: bar, length: cx.length, flats: false) }
             guard let sec = c.song.seen(at), let p = Progression.parse(t, barLength: bar) else { throw AssistError("Can't read the chords \"\(t)\". Write one per bar like \"Am7 | F C/E | G\", with | between bars. Chord names look like Am7, Bbmaj9, F#m7b5, C/E.") }
             let len = c.song.length(of: sec); var ev = p
             let bars = Double(max(1, t.contains("|") ? t.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }.reversed().drop { $0.isEmpty }.count : t.split(separator: " ").count)) * bar
@@ -63,13 +68,18 @@ public enum Changes {
             c.said = "New pattern \(name), \(n.bars) bars" + (c.text("copy").map { ", starting as a copy of \($0)" } ?? ", empty")
             if c.text("chords") != nil { var d = c; d.o = ["pattern": .string(name), "chords": c.o["chords"]]; try Changes.all["chords"]!.run(&d); c.song = d.song; c.said += "; " + d.said; c.notes += d.notes }
         },
-        "edit_pattern": Op(keys: ["pattern", "name", "bars", "tempo", "transpose"]) { c in
+        "edit_pattern": Op(keys: ["pattern", "name", "bars", "tempo", "transpose", "color", "steps", "swing", "double", "clear"]) { c in
             let at = try c.place(), old = c.song.title(at); guard let i = c.song.sectionIndex(at.section) else { return }; var did: [String] = []
             if let n = c.text("name") { if let u = at.use, let k = c.song.arrangement.firstIndex(where: { $0.id == u }) { c.song.arrangement[k].variation.name = n } else { c.song.sections[i].name = n }; did.append("called \(n)") }
             if let b = try c.number("bars", 1...64) { c.song.setBars(Int(b), section: at.section); did.append("\(Int(b)) bars") }
             if !c.o["tempo"].isNull { let t = try c.number("tempo", 0...300) ?? 0; guard t == 0 || t >= 20 else { throw AssistError("A pattern's tempo is 20 to 300, or 0 for the song's own.") }; c.song.sections[i].tempo = t == 0 ? nil : t; did.append(t == 0 ? "the song's tempo" : "\(Notation.short(t)) bpm") }
             if let n = try c.number("transpose", -24...24) { let us = c.song.arrangement.indices.filter { at.use == nil ? c.song.arrangement[$0].section == at.section : c.song.arrangement[$0].id == at.use }; for k in us { c.song.arrangement[k].variation.transpose = Int(n) }; did.append("raised \(Int(n)) semitones") }
-            guard !did.isEmpty else { throw AssistError("Give it a name, bars, tempo or transpose.") }; c.said = "\(old): " + did.joined(separator: ", ")
+            if let n = try c.number("color", 0...9) { c.song.sections[i].color = Int(n); did.append("recolored") }
+            if let g = try Notation.grid(c.text("steps")) { c.song.setGrid(g, section: at.section); did.append("\(c.text("steps")!) steps") }
+            if let v = try c.number("swing", 50...75) { c.song.setSwing(v, section: at.section); did.append("swing \(Notation.short(v, 0))%") }
+            if c.o["double"].bool == true { c.song.double(section: at.section); did.append("twice as long, repeating what's there") }
+            if c.o["clear"].bool == true { c.song.clear(section: at.section); did.append("emptied") }
+            guard !did.isEmpty else { throw AssistError("Give it a name, bars, tempo, transpose, color, steps, swing, double or clear.") }; c.said = "\(old): " + did.joined(separator: ", ")
         },
         "delete_pattern": Op(keys: ["pattern"]) { c in
             let at = try c.place(), n = c.song.title(at)
@@ -79,10 +89,10 @@ public enum Changes {
         "playlist": Op(keys: ["blocks", "add"]) { c in
             guard let list = c.o["blocks"].list?.map({ $0.object ?? [:] }), !list.isEmpty else { throw AssistError("\"blocks\" is a list like [{\"pattern\": \"Pattern 1\", \"bar\": 1, \"bars\": 8, \"row\": 1}].") }
             var out: [SectionUse] = []; let bar = c.song.barLength; for b in list {
-                if let x = b.keys.first(where: { !["pattern", "bar", "bars", "row", "transpose"].contains($0) }) { throw AssistError("A block doesn't take \"\(x)\". It takes pattern, bar, bars, row, transpose.") }
+                if let x = b.keys.first(where: { !["pattern", "bar", "bars", "row", "transpose", "muted"].contains($0) }) { throw AssistError("A block doesn't take \"\(x)\". It takes pattern, bar, bars, row, transpose, muted.") }
                 let p = try c.song.find(section: b["pattern"]?.text ?? { throw AssistError("Every block needs a \"pattern\".") }(), c.focus); guard let at = b["bar"]?.number, at >= 1, at <= 2000 else { throw AssistError("Every block needs the \"bar\" it starts in, counting from 1.") }
                 let n = b["bars"]?.number, full = c.song.section(p.section).map(c.song.length) ?? bar; if let n, n <= 0 || n > 500 { throw AssistError("\"bars\" is how long the block lasts.") }
-                var v = Variation(); v.transpose = Int(b["transpose"]?.number ?? 0); let span = n.map { $0 * bar }; out.append(SectionUse(section: p.section, variation: v, at: (at - 1) * bar, row: max(0, Int(b["row"]?.number ?? 1) - 1), span: span.flatMap { abs($0 - full) < 0.01 ? nil : $0 }))
+                var v = Variation(); v.transpose = Int(b["transpose"]?.number ?? 0); let span = n.map { $0 * bar }; out.append(SectionUse(section: p.section, variation: v, at: (at - 1) * bar, row: max(0, Int(b["row"]?.number ?? 1) - 1), span: span.flatMap { abs($0 - full) < 0.01 ? nil : $0 })); if b["muted"]?.bool == true { out[out.count - 1].muted = true }
             }
             if c.o["add"].bool == true { c.song.pin(); c.song.arrangement += out } else { c.song.arrangement = out }
             c.said = "Playlist: " + c.song.placed.sorted { $0.start < $1.start }.map { "\(c.song.section($0.use.section)?.name ?? "") \(Int($0.start / bar) + 1)–\(Int(($0.end / bar).rounded(.up)))" }.joined(separator: ", ")
@@ -98,7 +108,7 @@ public enum Changes {
             c.song.tracks.insert(t, at: c.song.insertion); _ = try mix(&c, t.id); let n = c.song.track(t.id)!
             c.said = "New track \(n.name)" + (n.sound.map { " with \($0.preset)" } ?? "") + ", \(Notation.short(n.volume, 1)) dB"
         },
-        "edit_track": Op(keys: ["track", "name", "sound", "volume", "pan", "mute", "solo", "reverb", "echo", "sends", "output", "position", "color"]) { c in
+        "edit_track": Op(keys: ["track", "name", "sound", "volume", "pan", "mute", "solo", "reverb", "echo", "sends", "output", "position", "color", "input", "stereo_input", "hear_input"]) { c in
             let t = try c.track(any: true); var did: [String] = []
             if let n = c.text("name") { try c.edit(t.id) { $0.name = n }; did.append("called \(n)") }
             if let q = c.text("sound") {
@@ -108,6 +118,7 @@ public enum Changes {
             }
             did += try mix(&c, t.id)
             if let n = try c.number("position", 1...200) { guard t.kind != .master, t.kind != .bus, let i = c.song.trackIndex(t.id) else { throw AssistError("Only instruments and recordings can be moved.") }; let x = c.song.tracks.remove(at: i); c.song.tracks.insert(x, at: min(Int(n) - 1, c.song.insertion)); did.append("moved to row \(Int(n))") }
+            if t.kind == .audio { if let n = try c.number("input", 1...64) { try c.edit(t.id) { $0.input = Int(n) - 1 }; did.append("records input \(Int(n))") }; if let b = c.o["stereo_input"].bool { try c.edit(t.id) { $0.stereoInput = b }; did.append(b ? "in stereo" : "in mono") }; if let b = c.o["hear_input"].bool { try c.edit(t.id) { $0.monitor = b }; did.append(b ? "you hear yourself" : "you don't hear yourself") } }
             guard !did.isEmpty else { throw AssistError("Say what to change about it.") }; c.said = "\(t.name): " + did.joined(separator: ", ")
         },
         "duplicate_track": Op(keys: ["track", "name"]) { c in
@@ -221,14 +232,15 @@ public enum Changes {
             }
             guard !did.isEmpty else { throw AssistError("\"set\" maps controls to values, like {\"Brightness\": 60}.") }; c.said = "\(t.name) sound: " + did.joined(separator: ", ")
         },
-        "effect": Op(keys: ["track", "effect", "set", "on", "remove", "duck_to", "add"]) { c in
-            let t = try c.track(any: true), k = try effect(c.need("effect")), had = c.o["add"].bool == true ? nil : t.effects.first { $0.type == k.id }
+        "effect": Op(keys: ["track", "effect", "which", "set", "reset", "on", "remove", "duck_to", "add", "position"]) { c in
+            let t = try c.track(any: true), k = try effect(c.need("effect")), same = t.effects.filter { $0.type == k.id }, w = Int(try c.number("which", 1...20) ?? 1); guard c.o["which"].isNull || same.indices.contains(w - 1) else { throw AssistError("\(t.name) has \(same.count) of those.") }; let had = c.o["add"].bool == true ? nil : same.indices.contains(w - 1) ? same[w - 1] : nil
             if c.o["remove"].bool == true { guard let had else { throw AssistError("\(t.name) has no \(k.name).") }; try c.edit(t.id) { $0.effects.removeAll { $0.id == had.id } }; c.said = "\(t.name): \(k.name) removed"; return }
-            var e = had ?? EffectSlot(k.id), did: [String] = []
+            var e = had ?? EffectSlot(k.id), did: [String] = []; if c.o["reset"].bool == true { e.params = [:]; did.append("reset") }
             for (n, v) in (c.o["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) { let sp = try spec(n, k); let x = try Value.parse(v, sp); e.params[sp.id] = x; did.append("\(sp.name) \(sp.text(Float(x)))") }
             if let b = c.o["on"].bool { e.bypass = !b; did.append(b ? "on" : "off") }
             if let d = c.text("duck_to") { guard k.id == "comp" || k.id == "gate" else { throw AssistError("Only a Compressor or Gate can listen to another track.") }; if d.lowercased() == "none" { e.sidechain = nil; did.append("listens to itself") } else { let o = try c.song.find(track: d, c.focus); guard o.id != t.id else { throw AssistError("It already hears itself.") }; e.sidechain = o.id; did.append("ducks to \(o.name)") } }
             try c.edit(t.id) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else if x.kind == .master, let i = x.effects.firstIndex(where: { $0.type == "limiter" }), k.id != "limiter" { x.effects.insert(e, at: i) } else { x.effects.append(e) } }
+            if let n = try c.number("position", 1...40) { try c.edit(t.id) { x in guard let i = x.effects.firstIndex(where: { $0.id == e.id }) else { return }; let y = x.effects.remove(at: i); x.effects.insert(y, at: min(Int(n) - 1, x.effects.count)) }; did.append("number \(Int(n)) in the chain") }
             c.said = "\(t.name): \(k.name) \(had == nil ? "added" : "changed")" + (did.isEmpty ? "" : " (\(did.joined(separator: ", ")))")
         },
         "automate": Op(keys: ["track", "pattern", "target", "points", "hold"]) { c in
@@ -297,7 +309,9 @@ extension Track {
 }
 
 /// Knobs, by the names shown in the app.
-enum Controls {
+public enum Controls {
+    /// Where a control's curve is kept.
+    public static func id(_ q: String, _ t: Track, _ s: Song) throws -> String { try target(q, t, s).id }
     enum Hit { case macro(Int, String, ParamSpec?), param(ParamSpec) }
     static func find(_ q: String, in p: Preset) throws -> Hit {
         let n = q.lowercased(), specs = p.specs
