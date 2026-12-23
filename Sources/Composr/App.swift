@@ -8,7 +8,7 @@ import ComposrEngine
     @State private var app = AppModel()
     var body: some Scene {
         Window("Composr", id: "main") {
-            RootView().environment(app).preferredColorScheme(.dark).tint(Look.now).frame(minWidth: 1080, minHeight: 680).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
+            RootView().environment(app).preferredColorScheme(.dark).tint(Look.now).frame(minWidth: 1080, minHeight: 680).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1380, height: 880).windowStyle(.hiddenTitleBar).commands { Menus(app: app) }
         Settings { SettingsView().environment(app).preferredColorScheme(.dark) }
     }
@@ -71,13 +71,28 @@ struct Menus: Commands {
     static func install(_ app: AppModel) {
         if installed { return }; installed = true
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { e in MainActor.assumeIsolated { handle(e, app) } ? nil : e }
+        // Text fields hold the keyboard only while they're being edited; otherwise Space must play.
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { e in
+            MainActor.assumeIsolated {
+                guard let w = e.window, w.firstResponder is NSTextView, let c = w.contentView else { return }
+                var v = c.hitTest(c.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow)
+                while let x = v { if x is NSTextField || x is NSTextView { return }; v = x.superview }
+                w.makeFirstResponder(nil)
+            }
+            return e
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if (n.object as? NSWindow)?.title == "Composr" { letGo() } } }
+        letGo()
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { pressed = [:]; app.releaseAll() } }
     }
+    /// Clears the focus SwiftUI gives the first text field by itself.
+    static func letGo() { for d in [0.0, 0.15, 0.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard AppModel.shared?.palette != true, let w = NSApp.windows.first(where: { $0.title == "Composr" }), !clicked(w) else { return }; w.makeFirstResponder(nil) } } }
+    private static func clicked(_ w: NSWindow) -> Bool { NSApp.currentEvent.map { ($0.type == .leftMouseDown || $0.type == .keyDown) && w.firstResponder is NSTextView } ?? false }
     private static func handle(_ e: NSEvent, _ a: AppModel) -> Bool {
         let host = HostTime.host(e.timestamp), k = e.keyCode
         if e.type == .keyUp { if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
-        let typing = NSApp.keyWindow?.firstResponder is NSTextView
-        if typing || a.palette || a.exporting || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || NSApp.keyWindow?.title != "Composr" { return false }
+        let typing = e.window?.firstResponder is NSTextView
+        if typing || a.palette || a.exporting || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.title != "Composr" { return false }
         let shift = e.modifierFlags.contains(.shift), opt = e.modifierFlags.contains(.option)
         if a.entry == .tap {
             if k == 53 || k == 36 { a.endEntry(); return true }

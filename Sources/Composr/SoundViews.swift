@@ -46,7 +46,7 @@ struct SoundEditor: View {
                     HStack(alignment: .top, spacing: 18) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(s.sampler != nil ? app.song.files.first { $0.id == s.sampler!.file }?.name ?? "Your audio" : s.preset).font(.system(size: 17, weight: .semibold))
-                            Text("\(p.category), \(p.engineName.lowercased())").label()
+                            Text(p.engineName == p.category ? p.category : "\(p.category), \(p.engineName == "FM" ? "FM" : p.engineName.lowercased())").label()
                             HStack { Button("Change sound") { app.browser = true }.buttonStyle(Soft()); if !s.params.isEmpty || !s.macros.isEmpty { Button("Reset") { app.editTrack { $0.sound?.params = [:]; $0.sound?.macros = [:] } }.buttonStyle(Soft()) } }
                             Text("Preset \(app.midiDevices.isEmpty ? "" : "· knobs on \(app.midiDevices[0]) move these controls")").label().opacity(app.midiDevices.isEmpty ? 0 : 1)
                         }.frame(width: 210, alignment: .leading)

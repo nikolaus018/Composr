@@ -220,7 +220,7 @@ struct Waveform: View {
     var body: some View {
         Canvas { g, s in
             guard !peaks.isEmpty else { return }
-            let step = max(1, Double(peaks.count) / max(1, s.width))
+            let step = max(1, Double(peaks.count) / max(1, s.width)), gain = gain * 0.92 / CGFloat(max(0.08, peaks.max() ?? 1))   // quiet recordings still fill the lane
             var p = Path()
             for x in 0..<min(Int(s.width), Int(Double(peaks.count) / step)) { let a = Int(Double(x) * step), b = min(peaks.count, max(a + 1, Int(Double(x + 1) * step))), v = CGFloat(peaks[a..<b].max() ?? 0), h = max(1, min(1, v * gain) * s.height); p.addRect(CGRect(x: CGFloat(x), y: (s.height - h) / 2, width: 1, height: h)) }
             g.fill(p, with: .color(tint))

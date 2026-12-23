@@ -129,7 +129,7 @@ enum Entry: Equatable { case none, notes, tap }
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
         screen = .write; tab = .part; showStart = false; loopSection = true
-        reload(jump: 0)
+        reload(jump: 0); Keys.letGo()
     }
     func openPanel() {
         let p = NSOpenPanel(); p.allowedContentTypes = [UTType(filenameExtension: "composr", conformingTo: .package) ?? .package]; p.canChooseDirectories = true; p.directoryURL = AppModel.home

@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreMIDI
 import Synchronization
 import ComposrCore
 import ComposrEngine
@@ -17,6 +18,18 @@ import ComposrEngine
         // Correct for however late this task woke up.
         let k = 60 / (a.section?.tempo ?? a.song.tempo), late = (a.engine.beat() - beat) * k, host = HostTime.host(HostTime.seconds(HostTime.now) - late)
         a.down(pitch, v, host: host); await wait(hold); a.up(pitch, host: HostTime.host(HostTime.seconds(host) + hold))
+    }
+    /// Plays quiet clicks through the speakers, records them back, and measures how well they line up. Needs microphone access.
+    static func microphone(_ a: AppModel) async {
+        print("microphone test"); fflush(stdout)
+        let ok = await withTaskGroup(of: Bool.self) { g in g.addTask { await AVCaptureDevice.requestAccess(for: .audio) }; g.addTask { try? await Task.sleep(for: .seconds(45)); return false }; let r = await g.next()!; g.cancelAll(); return r }
+        guard ok else { print("no permission given"); fflush(stdout); exit(2) }
+        a.create(Starter.all[0]); a.edit { $0.tempo = 120; $0.tracks[$0.trackIndex(Song.masterID)!].effects = [] }; a.editSection { $0.bars = 1 }
+        a.addTrack(.drums); a.editPart { p, _ in p.lanes = [] }; a.addDrum(75, "Clave", "x...x...x...x..."); a.addTrack(.audio); a.countIn = true; a.record(); await wait(9); a.stop()
+        let c = a.part?.clips.first; check((c?.takes.count ?? 0) >= 3, "each loop pass becomes a take", "\(c?.takes.count ?? 0)")
+        if let c { for t in c.takes { var q = c; q.comp = [CompSpan(start: 0, take: t.id)]; let x = a.engine.store.flatten(q)[0], on = VoiceAnalysis.onsets(x), late = on.map { ($0 - ($0 / 0.5).rounded() * 0.5) * 1000 }; print("      \(t.name): peak \(String(format: "%.3f", x.map(abs).max() ?? 0)), clicks off the beat by " + late.map { String(format: "%.1f", $0) }.joined(separator: " ") + " ms") } }
+        let u = a.store!.url; if u.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: u) }
+        fflush(stdout); exit(0)
     }
     static func run(_ a: AppModel) async {
         print("self-test"); await wait(0.5)
@@ -67,6 +80,16 @@ import ComposrEngine
         // Drums recorded by pad
         a.addTrack(.drums); a.record(); for (b, p) in [(1.0, 36), (2.0, 38), (3.0, 36)] { await press(a, p, at: b) }; a.stop()
         let kick = a.part?.lanes.first { $0.steps[0].notes[0].pitch == 36 }.flatMap { a.song.rhythm($0.rhythm) }; check(kick?.hits.count == 2, "pads record onto their own lines", kick?.pattern ?? "")
+
+        // A controller plugged in while the app is running
+        var client = MIDIClientRef(), src = MIDIEndpointRef(); MIDIClientCreateWithBlock("Self-test" as CFString, &client, nil); MIDISourceCreateWithProtocol(client, "Test Keys" as CFString, ._1_0, &src); await wait(0.8)
+        check(a.midiDevices.contains("Test Keys"), "a controller works when plugged in", a.midiDevices.joined(separator: ", "))
+        func midi(_ w: UInt32) { var l = MIDIEventList(); let p = MIDIEventListInit(&l, ._1_0); _ = MIDIEventListAdd(&l, 1024, p, 0, 1, [w]); MIDIReceivedEventList(src, &l) }
+        a.addTrack(.instrument); a.addLane(.written); a.beginNotes(); a.editLane { $0.steps = [] }
+        for n: UInt32 in [48, 55] { midi(0x20900064 | n << 8); await wait(0.12); midi(0x20800000 | n << 8); await wait(0.12) }
+        a.endEntry(); check(a.lane?.steps.map { $0.notes.first?.pitch ?? 0 } == [48, 55], "MIDI keys enter notes")
+        a.learn = "macro.0"; midi(0x20B02A40); await wait(0.15); midi(0x20B02A7F); await wait(0.15); check(a.track?.sound?.macros[0] == 1, "a MIDI knob moves a control"); a.controllers[42] = nil
+        MIDIEndpointDispose(src); await wait(0.5); check(!a.midiDevices.contains("Test Keys"), "and can be unplugged")
 
         // Sounds
         let vol = a.track!.volume; a.choose(Library.preset("808 Kit"), audition: false); check(a.track?.sound?.preset == "808 Kit" && a.track?.volume == vol, "change drum kit")

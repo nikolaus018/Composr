@@ -182,14 +182,14 @@ struct Palette: View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { app.palette = false }
             VStack(spacing: 0) {
-                TextField("Find a command, sound, rhythm… or type \"tempo 96\", \"key F minor\", \"Am | F | C | G\"", text: $q).textFieldStyle(.plain).font(.system(size: 16)).padding(.horizontal, 16).frame(height: 50).focused($focus)
+                TextField("Find anything, or type tempo 96, key F minor, Am | F | C | G", text: $q).textFieldStyle(.plain).font(.system(size: 16)).padding(.horizontal, 16).frame(height: 50).focused($focus)
                     .onSubmit { run(list) }.onChange(of: q) { at = 0 }.onKeyPress(.downArrow) { at = min(at + 1, list.count - 1); return .handled }.onKeyPress(.upArrow) { at = max(at - 1, 0); return .handled }.onExitCommand { app.palette = false }
                 Look.line.frame(height: 1)
                 ScrollViewReader { sv in ScrollView { LazyVStack(spacing: 1) { ForEach(Array(list.enumerated()), id: \.0) { i, a in
                     Button { at = i; run(list) } label: { HStack(spacing: 10) { Image(systemName: a.icon).frame(width: 18).foregroundStyle(i == at ? Color.black.opacity(0.7) : Look.dim); Text(a.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1); Spacer(); Text(a.group).font(.system(size: 11)).opacity(0.6); if !a.keys.isEmpty { Text(a.keys).font(.system(size: 11, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 4)) } }.padding(.horizontal, 12).frame(height: 32).foregroundStyle(i == at ? Color.black.opacity(0.85) : Look.text).background(i == at ? Look.now : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(Plain()).id(i)
                 } }.padding(6) }.frame(maxHeight: 380).onChange(of: at) { sv.scrollTo(at) } }
             }.frame(width: 620).background(Look.panel, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Look.line)).shadow(color: .black.opacity(0.5), radius: 30, y: 12).padding(.top, 110)
-        }.onAppear { focus = true }
+        }.onAppear { focus = true }.onDisappear { Keys.letGo() }
     }
     private func run(_ l: [Action]) { guard l.indices.contains(at) else { return }; app.palette = false; l[at].run(app) }
     private func results() -> [Action] {

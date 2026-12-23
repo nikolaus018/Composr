@@ -71,7 +71,7 @@ struct Position: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 20)) { _ in
-            let b = app.engine.beat(), bar = app.song.barLength, neg = b < -0.001, x = max(0, b), k = Int(x / bar), q = Int(x.truncatingRemainder(dividingBy: bar))
+            let b = app.engine.beat(), bar = app.song.barLength, neg = b < -0.001, x = max(0, b + 0.003), k = Int(x / bar), q = Int(x.truncatingRemainder(dividingBy: bar))
             Text(neg ? "\(Int(b.rounded(.down)))" : "\(k + 1).\(q + 1)").font(.system(size: 17, weight: .semibold).monospacedDigit()).foregroundStyle(app.recording != nil ? Look.rec : Look.now).frame(width: 58).accessibilityLabel("Position, bar \(k + 1) beat \(q + 1)")
         }
     }
