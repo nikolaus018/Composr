@@ -13,12 +13,24 @@ Each line: the choice, then why.
 - **Small nudges are stored as per-occurrence tweaks on top of the lane.** Changing notes or rhythm never destroys them silently, and they can be cleared.
 - **Section uses store a typed patch against the section.** Editing the section still updates every use except the fields that use changed.
 - **Automation and audio live inside section parts, on every track including buses and master.** One mechanism covers loops, one-off changes and song-length moves.
-- **No code-editor styling or modes.** The user asked for whatever suits music best. The computer keyboard plays notes when the on-screen piano is open; otherwise keys are shortcuts.
+- **Letters always play notes, and nothing else is ever on a letter.** One rule is easier to trust than modes; shortcuts use ⌘.
 - **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
 
+## Interface
+- **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
+- **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** The user asked for software that looks made by Apple.
+- **Three toolbar buttons: mixer, settings, export.** The mixer was only in the menu bar, where few people would find it.
+- **The Add row never changes.** Buttons that come and go make people miss.
+- **The note grid always covers the whole keyboard.** Rows that appear as you add notes move the grid under the pointer.
+- **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.
+- **The first recording has no fixed length.** You don't have to know how long the idea is before playing it.
+- **Exports are written elsewhere and moved into place when complete.** Cancelling must never cost you the older file.
+- **`~/Music/Composr`, saved continuously, and a song's name is its file name.** Nothing to remember, and Finder shows the same names.
+
 ## Sound
-- **Every sound is synthesised by this code; no samples ship.** Zero licensing risk, small app, and every sound stays editable.
-- **Piano and mallets are modal synthesis with up to 64 partials in SIMD.** Continuous velocity response without gigabytes of samples.
+- **Recorded instruments for the everyday sounds, synthesis for the rest.** A pianist hears a fake piano at once. Only recordings that may be redistributed are used; see `SOUNDS.md`.
+- **Recordings ship as compressed files and open into memory.** Keeps the app near 125 MB and file access off the audio thread.
+- **Synthesised pianos and mallets use up to 64 partials in SIMD.** They stay as alternatives, and as the fallback if the recordings are missing.
 - **Drum hits are rendered once from recipes, then played back.** Offline synthesis can be as expensive as the sound needs.
 
 ## Engineering

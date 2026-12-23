@@ -48,7 +48,7 @@ struct AutomationEditor: View {
             HStack(spacing: 8) {
                 Text("Change over time").foregroundStyle(.secondary); Menu(names.first { $0.0 == target }?.1 ?? "Volume") { ForEach(names, id: \.0) { n in Button((has(n.0) ? "● " : "") + n.1) { target = n.0 } } }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
                 Text("Click to add a point. Click a point to remove it.").foregroundStyle(.secondary); Spacer()
-                Menu("Shapes") { Button("Fade in") { put([AutomationPoint(0, 0), AutomationPoint(len, rest())]) }; Button("Fade out") { put([AutomationPoint(0, rest()), AutomationPoint(len, 0)]) }; Button("Rise") { put([AutomationPoint(0, 0.15, curve: 0.4), AutomationPoint(len, 0.95)]) }; Button("Fall") { put([AutomationPoint(0, 0.95), AutomationPoint(len, 0.15)]) }; Button("Pulse every beat") { put((0..<Int(len)).flatMap { [AutomationPoint(Double($0), 0.15), AutomationPoint(Double($0) + 0.98, rest(), hold: true)] }) } }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
+                Menu("Shapes") { Button("Fade in") { put([AutomationPoint(0, 0), AutomationPoint(len, rest())]) }; Button("Fade Out") { put([AutomationPoint(0, rest()), AutomationPoint(len, 0)]) }; Button("Rise") { put([AutomationPoint(0, 0.15, curve: 0.4), AutomationPoint(len, 0.95)]) }; Button("Fall") { put([AutomationPoint(0, 0.95), AutomationPoint(len, 0.15)]) }; Button("Pulse Every Beat") { put((0..<Int(len)).flatMap { [AutomationPoint(Double($0), 0.15), AutomationPoint(Double($0) + 0.98, rest(), hold: true)] }) } }.menuStyle(.button).buttonStyle(Soft()).fixedSize()
                 if lane != nil { Button("Clear") { put([]) }.buttonStyle(Soft()) }
             }
             GeometryReader { g in area(g.size, lane, pts, len, tint) }
@@ -111,23 +111,25 @@ struct AutomationEditor: View {
 
 // MARK: Audio
 
+/// A recording: its takes, or the notes that were sung. Everything finer is in the inspector.
 struct AudioEditor: View {
     @Environment(AppModel.self) private var app
-    @State private var tuning = false
     var body: some View {
         let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first, tint = Look.hue(app.track?.color ?? 0)
-        HStack(alignment: .top, spacing: 12) {
+        if let c = clip {
             VStack(alignment: .leading, spacing: 8) {
-                if clips.count > 1 { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 4) { ForEach(clips) { c in Button("\(c.name) at \(Int(c.start / app.song.barLength) + 1)") { app.clipID = c.id }.buttonStyle(Soft(on: c.id == clip?.id, tint: tint, compact: true)) } } } }
-                if let c = clip {
-                    HStack { Picks(items: [(false, c.takes.count > 1 ? "Takes" : "Recording"), (true, "Tuning")], value: tuning, tint: tint) { tuning = $0 }; if !tuning, c.takes.count > 1 { Text("Drag across a take to use that stretch of it").label() }; Spacer() }
-                    if tuning { TuningView(clip: c, tint: tint) { f in change(c.id, "tune", f) } } else { TakesView(clip: c, tint: tint) { f in change(c.id, nil, f) } }
-                } else {
-                    VStack(spacing: 12) { Text("Record your voice or an instrument").heading(); Text(app.loopSection ? "Recording loops this section. Every pass becomes a take, and you pick the best parts of each." : "Recording follows the song from where the playhead is.").font(.system(size: 12)).foregroundStyle(Look.dim); HStack { Button("Record") { app.record() }.buttonStyle(Soft(on: true, tint: Look.rec)); Button("Import audio…") { app.importPanel() }.buttonStyle(Soft()) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-        }.padding(.horizontal, 14).padding(.bottom, 12)
+                if app.tuning { TuningView(clip: c, tint: tint) { f in change(c.id, "tune", f) } } else { TakesView(clip: c, tint: tint) { f in change(c.id, nil, f) } }
+                if let h = hint(c) { Text(h).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 2) }
+            }.padding(.horizontal, 16).padding(.bottom, 14)
+        } else {
+            VStack(spacing: 14) {
+                Text("Record your voice or an instrument").font(.title2.weight(.semibold))
+                HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Import Audio…") { app.importPanel() } }.controlSize(.large)
+                Text(app.loopSection ? "The section repeats while you record. Each time round is a take, and you keep the best parts." : "Recording starts where the playhead is.").font(.callout).foregroundStyle(.secondary)
+            }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
+    private func hint(_ c: AudioClip) -> String? { app.tuning ? "Drag a bar up or down to move that note. The line is what was sung." : c.takes.count > 1 ? "Drag across a take to use that stretch of it." : nil }
     private func change(_ id: ID, _ key: String?, _ f: @escaping (inout AudioClip) -> Void) { app.editPart(nil, key.map { "clip" + $0 }) { p, _ in if let i = p.clips.firstIndex(where: { $0.id == id }) { f(&p.clips[i]) } } }
 }
 struct TakesView: View {
@@ -136,11 +138,11 @@ struct TakesView: View {
     @State private var sweep: (ID, Double, Double)?
     var body: some View {
         ScrollView {
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 ForEach(clip.takes) { t in
-                    HStack(spacing: 6) {
-                        Text(t.name).font(.system(size: 12, weight: .medium)).lineLimit(1).frame(width: 76, alignment: .leading)
-                            .contextMenu { Button("Use this whole take") { change { $0.comp = [CompSpan(start: 0, take: t.id)] } }; if clip.takes.count > 1 { Button("Delete take") { change { c in c.takes.removeAll { $0.id == t.id }; c.comp.removeAll { $0.take == t.id }; if c.comp.first?.start ?? 1 > 0 { c.comp.insert(CompSpan(start: 0, take: c.takes.last!.id), at: 0) } } } } }
+                    HStack(spacing: 8) {
+                        if clip.takes.count > 1 { Text(t.name).lineLimit(1).frame(width: 76, alignment: .leading)
+                            .contextMenu { Button("Use This Whole Take") { change { $0.comp = [CompSpan(start: 0, take: t.id)] } }; if clip.takes.count > 1 { Button("Delete Take") { change { c in c.takes.removeAll { $0.id == t.id }; c.comp.removeAll { $0.take == t.id }; if c.comp.first?.start ?? 1 > 0 { c.comp.insert(CompSpan(start: 0, take: c.takes.last!.id), at: 0) } } } } } }
                         GeometryReader { g in
                             let w = g.size.width / clip.length
                             ZStack(alignment: .topLeading) {
@@ -150,7 +152,7 @@ struct TakesView: View {
                                 SectionPlayhead(width: g.size.width * app.sectionLength / clip.length, height: g.size.height).offset(x: -clip.start * w)
                             }.contentShape(Rectangle()).clipped().gesture(DragGesture(minimumDistance: 0).onChanged { d in let q = { (x: CGFloat) in min(clip.length, max(0, (x / w * 8).rounded() / 8)) }; sweep = (t.id, q(d.startLocation.x), q(d.location.x)) }.onEnded { d in
                                 if let s = sweep { if abs(s.2 - s.1) > 0.1 { change { $0.choose(take: t.id, from: min(s.1, s.2), to: max(s.1, s.2)) } } else { let b = d.location.x / w; if let r = clip.compRegions.first(where: { b >= $0.start && b < $0.end }) { change { $0.choose(take: t.id, from: r.start, to: r.end) } } } }; sweep = nil })
-                        }.frame(height: clip.takes.count == 1 ? 150 : 52)
+                        }.frame(height: clip.takes.count == 1 ? 180 : 56)
                     }
                 }
             }
@@ -170,14 +172,26 @@ struct ClipSettings: View {
         }
         if let c = clip {
             SwiftUI.Section("Recording") {
-                Slide(name: "Level", value: c.gain, range: -24...18, reset: 0, text: String(format: "%+.1f dB", c.gain)) { v in change(c, "gain") { $0.gain = v } }
+                Slide(name: "Level", value: c.gain, range: -24...18, reset: 0, text: dB(c.gain)) { v in change(c, "gain") { $0.gain = v } }
                 Picker("Follow Tempo As", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Don't Follow").tag(AudioClip.Stretch.off) }
                 Toggle("Tighten Timing", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum with the part's feel")
                 Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in change(c, "fi") { $0.fadeIn = v } }; Slide(name: "Fade Out", value: c.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", c.fadeOut)) { v in change(c, "fo") { $0.fadeOut = v } }
                 LabeledContent("Starts at Beat") { Field(value: String(format: "%g", c.start + 1), width: 60) { t in guard let v = Double(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
                 LabeledContent("Recorded Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = Double(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
-                Button("Chop into Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
+                Button("Chop Into Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
+            }
+            let u = c.tuning
+            SwiftUI.Section("Tuning") {
+                Toggle("Correct Pitch", isOn: Binding(get: { u.on }, set: { v in change(c) { $0.tuning.on = v; if v, $0.stretch == .off { $0.stretch = .voice } } }))
+                if u.on {
+                    Picker("Move Notes To", selection: Binding(get: { u.target }, set: { v in change(c) { $0.tuning.target = v } })) { Text("The Key").tag(PitchCorrection.Target.key); Text("The Chords").tag(PitchCorrection.Target.chords); Text("Nearest Note").tag(PitchCorrection.Target.chromatic) }
+                    Slide(name: "Amount", value: u.strength, range: 0...1, reset: 0.8, text: "\(Int((u.strength * 100).rounded()))%") { v in change(c, "ta") { $0.tuning.strength = v } }
+                    Slide(name: "Glide", value: u.glide, range: 0...300, reset: 60, text: "\(Int(u.glide)) ms") { v in change(c, "tg") { $0.tuning.glide = v } }
+                    Slide(name: "Transpose", value: u.transpose, range: -12...12, reset: 0, text: u.transpose == 0 ? "None" : String(format: "%+.0f semitones", u.transpose)) { v in change(c, "tt") { $0.tuning.transpose = v.rounded() } }
+                    Slide(name: "Character", value: u.formant, range: -6...6, reset: 0, text: abs(u.formant) < 0.05 ? "Natural" : u.formant < 0 ? "Deeper" : "Brighter") { v in change(c, "tf") { $0.tuning.formant = v } }
+                    if !u.edits.isEmpty { Button("Undo \(u.edits.count) Moved Note\(u.edits.count == 1 ? "" : "s")") { change(c) { $0.tuning.edits = [] } } }
+                }
             }
             if c.useFeel { PartSettings() }
         }
@@ -193,12 +207,6 @@ struct TuningView: View {
     var body: some View {
         let u = clip.tuning
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Button(u.on ? "Tuning on" : "Tuning off") { change { $0.tuning.on.toggle(); if $0.tuning.on, $0.stretch == .off { $0.stretch = .voice } } }.buttonStyle(Soft(on: u.on, tint: tint))
-                Picks(items: [(.key, "To the key"), (.chords, "To the chords"), (.chromatic, "Nearest note")], value: u.target, tint: tint) { v in change { $0.tuning.target = v } }
-                Knob(name: "Amount", value: u.strength, reset: 0.8, text: "\(Int(u.strength * 100))%", tint: tint, size: 32) { v in change { $0.tuning.strength = v } }; Knob(name: "Glide", value: u.glide / 300, reset: 0.2, text: "\(Int(u.glide)) ms", tint: tint, size: 32) { v in change { $0.tuning.glide = v * 300 } }; Knob(name: "Vibrato", value: u.vibrato, reset: 1, text: "\(Int(u.vibrato * 100))%", tint: tint, size: 32) { v in change { $0.tuning.vibrato = v } }
-                Knob(name: "Transpose", value: (u.transpose + 12) / 24, reset: 0.5, text: String(format: "%+.0f st", u.transpose), tint: tint, size: 32, bipolar: true) { v in change { $0.tuning.transpose = (v * 24 - 12).rounded() } }; Knob(name: "Character", value: (u.formant + 6) / 12, reset: 0.5, text: String(format: "%+.1f", u.formant), tint: tint, size: 32, bipolar: true) { v in change { $0.tuning.formant = v * 12 - 6 } }
-            }
             GeometryReader { g in
                 let secs = clip.length * 60 / clip.tempo, w = g.size.width / secs, ps = notes.map(\.pitch), lo = (ps.min() ?? 55) - 3, hi = max(lo + 10, (ps.max() ?? 67) + 3), h = g.size.height / (hi - lo)
                 Canvas { c, s in
@@ -212,7 +220,6 @@ struct TuningView: View {
                     change { c in c.tuning.on = true; c.tuning.edits.removeAll { abs($0.time - q.0.start) < 0.05 }; c.tuning.edits.append(PitchEdit(time: q.0.start, pitch: v)) }
                 }.onEnded { _ in grab = nil }).accessibilityLabel("Sung notes, \(notes.count). Drag a note to move its pitch.")
             }.well()
-            HStack { Text("Drag a bar to move that note. The line is what you sang.").label(); Spacer(); if !u.edits.isEmpty { Button("Clear \(u.edits.count) moved note\(u.edits.count == 1 ? "" : "s")") { change { $0.tuning.edits = [] } }.buttonStyle(Soft(compact: true)) } }
         }.task(id: "\(clip.id)\(clip.comp)\(clip.takes.count)") { let s = app.engine.store, c = clip; let t = await Task.detached { s.pitch(c) }.value; pitch = t; notes = VoiceAnalysis.notes(t) }
     }
     private func goal(_ n: SungNote) -> Double {

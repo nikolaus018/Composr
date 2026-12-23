@@ -38,7 +38,7 @@ public struct ParamSpec: Sendable, Identifiable {
             case "Hz": return v >= 1000 ? String(format: "%.1f kHz", v / 1000) : String(format: v < 20 ? "%.2f Hz" : "%.0f Hz", v)
             case "s": return v < 1 ? String(format: v < 0.01 ? "%.1f ms" : "%.0f ms", v * 1000) : String(format: "%.2f s", v)
             case "%": return "\(Int((v * 100).rounded()))%"
-            case "dB": return v <= -59.9 ? "−∞ dB" : String(format: "%+.1f dB", v)
+            case "dB": return v <= -59.9 ? "−∞ dB" : abs(v) < 0.05 ? "0.0 dB" : String(format: "%+.1f dB", v)
             default: return String(format: "%.2f", v) + (unit.isEmpty ? "" : " " + unit)
             }
         }

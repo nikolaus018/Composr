@@ -5,6 +5,7 @@ import ComposrEngine
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @State private var name = ""
     var body: some View {
         @Bindable var app = app
         Group {
@@ -19,6 +20,7 @@ struct RootView: View {
         }
         .overlay { if app.palette { Palette() } }
         .overlay(alignment: .bottom) { if let n = app.notice { Notice(text: n).padding(.bottom, app.keysOpen ? 104 : 16) } }.animation(.default, value: app.notice)
+        .alert("Rename Song", isPresented: $app.renaming) { TextField("Name", text: $name); Button("Rename") { app.rename(name) }; Button("Cancel", role: .cancel) {} }.onChange(of: app.renaming) { if app.renaming { name = app.song.name } }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }
         .alert("Move a knob or press a button on your controller", isPresented: Binding(get: { app.learn != nil }, set: { if !$0 { app.learn = nil } })) { Button("Cancel", role: .cancel) { app.learn = nil } } message: { Text("Composr will use it for this control from now on.") }
@@ -49,10 +51,9 @@ struct MainToolbar: ToolbarContent {
             Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.song.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); Text(app.song.key.name).foregroundStyle(.secondary) }.padding(.horizontal, 6) }.help("Tempo, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            if app.screen == .mix { Button("Done") { app.screen = .song } } else {
-                Button("Share", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)")
-                Button("Settings for This Part", systemImage: "slider.horizontal.3") { app.inspecting.toggle() }.help("Fine-tune the selected part")
-            }
+            Toggle("Mixer", systemImage: "slider.vertical.3", isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })).help(app.screen == .mix ? "Back to the song (⌘1)" : "Mixer (⌘2)")
+            Toggle("Settings", systemImage: "sidebar.trailing", isOn: Bindable(app).inspecting).help("Fine-tune the selected part (⌥⌘I)")
+            Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)")
         }
     }
 }
@@ -91,7 +92,7 @@ struct WorkView: View {
             GeometryReader { g in
                 // The song takes the room it needs and the part gets the rest, until you drag the divider.
                 let n = CGFloat(app.song.tracks.filter { $0.kind != .bus && $0.kind != .master }.count), chords: CGFloat = app.showChords || app.song.sections.contains { !$0.chords.isEmpty } ? 30 : 0
-                let fit = min(38 + chords + n * 50 + 52, g.size.height * 0.52), top = min(max(110, dragged ?? fit), max(110, g.size.height - 200))
+                let fit = min(38 + chords + n * 50 + 44, g.size.height * 0.52), top = min(max(110, dragged ?? fit), max(110, g.size.height - 200))
                 VStack(spacing: 0) {
                     SongCanvas().frame(height: top)
                     Divider().overlay { Color.clear.frame(height: 9).contentShape(Rectangle()).pointerStyle(.rowResize).gesture(DragGesture(coordinateSpace: .global).onChanged { d in if from == nil { from = top }; dragged = from! + d.translation.height }.onEnded { _ in from = nil }) }
@@ -159,8 +160,9 @@ struct KeyStrip: View {
 struct StartView: View {
     @Environment(AppModel.self) private var app
     @State private var styles = false
+    @State private var trashed = 0
     var body: some View {
-        let recent = app.recents()
+        let recent = app.recents(), _ = trashed
         VStack(spacing: 34) {
             Spacer(minLength: 0)
             Text("How do you want to start?").font(.largeTitle.weight(.semibold))
@@ -174,7 +176,7 @@ struct StartView: View {
                 Button("Empty Song") { app.create(Starter.all[0]) }
                 Button("Open…") { app.openPanel() }
             }.controlSize(.large)
-            if !recent.isEmpty { VStack(spacing: 8) { Text("Recent").font(.callout).foregroundStyle(.secondary); HStack(spacing: 6) { ForEach(recent.prefix(5), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) }.buttonStyle(.link).contextMenu { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) } }.padding(.horizontal, 6) } } } }
+            if !recent.isEmpty { VStack(spacing: 8) { Text("Recent").font(.callout).foregroundStyle(.secondary); HStack(spacing: 6) { ForEach(recent.prefix(5), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) }.buttonStyle(.link).contextMenu { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Button("Move to Trash") { try? FileManager.default.trashItem(at: u, resultingItemURL: nil); trashed += 1 } }.padding(.horizontal, 6) } } } }
             Spacer(minLength: 0)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.desk).toolbar { if app.isOpen { ToolbarItem(placement: .navigation) { Button("Back to Song", systemImage: "chevron.backward") { app.showStart = false } } } }
     }

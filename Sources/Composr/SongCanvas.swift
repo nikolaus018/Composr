@@ -17,7 +17,7 @@ struct SongCanvas: View {
     var body: some View {
         let blocks = blocks, tracks = app.song.tracks.filter { $0.kind != .master && $0.kind != .bus }, total = max(1, blocks.last.map { $0.start + $0.length } ?? 1)
         GeometryReader { g in
-            let room = g.size.width - headW - 58, unit = max(room / total, 34 / app.song.barLength) * zoom, width = total * unit
+            let room = g.size.width - headW - 58, unit = max(room / total, 34 / app.song.barLength) * zoom, width = total * unit, size = chordSize(blocks, unit)
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     Color.clear.frame(width: headW)
@@ -27,7 +27,7 @@ struct SongCanvas: View {
                 if app.showChords || blocks.contains(where: { !$0.section.chords.isEmpty }) {
                     HStack(spacing: 0) {
                         HStack { Text("Chords").font(.callout).foregroundStyle(.secondary); Spacer(); ProgressionMenu() }.padding(.leading, 16).padding(.trailing, 8).frame(width: headW)
-                        ZStack(alignment: .topLeading) { ForEach(blocks) { b in chords(b, unit) } }.frame(width: width, height: 26, alignment: .topLeading).offset(x: -scrollX).frame(width: min(room, width), alignment: .leading).clipped()
+                        ZStack(alignment: .topLeading) { ForEach(blocks) { b in chords(b, unit, size) } }.frame(width: width, height: 26, alignment: .topLeading).offset(x: -scrollX).frame(width: min(room, width), alignment: .leading).clipped()
                         Spacer(minLength: 0)
                     }.frame(height: 30)
                 }
@@ -37,39 +37,49 @@ struct SongCanvas: View {
                             VStack(spacing: 4) { ForEach(tracks) { TrackHead(track: $0) } }.frame(width: headW)
                             ScrollView(.horizontal) {
                                 ZStack(alignment: .topLeading) {
-                                    VStack(alignment: .leading, spacing: 4) { ForEach(tracks) { t in ZStack(alignment: .topLeading) { ForEach(blocks) { b in Cell(track: t, use: b.use, section: b.section).frame(width: b.length * unit - 4, height: 46).offset(x: b.start * unit) } }.frame(width: width, height: 54, alignment: .topLeading) } }
+                                    VStack(alignment: .leading, spacing: 4) { ForEach(tracks) { t in ZStack(alignment: .topLeading) { ForEach(blocks) { b in Cell(track: t, use: b.use, section: b.section).frame(width: b.length * unit - 4, height: 46).offset(x: b.start * unit) } }.frame(width: width, height: 46, alignment: .topLeading) } }
                                     playhead(blocks, unit)
                                 }
                             }.scrollDisabled(width <= room + 1).onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in scrollX = x }.frame(width: min(room, width))
                         }
-                        AddRow(first: tracks.isEmpty).padding(.leading, 16).padding(.top, 8).padding(.bottom, 12)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                }
+                }.scrollBounceBehavior(.basedOnSize)
+                AddRow().padding(.leading, 16).frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .leading)
             }
         }.background(Look.desk)
     }
 
     private var addSection: some View {
         Menu {
-            Button("New section with the same parts") { app.addSection(copying: true) }; Button("New empty section") { app.addSection() }
-            Divider(); ForEach(app.song.sections) { s in Button("\(s.name) again") { app.place(section: s.id) } }
-        } label: { Image(systemName: "plus") }.menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Add a section").accessibilityLabel("Add a section")
+            Button("New Section with the Same Parts") { app.addSection(copying: true) }; Button("New Empty Section") { app.addSection() }
+            Divider(); ForEach(app.song.sections) { s in Button("\(s.name) Again") { app.place(section: s.id) } }
+        } label: { Label("Add a Section", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Add a section").accessibilityLabel("Add a section")
     }
     private func header(_ b: Block, _ unit: CGFloat) -> some View {
         let on = app.useID == b.id, c = Look.hue(b.section.color)
         return SectionHead(use: b.use, section: b.section, on: on, tint: c).frame(width: b.length * unit - 4, height: 26).offset(x: b.start * unit, y: 1)
     }
-    private func chords(_ b: Block, _ unit: CGFloat) -> some View {
+    /// One text size for every chord, small enough for the tightest one.
+    private func chordSize(_ blocks: [Block], _ unit: CGFloat) -> CGFloat {
+        let flats = app.song.key.prefersFlats; var s: CGFloat = 12
+        for b in blocks { let ch = b.section.chords.sorted { $0.beat < $1.beat }
+            for (i, e) in ch.enumerated() { let w = ((i + 1 < ch.count ? ch[i + 1].beat : b.length) - e.beat) * unit - 11; s = min(s, w / (CGFloat(e.chord.symbol(flats: flats).count) * 0.6)) } }
+        return max(8, s)
+    }
+    private func chords(_ b: Block, _ unit: CGFloat, _ size: CGFloat) -> some View {
         let ch = b.section.chords.sorted { $0.beat < $1.beat }, flats = app.song.key.prefersFlats
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 5).fill(.quinary).contentShape(Rectangle()).onTapGesture { p in app.select(use: b.id); chordAt = ChordSpot(use: b.id, beat: (p.x / unit).rounded(.down)) }
             if ch.isEmpty, b.length * unit > 150 { Text("Click to add chords").font(.callout).foregroundStyle(.tertiary).padding(.leading, 9).frame(height: 28).allowsHitTesting(false) }
             ForEach(Array(ch.enumerated()), id: \.1.beat) { i, e in
                 let end = i + 1 < ch.count ? ch[i + 1].beat : b.length, w = (end - e.beat) * unit - 3
-                Button { app.select(use: b.id); chordAt = ChordSpot(use: b.id, beat: e.beat) } label: { Text(e.chord.symbol(flats: flats)).font(.callout).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6).frame(width: max(12, w), height: 22, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(Plain()).offset(x: e.beat * unit + 1.5, y: 2)
+                Button { app.select(use: b.id); chordAt = ChordSpot(use: b.id, beat: e.beat) } label: { Text(e.chord.symbol(flats: flats)).font(.system(size: size)).lineLimit(1).padding(.horizontal, size < 11 ? 3 : 6).frame(width: max(12, w), height: 22, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(Plain()).offset(x: e.beat * unit + 1.5, y: 2)
             }
-            if let s = chordAt, s.use == b.id { Color.clear.frame(width: 4, height: 28).offset(x: s.beat * unit + 8).popover(isPresented: Binding(get: { chordAt == s }, set: { if !$0, chordAt == s { chordAt = nil } }), arrowEdge: .bottom) {
-                ChordEditor(beat: s.beat, current: ch.first { abs($0.beat - s.beat) < 0.01 }?.chord, previous: ch.last { $0.beat < s.beat - 0.01 }?.chord ?? ch.last?.chord) { chordAt = nil } } }
+            if let s = chordAt, s.use == b.id {
+                Color.clear.frame(width: 30, height: 26).popover(isPresented: Binding(get: { chordAt == s }, set: { if !$0, chordAt == s { chordAt = nil } }), arrowEdge: .bottom) {
+                    ChordEditor(beat: s.beat, current: ch.first { abs($0.beat - s.beat) < 0.01 }?.chord, previous: nil) { chordAt = nil }
+                }.offset(x: s.beat * unit).allowsHitTesting(false)
+            }
         }.frame(width: b.length * unit - 4, height: 28).offset(x: b.start * unit)
     }
     private func playhead(_ blocks: [Block], _ unit: CGFloat) -> some View {
@@ -97,15 +107,15 @@ struct SectionHead: View {
             .popover(isPresented: $renaming, arrowEdge: .bottom) { VStack(alignment: .leading, spacing: 8) { Text("Name").font(.headline); Field(value: section.name, width: 200, big: true) { n in guard !n.isEmpty else { return false }; app.editSection { $0.name = n }; renaming = false; return true } }.padding(14) }
     }
     @ViewBuilder private var items: some View {
-        Button("Play from here") { app.select(use: use.id); app.play(from: app.loopSection ? 0 : app.song.startBeat(of: use.id)) }
+        Button("Play from Here") { app.select(use: use.id); app.play(from: app.loopSection ? 0 : app.song.startBeat(of: use.id)) }
         Button("Rename…") { app.select(use: use.id); renaming = true }
-        Menu("Length") { ForEach([1, 2, 4, 8, 12, 16, 32], id: \.self) { n in Button("\(n) bar\(n == 1 ? "" : "s")") { app.select(use: use.id); app.setBars(n) } }; Divider(); Button("Double it, repeating the parts") { app.select(use: use.id); app.doubleSection() } }
+        Menu("Length") { ForEach([1, 2, 4, 8, 12, 16, 32], id: \.self) { n in Button("\(n) bar\(n == 1 ? "" : "s")") { app.select(use: use.id); app.setBars(n) } }; Divider(); Button("Double It, Repeating the Parts") { app.select(use: use.id); app.doubleSection() } }
         Divider()
-        Button("Repeat") { app.duplicateUse(use.id) }; Button("Move earlier") { move(-1) }; Button("Move later") { move(1) }; Button("Remove from the song") { app.removeUse(use.id) }
+        Button("Repeat") { app.duplicateUse(use.id) }; Button("Move Earlier") { move(-1) }; Button("Move Later") { move(1) }; Button("Remove from the Song") { app.removeUse(use.id) }
         Divider()
-        Menu("Raise or lower this one") { ForEach([-5, -3, -2, -1, 0, 1, 2, 3, 5], id: \.self) { n in Button(n == 0 ? "As written" : String(format: "%+d semitones", n)) { app.edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == use.id }) { s.arrangement[i].variation.transpose = n } } } } }
-        Menu("Tempo here") { Button("Same as the song") { tempo(nil) }; ForEach([-20, -10, -5, 5, 10, 20], id: \.self) { d in Button(String(format: "%.0f bpm (%+d)", app.song.tempo + Double(d), d)) { tempo(app.song.tempo + Double(d)) } }; Button("Half time") { tempo(app.song.tempo / 2) } }
-        if !use.variation.isEmpty { Button("Undo this one's own changes") { app.edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == use.id }) { s.arrangement[i].variation = Variation() } } } }
+        Menu("Raise or Lower This One") { ForEach([-5, -3, -2, -1, 0, 1, 2, 3, 5], id: \.self) { n in Button(n == 0 ? "As Written" : String(format: "%+d semitones", n)) { app.edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == use.id }) { s.arrangement[i].variation.transpose = n } } } } }
+        Menu("Tempo Here") { Button("Same as the Song") { tempo(nil) }; ForEach([-20, -10, -5, 5, 10, 20], id: \.self) { d in Button(String(format: "%.0f bpm (%+d)", app.song.tempo + Double(d), d)) { tempo(app.song.tempo + Double(d)) } }; Button("Half Time") { tempo(app.song.tempo / 2) } }
+        if !use.variation.isEmpty { Button("Undo This One's Own Changes") { app.edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == use.id }) { s.arrangement[i].variation = Variation() } } } }
     }
     private func move(_ d: Int) { if let i = app.song.arrangement.firstIndex(where: { $0.id == use.id }) { app.moveUse(use.id, to: i + d) } }
     private func tempo(_ t: Double?) { app.select(use: use.id); app.editSection { $0.tempo = t } }
@@ -159,12 +169,10 @@ struct Cell: View {
 /// What this song doesn't have yet, by name.
 struct AddRow: View {
     @Environment(AppModel.self) private var app
-    var first: Bool
     var body: some View {
-        let t = app.song.tracks, has: (Add) -> Bool = { a in switch a { case .drums: t.contains { $0.kind == .drums }; case .bass: t.contains { $0.sound.map { Library.preset($0.preset).category == "Bass" } == true }; case .chords: t.contains { x in app.section?.parts[x.id]?.lanes.contains { if case .chords = $0.source { true } else { false } } == true }; case .voice: t.contains { $0.kind == .audio }; default: false } }
         HStack(spacing: 14) {
             Text("Add").foregroundStyle(.secondary)
-            ForEach([Add.drums, .bass, .chords, .melody, .voice].filter { !has($0) }.prefix(4), id: \.self) { a in Button(a == .voice ? "Voice" : a.rawValue) { app.add(a) }.buttonStyle(.link) }
+            ForEach([Add.drums, .bass, .chords, .melody, .voice], id: \.self) { a in Button(a == .voice ? "Voice" : a.rawValue) { app.add(a) }.buttonStyle(.link) }
             Menu("More") { ForEach(Add.allCases, id: \.self) { a in Button { app.add(a) } label: { Label(a.rawValue, systemImage: a.icon) } }; Divider(); Button("Empty Instrument") { app.addTrack(.instrument) }; Button("Import Audio…") { app.importPanel() }; Button("Instrument from Audio File…") { app.importPanel(asSampler: true) } }.menuStyle(.borderlessButton).fixedSize()
         }.font(.callout)
     }

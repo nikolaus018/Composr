@@ -32,6 +32,8 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     // Selection
     var screen = Screen.song { didSet { if screen == .song, track?.kind == .bus || track?.kind == .master { trackID = song.tracks.first { $0.kind != .bus && $0.kind != .master }?.id } } }
     var tab = PartTab.notes
+    /// Shows the notes of a recording instead of its takes.
+    var tuning = false
     /// The inspector's tab.
     var side = Side.part
     var inspecting = false
@@ -155,6 +157,32 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
         screen = .song; tab = .notes; showStart = false; loopSection = true; review = nil; build = nil; browser = false; keysOpen = false; choosing = false; inspecting = false; showChords = false
         reload(jump: 0); Keys.letGo()
+    }
+    /// The song's name is its file's name, so both change together.
+    func rename(_ to: String) {
+        let n = to.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-"); guard let old = store?.url, !n.isEmpty, n != song.name else { return }
+        let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
+        guard !FileManager.default.fileExists(atPath: new.path) else { notice = "There's already a song called \(n)."; return }
+        saveNow()
+        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; edit { $0.name = n }; saveNow() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
+    }
+    func duplicateSong() {
+        guard let old = store?.url else { return }; saveNow()
+        var n = song.name + " copy", k = 2; while FileManager.default.fileExists(atPath: old.deletingLastPathComponent().appendingPathComponent(n + ".composr").path) { n = song.name + " copy \(k)"; k += 1 }
+        let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
+        do { try FileManager.default.copyItem(at: old, to: new); open(new); edit { $0.name = n } } catch { notice = "Couldn't duplicate the song: \(error.localizedDescription)" }
+    }
+    var renaming = false
+    /// The click that closes a popover should do only that.
+    @ObservationIgnored private var swallowing = false
+    @ObservationIgnored var popoverClosed = 0.0
+    func swallows(start: Bool) -> Bool {
+        if start {
+            // Pressed before the popover was gone: that press was the one that closed it.
+            let pressed = NSApp.currentEvent.map(\.timestamp) ?? 0, now = ProcessInfo.processInfo.systemUptime
+            swallowing = (pressed > 1 && pressed <= popoverClosed) || now - popoverClosed < 0.12 || NSApp.windows.contains { $0.isVisible && $0.alphaValue > 0.05 && $0.className.contains("Popover") }
+        }
+        return swallowing
     }
     func openPanel() {
         let p = NSOpenPanel(); p.allowedContentTypes = [UTType(filenameExtension: "composr", conformingTo: .package) ?? .package]; p.canChooseDirectories = true; p.directoryURL = AppModel.home
@@ -280,11 +308,18 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     func moveTrack(_ id: ID, by d: Int) { edit { s in guard let i = s.trackIndex(id), s.tracks.indices.contains(i + d), s.tracks[i + d].kind != .master else { return }; s.tracks.swapAt(i, i + d) } }
 
     func addSection(copying: Bool = false) {
-        var n = SongSection(name: "Section \(song.sections.count + 1)", bars: section?.bars ?? 4, chords: section?.chords ?? [], color: song.sections.count)
-        if copying, let c = section { n = c; n.id = newID(); n.name = c.name + " B"; n.color = song.sections.count }
+        var n = SongSection(name: nextName("Section A"), bars: section?.bars ?? 4, chords: section?.chords ?? [], color: song.sections.count)
+        if copying, let c = section { n = c; n.id = newID(); n.name = nextName(c.name); n.color = song.sections.count }
         let u = SectionUse(section: n.id)
         edit { s in s.sections.append(n); s.arrangement.insert(u, at: (s.arrangement.firstIndex { $0.id == useID } ?? s.arrangement.count - 1) + 1) }
         onlyHere = false; select(use: u.id)
+    }
+    /// Section A becomes B; Verse becomes Verse 2.
+    private func nextName(_ n: String) -> String {
+        let used = Set(song.sections.map(\.name))
+        if n.hasPrefix("Section "), n.count == 9 { for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" where !used.contains("Section \(c)") { return "Section \(c)" } }
+        var base = n; if let i = n.lastIndex(of: " "), Int(n[n.index(after: i)...]) != nil { base = String(n[..<i]) }
+        var k = 2; while used.contains("\(base) \(k)") { k += 1 }; return "\(base) \(k)"
     }
     func duplicateUse(_ id: ID? = nil) {
         guard let id = id ?? useID, var u = song.arrangement.first(where: { $0.id == id }) else { return }
@@ -473,6 +508,8 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
 
     // MARK: Versions
 
+    /// ⌘S. The song itself is always saved; this marks a point to come back to.
+    func saveNamed() { let same = history.isClean(song); saveVersion(); notice = same ? "Already saved. Nothing has changed since your last version." : "Version saved." }
     func saveVersion(_ name: String? = nil) {
         do { try history.commit(song, message: name?.isEmpty == false ? name! : defaultVersionName()); saveSoon() } catch { notice = "Couldn't save the version: \(error.localizedDescription)" }
     }

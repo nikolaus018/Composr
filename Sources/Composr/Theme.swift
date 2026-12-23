@@ -117,3 +117,6 @@ struct Wrap: Layout {
         return (o, mx, y + row)
     }
 }
+
+/// Decibels with a sign, except at zero.
+func dB(_ v: Double) -> String { abs(v) < 0.05 ? "0.0 dB" : String(format: "%+.1f dB", v) }

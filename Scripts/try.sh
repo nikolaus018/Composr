@@ -2,6 +2,8 @@
 # Rebuilds and opens a separate copy on a throwaway song folder. Silent unless called with `loud`.
 cd "$(dirname "$0")/.."
 Scripts/app.sh || exit 1
+# Someone may be recording in the open copy: never cut that off.
+while [ -n "$(/usr/bin/find testhome -name "*.wav" -newermt "8 seconds ago" 2>/dev/null)" ]; do sleep 2; done
 A="build/try/Composr Try.app"; [ -f build/try.pid ] && kill "$(cat build/try.pid)" 2>/dev/null; sleep 0.6
 rm -rf "$A"; mkdir -p build/try testhome; cp -R build/Composr.app "$A"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier win.ringtwo.composr.try" -c "Set :CFBundleName Composr Try" -c "Set :CFBundleDisplayName Composr Try" "$A/Contents/Info.plist"

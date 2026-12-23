@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import ComposrCore
 
 public struct ExportOptions: Sendable {
@@ -94,13 +95,17 @@ public enum Exporter {
     public static func stems(_ song: Song, store: AudioStore, to folder: URL, _ o: ExportOptions, progress: ((Double) -> Bool)? = nil) throws -> [URL] {
         let list = song.tracks.filter { $0.kind != .bus && $0.kind != .master && !$0.mute }
         var out: [[[Float]]] = Array(repeating: [], count: list.count)
-        out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let o2 = b; DispatchQueue.concurrentPerform(iterations: list.count) { o2[$0] = render(song, store: store, scope: o.scope, stem: list[$0].id, tail: o.tail) } }
+        // Every track renders at once; the slowest one isn't known ahead, so progress is the furthest any has got.
+        let far = Mutex(0.0); nonisolated(unsafe) let report = progress
+        let tick: (Double) -> Bool = { v in let m = far.withLock { $0 = max($0, v); return $0 }; return report?(m * 0.95) ?? true }
+        nonisolated(unsafe) let step = tick
+        out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let o2 = b; DispatchQueue.concurrentPerform(iterations: list.count) { o2[$0] = render(song, store: store, scope: o.scope, stem: list[$0].id, tail: o.tail, progress: step) } }
+        if progress?(0.95) == false { return [] }
         let n = out.map { $0[0].count }.max() ?? 0
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return try list.enumerated().map { i, t in
             let u = folder.appendingPathComponent(String(format: "%02d ", i + 1) + t.name.replacingOccurrences(of: "/", with: "-") + "." + o.format.ext)
             try AudioFiles.write(out[i].map { $0 + [Float](repeating: 0, count: n - $0.count) }, to: u, format: o.format)
-            _ = progress?(Double(i + 1) / Double(list.count))
             return u
         }
     }

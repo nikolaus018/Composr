@@ -70,7 +70,7 @@ import ComposrEngine
         // 9. Versions, and coming back tomorrow.
         a.saveVersion("one"); let one = a.song; a.edit { $0.tempo = 90 }; a.startCompare(a.history.log.first { $0.message == "one" }!); await wait(0.3); check(a.hearingOther && a.engine.currentPlan()?.tempo.tempo(0) == 200, "compare two versions"); a.bring(SongDiff.changes(from: a.song, to: one).first { $0.what == "Tempo" }!); a.endCompare(); check(a.song.tempo == 200, "bring one change over")
         let wav = AppModel.home.appendingPathComponent("tone.wav"); try? AudioFiles.write([(0..<96000).map { i in sin(Float(i) * 0.03) * 0.5 * exp(-Float(i % 24000) / 5000) }], to: wav); a.importAudio(wav); check(a.part?.clips.count == 1, "import audio"); a.sampler(a.song.files[0], chop: true); check(a.track?.sound?.sampler?.slices.count == 4, "chop audio into an instrument")
-        a.saveNow(); let s = a.song, url = a.store!.url; a.create(blank); a.open(url); check(a.song == s, "reopening brings everything back"); check(a.engine.renderer.overloads.load(ordering: .relaxed) == 0, "no audio dropouts", String(format: "peak load %.0f%%", a.engine.renderer.load.value * 100))
+        a.rename("My Song"); check(a.song.name == "My Song" && a.store!.url.lastPathComponent == "My Song.composr" && FileManager.default.fileExists(atPath: a.store!.url.path), "rename the song"); a.saveNow(); let s = a.song, url = a.store!.url; a.create(blank); a.open(url); check(a.song == s, "reopening brings everything back"); check(a.engine.renderer.overloads.load(ordering: .relaxed) == 0, "no audio dropouts", String(format: "peak load %.0f%%", a.engine.renderer.load.value * 100))
         for d in [url, a.store!.url, wav] where d.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: d) }
         print(failures == 0 ? "all passed" : "\(failures) failed"); fflush(stdout); exit(failures == 0 ? 0 : 1)
     }
@@ -97,8 +97,16 @@ import ComposrEngine
             a.showStart = true; await shot("1-start"); a.create(Starter.all.first { $0.name == "Neo-soul" }!); await shot("2-beat"); a.trackID = a.song.tracks.first { $0.name == "EP" }!.id; await shot("3-notes")
             a.inspecting = true; a.side = .part; await shot("4-part"); a.side = .sound; await shot("5-sound"); a.side = .effects; a.trackID = Song.masterID; await shot("6-effects"); a.inspecting = false; a.trackID = a.song.tracks[0].id; a.screen = .mix; await shot("7-mixer"); a.screen = .song; a.trackID = a.song.tracks[1].id; a.tab = .automation; await shot("8-automation"); a.tab = .notes; a.keysOpen = true; await shot("9-keys"); a.keysOpen = false
             a.exporting = true; await wait(0.8); if let s = NSApp.windows.first(where: { $0.attachedSheet != nil })?.attachedSheet { await shot("10-export", s) }; a.exporting = false; await wait(0.6); a.saveVersion("Before"); a.edit { $0.tempo = 95 }; a.versions = true; a.startCompare(a.history.log.last!); await wait(0.8); if let s = NSApp.windows.first(where: { $0.attachedSheet != nil })?.attachedSheet { await shot("11-versions", s) }; a.versions = false; a.endCompare(); await wait(0.5)
-            a.create(Starter.all[0]); await shot("12-empty"); a.addTrack(.instrument, preset: "Grand Piano"); await shot("13-piano")
+            a.create(Starter.all[0]); await shot("12-empty"); a.addTrack(.instrument, preset: "Grand Piano"); await shot("13-piano"); a.addTrack(.audio); await shot("14-voice")
+            // A made-up vocal: a few slightly sharp notes with vibrato.
+            var ph = 0.0; let tune = [60.3, 63.2, 67.25, 65.3, 63.2, 60.3, 58.35, 60.2], vox = (0..<(48000 * 8)).map { i -> Float in let t = Double(i) / 48000, k = Int(t), f = t - Double(k), m = tune[k] + 0.25 * sin(t * 33) * min(1, f * 3); ph += 440 * pow(2, (m - 69) / 12) / 48000 * 2 * .pi; return Float((sin(ph) + 0.5 * sin(2 * ph) + 0.3 * sin(3 * ph)) * 0.22 * min(1, f * 12) * min(1, (0.93 - f) * 14).clamped0) }
+            let wav = AppModel.home.appendingPathComponent("vox.wav"); try? AudioFiles.write([vox], to: wav); a.importAudio(wav)
+            a.editPart { p, _ in guard var c = p.clips.first, let t = c.takes.first else { return }; c.takes = [Take(name: "Take 1", file: t.file, offset: 0), Take(name: "Take 2", file: t.file, offset: 0.4), Take(name: "Take 3", file: t.file, offset: 0.8)]; c.comp = [CompSpan(start: 0, take: c.takes[0].id), CompSpan(start: 5, take: c.takes[2].id), CompSpan(start: 9, take: c.takes[1].id)]; p.clips[0] = c }
+            if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) { let f = w.frame, id = a.trackID; w.setContentSize(NSSize(width: 860, height: 560)); await shot("17-small-voice"); a.trackID = a.song.tracks[0].id; a.inspecting = true; await shot("18-small-piano"); a.inspecting = false; a.trackID = id; w.setFrame(f, display: true) }
+            await shot("15-takes"); a.tuning = true; a.inspecting = true; a.side = .part; a.editPart { p, _ in p.clips[0].tuning.on = true }; await wait(1.5); await shot("16-tuning"); a.tuning = false; a.inspecting = false
         }
         exit(0)
     }
 }
+
+private extension Double { var clamped0: Double { Swift.max(0, self) } }

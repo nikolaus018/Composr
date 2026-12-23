@@ -101,7 +101,7 @@ struct TrackSettings: View {
     var body: some View {
         SwiftUI.Section("Track") {
             if track.kind != .master { TextField("Name", text: Binding(get: { track.name }, set: { n in app.editTrack(track.id, "name") { $0.name = n } })) }
-            Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : String(format: "%+.1f dB", track.volume)) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
+            Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : dB(track.volume)) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
             Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int(abs(track.pan) * 100)) \(track.pan < 0 ? "Left" : "Right")") { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
         }
     }

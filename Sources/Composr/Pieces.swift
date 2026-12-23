@@ -7,10 +7,10 @@ struct ProgressionMenu: View {
     @State private var typing = false
     var body: some View {
         Menu {
-            Button("Type a progression…") { typing = true }; Divider()
+            Button("Type a Progression…") { typing = true }; Divider()
             ForEach([false, true], id: \.self) { m in Menu(m ? "Minor progressions" : "Major progressions") { ForEach(ProgressionLibrary.all.filter { $0.minor == m }) { p in Button("\(p.name)   \(Progression.format(ProgressionLibrary.chords(p, in: app.song.key, barLength: 4), barLength: 4, length: Double(p.degrees.split(separator: "|").count) * 4, flats: app.song.key.prefersFlats))") { app.setChords(fit(ProgressionLibrary.chords(p, in: app.song.key, barLength: app.song.barLength))) } } } }
-            Divider(); Button("Clear chords") { app.setChords([]) }
-        } label: { Image(systemName: "music.note.list") }.menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Progressions").accessibilityLabel("Progressions")
+            Divider(); Button("Clear Chords") { app.setChords([]) }
+        } label: { Label("Progressions", systemImage: "music.note.list") }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Progressions").accessibilityLabel("Progressions")
             .popover(isPresented: $typing, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Progression").heading(); Text("One chord per bar, or separate bars with | to fit several in a bar.").font(.system(size: 12)).foregroundStyle(Look.dim)
@@ -29,20 +29,14 @@ struct ProgressionMenu: View {
 struct ChordEditor: View {
     @Environment(AppModel.self) private var app
     var beat: Double, current: Chord?, previous: Chord?, close: () -> Void
+    private static let types: [(String, String)] = [("", "Major"), ("m", "Minor"), ("7", "7"), ("maj7", "Major 7"), ("m7", "Minor 7"), ("9", "9"), ("maj9", "Major 9"), ("m9", "Minor 9"), ("add9", "Add 9"), ("sus2", "Sus 2"), ("sus4", "Sus 4"), ("6", "6"), ("dim", "Diminished"), ("m7b5", "Half-Diminished"), ("aug", "Augmented"), ("5", "Power")]
     var body: some View {
         let key = app.song.key, flats = key.prefersFlats
-        VStack(alignment: .leading, spacing: 10) {
-            HStack { Text("Beat \(Int(beat) + 1)").heading(); Spacer(); if current != nil { Button("Remove") { set(nil); close() }.buttonStyle(Soft(compact: true)) } }
-            Field(prompt: "Chord name, like F#m7", value: current?.symbol(flats: flats) ?? "", width: 300, big: true) { t in guard let c = Chord.parse(t) else { return false }; set(c); return true }
-            group("In \(key.name)", key.diatonicChords()); group("With sevenths", key.diatonicChords(sevenths: true)); group("Good next", Array(Progression.suggestions(after: previous, key: key).prefix(7)))
-            if let c = current { group("Colour it", ["", "m", "7", "maj7", "m7", "9", "add9", "sus4", "sus2", "dim", "6"].map { Chord(root: c.root, suffix: $0, bass: c.bass) }) }
-        }.padding(14).frame(width: 330)
-    }
-    private func group(_ t: String, _ c: [Chord]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(t).label()
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 4)], spacing: 4) { ForEach(c, id: \.self) { x in Button(x.symbol(flats: app.song.key.prefersFlats)) { set(x); hear(x) }.buttonStyle(Soft(on: x == current, compact: true)).help(x.roman(in: app.song.key)) } }
-        }
+        VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) { ForEach(key.diatonicChords(), id: \.self) { c in Button { set(c); hear(c) } label: { Text(c.symbol(flats: flats)).frame(maxWidth: .infinity) }.buttonStyle(Soft(on: c.root == current?.root)).controlSize(.large) } }
+            if let c = current { Picker("Type", selection: Binding(get: { c.suffix }, set: { v in let n = Chord(root: c.root, suffix: v, bass: c.bass); set(n); hear(n) })) { ForEach(Self.types, id: \.0) { Text($0.1).tag($0.0) }; if !Self.types.contains(where: { $0.0 == c.suffix }) { Text(c.suffix).tag(c.suffix) } } }
+            HStack { Field(prompt: "Or type one, like F#m7", value: current?.symbol(flats: flats) ?? "") { t in guard let c = Chord.parse(t) else { return false }; set(c); hear(c); return true }; if current != nil { Button("Remove", systemImage: "trash") { set(nil); close() }.labelStyle(.iconOnly).help("Remove this chord") } }
+        }.padding(16).frame(width: 290)
     }
     private func set(_ c: Chord?) { var e = (app.section?.chords ?? []).filter { abs($0.beat - beat) > 0.01 }; if let c { e.append(ChordEvent(beat: beat, chord: c)) }; app.setChords(e.sorted { $0.beat < $1.beat }) }
     /// Plays the chord on a harmony track so a choice can be heard straight away.
@@ -110,7 +104,7 @@ struct CompareBar: View {
             Picks(items: [(false, "Now"), (true, app.compare?.name.prefix(40).description ?? "")], value: app.hearingOther) { if $0 != app.hearingOther { app.flip() } }
             Text("Press C to switch while it plays").label()
             Spacer()
-            Button("Use the other version") { app.adoptCompared() }.buttonStyle(Soft()); Button("Done") { app.endCompare() }.buttonStyle(Soft())
+            Button("Use the Other Version") { app.adoptCompared() }.buttonStyle(Soft()); Button("Done") { app.endCompare() }.buttonStyle(Soft())
         }.padding(.horizontal, 14).padding(.vertical, 8).background(.bar)
     }
 }
