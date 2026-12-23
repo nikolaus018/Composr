@@ -12,7 +12,7 @@ extension AppModel {
     func newSong(named n: String? = nil, _ then: (() -> Void)? = nil) { create(Starter.all[0], named: n) { self.edit { AppModel.blank(&$0) }; self.trackID = self.song.parts.first?.id; self.pane = .steps; then?() } }
     static func blank(_ s: inout Song) {
         guard let i = s.sections.indices.first else { return }; s.sections[i].name = "Pattern 1"; s.sections[i].bars = 1; s.arrangement = [SectionUse(section: s.sections[i].id, at: 0, row: 0)]
-        let t = Track(name: "Drums", kind: .drums, color: 0, sound: Sound(preset: "808 Kit"), effects: Library.preset("808 Kit").effects.map { EffectSlot($0.type, $0.params) }, volume: -6); s.tracks.insert(t, at: 0); s.sections[i].parts[t.id] = emptyRows([(36, "Kick"), (39, "Clap"), (42, "Hat"), (38, "Snare")], &s)
+        let t = Track(name: "Drums", kind: .drums, color: 0, sound: Sound(preset: "808 Kit"), effects: Library.preset("808 Kit").effects.map { EffectSlot($0.type, $0.params) }, volume: -6); s.tracks.insert(t, at: 0); s.sections[i].parts[t.id] = emptyRows([(36, "Kick"), (38, "Snare"), (39, "Clap"), (42, "Hat")], &s)
     }
     private static func emptyRows(_ d: [(Int, String)], _ s: inout Song) -> Part { Part(lanes: d.map { p, n in let r = Rhythm(name: n, length: s.barLength, grid: 0.25); s.rhythms.append(r); return Lane(name: n, steps: [NoteStep([p])], rhythm: r.id, articulation: Articulation(.ring), follow: .off) }, feel: "straight") }
 
@@ -66,6 +66,11 @@ extension AppModel {
         if part?.lanes.contains(where: { $0.steps.first?.notes.first?.pitch == pitch }) != true { addDrum(pitch, name) }; laneID = part?.lanes.last?.id; pane = .steps
         }
     }
+    /// What a double-click in the browser does. Trying kits over a beat changes its kit, and an instrument without notes becomes the new sound. Everything else is a new channel.
+    func use(sound p: Preset) {
+        if p.isDrums, let t = isDrums && track?.sound?.sampler == nil ? track : song.parts.first(where: { $0.kind == .drums && $0.sound?.sampler == nil }) { swap(t.id, p) } else if !p.isDrums, let t = track, t.kind == .instrument, t.sound?.sampler == nil, !song.sections.contains(where: { $0.parts[t.id]?.lanes.contains { !$0.steps.isEmpty } == true }) { swap(t.id, p) } else { addSound(p) }
+    }
+    func swap(_ id: ID, _ p: Preset) { trackID = id; let was = track?.name ?? ""; choose(p); notice = was == track?.name ? "\(was) now plays \(p.name)." : nil; pane = p.isDrums ? .steps : .roll }
     func addSound(_ p: Preset) {
         asOne("Add \(p.name)") {
             if p.isDrums { addTrack(.drums, preset: p.name); edit("addkit") { s in if let t = trackID, let i = s.sectionIndex(sectionID ?? "") { s.sections[i].parts[t] = AppModel.emptyRows([(36, "Kick"), (38, "Snare"), (42, "Hat"), (46, "Open hat")], &s) } }; pane = .steps } else { addTrack(.instrument, preset: p.name); pane = .roll }
@@ -74,7 +79,7 @@ extension AppModel {
     /// Gives a drum channel its usual rows in a pattern where it had none.
     func startRows(_ t: ID) {
         guard let id = sectionID else { return }; let known = song.sections.lazy.compactMap { $0.parts[t]?.lanes }.first { !$0.isEmpty }?.compactMap { l in l.steps.first?.notes.first.map { ($0.pitch, l.name) } }, one = song.track(t)?.sound?.sampler != nil
-        let d = known ?? (one ? [(60, song.track(t)?.name ?? "")] : [(36, "Kick"), (39, "Clap"), (42, "Hat"), (38, "Snare")]); edit(label: "Add Steps") { s in if let i = s.sectionIndex(id) { let feel = s.sections[i].parts[t]?.feel; var p = AppModel.emptyRows(d, &s); p.feel = feel ?? "straight"; s.sections[i].parts[t] = p } }
+        let d = known ?? (one ? [(60, song.track(t)?.name ?? "")] : [(36, "Kick"), (38, "Snare"), (39, "Clap"), (42, "Hat")]); edit(label: "Add Steps") { s in if let i = s.sectionIndex(id) { let feel = s.sections[i].parts[t]?.feel; var p = AppModel.emptyRows(d, &s); p.feel = feel ?? "straight"; s.sections[i].parts[t] = p } }
     }
     /// A sound file becomes a row of steps, played from start to end each time.
     func addSample(_ url: URL) {

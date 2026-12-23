@@ -69,7 +69,7 @@ struct AssistantPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Divider().padding(.bottom, 4)
             HStack(spacing: 5) {
-                Image(systemName: "eye").foregroundStyle(.tertiary); Text(chat.about ?? seen).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                Image(systemName: "eye").foregroundStyle(.tertiary); Text("Sees \(chat.about ?? seen)").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 if chat.about != nil { Button("Clear", systemImage: "xmark.circle.fill") { chat.about = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary) }
             }.font(.caption).padding(.horizontal, 16).help("What Claude sees along with your message")
             HStack(alignment: .bottom, spacing: 8) {
@@ -92,7 +92,7 @@ struct AssistantPanel: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Button { app.assistant.show(e) } label: { Label { Text(e.here ? e.what : "\(e.what), from \(e.by)").multilineTextAlignment(.leading) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Show where")
             Spacer(minLength: 0)
-            if last, let s = app.undoStack.last, s.by != nil { Button("Undo") { app.undo() }.buttonStyle(.borderless).help("Take this back") }
+            if last, app.undoingBy != nil { Button("Undo") { app.undo() }.buttonStyle(.borderless).help("Take this back") }
         }.font(.callout).foregroundStyle(.secondary)
     }
     /// The ideas on offer, to try without leaving the conversation.

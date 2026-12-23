@@ -12,14 +12,14 @@ struct SoundList: View {
         List(selection: Binding(get: { now }, set: { x in DispatchQueue.main.async { if let n = x, n != now { app.choose(Library.preset(n)) } } })) {
             if app.isPlayable {
                 if !query.isEmpty { ForEach(found) { Text($0.name).tag($0.name) } } else if drums { ForEach(Library.presets.filter(\.isDrums)) { Text($0.name).tag($0.name) } } else {
-                    ForEach(Library.categories.filter { $0 != "Drums" }, id: \.self) { g in DisclosureGroup(isExpanded: Binding(get: { open.contains(g) }, set: { if $0 { open.insert(g) } else { open.remove(g) } })) { ForEach(Library.presets.filter { $0.category == g }) { Text($0.name).tag($0.name) } } label: { Label(g, systemImage: icon(g)) } }
+                    ForEach(Library.categories.filter { $0 != "Drums" }, id: \.self) { g in DisclosureGroup(isExpanded: Binding(get: { open.contains(g) }, set: { if $0 { open.insert(g) } else { open.remove(g) } })) { ForEach(Library.presets.filter { $0.category == g }) { Text($0.name).tag($0.name) } } label: { Label(g, systemImage: Self.icon(g)) } }
                 }
             }
         }.listStyle(.inset).safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { TextField("Search Sounds", text: $query).textFieldStyle(.roundedBorder).controlSize(.large).padding(10); Divider() }.background(.bar) }.onAppear(perform: reveal).onChange(of: app.trackID, reveal)
             .overlay { if !app.isPlayable { ContentUnavailableView("No Sounds", systemImage: "music.note", description: Text("Select an instrument or drum channel to choose its sound.")) } else if !query.isEmpty, found.isEmpty { ContentUnavailableView.search(text: query) } }
     }
     private func reveal() { if let p = app.track?.sound?.preset, !app.isDrums { open = [Library.preset(p).category] } }
-    private func icon(_ c: String) -> String { ["Keys": "pianokeys", "Organs": "pianokeys.inverse", "Mallets": "bell", "Guitars": "guitars", "Bass": "waveform.path", "Strings": "music.quarternote.3", "Brass": "horn", "Winds": "wind", "Voices": "person.3", "Pads": "cloud", "Leads": "bolt", "Plucks": "sparkles", "World": "globe", "Textures": "water.waves"][c] ?? "music.note" }
+    static func icon(_ c: String) -> String { ["Drums": "circle.grid.2x2", "Keys": "pianokeys", "Organs": "pianokeys.inverse", "Mallets": "bell", "Guitars": "guitars", "Bass": "waveform.path", "Strings": "music.quarternote.3", "Brass": "horn", "Winds": "wind", "Voices": "music.mic", "Pads": "cloud", "Leads": "bolt", "Plucks": "sparkles", "World": "globe", "Textures": "water.waves"][c] ?? "music.note" }
 }
 
 enum Side: String, CaseIterable { case part = "Part", sound = "Sound", effects = "Effects" }
@@ -31,12 +31,12 @@ struct Inspector: View {
         if let t = app.track {
             ScrollViewReader { sv in
                 Form {
-                    if app.screen == .song, app.recording == nil, !app.picked.isEmpty, t.kind == .instrument { SelectedNotes() }
                     TrackSettings(track: t)
+                    if app.screen == .song, app.pane == .roll, t.kind == .instrument { SelectedNotes() }
                     if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
                     if app.screen == .song { if t.kind == .audio { ClipSettings() } else if app.isPlayable { PartSettings() } }
                     EffectSettings(track: t)
-                }.formStyle(.grouped).onChange(of: app.sideAsked, initial: true) { let s = app.side; DispatchQueue.main.async { withAnimation { sv.scrollTo(s, anchor: .top) } } }
+                }.formStyle(.grouped).onChange(of: app.sideWanted, initial: true) { guard let s = app.sideWanted else { return }; app.sideWanted = nil; DispatchQueue.main.async { withAnimation { sv.scrollTo(s, anchor: .top) } } }
             }
         } else { ContentUnavailableView("No Channel Selected", systemImage: "slider.horizontal.3", description: Text("Click a channel to see its settings.")) }
     }
@@ -80,15 +80,16 @@ struct SelectedNotes: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let n = app.pickedNotes, v = n.map(\.velocity).max() ?? 0.8
-        if !n.isEmpty {
-            SwiftUI.Section(n.count == 1 ? "Note \(Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes") {
+        // Always here, so selecting a note doesn't rearrange the page.
+        Group {
+            SwiftUI.Section(n.isEmpty ? "No Notes Selected" : n.count == 1 ? "Note \(Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes") {
                 Slide(name: "Strength", value: v, range: 0.05...1, reset: 0.8, text: "\(Int(v * 100))%") { x in let k = x / max(0.02, v); app.changePicked("strength", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }
                 LabeledContent("Length") { ControlGroup { Button("Shorter") { app.stretchPicked(0.5) }; Button("Longer") { app.stretchPicked(2) } }.fixedSize() }
-                if n.contains(where: { $0.length != nil }) { Button("Use the Channel's Length") { app.changePicked { $0.length = nil } } }
+                Button("Use the Channel's Length") { app.changePicked { $0.length = nil } }.disabled(!n.contains { $0.length != nil })
                 LabeledContent("Octave") { ControlGroup { Button("Down", systemImage: "minus") { app.changePicked { $0.pitch -= 12 } }; Button("Up", systemImage: "plus") { app.changePicked { $0.pitch += 12 } } }.labelStyle(.iconOnly).fixedSize() }
                 HStack { Button("Repeat") { app.duplicatePicked() }; Button("Delete", role: .destructive) { app.deletePicked() } }
             }
-        }
+        }.disabled(n.isEmpty || app.recording != nil)
     }
 }
 struct TrackSettings: View {

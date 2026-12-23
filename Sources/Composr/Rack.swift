@@ -9,14 +9,14 @@ struct RackView: View {
     @Environment(AppModel.self) private var app
     static let row: CGFloat = 38, gap: CGFloat = 4, names: CGFloat = 214
     var body: some View {
-        let rows = rows, h = CGFloat(rows.count) * (Self.row + Self.gap), _ = app.moves
+        let rows = rows, h = CGFloat(rows.count) * (Self.row + Self.gap), _ = app.moves, tracks = Dictionary(app.song.tracks.map { ($0.id, $0) }) { a, _ in a }, kits = app.song.parts.filter { $0.kind == .drums && $0.sound?.sampler == nil }.count
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
-                    VStack(spacing: Self.gap) { ForEach(rows, id: \.id) { ChannelName(row: $0) } }.frame(width: Self.names)
+                    VStack(spacing: Self.gap) { ForEach(rows, id: \.id) { r in ChannelName(row: r, t: tracks[r.track], on: app.trackID == r.track && (r.lane == nil || app.laneID == r.lane), kits: kits > 1).equatable() } }.frame(width: Self.names)
                     Timeline(app: app, state: RackState(rows: rows, length: app.sectionLength, bar: app.song.barLength, playing: app.playing, live: app.recording == .notes && app.isDrums ? app.liveNotes : [], liveTrack: app.trackID ?? ""), make: { RackCanvas(app: $0) }) { $0.show($1) }.frame(height: max(Self.row, h))
                 }
-                AddChannel().padding(.top, 8)
+                HStack(spacing: 14) { AddChannel(); if app.isBlank, app.recording == nil { Text("Click a step to add a hit, then press Space to hear it.").foregroundStyle(.secondary) } }.padding(.top, 8)
             }.padding(.horizontal, 14).padding(.vertical, 8)
         }.contentShape(Rectangle()).onDrop(of: [.fileURL, .plainText], isTargeted: nil) { items in
             for i in items { if i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in app.addSample(u) } } } } else { _ = i.loadObject(ofClass: NSString.self) { t, _ in if let t = t as? String, t.hasPrefix("composr-sound:") { Task { @MainActor in app.addSound(Library.preset(String(t.dropFirst(13)))) } } } } }; return true
@@ -44,24 +44,28 @@ struct RackState: Equatable {
 }
 
 /// Mute, name and volume. Always the same three things in the same three places.
-struct ChannelName: View {
+/// Drawn again only when something about this channel changed, not on every edit to the song.
+struct ChannelName: View, @MainActor Equatable {
     @Environment(AppModel.self) private var app
-    var row: RackState.Row
+    var row: RackState.Row, t: Track?, on: Bool, kits: Bool
+    static func == (a: ChannelName, b: ChannelName) -> Bool { a.on == b.on && a.kits == b.kits && a.t == b.t && a.row.id == b.row.id && a.row.name == b.row.name && a.row.pitch == b.row.pitch && a.row.lane == b.row.lane && a.row.muted == b.row.muted && a.row.hue == b.row.hue && a.row.kind == b.row.kind }
     @State private var naming = false
     @State private var over = false
     var body: some View {
-        let t = app.song.track(row.track), kit = t?.kind == .drums && t?.sound?.sampler == nil && row.lane != nil, on = app.trackID == row.track && (row.lane == nil || app.laneID == row.lane), own = t?.sound?.pads?[row.pitch] != nil
+        let kit = t?.kind == .drums && t?.sound?.sampler == nil && row.lane != nil, own = t?.sound?.pads?[row.pitch] != nil
         HStack(spacing: 7) {
             Button(row.muted ? "Unmute" : "Mute", systemImage: row.muted ? "circle" : "circle.fill") { mute(kit) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 9)).foregroundStyle(row.muted ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.green)).help(row.muted ? "Unmute" : "Mute. Right-click to hear only this.").contextMenu { Button("Solo") { app.editTrack(row.track, label: "Solo") { $0.solo.toggle() } } }
             RoundedRectangle(cornerRadius: 2).fill(Look.hue(row.hue)).frame(width: 3, height: 20)
-            VStack(alignment: .leading, spacing: 0) { Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular); if kit, app.song.parts.filter({ $0.kind == .drums && $0.sound?.sampler == nil }).count > 1, let t { Text(t.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1) } }.foregroundStyle(row.muted ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) { Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular); if kit, kits, let t { Text(t.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1) } }.foregroundStyle(row.muted ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
             if own { Image(systemName: "waveform").font(.caption2).foregroundStyle(.tint).help("Plays your own sound") }
             if t?.solo == true { Image(systemName: "headphones").font(.caption).foregroundStyle(.yellow) }
             if app.keysOpen || app.recording != nil, kit { Text(Keys.padLabel(row.pitch)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
             volume(t, kit).frame(width: 62)
         }.padding(.horizontal, 8).frame(height: RackView.row).background(on ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 7)).overlay { if over { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 2) } }.contentShape(Rectangle())
             .onTapGesture(count: 2) { pick(); naming = true }.simultaneousGesture(TapGesture().onEnded { pick(); app.hearRow(row) })
-            .onDrop(of: [.fileURL], isTargeted: $over) { items in guard let i = items.first else { return false }; _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if kit { pick(); app.usePad(u, row.pitch, row.name) } else { app.addSample(u) } } } }; return true }
+            .onDrop(of: [.fileURL, .plainText], isTargeted: $over) { items in guard let i = items.first else { return false }
+                if !i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: NSString.self) { x, _ in if let x = x as? String, x.hasPrefix("composr-sound:") { let n = String(x.dropFirst(13)); Task { @MainActor in let p = Library.preset(n); if p.isDrums == (t?.kind == .drums), t?.sound?.sampler == nil, t?.kind != .audio { app.swap(row.track, p) } else { app.addSound(p) } } } }; return true }
+                 _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if kit { pick(); app.usePad(u, row.pitch, row.name) } else { app.addSample(u) } } } }; return true }
             .popover(isPresented: $naming, arrowEdge: .bottom) { VStack(alignment: .leading, spacing: 8) { Text("Name").font(.headline); Field(value: row.name, width: 200, big: true) { n in guard !n.isEmpty else { return false }; if let l = row.lane { app.editLane(l) { $0.name = n }; if !kit { app.editTrack(row.track) { $0.name = n } } } else { app.editTrack(row.track) { $0.name = n } }; naming = false; return true } }.padding(14) }
             .contextMenu { menu(t, kit, own) }.accessibilityElement(children: .contain).accessibilityLabel(kit ? "\(row.name), \(t?.name ?? "")" : row.name).accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -164,7 +168,7 @@ final class RackCanvas: TimeCanvas {
             }
             let w = stepW(q.rhythm), per = max(1, Int((1 / q.rhythm.grid).rounded())), inBar = max(1, Int((s.bar / q.rhythm.grid).rounded())), over = spot.flatMap { p in rowAt(p.y) == i ? step(p.x, q.rhythm) : nil }
             for k in max(0, Int(r.minX / w))...min(q.rhythm.stepCount - 1, max(0, Int(r.maxX / w))) { let b = box(i, k), rad = min(5, w * 0.2); (over == k ? tint.withAlphaComponent(0.25) : ink.withAlphaComponent((k / per) % 2 == 0 ? 0.13 : 0.065)).setFill(); NSBezierPath(roundedRect: b, xRadius: rad, yRadius: rad).fill(); if k > 0, k % inBar == 0 { ink.withAlphaComponent(0.45).setFill(); NSRect(x: b.minX - 2.5, y: b.minY, width: 2, height: b.height).fill(using: .sourceOver) } }
-            for h in q.rhythm.hits { let b = body(i, h), rad = min(5, w * 0.2); tint.withAlphaComponent((h.chance < 1 ? 0.45 : 0.5 + 0.5 * h.velocity) * dim).setFill(); NSBezierPath(roundedRect: b, xRadius: rad, yRadius: rad).fill(); if h.roll > 1 { NSColor.black.withAlphaComponent(0.6).setFill(); for k in 1..<h.roll { NSRect(x: b.minX + b.width * CGFloat(k) / CGFloat(h.roll) - 0.75, y: b.minY, width: 1.5, height: b.height).fill(using: .sourceOver) } } }
+            for h in q.rhythm.hits { let b = body(i, h), rad = min(5, w * 0.2); tint.withAlphaComponent((h.chance < 1 ? 0.45 : 0.5 + 0.5 * h.velocity) * dim).setFill(); NSBezierPath(roundedRect: b, xRadius: rad, yRadius: rad).fill(); if h.roll > 1 { let one = b.width / CGFloat(h.roll), line = min(1.5, max(0.5, one * 0.3)); NSColor.windowBackgroundColor.withAlphaComponent(0.85).setFill(); for k in 1..<h.roll { NSRect(x: b.minX + one * CGFloat(k) - line / 2, y: b.minY, width: line, height: b.height).fill(using: .sourceOver) } } }
             if let k = over, let h = index(i, k), w > 16 { let b = body(i, q.rhythm.hits[h]); NSColor.white.withAlphaComponent(0.9).setFill(); NSBezierPath(roundedRect: NSRect(x: b.midX - min(9, b.width * 0.3), y: b.minY + 2.5, width: min(18, b.width * 0.6), height: 2.5), xRadius: 1.2, yRadius: 1.2).fill() }
             NSColor.systemRed.setFill(); if q.track == s.liveTrack { for n in s.live where n.pitch == q.pitch { NSBezierPath(roundedRect: NSRect(x: n.time.truncatingRemainder(dividingBy: s.length) * beatW - 2, y: top(i) + 3, width: 5, height: RackView.row - 6), xRadius: 2, yRadius: 2).fill() } }
         }
@@ -172,5 +176,10 @@ final class RackCanvas: TimeCanvas {
     }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override var spots: [Spot] { s.rows.enumerated().flatMap { i, q -> [Spot] in
+        guard q.kind == .steps else { return [Spot(NSRect(x: 0, y: top(i), width: length * beatW, height: RackView.row), "\(q.name), \(q.minis.count) notes") { [weak self] in self?.choose(i); self?.app?.showEditor() }] }
+        return (0..<q.rhythm.stepCount).map { k in let h = index(i, k); return Spot(box(i, k), "\(q.name), bar \(Int(Double(k) * q.rhythm.grid / s.bar) + 1), step \(k % max(1, Int((s.bar / q.rhythm.grid).rounded())) + 1), \(h.map { "on, \(Int(q.rhythm.hits[$0].velocity * 100)) percent" } ?? "off")", h != nil) { [weak self] in
+            guard let self, self.s.rows.indices.contains(i) else { return }; self.serial += 1; self.row = i; self.choose(i); var a = self.s.rows[i].rhythm.hits; if let h = self.index(i, k) { a.remove(at: h) } else { a.append(Hit(Double(k) * q.rhythm.grid)); self.hear(0.85) }; self.put(a.sorted { $0.time < $1.time }); self.needsDisplay = true } }
+    } }
     override func accessibilityLabel() -> String? { "Steps, \(s.rows.map { "\($0.name) \($0.kind == .steps ? $0.rhythm.pattern : "\($0.minis.count) notes")" }.joined(separator: ", "))" }
 }

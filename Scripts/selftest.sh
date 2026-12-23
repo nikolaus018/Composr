@@ -23,7 +23,7 @@ if [ "$1" = monkey ]; then
 fi
 if [ "$1" = shots ]; then
   # Light and dark at the same time. Pictures land in testhome/dark/shots and testhome/light/shots.
-  for l in dark light; do rm -rf testhome/$l/*.composr(N); COMPOSR_LOOK=$l run shots $l & done; wait; exit
+  for l in dark light; do rm -rf testhome/$l/*.composr(N) testhome/$l/shots; COMPOSR_LOOK=$l run shots $l & done; wait; exit
 fi
 if [ -n "$1" ]; then run $1 $1; exit; fi
 run hands hands > build/hands.log 2>&1 & H=$!

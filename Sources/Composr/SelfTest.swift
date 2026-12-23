@@ -13,7 +13,7 @@ import ComposrEngine
     static func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
     /// Waits until a beat is heard, then presses a key for a moment, stamping it with the exact time.
     static func press(_ a: AppModel, _ pitch: Int, at beat: Double, hold: Double = 0.12, _ v: Double = 0.8) async {
-        while true { let b = a.engine.beat(); if b >= beat && b < beat + 1.5 { break }; try? await Task.sleep(for: .milliseconds(1)) }
+        let began = Date(); while true { let b = a.engine.beat(); if b >= beat && b < beat + 1.5 { break }; if Date().timeIntervalSince(began) > 25 { check(false, "the beat \(beat) came round", "the Mac was too busy, or playback stopped"); return }; try? await Task.sleep(for: .milliseconds(1)) }
         let k = 60 / (a.section?.tempo ?? a.song.tempo), late = (a.engine.beat() - beat) * k, host = HostTime.host(HostTime.seconds(HostTime.now) - late)
         a.down(pitch, v, host: host); await wait(hold); a.up(pitch, host: HostTime.host(HostTime.seconds(host) + hold))
     }
@@ -35,6 +35,7 @@ import ComposrEngine
 
         // 2. Everything else starts empty. Nothing is written for you.
         a.addSound(Library.preset("808 Kit")); check(a.isDrums && a.pane == .steps && a.part?.lanes.count == 4 && a.part!.lanes.allSatisfy { a.song.rhythm($0.rhythm)?.hits.isEmpty == true }, "a kit comes with empty rows")
+        let kits = a.song.parts.count, beat = a.part; a.use(sound: Library.preset("Trap Kit")); a.use(sound: Library.preset("Afro Kit")); check(a.song.parts.count == kits && a.track?.sound?.preset == "Afro Kit" && a.part == beat, "trying kits changes the kit, not the beat"); a.addSound(Library.preset("Trap Kit")); a.addSound(Library.preset("Trap Kit")); check(a.song.parts.count == kits + 2 && Set(a.song.tracks.map(\.name)).count == a.song.tracks.count, "adding is a choice, and every channel has its own name"); a.undo(); a.undo(); let melodic = a.song.parts.count; a.addSound(Library.preset("Grand Piano")); a.use(sound: Library.preset("Jazz Organ")); check(a.song.parts.count == melodic + 1 && a.track?.sound?.preset == "Jazz Organ", "an instrument without notes becomes the new sound"); a.addNote(at: 0, 60); a.use(sound: Library.preset("Grand Piano")); check(a.song.parts.count == melodic + 2, "one with notes is left alone"); a.undo(); a.undo(); a.undo(); a.undo(); a.trackID = a.song.parts.last { $0.kind == .drums }!.id; a.pane = .steps
         let hat = a.part!.lanes[2].id; a.editDrum(hat) { r in for k in 0..<8 { r.toggle(step: k * 2) } }; a.play(from: 0); a.addSound(Library.preset("Finger Bass")); check(a.pane == .roll && a.gridNotes.isEmpty && a.playing, "a sound opens an empty piano roll, and the music goes on"); a.stepSound(1); check(a.playing, "changing sounds doesn't stop it")
         for (i, p) in [38, 34, 41, 36].enumerated() { a.addNote(at: Double(i) * 4, p) }; a.setSwing(60); check(a.section!.parts.values.allSatisfy { a.song.feel($0.feel)?.swing == 60 }, "one swing for the whole pattern"); a.setSwing(50)
 
@@ -84,9 +85,9 @@ import ComposrEngine
     static func microphone(_ a: AppModel) async {
         print("microphone test"); fflush(stdout)
         guard await AVCaptureDevice.requestAccess(for: .audio) else { print("no permission given"); exit(2) }
-        a.create(Starter.all[0]); let one = await a.measureDelay(); check(one != nil, "the delay can be measured", one.map { String(format: "%.1f ms", $0) } ?? ""); let left = await a.measureDelay(checking: true); check(left.map { abs($0) < 1 } == true, "a corrected recording lines up", left.map { String(format: "%.1f ms off", $0) } ?? "not heard")
+        a.create(Starter.all[0]); let one = await a.measureDelay(); check(one != nil, "the delay can be measured", one.map { String(format: "%.1f ms", $0) } ?? "heard \(a.lastLags.map { Int($0) }), input peak \(String(format: "%.4f", a.engine.inputLevel))"); let left = await a.measureDelay(checking: true); check(left.map { abs($0) < 1 } == true, "a corrected recording lines up", left.map { String(format: "%.1f ms off", $0) } ?? "not heard")
         a.addTrack(.audio); a.edit { $0.tempo = 200 }; a.countIn = false; a.record(); await wait(0.5); check(a.recording == .audio && a.openEnded, "a first vocal is open-ended"); await wait(2.6); a.stop(); await wait(0.3); check(a.part?.clips.count == 1 && (a.section?.bars ?? 0) >= 2, "and sets the section's length", "\(a.section?.bars ?? 0) bars"); a.stop()
-        a.editPart { p, _ in p.clips = [] }; a.addTrack(.drums); a.addDrum(36, "Kick"); a.trackID = a.song.tracks.first { $0.kind == .audio }!.id; a.record(); await wait(Double(a.section!.bars) * 1.2 * 2.6); a.stop(); check((a.part?.clips.first?.takes.count ?? 0) >= 2, "over a loop, each time round is a take", "\(a.part?.clips.first?.takes.count ?? 0)")
+        a.editPart { p, _ in p.clips = [] }; a.addTrack(.drums); a.addDrum(36, "Kick"); a.editDrum(a.part!.lanes[0].id) { $0.toggle(step: 0) }; a.trackID = a.song.tracks.first { $0.kind == .audio }!.id; a.record(); await wait(Double(a.section!.bars) * 1.2 * 2.6); a.stop(); check((a.part?.clips.first?.takes.count ?? 0) >= 2, "over a loop, each time round is a take", "\(a.part?.clips.first?.takes.count ?? 0)")
         let u = a.store!.url; if u.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: u) }; print(failures == 0 ? "all passed" : "\(failures) failed"); fflush(stdout); exit(0)
     }
 
@@ -252,7 +253,7 @@ import ComposrEngine
                 a.assistant.tryOut(0); a.stop(); await shot("20-ideas")
                 func page(_ n: String, _ w: CGFloat, _ h: CGFloat, _ v: some View) async { let x = NSWindow(contentRect: NSRect(x: -3000, y: 0, width: w, height: h), styleMask: [.titled], backing: .buffered, defer: false); x.isReleasedWhenClosed = false; x.contentView = NSHostingView(rootView: v.environment(a).background(Look.desk)); x.orderFrontRegardless(); await shot(n, x); x.close() }
                 await shot("21-panel"); a.assistant.open = false; await page("22-ai-settings", 540, 560, AssistantSettings()); await page("23-help", 560, 700, HelpView()); await page("24-tempo", 320, 440, SongSettings()); a.assistant.dismiss()
-                if let u = a.recents.first(where: { $0.lastPathComponent.hasPrefix("Untitled") }) { a.open(u); if let t, a.song.track(t) != nil { a.trackID = t } } }
+                if let u = a.recents.first(where: { $0.lastPathComponent.hasPrefix("Untitled") }) { a.open(u); if let t, a.song.track(t) != nil { a.trackID = t; a.pane = .roll } } }
             await shot("15-takes"); a.tuning = true; a.inspecting = true; a.side = .part; a.editPart { p, _ in p.clips[0].tuning.on = true }; await wait(1.5); await shot("16-tuning"); a.tuning = false; a.inspecting = false; a.showStart = true; await wait(0.4); await shot("25-start-songs")
         }
         exit(0)

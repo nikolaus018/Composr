@@ -57,13 +57,13 @@ struct RollBar: View {
         let tunes = app.song.parts.filter { $0.kind != .drums }, has = app.part?.lanes.isEmpty == false
         if let t = app.track, t.kind != .drums {
             Menu(t.name) { ForEach(tunes) { x in Button { app.trackID = x.id } label: { if x.id == t.id { Label(x.name, systemImage: "checkmark") } else { Text(x.name) } } } }.fontWeight(.semibold).fixedSize().help("Which channel you're writing for")
-            if t.kind == .instrument { Button { app.choosing.toggle() } label: { HStack(spacing: 4) { Text("Sound: \(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "")").foregroundStyle(Color.primary); Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary) } }.help("Change the sound (⌘B)").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) } }
+            if t.kind == .instrument { Button { app.choosing.toggle() } label: { HStack(spacing: 4) { ViewThatFits(in: .horizontal) { Text("Sound: \(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "")").fixedSize(); Text("Sound").fixedSize() }.foregroundStyle(Color.primary); Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary) } }.help("Change the sound (⌘B)").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) } }
         }
         Spacer(minLength: 4)
         if app.track?.kind == .audio { AudioBar() } else if app.track?.kind == .instrument {
             if !app.picked.isEmpty { SelectionBar() } else {
                 Menu("Snap: \(snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "Off")") { Picker("Snap", selection: $app.snap) { ForEach(snaps, id: \.1) { Text($0.0).tag($0.1) } }.pickerStyle(.inline).labelsHidden() }.fixedSize().help("What notes snap to. Hold ⌘ to ignore it.")
-                if has { Menu("Timing: \(app.song.feel(app.part?.feel)?.name ?? "Straight")") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Use for Every Channel") { app.shareFeel() }; Button("Adjust…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.fixedSize().help("Swing and timing") }
+                if has { Menu(app.compact ? "Timing" : "Timing: \(app.song.feel(app.part?.feel)?.name ?? "Straight")") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Use for Every Channel") { app.shareFeel() }; Button("Adjust…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.fixedSize().help("Swing and timing") }
             }
             MoreMenu()
         }

@@ -55,7 +55,11 @@ import ComposrAssist
     // MARK: The conversation
 
     /// A conversation from before, kept so you can go back to it.
-    struct Old: Codable, Identifiable { var id = UUID(); var session: String?, lines: [Line], fork: Bool?; var title: String { String((lines.first { $0.mine } ?? lines.first)?.text.split(separator: "\n").first?.prefix(60) ?? "Chat") }; var at: Date { lines.last?.at ?? .distantPast } }
+    struct Old: Codable, Identifiable {
+        var id: UUID, session: String?, lines: [Line], fork: Bool?
+        init(session: String?, lines: [Line], fork: Bool?) { id = UUID(); self.session = session; self.lines = lines; self.fork = fork }
+        var title: String { String((lines.first { $0.mine } ?? lines.first)?.text.split(separator: "\n").first?.prefix(60) ?? "Chat") }; var at: Date { lines.last?.at ?? .distantPast }
+    }
     private(set) var past: [Old] = []
     private struct File: Codable { var session: String?, lines: [Line], fork: Bool?, past: [Old]? }
     @ObservationIgnored private var fork = false

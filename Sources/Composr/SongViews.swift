@@ -140,7 +140,7 @@ struct Palette: View {
         var all = Action.all(app)
         all += app.song.tracks.map { t in Action(title: t.name, group: "Go to channel", icon: "slider.vertical.3", ai: "show") { $0.trackID = t.id } }
         all += app.song.sections.map { s in Action(title: s.name, group: "Go to pattern", icon: "rectangle", ai: "show") { $0.open(pattern: s.id); $0.screen = .song } }
-        all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys", ai: "change add_track") { $0.addSound(p) } }
+        all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys", ai: "change add_track") { $0.use(sound: p) } }
         all += app.song.feels.map { f in Action(title: f.name, group: "Feel", icon: "waveform.path", ai: "change feel") { $0.editPart { p, _ in p.feel = f.id } } }
         all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays", ai: "change effect") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.side = .effects } }
         func score(_ a: Action) -> Int? {

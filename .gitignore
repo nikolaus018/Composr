@@ -5,3 +5,4 @@ build/
 renders/
 testhome/
 .build-test/
+.build-debug/

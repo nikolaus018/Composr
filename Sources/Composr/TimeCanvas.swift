@@ -42,6 +42,10 @@ class TimeCanvas: NSView, EditSurface {
     private let head = CALayer(); private var link: CADisplayLink?, timer: Timer?, spot = CGPoint.zero
     private(set) var pointer: CGPoint?, from = CGPoint.zero, clicks = 1, held = false, moved = false
     var serial = 0
+    /// Worked in since it was last put in step with the song, so it may be showing something of its own.
+    var touched = false
+    /// `show` already marked the few places that changed.
+    var partial = false
     private var erasing = false
 
     init(app: AppModel) {
@@ -102,7 +106,7 @@ class TimeCanvas: NSView, EditSurface {
     private func point(_ p: CGPoint) { pointer = p; (locked ? .arrow : cursor(at: p)).set(); if erasing { erase(at: p) }; needsDisplay = true }
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self); guard let app, !locked, !app.swallows(start: true) else { held = false; return }
-        from = convert(e.locationInWindow, from: nil); pointer = from; clicks = e.clickCount; held = true; moved = false; serial += 1; app.surface = self; press(from, e.modifierFlags); needsDisplay = true
+        from = convert(e.locationInWindow, from: nil); pointer = from; clicks = e.clickCount; held = true; touched = true; moved = false; serial += 1; app.surface = self; press(from, e.modifierFlags); needsDisplay = true
     }
     override func mouseDragged(with e: NSEvent) {
         guard held else { return }; spot = e.locationInWindow; carry(e.modifierFlags)
@@ -114,8 +118,8 @@ class TimeCanvas: NSView, EditSurface {
         guard dx != 0 || dy != 0 else { return }; scrollTo(x: v.minX + max(-9, min(9, dx * 0.15)), y: v.minY + max(-6, min(6, dy * 0.12))); if visibleRect.origin != v.origin { carry(NSEvent.modifierFlags) }
     }
     override func mouseUp(with e: NSEvent) { timer?.invalidate(); timer = nil; guard held else { return }; let p = convert(e.locationInWindow, from: nil); release(p, e.modifierFlags); held = false; moved = false; needsDisplay = true; cursor(at: p).set() }
-    override func menu(for e: NSEvent) -> NSMenu? { guard !locked else { return nil }; window?.makeFirstResponder(self); app?.surface = self; let p = convert(e.locationInWindow, from: nil), m = NSMenu(); m.autoenablesItems = false; pointer = p; fill(m, at: p); needsDisplay = true; return m.items.isEmpty ? nil : m }
-    func beginErase() -> Bool { guard !locked, let p = pointer, visibleRect.contains(p) else { return false }; if !erasing { erasing = true; serial += 1 }; erase(at: p); return true }
+    override func menu(for e: NSEvent) -> NSMenu? { guard !locked else { return nil }; window?.makeFirstResponder(self); app?.surface = self; touched = true; let p = convert(e.locationInWindow, from: nil), m = NSMenu(); m.autoenablesItems = false; pointer = p; fill(m, at: p); needsDisplay = true; return m.items.isEmpty ? nil : m }
+    func beginErase() -> Bool { guard !locked, let p = pointer, visibleRect.contains(p) else { return false }; if !erasing { erasing = true; serial += 1 }; touched = true; erase(at: p); return true }
     func endErase() { erasing = false }
     private var step = ""
     /// Runs `f` only when a drag has reached a new position, with a click you can feel.
@@ -124,7 +128,7 @@ class TimeCanvas: NSView, EditSurface {
     // MARK: Drawing helpers
     func grid(_ dirty: NSRect, from y0: CGFloat = 0, to y1: CGFloat? = nil) {
         let ink = NSColor.labelColor, h = (y1 ?? bounds.height) - y0, fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 13 ? bar : bar * 4); var k = Int((dirty.minX / beatW / fine).rounded(.down)); let last = Int(min(dirty.maxX / beatW, length) / fine) + 1
-        while k <= last { let x = Double(k) * fine, b = abs(x / bar - (x / bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= length { ink.withAlphaComponent(b ? 0.24 : one ? 0.1 : 0.045).setFill(); NSRect(x: x * beatW, y: y0, width: b ? 1.5 : 1, height: h).fill(using: .sourceOver) }; k += 1 }
+        while k <= last { let x = Double(k) * fine, b = abs(x / bar - (x / bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= length { ink.withAlphaComponent(b ? 0.17 : one ? 0.075 : 0.035).setFill(); NSRect(x: x * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver) }; k += 1 }
     }
     /// A small label that stays inside what you can see.
     func bubble(_ s: String, at p: CGPoint) {
@@ -134,6 +138,14 @@ class TimeCanvas: NSView, EditSurface {
     }
     func box(_ r: NSRect) { NSColor.controlAccentColor.withAlphaComponent(0.15).setFill(); r.fill(using: .sourceOver); NSColor.controlAccentColor.withAlphaComponent(0.7).setStroke(); NSBezierPath(rect: r.insetBy(dx: 0.5, dy: 0.5)).stroke() }
     func note(_ s: String) { let t = NSAttributedString(string: s, attributes: [.font: NSFont.preferredFont(forTextStyle: .callout), .foregroundColor: NSColor.secondaryLabelColor]), z = t.size(), v = visibleRect; t.draw(at: NSPoint(x: v.midX - z.width / 2, y: v.midY - z.height / 2)) }
+
+    // MARK: VoiceOver
+
+    /// Something in the drawing that can be pressed, for people who don't see it.
+    struct Spot { var r: NSRect, label: String, on: Bool, press: () -> Void; init(_ r: NSRect, _ l: String, _ on: Bool = false, _ f: @escaping () -> Void) { self.r = r; label = l; self.on = on; press = f } }
+    var spots: [Spot] { [] }
+    private final class SpotElement: NSAccessibilityElement { var press: (() -> Void)?; override func accessibilityPerformPress() -> Bool { press?(); return true } }
+    override func accessibilityChildren() -> [Any]? { spots.map { q in let e = SpotElement(); let mark = { [weak self] in self?.touched = true }; e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityLabel(q.label); e.setAccessibilitySelected(q.on); e.setAccessibilityFrameInParentSpace(NSRect(x: q.r.minX, y: q.r.minY, width: q.r.width, height: q.r.height)); e.press = { mark(); q.press() }; return e } }
 
     // MARK: Playhead
     func runHead() { if playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; tick() } }
@@ -183,6 +195,6 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); context.coordinator.last = state; apply(h.canvas); return h }
     /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
-    func updateNSView(_ h: TimeHost<V>, context: Context) { let c = context.coordinator; if c.last == state, !h.canvas.held, app.surface !== h.canvas { h.canvas.runHead(); return }; c.last = state; apply(h.canvas) }
-    private func apply(_ v: V) { let l = v.length; show(v, state); if v.length != l || v.view.height > 0 && v.tall(v.view.height) != v.frame.height { v.resize() }; v.needsDisplay = true; v.runHead() }
+    func updateNSView(_ h: TimeHost<V>, context: Context) { let c = context.coordinator; if c.last == state, !h.canvas.held, !h.canvas.touched { h.canvas.runHead(); return }; c.last = state; if !h.canvas.held { h.canvas.touched = false }; apply(h.canvas) }
+    private func apply(_ v: V) { let l = v.length; v.partial = false; show(v, state); if v.length != l || v.view.height > 0 && v.tall(v.view.height) != v.frame.height { v.resize() }; if !v.partial { v.needsDisplay = true }; v.runHead() }
 }

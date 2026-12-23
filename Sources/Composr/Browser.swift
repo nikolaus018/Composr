@@ -38,26 +38,25 @@ struct BrowserView: View {
     var body: some View {
         @Bindable var b = app.browser
         VStack(spacing: 0) {
-            Picker("Browse", selection: $b.kind) { ForEach(Browser.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.top, 8)
-            TextField("Search", text: $b.query).textFieldStyle(.roundedBorder).padding(.horizontal, 10).padding(.vertical, 8)
-            List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                .contextMenu(forSelectionType: String.self) { s in if let x = s.first { Button("Add as Channel") { use(x) }; if Library.exists(x) { if app.isPlayable { Button("Use for \(app.track?.name ?? "")") { app.choose(Library.preset(x)) }.disabled(Library.preset(x).isDrums != app.isDrums) }; Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") { b.stars.formSymmetricDifference([x]) } } else { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x)]) } } } } primaryAction: { s in if let x = s.first { use(x) } }
+            Picker("Browse", selection: $b.kind) { ForEach(Browser.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.bottom, 8)
+            List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).searchable(text: $b.query, placement: .sidebar, prompt: b.kind == .sounds ? "Search Sounds" : "Search Samples")
+                .contextMenu(forSelectionType: String.self) { s in if let x = s.first { if Library.exists(x) { if app.isPlayable, Library.preset(x).isDrums == app.isDrums { Button("Use for \(app.track?.name ?? "")") { app.swap(app.trackID ?? "", Library.preset(x)) } }; Button("Add as New Channel") { app.addSound(Library.preset(x)) }; Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") { b.stars.formSymmetricDifference([x]) } } else { Button("Add as Channel") { use(x) }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x)]) } } } } primaryAction: { s in if let x = s.first { use(x) } }
                 .onChange(of: pick) { if let x = pick { Library.exists(x) ? Preview.shared.play(Library.preset(x)) : Preview.shared.play(URL(fileURLWithPath: x)) } }
             if b.kind == .samples { Divider(); Button("Add Folder…", systemImage: "folder.badge.plus") { b.addFolder() }.buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading).padding(10) }
-        }.background(Look.panel).task(id: "\(b.kind)\(b.query)\(b.folders)") { guard b.kind == .samples, !b.query.isEmpty else { found = []; return }; try? await Task.sleep(for: .milliseconds(200)); if Task.isCancelled { return }; let q = b.query, r = b.folders; found = await Task.detached { SampleFile.search(q, r) }.value }
+        }.task(id: "\(b.kind)\(b.query)\(b.folders)") { guard b.kind == .samples, !b.query.isEmpty else { found = []; return }; try? await Task.sleep(for: .milliseconds(200)); if Task.isCancelled { return }; let q = b.query, r = b.folders; found = await Task.detached { SampleFile.search(q, r) }.value }
     }
     @ViewBuilder private func sounds(_ b: Browser) -> some View {
         if !b.query.isEmpty { let l = Library.search(b.query); if l.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }; ForEach(l) { sound($0) } } else {
             if !b.stars.isEmpty { SwiftUI.Section("Favorites") { ForEach(Library.presets.filter { b.stars.contains($0.name) }) { sound($0) } } }
-            SwiftUI.Section("All Sounds") { ForEach(["Drums"] + Library.categories.filter { $0 != "Drums" }, id: \.self) { c in DisclosureGroup(isExpanded: Binding(get: { b.open.contains(c) }, set: { if $0 { b.open.insert(c) } else { b.open.remove(c) } })) { ForEach(Library.presets.filter { $0.category == c }) { sound($0) } } label: { Text(c == "Drums" ? "Drum Kits" : c) } } }
+            SwiftUI.Section("All Sounds") { ForEach(["Drums"] + Library.categories.filter { $0 != "Drums" }, id: \.self) { c in DisclosureGroup(isExpanded: Binding(get: { b.open.contains(c) }, set: { if $0 { b.open.insert(c) } else { b.open.remove(c) } })) { ForEach(Library.presets.filter { $0.category == c }) { sound($0) } } label: { Label(c == "Drums" ? "Drum Kits" : c, systemImage: SoundList.icon(c)) } } }
         }
     }
     private func sound(_ p: Preset) -> some View { Text(p.name).lineLimit(1).tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) } }
     @ViewBuilder private func samples(_ b: Browser) -> some View {
-        if b.folders.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {
+        if b.folders.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout).lineLimit(nil).fixedSize(horizontal: false, vertical: true) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {
             ForEach(b.folders, id: \.self) { f in SwiftUI.Section { OutlineGroup(SampleFile.list(URL(fileURLWithPath: f)), children: \.children) { file($0) } } header: { Text((f as NSString).lastPathComponent).contextMenu { Button("Remove This Folder") { b.folders.removeAll { $0 == f } } } } }
         }
     }
     private func file(_ f: SampleFile) -> some View { Label(f.name, systemImage: f.folder ? "folder" : "waveform").lineLimit(1).tag(f.url.path).onDrag { NSItemProvider(object: f.url as NSURL) } }
-    private func use(_ x: String) { if Library.exists(x) { app.addSound(Library.preset(x)) } else { var d: ObjCBool = false; if FileManager.default.fileExists(atPath: x, isDirectory: &d), !d.boolValue { app.addSample(URL(fileURLWithPath: x)) } } }
+    private func use(_ x: String) { if Library.exists(x) { app.use(sound: Library.preset(x)) } else { var d: ObjCBool = false; if FileManager.default.fileExists(atPath: x, isDirectory: &d), !d.boolValue { app.addSample(URL(fileURLWithPath: x)) } } }
 }

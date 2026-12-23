@@ -48,6 +48,7 @@ extension SelfTest {
         }
         /// Presses a real button of the window, found the way VoiceOver finds it.
         func button() -> String {
+            if Int.random(in: 0...3, using: &d) == 0, let v = pick(canvases().compactMap { $0 as? TimeCanvas }), let q = pick(v.spots) { q.press(); return "VoiceOver: \(q.label)" }
             var o: [(NSAccessibilityProtocol, String)] = []; func go(_ x: Any, _ depth: Int) { guard depth < 40, o.count < 400, let e = x as? NSAccessibilityProtocol else { return }; let r = e.accessibilityRole(), t = e.accessibilityLabel() ?? e.accessibilityTitle() ?? ""; if r == .button || r == .checkBox || r == .radioButton, e.isAccessibilityEnabled(), !t.isEmpty { o.append((e, t)) }; (e.accessibilityChildren() ?? []).forEach { go($0, depth + 1) } }; go(w, 0)
             let no = ["open", "import", "folder", "sign", "connect", "install", "quit", "close", "minimize", "zoom", "full screen", "export", "finder", "trash", "…", "record", "show sounds"]; guard let (e, t) = pick(o.filter { x in !no.contains { x.1.lowercased().contains($0) } }) else { return "no buttons" }; _ = e.accessibilityPerformPress(); return "press \(t)"
         }
@@ -66,7 +67,7 @@ extension SelfTest {
             default: let k = Action.all(a).filter { !$0.title.contains("…") && !["Record", "Versions and Alternates", "Keep What I Just Played", "Tap a New Rhythm", "Notes, Then Rhythm", "Choose a Sound", "Find the Key", "Balance All Levels"].contains($0.title) }; if let x = pick(k) { x.run(a); return "command \(x.title)" }; return ""
             }
         }
-        let end = Date().addingTimeInterval(secs), was = a.song; var start = was
+        let end = Date().addingTimeInterval(secs), was = a.song; var start = was, lost = a.stepMark - a.undoStack.count
         func differ(_ x: Song, _ y: Song) -> String { SongDiff.changes(from: x, to: y).prefix(4).map { "\($0.what) \($0.detail)" }.joined(separator: "; ") + (x.rhythms != y.rhythms ? " rhythms" : "") + (x.feels != y.feels ? " feels" : "") + (x.files != y.files ? " files" : "") + (x.tracks != y.tracks ? " tracks" : "") + (x.arrangement != y.arrangement ? " blocks" : "") }
         while Date() < end, bad.count < 5 {
             let t0 = CACurrentMediaTime(); let what: String
@@ -78,9 +79,9 @@ extension SelfTest {
             if steps % 6 == 0 { await wait(0.03); if let x = broken(w, size) { await wait(0.5); if broken(w, size) != nil { bad.append("\(x), after: \(trail.joined(separator: " › "))") } } } else { await Task.yield() }
             if steps % 150 == 0 {
                 if a.build != nil { a.cancelTap() }; a.stop(); a.stop(); let now = a.song; a.saveNow(); if let (b, _) = try? ProjectStore(url: a.store!.url).load() { if b != now { bad.append("saving and opening changed the song") } } else { bad.append("the saved song can't be opened") }
-let many = a.undoStack.count; var k = 0; while a.canUndo, k < 400 { a.undo(); k += 1 }; if many < 300, a.song != start { bad.append("undoing \(k) steps didn't lead back to the start: \(differ(start, a.song))") }; for _ in 0..<k { a.redo() }; if a.song != now { bad.append("redoing \(k) steps didn't lead back: \(differ(now, a.song))") }
+let many = a.undoStack.count; var k = 0; while a.canUndo, k < 1100 { a.undo(); k += 1 }; _ = many; if a.stepMark - a.undoStack.count == lost, a.song != start { bad.append("undoing \(k) steps didn't lead back to the start: \(differ(start, a.song))") }; for _ in 0..<k { a.redo() }; if a.song != now { bad.append("redoing \(k) steps didn't lead back: \(differ(now, a.song))") }
                 if !a.engine.renderer.peakL.value.isFinite { bad.append("the sound broke") }; _ = a.engine.renderer.peakL.take()
-                if a.song.sections.count > 24 || a.song.arrangement.count > 80 { a.newSong(named: "Careless \(seed) again"); a.keepFresh(); start = a.song }
+                if a.song.sections.count > 24 || a.song.arrangement.count > 80 { a.newSong(named: "Careless \(seed) again"); a.keepFresh(); start = a.song; lost = a.stepMark - a.undoStack.count }
             }
         }
         await wait(0.6); check(bad.isEmpty, "\(steps) careless steps do no harm", bad.prefix(4).joined(separator: "\n      ")); print(String(format: "slowest step %.0f ms (%@), dropouts %d, last: %@", worst.0, worst.1, a.engine.renderer.overloads.load(ordering: .relaxed), last)); a.leave(); print(failures == 0 ? "unharmed" : "\(failures) failed"); fflush(stdout); exit(failures == 0 ? 0 : 1)

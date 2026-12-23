@@ -1,13 +1,14 @@
 import AppKit
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
 /// The window itself: nothing may ever be pushed out of sight, whatever is opened, closed or resized, and however quickly.
 extension SelfTest {
     static func start(_ t: String, _ a: AppModel) async {
         switch t {
         case "mic": await microphone(a); case "shots": await shots(a); case "hands": await hands(a); case "assist": await assist(a); case "window": await window(a); case "chat": await chat(a); case "beat": await beat(a)
-        case "serve": await serve(a); case "speed": await speed(a); case "panels": await panels(a); case "organ": await organ(a); case "newchat": await newChat(a); case "monkey": await monkey(a); default: await run(a)
+        case "serve": await serve(a); case "speed": await speed(a); case "panels": await panels(a); case "organ": await organ(a); case "newchat": await newChat(a); case "monkey": await monkey(a); case "big": await big(a); case "quick": await pickTimes(a); default: await run(a)
         }
     }
     static var main: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
@@ -28,6 +29,38 @@ extension SelfTest {
         for mix in [false, true] { for q in ["hi", "a much longer question that wraps over a few lines so the conversation is taller than one line"] {
             a.screen = mix ? .mix : .song; c.ask(q); while c.busy { await wait(0.02) }; await wait(0.3); let size = main!.frame.size; check(broken(main!, size) == nil, "talking, \(mix ? "mixer" : "song")", broken(main!, size) ?? ""); c.startOver(); await wait(0.5); check(broken(main!, size) == nil, "after a new chat, \(mix ? "mixer" : "song")", broken(main!, size) ?? "") } }
         a.leave(); print(failures == 0 ? "all in place" : "\(failures) failed"); exit(failures == 0 ? 0 : 1)
+    }
+    static func memory() -> Double { var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); return withUnsafeMutablePointer(to: &i) { p in p.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } } == KERN_SUCCESS ? Double(i.phys_footprint) / 1e6 : 0 }
+    /// A song bigger than anyone's: 40 channels, 40 patterns, 240 blocks. It has to open, play and be edited without a hitch.
+    static func big(_ a: AppModel) async {
+        print("a very big song"); await wait(0.5); a.newSong(named: "Big"); a.edit { $0.tempo = 128 }; let sounds = Library.presets.filter { !$0.isDrums }, tune = "1:1 C3 1, 1:2.5 Eb3 0.5, 1:4 G3 1, 2:1 Ab3 2, 2:3 G3 0.5, 2:4 F3 1, 3:1 Eb3 1.5, 3:3 D3 1, 4:1 C3 2, 4:3.5 [Eb4 G4] 0.5"
+        var ops: [JSON] = [["op": "edit_pattern", "bars": 4], ["op": "drums", "track": "Drums", "lines": ["Kick": "X...x...X..x....", "Snare": "....X.......X...", "Hat": "x.x3x.x.x.x4x.xx"]]]
+        for i in 0..<39 { ops.append(["op": "add_track", "name": .string("Ch \(i)"), "sound": .string(sounds[(i * 7) % sounds.count].name), "volume": -20]); ops.append(["op": "notes", "track": .string("Ch \(i)"), "notes": .string(tune)]) }
+        let r = await a.assistant.handle("change", ["why": "Big", "sure": true, "do": .array(ops)], "Claude"); check(!r.failed, "forty channels", String(r.text.prefix(200)))
+        for _ in 0..<39 { a.newPattern(copy: true) }; let ids = a.song.sections.map(\.id); a.edit { s in s.pin(); s.arrangement = (0..<240).map { SectionUse(section: ids[$0 % ids.count], at: Double($0 / 3) * 16, row: $0 % 3) } }; await wait(1)
+        func timed(_ f: () -> Void) -> Double { let t = CACurrentMediaTime(); f(); for _ in 0..<3 { RunLoop.main.run(mode: .default, before: Date()); CATransaction.flush() }; main?.displayIfNeeded(); return (CACurrentMediaTime() - t) * 1000 }
+        a.engine.flush(); a.saveNow(); let u = a.store!.url; a.newSong(named: "Other"); let open = timed { a.open(u) }; check(a.song.sections.count == 40 && open < 1500, "it opens", String(format: "%.0f ms", open)); await wait(1)
+        a.panelOpen = false; a.loopSection = false; a.reload(jump: 0); a.engine.flush(); a.play(from: 0); await wait(2); _ = a.engine.renderer.overloads.exchange(0, ordering: .relaxed); var most: Float = 0; for _ in 0..<60 { await wait(0.2); most = max(most, a.engine.renderer.load.value) }
+        print(String(format: "playing three patterns of forty channels at once: processor load %.0f%%, dropouts %d", most * 100, a.engine.renderer.overloads.load(ordering: .relaxed))); fflush(stdout)
+        var ms: [Double] = []; for k in 0..<30 { ms.append(timed { a.edit { $0.tracks[1 + k].volume = Double(-20 - k % 5) } }); await wait(0.04) }; a.pane = .roll; a.trackID = a.song.parts[3].id; await wait(0.4); print("notes now"); fflush(stdout); await wait(0.5); for k in 0..<(ProcessInfo.processInfo.environment["COMPOSR_PROFILE"] == nil ? 30 : 100) { ms.append(timed { a.addNote(at: Double(k % 30) * 0.5, 60 + k % 12) }); await wait(0.04) }
+        print("each edit: " + ms.map { String(Int($0)) }.joined(separator: " "))
+        // The same in a song the size people really make.
+        a.stop(); a.newSong(named: "Normal"); _ = await a.assistant.handle("change", ["why": "x", "sure": true, "do": .array(Array(ops.prefix(16)))], "Claude"); await wait(0.6); a.play(from: 0); await wait(0.4); var small: [Double] = []; for k in 0..<30 { small.append(timed { a.edit { $0.tracks[1 + k % 6].volume = Double(-20 - k % 5) } }); await wait(0.03) }; a.pane = .roll; a.trackID = a.song.parts[3].id; await wait(0.4); for k in 0..<30 { small.append(timed { a.addNote(at: Double(k) * 0.5, 60 + k % 12) }); await wait(0.03) }
+        let sq = small.sorted(); check(sq[54] < 34, "in a normal song every change is there at once", String(format: "%.0f ms typical, %.0f in the slowest tenth", sq[30], sq[54])); print(small.map { String(Int($0)) }.joined(separator: " ")); a.open(u); a.play(from: 0); await wait(0.5); a.edit { $0.tempo = 129 }
+        let q = ms.sorted(); check(q[Int(Double(q.count) * 0.9)] < 60, "changing it while it plays feels instant", String(format: "%.0f ms typical, %.0f at worst", q[q.count / 2], q.last!)); let u0 = timed { a.undo() }; check(u0 < 120, "so does undo", String(format: "%.0f ms", u0))
+        let m0 = memory(); for _ in 0..<40 { a.setBars(3); a.setBars(4); await wait(0.03) }; a.stop(); await wait(1); let m1 = memory(); check(m1 - m0 < 150, "memory stays level", String(format: "%.0f MB, then %.0f", m0, m1))
+        let v = ProcessInfo.processInfo.systemUptime; a.saveNow(); check(ProcessInfo.processInfo.systemUptime - v < 0.6, "it saves quickly", String(format: "%.0f ms", (ProcessInfo.processInfo.systemUptime - v) * 1000)); a.leave(); print(failures == 0 ? "all good" : "\(failures) failed"); fflush(stdout); exit(failures == 0 ? 0 : 1)
+    }
+    /// Clicks that people make all the time have to feel like nothing at all.
+    static func pickTimes(_ a: AppModel) async {
+        await wait(0.5); a.newSong(named: "Pick"); a.addTrack(.instrument, preset: "Grand Piano"); a.pane = .roll; await wait(0.8); func timed(_ f: () -> Void) -> Double { let t = CACurrentMediaTime(); f(); for _ in 0..<3 { RunLoop.main.run(mode: .default, before: Date()); CATransaction.flush() }; main?.displayIfNeeded(); return (CACurrentMediaTime() - t) * 1000 }
+        a.addNote(at: 0, 60); await wait(0.4)
+        for open in [false, true] {
+            a.panel = .channel; a.panelOpen = open; await wait(0.7); var pick: [Double] = [], go: [Double] = []
+            for _ in 0..<8 { pick.append(timed { a.picked = [] }); await wait(0.08); pick.append(timed { a.pickAll() }); await wait(0.08) }; for _ in 0..<4 { go.append(timed { a.pane = .steps }); await wait(0.12); go.append(timed { a.pane = .roll }); await wait(0.12); go.append(timed { a.screen = .mix }); await wait(0.12); go.append(timed { a.screen = .song }); await wait(0.12) }
+            let p = pick.sorted(), g = go.sorted(); check(p[12] < 50, "selecting is instant, panel \(open ? "open" : "closed")", String(format: "%.0f ms", p[8])); check(g[12] < 180, "so is moving between screens", String(format: "%.0f ms", g[8]))
+        }
+        a.leave(); print(failures == 0 ? "quick" : "\(failures) failed"); exit(failures == 0 ? 0 : 1)
     }
     static func organ(_ a: AppModel) async {
         await wait(0.5); a.newSong(); for n in ["Jazz Organ", "Grand Piano", "Warm Pad"] where Library.exists(n) {

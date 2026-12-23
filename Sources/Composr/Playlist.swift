@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
 /// The song: patterns on the left, and where they play on the right.
 struct PlaylistView: View {
@@ -12,11 +13,21 @@ struct PlaylistView: View {
             Timeline(app: app, state: state, make: { PlaylistCanvas(app: $0) }) { $0.show($1) }.overlay { if app.song.arrangement.isEmpty { Text("Double-click to place \(app.section?.name ?? "a pattern") here").foregroundStyle(.secondary).allowsHitTesting(false) } }
         }.background(Look.desk)
     }
+    @MainActor private static var memo: (sections: [SongSection], arrangement: [SectionUse], rhythms: [Rhythm], hues: [String], bar: Double, blocks: [PlaylistState.Block])?
     private var state: PlaylistState {
         let s = app.song, _ = app.moves; var o = PlaylistState(); o.bar = s.barLength; o.playing = app.playing; o.current = app.sectionID ?? ""; o.pattern = app.loopSection
-        o.blocks = s.placed.compactMap { p in guard let x = s.effective(p.use) else { return nil }; return PlaylistState.Block(id: p.use.id, pattern: p.use.section, name: x.name, hue: x.color, start: p.start, length: p.length, natural: p.natural, row: p.use.row ?? 0, muted: p.use.muted == true, transpose: p.use.variation.transpose, art: PatternArt.of(x, s)) }
+        // Volume, sounds and effects don't change what's drawn here, so the blocks are only worked out again when their music did.
+        let hues = s.tracks.map { "\($0.id)\($0.color)\($0.kind)" }; if let m = Self.memo, m.sections.same(s.sections), m.arrangement.same(s.arrangement), m.rhythms.same(s.rhythms), m.hues == hues, m.bar == o.bar { o.blocks = m.blocks; return o }
+        defer { if NSEvent.pressedMouseButtons == 0 { Self.memo = (s.sections, s.arrangement, s.rhythms, hues, o.bar, o.blocks) } }
+        var arts: [ID: PatternArt] = [:]
+        func art(_ u: SectionUse, _ x: SongSection) -> PatternArt { guard u.variation.parts.isEmpty else { return PatternArt.of(x, s) }; if let a = arts[x.id] { return a }; let a = PatternArt.of(x, s); arts[x.id] = a; return a }
+        o.blocks = s.placed.compactMap { p in guard let x = s.effective(p.use) else { return nil }; return PlaylistState.Block(id: p.use.id, pattern: p.use.section, name: x.name, hue: x.color, start: p.start, length: p.length, natural: p.natural, row: p.use.row ?? 0, muted: p.use.muted == true, transpose: p.use.variation.transpose, art: art(p.use, x)) }
         return o
     }
+}
+extension Array {
+    /// The very same storage, so nothing in it can differ. Much quicker than comparing.
+    func same(_ o: [Element]) -> Bool { count == o.count && withUnsafeBufferPointer { a in o.withUnsafeBufferPointer { a.baseAddress == $0.baseAddress } } }
 }
 struct PlaylistState: Equatable {
     struct Block: Equatable { var id: ID, pattern: ID, name: String, hue: Int, start: Double, length: Double, natural: Double, row: Int, muted: Bool, transpose: Int, art: PatternArt }
@@ -65,7 +76,14 @@ final class PlaylistCanvas: TimeCanvas {
     private var act = Act.none, hit: PlaylistState.Block?, base: [PlaylistState.Block] = [], frameBox: NSRect?, copied = false, clipboard: [Song.Placed] = []
     override init(app: AppModel) { super.init(app: app); registerForDraggedTypes([.string, .fileURL]) }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ n: PlaylistState) { s = n; bar = n.bar; snap = n.bar; playing = n.playing; length = max(16 * bar, ((n.blocks.map { $0.start + $0.length }.max() ?? 0) / bar + 8).rounded(.up) * bar); picked.formIntersection(n.blocks.map(\.id)) }
+    func show(_ n: PlaylistState) {
+        // Most edits change the picture of a pattern, not the playlist. Then only that pattern's blocks are drawn again.
+        if s.blocks.count == n.blocks.count, s.bar == n.bar, s.current == n.current, s.playing == n.playing, !held, !touched {
+            var changed: [NSRect] = [], still = true
+            for (a, b) in zip(s.blocks, n.blocks) where a != b { var c = a; c.art = b.art; if c != b { still = false; break }; changed.append(rect(b).insetBy(dx: -2, dy: -2)) }
+            if still { partial = true; changed.forEach { setNeedsDisplay($0) } }
+        }
+        s = n; bar = n.bar; snap = n.bar; playing = n.playing; length = max(16 * bar, ((n.blocks.map { $0.start + $0.length }.max() ?? 0) / bar + 8).rounded(.up) * bar); picked.formIntersection(n.blocks.map(\.id)) }
     private var rows: Int { max(5, (s.blocks.map(\.row).max() ?? 0) + 3) }
     override func tall(_ h: CGFloat) -> CGFloat { max(h, Self.ruler + CGFloat(rows) * Self.row + 6) }
     override var headBeat: Double? { guard let a = app else { return nil }; let b = a.engine.beat(); if !a.loopSection { return b }; guard b >= 0, let u = a.useID, let x = s.blocks.first(where: { $0.id == u && $0.pattern == s.current }) else { return nil }; return x.start + b }
@@ -165,5 +183,6 @@ final class PlaylistCanvas: TimeCanvas {
     }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override var spots: [Spot] { s.blocks.sorted { ($0.start, $0.row) < ($1.start, $1.row) }.map { b in Spot(rect(b), "\(b.name), bar \(Int(b.start / bar) + 1), \(Notation.short(b.length / bar, 1)) bars, row \(b.row + 1)\(b.muted ? ", muted" : "")", picked.contains(b.id)) { [weak self] in self?.picked = [b.id]; self?.app?.select(use: b.id); self?.needsDisplay = true } } }
     override func accessibilityLabel() -> String? { "Playlist, " + (s.blocks.isEmpty ? "empty" : s.blocks.sorted { $0.start < $1.start }.map { "\($0.name) at bar \(Int($0.start / bar) + 1)" }.joined(separator: ", ")) }
 }

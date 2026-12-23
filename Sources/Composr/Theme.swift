@@ -49,9 +49,10 @@ struct Slide: View {
 }
 /// A text field that commits on Return or when focus leaves, and puts the old value back if the new one makes no sense.
 struct Field: View {
-    var prompt = "", value: String, width: CGFloat? = nil, mono = false, big = false, ok: (String) -> Bool
-    @State private var draft = ""
+    var prompt: String, value: String, width: CGFloat?, big: Bool, ok: (String) -> Bool
+    @State private var draft: String
     @FocusState private var focus: Bool
+    init(prompt: String = "", value: String, width: CGFloat? = nil, big: Bool = false, ok: @escaping (String) -> Bool) { self.prompt = prompt; self.value = value; self.width = width; self.big = big; self.ok = ok; _draft = State(initialValue: value) }
     var body: some View {
         TextField(prompt, text: $draft).textFieldStyle(.roundedBorder).controlSize(big ? .large : .regular).labelsHidden().focused($focus).frame(width: width)
             .onAppear { draft = value }.onChange(of: value) { if !focus { draft = value } }.onSubmit { if draft != value, !ok(draft) { NSSound.beep() } else { NSApp.keyWindow?.makeFirstResponder(nil) } }

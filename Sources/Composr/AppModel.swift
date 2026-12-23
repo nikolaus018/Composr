@@ -16,20 +16,28 @@ enum Build: Equatable { case notes, tap }
 @MainActor @Observable final class AppModel {
     let engine = AudioEngine()
     // Document
-    var song = Song(name: "Untitled")
+    var song = Song(name: "Untitled") { didSet { let h = Head(song); if h != head { head = h } } }
+    /// What the window's frame shows of the song. It changes far less often than the song, so typing a note doesn't rebuild the toolbar and the menus.
+    struct Head: Equatable { var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0; init(_ s: Song) { name = s.name; tempo = s.tempo; key = s.key; bar = s.barLength } }
+    private(set) var head = Head(Song(name: "Untitled"))
     var history = History()
     var store: ProjectStore?
     var isOpen: Bool { store != nil }
     /// The song before a change, what the change was, and which assistant made it, if one did.
     struct Step { var song: Song, label: String?, by: String? }
-    private(set) var undoStack: [Step] = []
-    private var redoStack: [Step] = []
+    @ObservationIgnored private(set) var undoStack: [Step] = [] { didSet { names() } }
+    @ObservationIgnored private var redoStack: [Step] = [] { didSet { names() } }
+    private func names() { let u = undoStack.last.map { $0.label.map { "Undo \($0)" } ?? "Undo" }, r = redoStack.last.map { $0.label.map { "Redo \($0)" } ?? "Redo" }, b = undoStack.last?.by; if u != undoing { undoing = u }; if r != redoing { redoing = r }; if b != undoingBy { undoingBy = b } }
+    private var undoing: String?
+    private var redoing: String?
+    /// The assistant whose change would be undone next.
+    private(set) var undoingBy: String?
     private var lastKey: String?
     private var lastEdit = Date.distantPast
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
-    var undoName: String { undoStack.last?.label.map { "Undo \($0)" } ?? "Undo" }
-    var redoName: String { redoStack.last?.label.map { "Redo \($0)" } ?? "Redo" }
+    var canUndo: Bool { undoing != nil }
+    var canRedo: Bool { redoing != nil }
+    var undoName: String { undoing ?? "Undo" }
+    var redoName: String { redoing ?? "Redo" }
     /// Shown until a save works again: losing work quietly is the worst thing an app like this can do.
     private(set) var saveError: String?
     /// The song as it was created. If it's left like that, its file goes again.
@@ -43,7 +51,11 @@ enum Build: Equatable { case notes, tap }
     /// Steps or piano roll.
     var pane = Pane.steps { didSet { if pane == .roll, isDrums, let t = lastTune.flatMap({ song.track($0) }) ?? song.parts.first(where: { $0.kind != .drums }) { trackID = t.id }; if pane != oldValue { tab = .notes } } }
     @ObservationIgnored var lastTune: ID?
-    var browsing = UserDefaults.standard.object(forKey: "browsing") as? Bool ?? true { didSet { UserDefaults.standard.set(browsing, forKey: "browsing") } }
+    var browsing = UserDefaults.standard.object(forKey: "browsing") as? Bool ?? true { didSet { UserDefaults.standard.set(browsing, forKey: "browsing"); if browsing, !oldValue, room < 1080, panelOpen { panelOpen = false } } }
+    /// How wide the window is. In a small one the browser and the panel take turns, so there's always room to work.
+    @ObservationIgnored var room: CGFloat = 1400 { didSet { if room < 1080, oldValue >= 1080, browsing, panelOpen { browsing = false }; let c = room < 1080; if c != compact { compact = c } } }
+    /// Little room: labels keep to the essentials.
+    private(set) var compact = false
     let browser = Browser()
     @ObservationIgnored var ghostMemo: (parts: [Part], rhythms: [Rhythm], chords: [ChordEvent], length: Double, notes: [GridNote])?
     /// Other channels' notes, faintly, behind the ones you're writing.
@@ -51,15 +63,16 @@ enum Build: Equatable { case notes, tap }
     /// The panel on the right: one at a time, and it stays the way you left it.
     enum Panel: String, CaseIterable { case claude = "Claude", lyrics = "Lyrics", channel = "Channel" }
     var panel = Panel(rawValue: UserDefaults.standard.string(forKey: "panel") ?? "") ?? .claude { didSet { UserDefaults.standard.set(panel.rawValue, forKey: "panel") } }
-    var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true { didSet { UserDefaults.standard.set(panelOpen, forKey: "panelOpen") } }
+    var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true { didSet { UserDefaults.standard.set(panelOpen, forKey: "panelOpen"); if panelOpen, !oldValue, room < 1080, browsing { browsing = false } } }
     func panel(_ p: Panel, _ on: Bool) { if on { panel = p; panelOpen = true } else if panelOpen, panel == p { panelOpen = false } }
     var writing: Bool { get { panelOpen && panel == .lyrics } set { panel(.lyrics, newValue) } }
     var inspecting: Bool { get { panelOpen && panel == .channel } set { panel(.channel, newValue) } }
     /// Shows the notes of a recording instead of its takes.
     var tuning = false
     /// Which settings of the channel to bring into view.
-    var side = Side.sound { didSet { sideAsked += 1 } }
-    private(set) var sideAsked = 0
+    var side = Side.sound { didSet { sideWanted = side } }
+    /// Asked for, and not yet shown.
+    var sideWanted: Side?
     @ObservationIgnored var keysForRecording = false
     var choosing = false
     var useID: ID?
@@ -148,7 +161,7 @@ enum Build: Equatable { case notes, tap }
         engine.start(audio); assistant.start()
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { _ in Task { @MainActor in AppModel.shared?.tick() } }
         // The window never waits for the disk: a slow or guarded folder must not look like an app that won't start.
-        Task { let l = await Task.detached { AppModel.readRecents() }.value; if recents.isEmpty { recents = l } }
+        Task { let l = await Task.detached { AppModel.readRecents() }.value; if recents.isEmpty { recents = l }; recentsRead = true }
         DispatchQueue.global(qos: .utility).async { _ = Library.presets.count; Exporter.warmUp() }
     }
     static weak var shared: AppModel?
@@ -161,7 +174,9 @@ enum Build: Equatable { case notes, tap }
     }
     /// Songs on disk, newest first. Read when it may have changed, never while editing.
     private(set) var recents: [URL] = []
-    func findRecents() { recents = AppModel.readRecents() }
+    /// False only for the moment before the folder has been read for the first time.
+    private(set) var recentsRead = false
+    func findRecents() { recents = AppModel.readRecents(); recentsRead = true }
     nonisolated private static func readRecents() -> [URL] {
         let u = (try? FileManager.default.contentsOfDirectory(at: AppModel.home, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         func date(_ u: URL) -> Date { ((try? FileManager.default.attributesOfItem(atPath: u.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? .distantPast }
@@ -196,7 +211,7 @@ enum Build: Equatable { case notes, tap }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
-        store = st; fresh = nil; assistant.songChanged(); history = h; song = s; engine.store.reset(folder: st.audio)
+        store = st; fresh = nil; notice = nil; assistant.songChanged(); history = h; song = s; engine.store.reset(folder: st.audio)
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
@@ -257,7 +272,7 @@ enum Build: Equatable { case notes, tap }
         guard s != song else { return }
         // A drag, a sweep and trying out ideas are one step each, however long they take.
         let whole = ["grid", "erase", "offer"].contains { key?.hasPrefix($0) == true }
-        if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && !whole { undoStack.append(Step(song: song, label: label, by: by)); if undoStack.count > 300 { undoStack.removeFirst(); forgotten += 1 } } else if let label, !undoStack.isEmpty { undoStack[undoStack.count - 1].label = label }
+        if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && !whole { undoStack.append(Step(song: song, label: label, by: by)); if undoStack.count > 1000 { undoStack.removeFirst(); forgotten += 1 } } else if let label, !undoStack.isEmpty { undoStack[undoStack.count - 1].label = label }
         if review != nil, key != "record" { review = nil }   // choosing another pass now would take this change back
         lastKey = key; lastEdit = Date(); redoStack = []
         song = s; hearingOther = false; if key != "offer" { assistant.edited() }
@@ -364,10 +379,12 @@ enum Build: Equatable { case notes, tap }
         var t = Track(name: names[kind] ?? p, kind: kind, color: song.tracks.count % 10, volume: kind == .bus ? 0 : -6)
         if kind == .instrument || kind == .drums { t.sound = Sound(preset: p); t.effects = freshEffects(Library.preset(p)); t.sends = kind == .drums ? [:] : ["reverb": -26] }
         if kind == .audio { t.sends = ["reverb": -24] }
-        t.sends = t.sends.filter { song.track($0.key) != nil }   // the reverb may have been deleted
+        t.name = freeName(t.name); t.sends = t.sends.filter { song.track($0.key) != nil }   // the reverb may have been deleted
         edit(label: "Add \(t.name)") { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
         trackID = t.id; tab = .notes; if kind == .bus { side = .effects }
     }
+    /// Two channels with the same name can't be told apart in the mixer.
+    func freeName(_ n: String) -> String { let used = Set(song.tracks.map { $0.name.lowercased() }); guard used.contains(n.lowercased()) else { return n }; var k = 2; while used.contains("\(n) \(k)".lowercased()) { k += 1 }; return "\(n) \(k)" }
     func freshEffects(_ p: Preset) -> [EffectSlot] { p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) } }
     func addDrum(_ pitch: Int, _ name: String) {
         let len = drumLength
@@ -379,7 +396,7 @@ enum Build: Equatable { case notes, tap }
     }
     func duplicateTrack(_ id: ID) {
         guard var t = song.track(id), t.kind != .master else { return }
-        t.id = newID(); t.name += " 2"
+        t.id = newID(); t.name = freeName(t.name)
         edit(label: "Duplicate Channel") { s in s.tracks.insert(t, at: s.trackIndex(id)! + 1); for i in s.sections.indices { s.sections[i].parts[t.id] = s.sections[i].parts[id] }; for i in s.arrangement.indices { s.arrangement[i].variation.parts[t.id] = s.arrangement[i].variation.parts[id] } }
         trackID = t.id
     }

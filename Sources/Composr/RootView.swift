@@ -10,13 +10,18 @@ struct RootView: View {
         @Bindable var app = app
         Group {
             if app.isOpen, !app.showStart {
-                Steady(width: 420) { VStack(spacing: 0) {
-                    if let e = app.saveError { SaveWarning(why: e); Divider() }
-                    if let o = app.assistant.offer, !app.assistant.open { OfferBar(offer: o); Divider() }
-                    if app.screen == .mix { MixView() } else { WorkView() }
-                    if app.keysOpen, app.screen == .song, app.isPlayable { Divider(); KeyStrip().transition(.move(edge: .bottom)) }
-                } }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk).inspector(isPresented: $app.panelOpen) { SidePanel().inspectorColumnWidth(min: 280, ideal: 320, max: 440) }.toolbar { MainToolbar() }
-                    .navigationTitle(app.song.name).navigationSubtitle(app.history.head == "main" ? "" : app.history.head)
+                NavigationSplitView(columnVisibility: Binding(get: { app.browsing ? .all : .detailOnly }, set: { v in let on = v != .detailOnly; if on != app.browsing { app.browsing = on } })) {
+                    BrowserView().navigationSplitViewColumnWidth(min: 190, ideal: 216, max: 320)
+                } detail: {
+                    Steady(width: 420) { VStack(spacing: 0) {
+                        if let e = app.saveError { SaveWarning(why: e); Divider() }
+                        if let o = app.assistant.offer, !app.assistant.open { OfferBar(offer: o); Divider() }
+                        if app.screen == .mix { MixView() } else { WorkView() }
+                        if app.keysOpen, app.screen == .song, app.isPlayable { Divider(); KeyStrip().transition(.move(edge: .bottom)) }
+                    } }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk)
+                }.inspector(isPresented: $app.panelOpen) { SidePanel().inspectorColumnWidth(min: 280, ideal: 320, max: 440) }
+                    .toolbar { MainToolbar() }.navigationTitle(app.head.name).navigationSubtitle(app.history.head == "main" ? "" : app.history.head)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { app.room = $0 }
             } else { StartView().navigationTitle("Composr") }
         }
         .overlay { if app.palette { Palette() } }
@@ -67,10 +72,9 @@ struct MainToolbar: ToolbarContent {
             Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }.help("Play or stop (Space)")
             Button(app.recording != nil ? "Finish Recording" : "Record", systemImage: app.recording != nil ? "record.circle.fill" : "record.circle") { app.record() }.foregroundStyle(.red).help("Record on the selected channel (⌘R)")
         }
-        ToolbarItem(placement: .navigation) { Toggle("Browser", systemImage: "sidebar.leading", isOn: Bindable(app).browsing).help("Sounds and samples (⌥⌘S)").disabled(app.screen == .mix) }
         ToolbarItem(placement: .principal) { Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) { Text("Pattern").tag(true); Text("Song").tag(false) }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)") }
         ToolbarItem(placement: .principal) {
-            Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.song.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); Text(app.song.key.name).foregroundStyle(.secondary) }.padding(.horizontal, 6) }.help("Tempo, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
+            Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); if !app.compact { Text(app.head.key.name).foregroundStyle(.secondary) } }.padding(.horizontal, 6) }.help("Tempo, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
         }
         ToolbarItem(placement: .primaryAction) { Toggle("Mixer", systemImage: "slider.vertical.3", isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })).help(app.screen == .mix ? "Back to the song (⌘3)" : "Mixer (⌘3)") }
         ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -84,7 +88,7 @@ struct Position: View {
     var body: some View {
         let _ = app.moves
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !app.playing && app.recording == nil)) { _ in
-            let b = app.engine.beat(), bar = app.song.barLength, neg = b < -0.001, x = max(0, b + 0.003), k = Int(x / bar), q = Int(x.truncatingRemainder(dividingBy: bar))
+            let b = app.engine.beat(), bar = app.head.bar, neg = b < -0.001, x = max(0, b + 0.003), k = Int(x / bar), q = Int(x.truncatingRemainder(dividingBy: bar))
             Text(neg ? "\(Int((-b).rounded(.up)))…" : "\(k + 1).\(q + 1)").font(.headline.monospacedDigit()).foregroundStyle(app.recording != nil || neg ? Color.red : .primary).frame(width: 44).accessibilityLabel(neg ? "Counting in" : "Bar \(k + 1), beat \(q + 1)")
         }
     }
@@ -106,24 +110,20 @@ struct SongSettings: View {
     }
 }
 
-/// Sounds on the left, the playlist on top, and the open pattern below it.
+/// The playlist on top, and the open pattern below it.
 struct WorkView: View {
     @Environment(AppModel.self) private var app
     @State private var dragged: CGFloat?
     @State private var from: CGFloat?
     var body: some View {
-        GeometryReader { all in HStack(spacing: 0) {
-            // The editors always keep enough room to work in; the browser steps aside first.
-            if app.browsing, all.size.width >= 800 { BrowserView().frame(width: 216); Divider() }
-            GeometryReader { g in
-                let top = min(max(130, dragged ?? g.size.height * 0.42), max(130, g.size.height - 210))
-                VStack(spacing: 0) {
-                    PlaylistView().frame(height: top)
-                    Divider().overlay { Color.clear.frame(height: 9).contentShape(Rectangle()).pointerStyle(.rowResize).gesture(DragGesture(coordinateSpace: .global).onChanged { d in if from == nil { from = top }; dragged = from! + d.translation.height }.onEnded { _ in from = nil }) }
-                    Editor().frame(maxHeight: .infinity)
-                }
+        GeometryReader { g in
+            let top = min(max(130, dragged ?? g.size.height * 0.42), max(130, g.size.height - 210))
+            VStack(spacing: 0) {
+                PlaylistView().frame(height: top)
+                Divider().overlay { Color.clear.frame(height: 9).contentShape(Rectangle()).pointerStyle(.rowResize).gesture(DragGesture(coordinateSpace: .global).onChanged { d in if from == nil { from = top }; dragged = from! + d.translation.height }.onEnded { _ in from = nil }) }
+                Editor().frame(maxHeight: .infinity)
             }
-        } }
+        }
     }
 }
 
@@ -190,10 +190,10 @@ struct StartView: View {
             Divider()
             VStack(spacing: 0) {
                 Text("Your Songs").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 44); Divider()
-                if app.recents.isEmpty { ContentUnavailableView("No Songs Yet", systemImage: "music.note.list", description: Text("Songs are saved by themselves in Music, in the Composr folder.")).frame(maxHeight: .infinity) } else {
+                if !app.recentsRead { ProgressView().controlSize(.small).frame(maxHeight: .infinity) } else if app.recents.isEmpty { ContentUnavailableView("No Songs Yet", systemImage: "music.note.list", description: Text("Songs are saved by themselves in Music, in the Composr folder.")).frame(maxHeight: .infinity) } else {
                     List(app.recents, id: \.self, selection: $picked) { u in
                         VStack(alignment: .leading, spacing: 2) { Text(u.deletingPathExtension().lastPathComponent).lineLimit(1); Text(about[u] ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1) }.padding(.vertical, 3).tag(u)
-                    }.listStyle(.inset).contextMenu(forSelectionType: URL.self) { s in
+                    }.listStyle(.inset).scrollContentBackground(.hidden).contextMenu(forSelectionType: URL.self) { s in
                         if let u = s.first { Button("Open") { app.open(u) }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Divider(); Button("Move to Trash", role: .destructive) { app.trash(u) } }
                     } primaryAction: { s in if let u = s.first { app.open(u) } }
                 }

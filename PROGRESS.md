@@ -26,7 +26,11 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 | Comping, tuning, time-stretch, tightening audio to the feel | Tests on generated audio; screens inspected |
 | Mix, automation, limiter, sidechain, buses | Offline render tests; screens inspected |
 | Export: WAV, AIFF, FLAC, AAC, separate tracks, MIDI, loudness targets | Files written and read back |
-| Every screen in light and dark, and at the smallest window size | Photographed and looked at |
+| Every screen in light and dark, and at the smallest window size | Photographed, and looked at in the real window |
+| Every panel opened, closed and interrupted over every screen, at three window sizes | 360 checks that nothing leaves the window (`selftest.sh panels`) |
+| Careless use: random clicks, drags, menus, buttons, undo, saving | Thousands of steps per run (`selftest.sh monkey`) |
+| A song with 40 channels, 40 patterns and 240 blocks | Opens in 0.2 s, plays at 20% of one core, edits stay quick (`selftest.sh big`) |
+| Selecting notes and moving between screens | Timed (`selftest.sh quick`) |
 
 ## Falls short
 - **Not everything is a recording.** Some solo instruments, choirs and synths are synthesised. `SOUNDS.md` lists which are recorded.
@@ -41,7 +45,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 - Hearing yourself through effects while recording (needs headphones).
 - Recording alignment in the latest build: the speakers were muted. It measured 0.0 ms off in an earlier build, and that code hasn't changed.
 - The Connect buttons for Claude Code, Claude and Cursor: they change those apps' settings, so they were left for you.
-- How the new layout feels on a trackpad, and how AI beats sound. Both need the user.
+- What a beat is worth musically. It's measured, compared with rules of the style and rewritten when it's generic, but taste has no test.
 - Dragging from the browser and from Finder by hand.
 - The save and open dialogs and drag and drop by hand; the code behind them is tested, except for replacing an existing file on export.
 

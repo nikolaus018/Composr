@@ -45,7 +45,15 @@ Each line: the choice, then why.
 ## Interface
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
 - **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** The user asked for software that looks made by Apple.
-- **Three toolbar buttons: mixer, settings, export.** The mixer was only in the menu bar, where few people would find it.
+- **One panel on the right, with named tabs: Claude, Lyrics, Channel.** Five look-alike toolbar toggles made people guess. The panel keeps its place and its tab, also between songs.
+- **The browser is a real sidebar.** Same look, search field and button as in every other Mac app. In a small window it takes turns with the panel, so there's always room to work.
+- **The message box is always there; suggestions are extras.** New Chat is always visible, and earlier chats are kept with the song.
+- **Content never decides the window's size.** Everything sits in `Steady`, which only takes the space it's given. A new chat once made the panel ask for more height than the screen has, and the whole window came apart.
+- **Double-clicking a kit changes the kit; it doesn't add another.** People try kits over a beat. An instrument without notes is replaced too. "Add as New Channel" is in the browser's menu.
+- **A block that differs from its pattern says so, and edits stay in it.** Otherwise changing one block by hand would change them all.
+- **A new time signature keeps blocks and chords in their bars, and notes in their timing.** Only the bar lines move.
+- **Views listen only to what they show.** The toolbar and menus follow `head`, a small copy of the song's name, tempo and key. Reading the whole song there rebuilt the window on every note.
+- **A random user is part of the tests.** `selftest.sh monkey` clicks, drags, types and undoes at random, and checks the window, the song, undo and saving after each step. It found bugs that planned tests hadn't, a crash among them.
 - **Volume, mute and solo are always visible, in the same place.** They used to appear under the pointer, and balancing meant leaving the song.
 - **A song nobody changed is removed when you leave it.** The folder used to fill up with "Untitled 27".
 - **A failed save stays on screen until it works.** It used to be recorded and never shown.
