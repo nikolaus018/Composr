@@ -38,7 +38,7 @@ struct AssistantPanel: View {
     @FocusState private var focus: Bool
     private enum Item: Identifiable { case line(Chat.Line), done(Assistant.Entry); var id: UUID { switch self { case .line(let l): l.id; case .done(let e): e.id } }; var at: Date { switch self { case .line(let l): l.at; case .done(let e): e.at } } }
     var body: some View {
-        let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn != false
+        let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.filter { $0.at >= chat.since }.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn != false
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().disabled(chat.past.isEmpty).help("Earlier chats about this song")

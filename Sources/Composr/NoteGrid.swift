@@ -103,7 +103,7 @@ final class StrengthLane: NSView {
         for i in chosen.isEmpty ? under : chosen { let c = x(base[i]), k = abs(p.x - q.x) < 1 ? 1 : min(1, max(0, (c - q.x) / (p.x - q.x))), from = min(1, max(0.05, (bounds.height - 4 - q.y) / (bounds.height - 8))); base[i].velocity = from + (v - from) * k }
         a.setNotes(base, key: "gridstrength\(serial)")
     }
-    override func mouseUp(with e: NSEvent) { base = []; last = nil }
+    override func mouseUp(with e: NSEvent) { base = []; last = nil; DispatchQueue.main.async { [weak self] in self?.canvas.app?.moves += 1 } }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityLabel() -> String? { "Note strengths" }
 }
@@ -324,7 +324,8 @@ final class NoteCanvas: NSView {
     /// True when a drag has reached a new position on the grid. Each one is felt on the trackpad.
     private func again(_ s: String) -> Bool { if s == step { return false }; if step != "0" && step != "" { tap() }; step = s; return true }
     override func mouseUp(with e: NSEvent) {
-        timer?.invalidate(); timer = nil; defer { act = .idle; box = nil; hit = nil; base = []; heard = 0; needsDisplay = true; cursor() }
+        timer?.invalidate(); timer = nil; if step != "" { DispatchQueue.main.async { [weak self] in self?.app?.moves += 1 } }   // the playlist's little picture waited for the drag to end
+        defer { act = .idle; box = nil; hit = nil; base = []; heard = 0; needsDisplay = true; cursor() }
         guard let app, case .press = act, let h = hit else { return }
         if clicks % 2 == 0, e.modifierFlags.intersection([.shift, .command]).isEmpty { remove([NoteKey(h.note)], "grid\(serial)"); return }
         if wasPicked, e.modifierFlags.intersection([.shift, .command]).isEmpty { app.picked = [NoteKey(h.note)] }

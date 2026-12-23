@@ -50,6 +50,7 @@ public final class Compiler: @unchecked Sendable {
     public static func length(_ song: Song, _ scope: PlayScope) -> Double { if case .song = scope { return song.totalBeats }; return placements(song, scope).last.map { $0.start + song.length(of: $0.section) } ?? 0 }
 
     public func compile(_ song: Song, _ o: CompileOptions) -> Plan {
+        store.begin()
         let places = Compiler.placements(song, o.scope)
         let tempo = Compiler.tempoMap(song, places)
         let order = Compiler.sorted(song), index = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.id, $0) }), master = order.count - 1

@@ -63,7 +63,7 @@ import ComposrEngine
         a.toggleLoop(); a.play(from: 0); await wait(0.4); check(!a.loopSection && a.engine.beat() > 0.5, "play the whole song"); a.stop()
 
         // Sound that stops by itself comes back by itself.
-        a.play(from: 0); await wait(0.4); a.engine.stall(); await wait(0.3); let dead = a.engine.renderer.clock.host; await wait(0.4); let still = a.engine.renderer.clock.host == dead; await wait(2.4); check(still && a.engine.renderer.clock.host != dead, "a stalled sound device is brought back"); a.stop()
+        a.play(from: 0); await wait(0.4); a.engine.stall(); await wait(0.3); let dead = a.engine.renderer.clock.host; await wait(0.4); let still = a.engine.renderer.clock.host == dead; await wait(2.4); check(still && a.engine.renderer.clock.host != dead, "a stalled sound device is brought back"); a.engine.stall(gone: true); let lost = a.engine.renderer.clock.host; await wait(5.5); check(a.engine.renderer.clock.host != lost, "even one that couldn't be opened"); a.stop()
 
         // 8. A controller plugged in while the app is running, pedal included.
         var client = MIDIClientRef(), src = MIDIEndpointRef(); MIDIClientCreateWithBlock("Self-test" as CFString, &client, nil); MIDISourceCreateWithProtocol(client, "Test Keys" as CFString, ._1_0, &src); await wait(0.8); check(a.midiDevices.contains("Test Keys"), "a controller works when plugged in")

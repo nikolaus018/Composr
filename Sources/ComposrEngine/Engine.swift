@@ -113,10 +113,10 @@ public final class AudioEngine: @unchecked Sendable {
     }
     public func retrim(_ t: [String: Double]) { settings.trims = t }
     private func resolve(_ uid: String?, input: Bool) -> AudioDeviceID? { uid.flatMap { u in Devices.all().first { $0.uid == u && (input ? $0.inputs : $0.outputs) > 0 }?.id } ?? Devices.defaultID(input: input) }
-    private func openOutput() {
+    private func openOutput(quietly: Bool = false) {
         out?.stop(); out = nil
-        guard let d = resolve(settings.output, input: false) else { onError?("No audio output is available."); return }
-        do { out = try OutputUnit(d, renderer: renderer, buffer: settings.buffer); watch() } catch { onError?(error.localizedDescription) }
+        guard let d = resolve(settings.output, input: false) else { if !quietly { onError?("No audio output is available.") }; return }
+        do { out = try OutputUnit(d, renderer: renderer, buffer: settings.buffer); watch() } catch { if !quietly { onError?(error.localizedDescription) } }
     }
     private func devicesChanged() {
         // Follow the system, or fall back when the chosen interface is unplugged.
@@ -137,13 +137,13 @@ public final class AudioEngine: @unchecked Sendable {
     private var seen: (host: UInt64, at: Double, tries: Int) = (0, 0, 0)
     /// Called now and then. When the output has gone quiet by itself, after sleep or a cable mishap, it's opened again.
     public func revive() {
-        guard out != nil, !isRecording else { return }; let h = renderer.clock.host, now = ProcessInfo.processInfo.systemUptime
+        guard deviceListener != nil, !isRecording else { return }; let h = renderer.clock.host, now = ProcessInfo.processInfo.systemUptime
         if h != seen.host || seen.at == 0 { seen = (h, now, 0); return }
         // A device that stays dead is tried less and less often.
-        guard now - seen.at > 1.5 * Double(1 << min(seen.tries, 5)) else { return }; seen = (h, now, seen.tries + 1); openOutput()
+        guard now - seen.at > 1.5 * Double(1 << min(seen.tries, 5)) else { return }; seen = (h, now, seen.tries + 1); openOutput(quietly: true)
     }
     /// For tests: the output stops the way a stalled device does.
-    public func stall() { if let u = out { AudioOutputUnitStop(u.unit) } }
+    public func stall(gone: Bool = false) { if gone { out?.stop(); out = nil } else if let u = out { AudioOutputUnitStop(u.unit) } }
     public var inputReady: Bool { inp != nil }
     public var inputLevel: Float { inp?.level.take() ?? 0 }
     public var inputChannels: Int { inp?.channels ?? resolve(settings.input, input: true).map { Devices.channels($0, kAudioObjectPropertyScopeInput) } ?? 0 }

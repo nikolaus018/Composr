@@ -61,11 +61,13 @@ import ComposrAssist
         var title: String { String((lines.first { $0.mine } ?? lines.first)?.text.split(separator: "\n").first?.prefix(60) ?? "Chat") }; var at: Date { lines.last?.at ?? .distantPast }
     }
     private(set) var past: [Old] = []
+    /// When this chat was opened. Changes from before it belong to another one.
+    private(set) var since = Date.distantPast
     private struct File: Codable { var session: String?, lines: [Line], fork: Bool?, past: [Old]? }
     @ObservationIgnored private var fork = false
     /// Every song keeps its own conversation, next to its notes.
     func open(_ song: URL?) {
-        quit(); lines = []; past = []; session = nil; fork = false; waiting = []; about = nil; writing = ""; busy = false; folder = song
+        quit(); since = .distantPast; lines = []; past = []; session = nil; fork = false; waiting = []; about = nil; writing = ""; busy = false; folder = song
         if let u = song, let d = try? Data(contentsOf: u.appendingPathComponent("chat.json")), let f = try? JSONDecoder().decode(File.self, from: d) { lines = f.lines; session = f.session; fork = f.fork == true; past = f.past ?? [] }
     }
     func moved(to u: URL) { folder = u }
@@ -75,9 +77,9 @@ import ComposrAssist
     func carry(to u: URL?) { folder = u; save() }
     private func save() { guard let u = folder, FileManager.default.fileExists(atPath: u.path) else { return }; let f = File(session: session, lines: Array(lines.suffix(200)), fork: fork ? true : nil, past: past.isEmpty ? nil : past); try? JSONEncoder().encode(f).write(to: u.appendingPathComponent("chat.json"), options: .atomic) }
     /// Starts afresh. What was said moves to the earlier chats.
-    func startOver() { shelve(); quit(); lines = []; session = nil; fork = false; about = nil; waiting = []; writing = ""; busy = false; doing = ""; save(); focus += 1 }
+    func startOver() { since = Date(); shelve(); quit(); lines = []; session = nil; fork = false; about = nil; waiting = []; writing = ""; busy = false; doing = ""; save(); focus += 1 }
     private func shelve() { if !writing.isEmpty { lines.append(Line(mine: false, text: writing, failed: nil)) }; if lines.contains(where: \.mine) { past.insert(Old(session: session, lines: Array(lines.suffix(200)), fork: fork ? true : nil), at: 0); if past.count > 40 { past.removeLast() } } }
-    func goBack(to id: UUID) { guard let i = past.firstIndex(where: { $0.id == id }) else { return }; let o = past.remove(at: i); shelve(); quit(); lines = o.lines; session = o.session; fork = o.fork == true; about = nil; waiting = []; writing = ""; busy = false; doing = ""; save(); focus += 1 }
+    func goBack(to id: UUID) { guard let i = past.firstIndex(where: { $0.id == id }) else { return }; let o = past.remove(at: i); since = Date(); shelve(); quit(); lines = o.lines; session = o.session; fork = o.fork == true; about = nil; waiting = []; writing = ""; busy = false; doing = ""; save(); focus += 1 }
     func forget() { past = []; save() }
     private func say(_ t: String, mine: Bool = false, failed: Bool = false) { lines.append(Line(mine: mine, text: t, failed: failed ? true : nil)); save() }
 

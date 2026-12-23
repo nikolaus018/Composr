@@ -52,7 +52,9 @@ public final class Renderer: @unchecked Sendable {
         collect()
     }
     /// Frees plans the audio thread is done with.
-    public func collect() { while let p = retired.pop() { Unmanaged<Plan>.fromOpaque(p).release() } }
+    /// The window's timer and the thread that prepares edits both come here, and the queue only takes one at a time: together they would free the same plan twice.
+    public func collect() { cleaning.withLock { while let p = retired.pop() { Unmanaged<Plan>.fromOpaque(p).release() } } }
+    private let cleaning = NSLock()
 
     public struct Clock { public var host: UInt64, sample: Int, playing: Bool }
     public var clock: Clock {

@@ -76,7 +76,7 @@ public final class AudioStore: @unchecked Sendable {
     public var onReady: (@Sendable () -> Void)?
     public init(folder: URL? = nil) { self.folder = folder }
 
-    public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; shared = [:]; done = [:]; order = []; latest = [:]; tracks = [:] } }
+    public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; shared = [:]; done = [:]; used = [:]; order = []; latest = [:]; tracks = [:] } }
     public func url(_ id: ID) -> URL? { folder?.appendingPathComponent(id + ".wav") }
     public func insert(_ id: ID, _ chans: [[Float]]) { lock.withLock { files[id] = chans; shared[id] = nil } }
     /// A drum hit from the user's own file: from its first sound on, as loud as the kit's own hits.
@@ -134,7 +134,7 @@ public final class AudioStore: @unchecked Sendable {
     struct Job { var clip: AudioClip, tempo: Double, feel: Feel?, chords: [ChordEvent], key: Key, startInSection: Double }
     /// A recording that plays as it is, from one take, needs no copy of its own: where it starts in the file, in samples.
     func direct(_ j: Job) -> (data: AudioData, source: Int)? {
-        guard AudioStore.plain(j), j.clip.compRegions.count == 1, let t = j.clip.compRegions.first?.take, let d = data(t.file) else { return nil }; return (d, Int(t.offset * engineRate))
+        guard AudioStore.plain(j), j.clip.compRegions.count == 1, let only = j.clip.compRegions.first, only.start < 1e-9, case let t = only.take, let d = data(t.file) else { return nil }; return (d, Int(t.offset * engineRate))
     }
     static func plain(_ j: Job) -> Bool { !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0) && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel)) }
 
@@ -144,7 +144,7 @@ public final class AudioStore: @unchecked Sendable {
         if !c.useFeel && !c.tuning.on { c.tuning = c.tuning.transpose == 0 && c.tuning.formant == 0 ? PitchCorrection() : c.tuning }
         let key = String(data: (try? JSONEncoder().encode(c)) ?? Data(), encoding: .utf8)! + "|\(AudioStore.plain(j) ? 0 : j.tempo)|\(j.clip.useFeel ? "\(j.feel?.hashValue ?? 0)\(j.startInSection)" : "")|\(c.tuning.on ? "\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")"
         // What's still in use moves to the back of the line, so a song with many recordings never throws away what it's playing.
-        if let d = lock.withLock({ () -> AudioData? in guard let d = done[key] else { return nil }; if let i = order.lastIndex(of: key), i < order.count - 1 { order.remove(at: i); order.append(key) }; return d }) { return d }
+        if let d = lock.withLock({ () -> AudioData? in guard let d = done[key] else { return nil }; used[key] = round; if let i = order.lastIndex(of: key), i < order.count - 1 { order.remove(at: i); order.append(key) }; return d }) { return d }
         if wait || AudioStore.plain(j) { let d = render(j); keep(key, d, j.clip.id); return d }
         if lock.withLock({ busy.insert(key).inserted }) {
             queue.async { [self] in let d = render(j); keep(key, d, j.clip.id); lock.withLock { _ = busy.remove(key) }; onReady?() }
@@ -152,8 +152,19 @@ public final class AudioStore: @unchecked Sendable {
         if let d = lock.withLock({ latest[j.clip.id] }) { return d }
         let f = flatten(j.clip); return AudioData(l: f[0], r: f.last!)
     }
+    /// Processed recordings in memory, by which version of the song last played them.
+    private var used: [String: Int] = [:], round = 0
+    /// A new version of the song is being put together. What it doesn't ask for may go.
+    func begin() { lock.withLock { round += 1 } }
+    /// Dragging a tuning slider makes a new copy at every step. Old ones go as soon as they take up real room, but never one that's playing.
+    private func trim() {
+        var bytes = done.values.reduce(0) { $0 + $1.count * 8 }; var i = 0
+        while bytes > 256_000_000, i < order.count { let k = order[i]; if used[k] ?? 0 >= round - 1 { i += 1; continue }; bytes -= (done[k]?.count ?? 0) * 8; done[k] = nil; used[k] = nil; order.remove(at: i) }
+    }
+    /// How much room they take, for tests.
+    var held: Int { lock.withLock { done.values.reduce(0) { $0 + $1.count * 8 } } }
     private func keep(_ k: String, _ d: AudioData, _ clip: ID) {
-        lock.withLock { done[k] = d; latest[clip] = d; order.removeAll { $0 == k }; order.append(k); if order.count > 512 { done[order.removeFirst()] = nil } }
+        lock.withLock { done[k] = d; latest[clip] = d; order.removeAll { $0 == k }; order.append(k); used[k] = round; trim() }
     }
 
     private func render(_ j: Job) -> AudioData {

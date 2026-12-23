@@ -51,6 +51,23 @@ import ComposrCore
         // Cut short by its block, and going on in the next round.
         s.arrangement[0].span = 2; let y = Exporter.render(s, store: st, stem: "v", tail: 0)[0]; #expect(y.count <= 6 * 24000 + 960 && abs(y[a + 20000]) > 0.3)
     }
+    @Test func draggingATuningSliderDoesntFillTheMemory() {
+        var s = song(); let st = AudioStore(); st.insert("f", [(0..<(48000 * 60)).map { sin(Float($0) * 0.03) * 0.3 }]); s.tracks.insert(Track(id: "v", name: "v", kind: .audio), at: 0); var c = AudioClip(name: "c", start: 0, length: 120, takes: [Take(name: "1", file: "f", offset: 0)], tempo: 120, stretch: .off); s.sections[0].bars = 30; s.arrangement = [SectionUse(section: "a", at: 0, row: 0)]; let k = Compiler(store: st)
+        for i in 0..<24 { c.takes = [Take(id: "a", name: "1", file: "f", offset: Double(i) * 0.001), Take(id: "b", name: "2", file: "f", offset: 0.5)]; c.comp = [CompSpan(start: 0, take: "a"), CompSpan(start: 60, take: "b")]; s.sections[0].parts["v"] = Part(clips: [c]); _ = k.compile(s, CompileOptions(wait: true)) }
+        #expect(st.held <= 300_000_000, "\(st.held / 1_000_000) MB"); #expect(st.held > 0)
+    }
+    @Test func aTakeUsedFromTheMiddleStartsThere() {
+        var s = song(); let st = AudioStore(); st.insert("f", [[Float](repeating: 0.4, count: 192000)]); s.tracks.insert(Track(id: "v", name: "v", kind: .audio), at: 0); var c = AudioClip(name: "c", start: 0, length: 4, takes: [Take(id: "t", name: "1", file: "f", offset: 0)], tempo: 120); c.fadeIn = 0; c.fadeOut = 0; c.comp = [CompSpan(start: 2, take: "t")]
+        s.sections[0].parts = ["v": Part(clips: [c])]; s.arrangement = [SectionUse(section: "a", at: 0, row: 0)]; let x = Exporter.render(s, store: st, stem: "v", tail: 0)[0]; #expect(abs(x[24000]) < 0.001 && abs(x[72000]) > 0.2)
+    }
+    @Test func oldVersionsAreFreedOnce() {
+        // The window's timer and the thread that prepares edits both clean up after the audio thread. Freeing the same version twice brings the app down.
+        let s = song(), k = Compiler(store: AudioStore()), r = Renderer(), plans = (0..<4).map { _ in k.compile(s, CompileOptions()) }, end = Date().addingTimeInterval(2), g = DispatchGroup()
+        func loop(_ f: @escaping () -> Void) { let t = Thread { while Date() < end { for _ in 0..<50 { f() } }; g.leave() }; t.qualityOfService = .userInitiated; g.enter(); t.start() }
+        nonisolated(unsafe) var n = 0; let l = allocate(64), q = allocate(64)
+        loop { r.render(l, q, 64) }; loop { n += 1; r.publish(plans[n % 4]) }; loop { r.collect() }; g.wait(); l.deallocate(); q.deallocate()
+        #expect(n > 100); r.collect(); for p in plans { #expect(p.tracks.count == plans[0].tracks.count) }
+    }
     @Test func manyRecordingsStayReady() {
         var s = song(); let st = AudioStore(); st.insert("f", [[Float](repeating: 0.1, count: 48000)]); s.tracks.insert(Track(id: "v", name: "v", kind: .audio), at: 0); s.arrangement = []
         for i in 0..<120 { var c = AudioClip(name: "\(i)", start: 0, length: 1, takes: [Take(name: "1", file: "f", offset: Double(i) * 0.001), Take(name: "2", file: "f", offset: 0.2)], tempo: 120); c.choose(take: c.takes[0].id, from: 0, to: 0.5); var x = Section(id: "s\(i)", name: "\(i)", bars: 1); x.parts["v"] = Part(clips: [c]); s.sections.append(x); s.arrangement.append(SectionUse(section: x.id, at: Double(i) * 4, row: 0)) }
