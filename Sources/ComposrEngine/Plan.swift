@@ -1,0 +1,134 @@
+import Foundation
+import ComposrCore
+
+struct TempoSegment { var beat: Double, sample: Double, bpm: Double }
+
+/// Beats to samples and back, with a tempo per section.
+public struct TempoMap: Equatable {
+    var segs: [(beat: Double, sample: Double, bpm: Double)]
+    public init(_ marks: [(beat: Double, bpm: Double)]) {
+        segs = []
+        for m in marks {
+            if let l = segs.last {
+                if l.bpm == m.bpm { continue }
+                segs.append((m.beat, l.sample + (m.beat - l.beat) * 60 / l.bpm * engineRate, m.bpm))
+            } else { segs.append((m.beat, 0, m.bpm)) }
+        }
+        if segs.isEmpty { segs = [(0, 0, 120)] }
+    }
+    public func sample(_ beat: Double) -> Double { let s = segs.last { $0.beat <= beat } ?? segs[0]; return s.sample + (beat - s.beat) * 60 / s.bpm * engineRate }
+    public func beat(_ sample: Double) -> Double { let s = segs.last { $0.sample <= sample } ?? segs[0]; return s.beat + (sample - s.sample) / engineRate * s.bpm / 60 }
+    public func tempo(_ beat: Double) -> Double { (segs.last { $0.beat <= beat } ?? segs[0]).bpm }
+    public static func == (a: TempoMap, b: TempoMap) -> Bool { a.segs.count == b.segs.count && zip(a.segs, b.segs).allSatisfy { $0 == $1 } }
+}
+
+/// Fixed-size storage the audio thread can walk without touching reference counts of its elements.
+final class Block<T>: @unchecked Sendable {
+    let p: UnsafeMutablePointer<T>, count: Int
+    init(_ a: [T]) { count = a.count; p = .allocate(capacity: max(1, count)); a.withUnsafeBufferPointer { if count > 0 { p.initialize(from: $0.baseAddress!, count: count) } } }
+    deinit { p.deinitialize(count: count); p.deallocate() }
+}
+
+struct TimedNote { var start: Int, length: Int, pitch: Int32, velocity: Float, tied: Bool, gated: Bool }
+struct Region { var start: Int, length: Int, source: Int, gain: Float, fadeIn: Int, fadeOut: Int; var l: Buf, r: Buf, count: Int }
+struct AutoPoint { var at: Double, value: Float, curve: Float, hold: Bool }
+struct AutoLane {
+    var target: Buf            // one slot in a ParamBlock
+    var min: Float, max: Float, log: Bool, stepped: Bool
+    var points: UnsafeMutablePointer<AutoPoint>, count: Int
+    func value(_ s: Double) -> Float {
+        var n: Float
+        if s <= points[0].at { n = points[0].value } else if s >= points[count - 1].at { n = points[count - 1].value } else {
+            var lo = 0, hi = count - 1
+            while hi - lo > 1 { let m = (lo + hi) / 2; if points[m].at <= s { lo = m } else { hi = m } }
+            let a = points[lo], b = points[hi]
+            if a.hold || b.at <= a.at { n = a.value } else {
+                let x = Float((s - a.at) / (b.at - a.at))
+                n = a.value + (b.value - a.value) * (a.curve == 0 ? x : pow(x, pow(4, -a.curve)))
+            }
+        }
+        n = clampf(n, 0, 1)
+        let v = log ? min * pow(max / min, n) : min + (max - min) * n
+        return stepped ? v.rounded() : v
+    }
+}
+
+/// Mixer state that outlives plan changes: gains, buffers, meters.
+public final class Strip: @unchecked Sendable {
+    let params: ParamBlock
+    let l = allocate(maxBlock), r = allocate(maxBlock), inL = allocate(maxBlock), inR = allocate(maxBlock)
+    let clipL = allocate(maxBlock), clipR = allocate(maxBlock)
+    var gl: Float = 0, gr: Float = 0, open: Float = 0, clipGain: Float = 0
+    var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, jumped = false
+    var quiet = 0, fresh = true
+    let sendGain: Buf
+    public let peakL = RTFloat(), peakR = RTFloat()
+    init(buses: [ID]) {
+        params = ParamBlock([ParamSpec("volume", "Volume", -60, 12, 0, .linear, "dB"), ParamSpec("pan", "Pan", -1, 1, 0)] + buses.map { ParamSpec("send." + $0, "Send", -60, 6, -60, .linear, "dB") })
+        sendGain = allocate(max(1, buses.count))
+    }
+    deinit { for p in [l, r, inL, inR, clipL, clipR, sendGain] { p.deallocate() } }
+}
+
+/// A short delay that lines parallel paths up when another path has a look-ahead effect.
+final class Align: @unchecked Sendable {
+    var a: DelayLine, b: DelayLine, n: Int
+    init(_ n: Int) { self.n = n; a = DelayLine(n + 8); b = DelayLine(n + 8) }
+    deinit { a.free(); b.free() }
+}
+struct Edge { var to: Int, gain: Int, align: Align? }   // gain −1 is the main output, otherwise a send index
+
+final class PlanTrack: @unchecked Sendable {
+    let id: ID, key: UInt64, kind: TrackKind
+    let instrument: Instrument?
+    let strip: Strip
+    let effects: ContiguousArray<Effect>
+    /// Per effect: index of the track keying it, or −1.
+    let side: Block<Int>
+    let notes: Block<TimedNote>
+    let regions: Block<Region>
+    let autos: Block<AutoLane>
+    let edges: ContiguousArray<Edge>
+    let audible: Bool
+    let input: Int, stereoInput: Bool, monitor: Bool
+    /// Keeps automation points and audio alive as long as the plan is.
+    let keep: [AnyObject]
+    var cursor = 0
+    init(id: ID, kind: TrackKind, instrument: Instrument?, strip: Strip, effects: [Effect], side: [Int], notes: [TimedNote], regions: [Region], autos: [AutoLane],
+         edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, keep: [AnyObject]) {
+        self.id = id; key = trackKey(id); self.kind = kind; self.instrument = instrument; self.strip = strip; self.effects = ContiguousArray(effects)
+        self.side = Block(side); self.notes = Block(notes); self.regions = Block(regions); self.autos = Block(autos); self.edges = ContiguousArray(edges); self.audible = audible
+        self.input = input; self.stereoInput = stereoInput; self.monitor = monitor; self.keep = keep
+    }
+    func seek(_ s: Int) {
+        var lo = 0, hi = notes.count
+        while lo < hi { let m = (lo + hi) / 2; if notes.p[m].start < s { lo = m + 1 } else { hi = m } }
+        cursor = lo
+    }
+}
+public func trackKey(_ id: ID) -> UInt64 { id.utf8.reduce(0xcbf29ce484222325) { ($0 ^ UInt64($1)) &* 0x100000001b3 } }
+
+/// Everything the audio thread needs to play, fixed at compile time and swapped in whole.
+public final class Plan: @unchecked Sendable {
+    let tracks: ContiguousArray<PlanTrack>   // sources before the buses they feed; master last
+    public let tempo: TempoMap
+    let segs: Block<TempoSegment>
+    let bar: Double
+    public let length: Int                   // samples
+    let loopStart: Int, loopEnd: Int
+    /// Which version this is. A different slot means a different set of instruments.
+    let slot: Int
+    /// Move here when adopted (beats).
+    var jump: Double?
+    init(tracks: [PlanTrack], tempo: TempoMap, bar: Double, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int, jump: Double?) {
+        self.tracks = ContiguousArray(tracks); self.tempo = tempo; self.bar = bar; length = Int(tempo.sample(lengthBeats).rounded())
+        segs = Block(tempo.segs.map { TempoSegment(beat: $0.beat, sample: $0.sample, bpm: $0.bpm) })
+        loopStart = loop.map { Int(tempo.sample($0.lowerBound).rounded()) } ?? 0; loopEnd = loop.map { Int(tempo.sample($0.upperBound).rounded()) } ?? 0
+        self.slot = slot; self.jump = jump
+    }
+    @inline(__always) func seg(sample: Double) -> TempoSegment { var i = segs.count - 1; while i > 0, segs.p[i].sample > sample { i -= 1 }; return segs.p[i] }
+    @inline(__always) func beat(_ sample: Double) -> Double { let s = seg(sample: sample); return s.beat + (sample - s.sample) / engineRate * s.bpm / 60 }
+    @inline(__always) func sample(_ beat: Double) -> Double { var i = segs.count - 1; while i > 0, segs.p[i].beat > beat { i -= 1 }; let s = segs.p[i]; return s.sample + (beat - s.beat) * 60 / s.bpm * engineRate }
+    public func strip(_ id: ID) -> Strip? { tracks.first { $0.id == id }?.strip }
+    public func effects(_ id: ID) -> [Effect] { tracks.first { $0.id == id }.map { Array($0.effects) } ?? [] }
+}

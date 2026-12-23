@@ -13,8 +13,8 @@ Each line: the choice, then why.
 - **Small nudges are stored as per-occurrence tweaks on top of the lane.** Changing notes or rhythm never destroys them silently, and they can be cleared.
 - **Section uses store a typed patch against the section.** Editing the section still updates every use except the fields that use changed.
 - **Automation and audio live inside section parts, on every track including buses and master.** One mechanism covers loops, one-off changes and song-length moves.
-- **Modal keyboard (Normal / Notes / Tap / Play), as in a modal code editor.** Letter keys can't be shortcuts and a piano at once.
-- **History = working state + named versions + branches,** with per-track cherry-picking instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
+- **No code-editor styling or modes.** The user asked for whatever suits music best. The computer keyboard plays notes when the on-screen piano is open; otherwise keys are shortcuts.
+- **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
 
 ## Sound
 - **Every sound is synthesised by this code; no samples ship.** Zero licensing risk, small app, and every sound stays editable.

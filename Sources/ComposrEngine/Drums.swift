@@ -1,0 +1,398 @@
+import Foundation
+
+/// How to build one drum hit from scratch. Rendered once, off the audio thread.
+public struct DrumHit: Sendable, Hashable {
+    public enum Model: String, Sendable, CaseIterable {
+        case kick808, kick909, kickAcoustic, kickHard, kickSoft, snareAcoustic, snare808, snare909, snareTrap, snareBrush, rim, clap, fingerSnap
+        case hatMetal, hatAcoustic, hatPedal, ride, crash, splash, tom808, tomAcoustic, cowbell, conga, bongo, shaker, tambourine, clave, triangle, woodblock, guiro, timbale
+        case cajonLow, cajonSlap, tabla, taiko, blip, zap, riser, impact, reverseCymbal, vinyl
+    }
+    var model: Model, tune: Double, decay: Double, tone: Double, snap: Double, drive: Double, level: Double, pan: Double, choke: Int
+    init(_ m: Model, tune: Double = 0, decay: Double = 1, tone: Double = 0.5, snap: Double = 0.5, drive: Double = 0, level: Double = 0, pan: Double = 0, choke: Int = 0) {
+        model = m; self.tune = tune; self.decay = decay; self.tone = tone; self.snap = snap; self.drive = drive; self.level = level; self.pan = pan; self.choke = choke
+    }
+}
+
+enum DrumSynth {
+    struct Stereo { var l: [Float], r: [Float] }
+
+    static func render(_ h: DrumHit, seed: UInt32) -> Stereo {
+        let fs = engineRate, tn = pow(2, h.tune / 12), dk = h.decay
+        var nz = Noise(seed &* 2654435761 &+ 99)
+        for _ in 0..<8 { _ = nz.next() }
+        func noise() -> Double { Double(nz.next()) }
+        func rnd(_ a: Double, _ b: Double) -> Double { a + (b - a) * Double(nz.unit()) }
+        func buf(_ s: Double) -> Stereo { let n = Int(s * fs); return Stereo(l: .init(repeating: 0, count: n), r: .init(repeating: 0, count: n)) }
+        /// Adds a mono function of time to both channels.
+        func add(_ b: inout Stereo, _ g: Double = 1, pan: Double = 0, from: Double = 0, _ f: (Double) -> Double) {
+            let gl = Float(g * min(1, 1 - pan)), gr = Float(g * min(1, 1 + pan)), s0 = Int(from * fs)
+            guard s0 < b.l.count else { return }
+            for i in s0..<b.l.count { let y = Float(f(Double(i - s0) / fs)); b.l[i] += y * gl; b.r[i] += y * gr }
+        }
+        /// A sine whose pitch falls from `hi` to `lo`.
+        func drop(_ lo: Double, _ hi: Double, _ tau: Double, _ amp: @escaping (Double) -> Double) -> (Double) -> Double {
+            { t in sin(2 * .pi * (lo * t + (hi - lo) * tau * (1 - exp(-t / tau)))) * amp(t) }
+        }
+        func ex(_ tau: Double) -> (Double) -> Double { { exp(-$0 / tau) } }
+        /// Filtered noise; `hp`/`lp` in Hz.
+        func hiss(_ hp: Double, _ lp: Double, _ amp: @escaping (Double) -> Double, q: Double = 0.7) -> (Double) -> Double {
+            var a = SVF(), b = SVF(), own = Noise(UInt32(truncatingIfNeeded: Int(nz.unit() * 4e9)))
+            a.set(Float(hp), Float(q)); b.set(Float(lp), 0.7)
+            return { t in Double(b.tick(a.tick(own.next()).hp).lp) * amp(t) }
+        }
+        func band(_ hz: Double, _ q: Double, _ amp: @escaping (Double) -> Double) -> (Double) -> Double {
+            var a = SVF(), own = Noise(UInt32(truncatingIfNeeded: Int(nz.unit() * 4e9)))
+            a.set(Float(hz), Float(q))
+            return { t in Double(a.tick(own.next()).bp) / q * amp(t) * 2 }
+        }
+        /// Dense inharmonic modes: cymbal and hat metal.
+        func metal(_ b: inout Stereo, _ g: Double, count: Int, lo: Double, hi: Double, tau: Double, tilt: Double) {
+            for _ in 0..<count {
+                let u = rnd(0, 1), f = lo * pow(hi / lo, u) * tn, amp = pow(u + 0.1, tilt) * rnd(0.4, 1), d = tau * dk * rnd(0.5, 1.3) * (1.25 - 0.7 * u)
+                let w = 2 * Double.pi * f / fs, k = exp(-1 / (d * fs)), pan = rnd(-0.6, 0.6), ph = rnd(0, 6.28)
+                guard f < 20000 else { continue }
+                var x = cos(ph), y = sin(ph)
+                let c = cos(w) * k, s = sin(w) * k, gl = g * amp * (1 - pan) / sqrt(Double(count)), gr = g * amp * (1 + pan) / sqrt(Double(count))
+                for i in b.l.indices { let nx = x * c - y * s; y = x * s + y * c; x = nx; b.l[i] += Float(y * gl); b.r[i] += Float(y * gr) }
+            }
+        }
+        func squares(_ b: inout Stereo, _ g: Double, _ base: Double, hp: Double, _ amp: @escaping (Double) -> Double) {
+            let rs = [2.0, 3.0, 4.16, 5.43, 6.79, 8.21]
+            var f1 = SVF(), f2 = SVF(); f1.set(Float(hp), 0.9); f2.set(Float(hp * 1.05), 0.8)
+            let ph = rs.map { _ in rnd(0, 1) }
+            add(&b, g) { t in
+                var s = 0.0
+                for (i, r) in rs.enumerated() { let p = (t * base * r * tn + ph[i]).truncatingRemainder(dividingBy: 1); s += p < 0.5 ? 1 : -1 }
+                return Double(f2.tick(f1.tick(Float(s / 6)).hp).hp) * amp(t)
+            }
+        }
+        var b: Stereo
+        switch h.model {
+        case .kick808:
+            b = buf(0.35 + 1.6 * dk)
+            add(&b, 1, drop(48 * tn, 48 * tn * (2.2 + 3 * h.snap), 0.018, { exp(-$0 / (0.42 * dk)) * min(1, $0 / 0.0006) }))
+            add(&b, 0.35 * h.snap, hiss(900, 6000, ex(0.0035)))
+        case .kick909:
+            b = buf(0.3 + 0.55 * dk)
+            add(&b, 1, drop(50 * tn, 50 * tn * (4 + 4 * h.snap), 0.026, { exp(-$0 / (0.16 * dk)) * min(1, $0 / 0.0004) }))
+            add(&b, 0.32 * h.snap, hiss(1500, 9000, ex(0.006))); add(&b, 0.25 * h.tone, drop(100 * tn, 900, 0.008, ex(0.03)))
+        case .kickHard:
+            b = buf(0.3 + 0.5 * dk)
+            add(&b, 1, drop(47 * tn, 620 * tn, 0.021, { exp(-$0 / (0.17 * dk)) }))
+            add(&b, 0.5 * h.snap, drop(1200, 4200, 0.004, ex(0.006))); add(&b, 0.3 * h.snap, hiss(2500, 12000, ex(0.004)))
+        case .kickAcoustic, .kickSoft:
+            let soft = h.model == .kickSoft
+            b = buf(0.7 * max(0.6, dk))
+            add(&b, 0.95, drop(58 * tn, 104 * tn, 0.028, { exp(-$0 / (0.13 * dk)) * min(1, $0 / 0.0012) }))
+            add(&b, 0.28, drop(97 * tn, 128 * tn, 0.03, ex(0.075 * dk))); add(&b, 0.13, drop(171 * tn, 200 * tn, 0.02, ex(0.05 * dk)))
+            add(&b, (soft ? 0.12 : 0.5) * h.snap, band(soft ? 1400 : 3400, 1.1, ex(0.006))); add(&b, (soft ? 0.1 : 0.3) * h.snap, drop(700, 1500, 0.004, ex(0.008)))
+            add(&b, 0.09 + 0.1 * h.tone, hiss(60, 900, ex(0.05 * dk)))
+        case .snareAcoustic:
+            b = buf(0.55 * max(0.6, dk))
+            for (f, a, d) in [(186.0, 0.62, 0.085), (281, 0.30, 0.06), (331, 0.34, 0.07), (422, 0.16, 0.045), (572, 0.12, 0.03)] { add(&b, a, drop(f * tn, f * tn * 1.22, 0.012, ex(d * dk))) }
+            // Wires respond a moment after the head and outlast it.
+            add(&b, 0.55 + 0.35 * h.tone, pan: -0.12, hiss(1700, 11000, { (1 - exp(-$0 / 0.0012)) * (0.75 * exp(-$0 / (0.05 * dk)) + 0.4 * exp(-$0 / (0.13 * dk))) }))
+            add(&b, 0.35, pan: 0.15, band(4800, 0.9, ex(0.085 * dk))); add(&b, 0.6 * h.snap, band(2600, 0.7, ex(0.004)))
+        case .snare808:
+            b = buf(0.4 * max(0.6, dk))
+            add(&b, 0.6, drop(178 * tn, 240 * tn, 0.01, ex(0.09 * dk))); add(&b, 0.35, drop(331 * tn, 400 * tn, 0.01, ex(0.05 * dk)))
+            add(&b, 0.6 * (0.4 + h.snap), hiss(1500, 9000, ex(0.075 * dk)))
+        case .snare909:
+            b = buf(0.45 * max(0.6, dk))
+            add(&b, 0.75, drop(186 * tn, 380 * tn, 0.013, ex(0.075 * dk))); add(&b, 0.4, drop(334 * tn, 560 * tn, 0.01, ex(0.045 * dk)))
+            add(&b, 0.75, hiss(1100, 10500, ex(0.09 * dk))); add(&b, 0.5 * h.snap, hiss(3500, 14000, ex(0.012)))
+        case .snareTrap:
+            b = buf(0.4 * max(0.6, dk))
+            add(&b, 0.7, drop(215 * tn, 430 * tn, 0.009, ex(0.05 * dk)))
+            add(&b, 0.9, hiss(2000, 14000, { 0.8 * exp(-$0 / (0.03 * dk)) + 0.35 * exp(-$0 / (0.1 * dk)) })); add(&b, 0.6 * h.snap, band(3800, 0.8, ex(0.007)))
+        case .snareBrush:
+            b = buf(0.5 * max(0.6, dk))
+            add(&b, 0.6, hiss(900, 7500, { (1 - exp(-$0 / 0.006)) * exp(-$0 / (0.09 * dk)) })); add(&b, 0.16, drop(190 * tn, 210 * tn, 0.01, ex(0.05)))
+        case .rim:
+            b = buf(0.18)
+            for (f, a, d) in [(485.0, 0.6, 0.012), (1720, 0.7, 0.011), (2450, 0.35, 0.007), (3900, 0.15, 0.004)] { add(&b, a, drop(f * tn, f * tn, 1, ex(d * dk))) }
+            add(&b, 0.3, hiss(2000, 9000, ex(0.002)))
+        case .clap:
+            b = buf(0.5 * max(0.7, dk))
+            for (k, at) in [0.0, 0.0095, 0.0185, 0.0275].enumerated() {
+                let last = k == 3, p = [-0.4, 0.3, -0.2, 0.1][k]
+                add(&b, last ? 1 : 0.75, pan: p, from: max(0, at + (k > 0 ? rnd(-0.0015, 0.0015) : 0)), band(1150 * tn, 1.3, last ? { 0.75 * exp(-$0 / (0.055 * dk)) + 0.25 * exp(-$0 / (0.15 * dk)) } : ex(0.0045)))
+                add(&b, last ? 0.35 : 0.3, pan: -p, from: at, hiss(2200, 9000, last ? ex(0.04 * dk) : ex(0.004)))
+            }
+        case .fingerSnap:
+            b = buf(0.25)
+            add(&b, 0.9, band(2300 * tn, 3, ex(0.016 * dk))); add(&b, 0.5, from: 0.009, band(1500 * tn, 2, ex(0.028 * dk))); add(&b, 0.3, hiss(4000, 12000, ex(0.004)))
+        case .hatMetal:
+            b = buf(0.06 + 0.9 * dk)
+            squares(&b, 1.5, 42, hp: 7000, ex(0.045 * dk)); add(&b, 0.22, hiss(8500, 16000, ex(0.03 * dk)))
+        case .hatAcoustic:
+            b = buf(0.08 + 0.75 * dk)
+            metal(&b, 1.0, count: 46, lo: 2900, hi: 15500, tau: 0.055, tilt: 0.6); add(&b, 0.5, pan: 0.1, hiss(7000, 16000, { 0.8 * exp(-$0 / (0.018 * dk)) + 0.3 * exp(-$0 / (0.06 * dk)) }))
+            add(&b, 0.35 * h.snap, band(5200, 0.8, ex(0.003)))
+        case .hatPedal:
+            b = buf(0.2)
+            metal(&b, 0.7, count: 30, lo: 2300, hi: 12000, tau: 0.02, tilt: 0.4); add(&b, 0.4, hiss(3000, 11000, { (1 - exp(-$0 / 0.002)) * exp(-$0 / 0.018) }))
+        case .ride:
+            b = buf(2.6 * dk)
+            metal(&b, 0.8, count: 70, lo: 420, hi: 13500, tau: 0.75, tilt: 0.15)
+            for f in [3150.0, 4480, 5290] { add(&b, 0.14, drop(f * tn, f * tn, 1, ex(0.16))) }
+            add(&b, 0.3 * h.snap, hiss(5000, 14000, ex(0.012)))
+        case .crash, .splash:
+            let s = h.model == .splash ? 0.42 : 1.0
+            b = buf(3.2 * dk * s)
+            metal(&b, 0.9, count: 95, lo: h.model == .splash ? 700 : 330, hi: 15500, tau: 0.95 * s, tilt: 0.3)
+            // Energy cascades into the high partials just after the strike.
+            add(&b, 0.55, pan: 0.2, hiss(3500, 15500, { (1 - exp(-$0 / 0.004)) * exp(-$0 / (0.42 * dk * s)) })); add(&b, 0.5, pan: -0.2, hiss(2200, 15000, { (1 - exp(-$0 / 0.003)) * exp(-$0 / (0.3 * dk * s)) }))
+        case .reverseCymbal:
+            var f = render(DrumHit(.crash, tune: h.tune, decay: 0.6 * dk), seed: seed)
+            let n = f.l.count
+            f.l.reverse(); f.r.reverse()
+            for i in 0..<n { let e = Float(pow(Double(i) / Double(n), 1.6)); f.l[i] *= e * 1.6; f.r[i] *= e * 1.6 }
+            b = f
+        case .tom808:
+            b = buf(0.8 * max(0.6, dk))
+            add(&b, 0.95, drop(110 * tn, 165 * tn, 0.04, ex(0.17 * dk))); add(&b, 0.12, hiss(500, 4000, ex(0.02)))
+        case .tomAcoustic:
+            b = buf(1.1 * max(0.6, dk))
+            for (r, a, d) in [(1.0, 0.8, 0.2), (1.56, 0.36, 0.12), (2.12, 0.2, 0.08), (2.64, 0.12, 0.05)] { add(&b, a, drop(104 * r * tn, 126 * r * tn, 0.03, ex(d * dk))) }
+            add(&b, 0.45 * h.snap, band(2100, 0.8, ex(0.007))); add(&b, 0.07, hiss(200, 2500, ex(0.06)))
+        case .cowbell:
+            b = buf(0.6 * dk)
+            var f = SVF(); f.set(Float(1500 * tn), 1.2)
+            add(&b, 0.9) { t in
+                func sq(_ hz: Double) -> Double { (t * hz * tn).truncatingRemainder(dividingBy: 1) < 0.5 ? 1 : -1 }
+                return Double(f.tick(Float(sq(562) + sq(845)) * 0.5).bp) * (0.6 * exp(-t / 0.012) + 0.5 * exp(-t / (0.11 * dk)))
+            }
+        case .conga, .bongo:
+            let f = h.model == .conga ? 205.0 : 395.0, d = (h.model == .conga ? 0.13 : 0.07) * dk
+            b = buf(d * 8)
+            for (r, a, k) in [(1.0, 0.85, 1.0), (1.52, 0.3, 0.45), (2.05, 0.2, 0.35), (2.9, 0.1, 0.2)] { add(&b, a, drop(f * r * tn, f * r * tn * 1.09, 0.012, ex(d * k))) }
+            add(&b, 0.55 * h.snap, band(1900 + 1500 * h.tone, 1, ex(0.0045)))
+        case .timbale:
+            b = buf(0.5 * dk)
+            for (f, a, d) in [(330.0, 0.6, 0.09), (511, 0.42, 0.08), (742, 0.33, 0.07), (1130, 0.2, 0.05), (1660, 0.12, 0.04)] { add(&b, a, drop(f * tn, f * tn * 1.03, 0.01, ex(d * dk))) }
+            add(&b, 0.4, hiss(2500, 10000, ex(0.004)))
+        case .shaker:
+            b = buf(0.18 * max(0.7, dk))
+            add(&b, 0.9, hiss(4800, 13000, { (1 - exp(-$0 / 0.014)) * exp(-$0 / (0.028 * dk)) }))
+        case .tambourine:
+            b = buf(0.4 * max(0.6, dk))
+            metal(&b, 0.6, count: 26, lo: 5200, hi: 14500, tau: 0.09, tilt: 0.2)
+            for at in [0.0, 0.012, 0.027] { add(&b, 0.35, pan: rnd(-0.3, 0.3), from: at, hiss(6500, 15000, ex(0.02 * dk))) }
+        case .clave: b = buf(0.12); add(&b, 0.9, drop(2480 * tn, 2500 * tn, 0.01, ex(0.02 * dk))); add(&b, 0.2, drop(3650 * tn, 3650 * tn, 1, ex(0.008)))
+        case .woodblock: b = buf(0.18); for (f, a, d) in [(870.0, 0.8, 0.026), (1390, 0.42, 0.016), (2650, 0.2, 0.008)] { add(&b, a, drop(f * tn, f * tn * 1.03, 0.005, ex(d * dk))) }
+        case .triangle: b = buf(2.4 * dk); for (f, a, d) in [(1630.0, 0.18, 0.4), (3990, 0.4, 0.55), (5230, 0.3, 0.45), (8110, 0.26, 0.35), (10350, 0.14, 0.2)] { add(&b, a, pan: rnd(-0.3, 0.3), drop(f * tn, f * tn, 1, ex(d * dk))) }
+        case .guiro:
+            b = buf(0.42)
+            for k in 0..<18 { let at = Double(k) * 0.0145 + Double(k * k) * 0.00022; add(&b, 0.5, from: at, band((2300 + Double(k) * 60) * tn, 3, ex(0.004))) }
+        case .cajonLow: b = buf(0.4); add(&b, 0.95, drop(78 * tn, 112 * tn, 0.02, ex(0.075 * dk))); add(&b, 0.24, drop(210, 230, 0.02, ex(0.04))); add(&b, 0.25, band(900, 0.8, ex(0.01)))
+        case .cajonSlap: b = buf(0.3); add(&b, 0.4, drop(230 * tn, 260 * tn, 0.01, ex(0.04))); add(&b, 0.9, hiss(1300, 8500, { 0.7 * exp(-$0 / 0.011) + 0.35 * exp(-$0 / (0.045 * dk)) }))
+        case .tabla:
+            b = buf(0.8 * dk)
+            for (r, a, d) in [(1.0, 0.5, 0.2), (2.0, 0.55, 0.22), (3.01, 0.32, 0.16), (4.02, 0.16, 0.1), (5.0, 0.1, 0.07)] { add(&b, a, drop(150 * r * tn, 150 * r * tn * (h.tone > 0.6 ? 0.8 : 1.02), 0.05, ex(d * dk))) }
+            add(&b, 0.4 * h.snap, band(3100, 1, ex(0.004)))
+        case .taiko:
+            b = buf(1.8 * dk)
+            for (f, a, d) in [(62.0, 0.95, 0.34), (99, 0.42, 0.2), (138, 0.25, 0.14), (190, 0.14, 0.09)] { add(&b, a, drop(f * tn, f * tn * 1.25, 0.035, ex(d * dk))) }
+            add(&b, 0.5 * h.snap, band(1200, 0.7, ex(0.011))); add(&b, 0.1, hiss(100, 1500, ex(0.12)))
+        case .blip: b = buf(0.25); add(&b, 0.7, drop(900 * tn, 900 * tn, 1, ex(0.04 * dk))); add(&b, 0.25, drop(1800 * tn, 1800 * tn, 1, ex(0.02 * dk)))
+        case .zap: b = buf(0.5); add(&b, 0.8, drop(110 * tn, 5200 * tn, 0.035 * dk, ex(0.12 * dk)))
+        case .riser:
+            let len = 2.0 * dk
+            b = buf(len)
+            var f = SVF(), g = SVF(), n2 = Noise(seed &+ 5)
+            for i in b.l.indices {
+                let x = Double(i) / Double(b.l.count)
+                if i % 16 == 0 { f.set(Float(300 * pow(32, x)), 2); g.set(Float(330 * pow(31, x)), 2) }
+                let e = Float(pow(x, 1.7) * 0.9); b.l[i] = f.tick(nz.next()).bp * e; b.r[i] = g.tick(n2.next()).bp * e
+            }
+        case .impact:
+            b = buf(3 * dk)
+            add(&b, 1, drop(34 * tn, 130 * tn, 0.09, ex(0.7 * dk))); add(&b, 0.5, pan: -0.3, hiss(60, 2600, ex(0.35 * dk))); add(&b, 0.4, pan: 0.3, hiss(80, 5000, ex(0.22 * dk)))
+        case .vinyl:
+            b = buf(2 * dk)
+            add(&b, 0.05, hiss(400, 7000, { _ in 1 }))
+            for _ in 0..<Int(26 * dk) { let at = rnd(0, 2 * dk - 0.02); add(&b, rnd(0.05, 0.4), pan: rnd(-0.6, 0.6), from: at, band(rnd(1800, 6000), 1.4, ex(rnd(0.0004, 0.0014)))) }
+        }
+        let g = Float(pow(10, h.level / 20)), dr = Float(1 + h.drive * 7), comp = 1 / (1 + Float(h.drive) * 0.9)
+        let n = b.l.count, fade = min(n, 480), pl = Float(min(1, 1 - h.pan)), pr = Float(min(1, 1 + h.pan))
+        for i in 0..<n {
+            let e = i > n - fade ? Float(n - i) / Float(fade) : 1
+            var x = b.l[i], y = b.r[i]
+            if h.drive > 0 { x = softclip(x * dr) * comp; y = softclip(y * dr) * comp }
+            b.l[i] = x * g * e * pl; b.r[i] = y * g * e * pr
+        }
+        return b
+    }
+}
+
+/// Audio held for playback. Memory lives as long as any plan or instrument refers to it.
+public final class AudioData: @unchecked Sendable {
+    public let l: Buf, r: Buf, count: Int
+    public init(l a: [Float], r b: [Float]) {
+        count = a.count; l = allocate(count + 8); r = allocate(count + 8)
+        a.withUnsafeBufferPointer { if count > 0 { l.update(from: $0.baseAddress!, count: count) } }
+        b.withUnsafeBufferPointer { if count > 0 { r.update(from: $0.baseAddress!, count: min(count, b.count)) } }
+    }
+    deinit { l.deallocate(); r.deallocate() }
+    public var seconds: Double { Double(count) / engineRate }
+}
+
+public struct DrumKit: Sendable {
+    public struct Pad: Sendable { public var pitch: Int, name: String; var hit: DrumHit }
+    public var name: String, tags: [String], pads: [Pad]
+    public static let slots: [(Int, String)] = [(36, "Kick"), (38, "Snare"), (39, "Clap"), (42, "Closed hat"), (46, "Open hat"), (37, "Rim"), (40, "Snare 2"), (44, "Pedal hat"),
+        (41, "Low tom"), (45, "Mid tom"), (48, "High tom"), (49, "Crash"), (51, "Ride"), (54, "Tambourine"), (70, "Shaker"), (56, "Cowbell"),
+        (63, "Perc high"), (64, "Perc low"), (75, "Clave"), (52, "Riser"), (55, "Impact"), (57, "Reverse")]
+}
+
+/// Rendered kits, shared by every track that uses them.
+final class KitCache: @unchecked Sendable {
+    struct Rendered { var variants: [Int: [AudioData]] }
+    static let shared = KitCache()
+    private let lock = NSLock()
+    private var done: [String: Rendered] = [:]
+    func get(_ kit: DrumKit) -> Rendered {
+        lock.lock(); defer { lock.unlock() }
+        if let r = done[kit.name] { return r }
+        // Three takes of each hit so repeats aren't identical.
+        let jobs = kit.pads.flatMap { p in (0..<3).map { (p, $0) } }
+        let out = UnsafeMutablePointer<AudioData?>.allocate(capacity: jobs.count)
+        out.initialize(repeating: nil, count: jobs.count)
+        defer { out.deinitialize(count: jobs.count); out.deallocate() }
+        nonisolated(unsafe) let o = out
+        DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+            let (p, v) = jobs[i], s = DrumSynth.render(p.hit, seed: UInt32(p.pitch * 31 + v * 977 + 1))
+            o[i] = AudioData(l: s.l, r: s.r)
+        }
+        var r = Rendered(variants: [:])
+        for (i, j) in jobs.enumerated() { r.variants[j.0.pitch, default: []].append(out[i]!) }
+        done[kit.name] = r
+        return r
+    }
+}
+
+final class DrumInstrument: Instrument, @unchecked Sendable {
+    static let global = 3, perPad = 5
+    static func specs(_ kit: DrumKit) -> [ParamSpec] {
+        var o: [ParamSpec] = [ParamSpec("level", "Level", -24, 12, 0, .linear, "dB", group: "Kit"), ParamSpec("allDecay", "Length", 0.05, 1, 1, .linear, "%", group: "Kit"),
+                              ParamSpec("allTune", "Tune", -12, 12, 0, .linear, "st", group: "Kit")]
+        for p in kit.pads {
+            let g = p.name, k = "p\(p.pitch)."
+            o += [ParamSpec(k + "level", "Level", -40, 12, 0, .linear, "dB", group: g), ParamSpec(k + "tune", "Tune", -24, 24, 0, .linear, "st", group: g),
+                  ParamSpec(k + "decay", "Length", 0.03, 1, 1, .linear, "%", group: g), ParamSpec(k + "tone", "Tone", -1, 1, 0, .linear, "", group: g),
+                  ParamSpec(k + "pan", "Pan", -1, 1, 0, .linear, "", group: g)]
+        }
+        return o
+    }
+    struct Voice { var pos = 0.0, pad = 0, slot = 0, vel: Float = 0, env: Float = 1, rel: Float = 1, lowL: Float = 0, lowR: Float = 0, count = 0 }
+    private let vs: UnsafeMutablePointer<Voice>
+    private let keep: KitCache.Rendered
+    private let dataL, dataR: UnsafeMutablePointer<Buf?>, lens: UnsafeMutablePointer<Int>, slotOf, chokeOf, turn: UnsafeMutablePointer<Int>
+    init(_ kit: DrumKit) {
+        keep = KitCache.shared.get(kit)
+        vs = .allocate(capacity: 32); vs.initialize(repeating: Voice(), count: 32)
+        dataL = .allocate(capacity: 384); dataL.initialize(repeating: nil, count: 384); dataR = .allocate(capacity: 384); dataR.initialize(repeating: nil, count: 384)
+        lens = .allocate(capacity: 384); lens.initialize(repeating: 0, count: 384)
+        slotOf = .allocate(capacity: 128); slotOf.initialize(repeating: -1, count: 128); chokeOf = .allocate(capacity: 128); chokeOf.initialize(repeating: 0, count: 128)
+        turn = .allocate(capacity: 128); turn.initialize(repeating: 0, count: 128)
+        for (i, p) in kit.pads.enumerated() {
+            slotOf[p.pitch] = i; chokeOf[p.pitch] = p.hit.choke
+            for (v, d) in keep.variants[p.pitch]!.enumerated() { dataL[p.pitch * 3 + v] = d.l; dataR[p.pitch * 3 + v] = d.r; lens[p.pitch * 3 + v] = d.count }
+        }
+        super.init(specs: DrumInstrument.specs(kit), voices: 32)
+    }
+    deinit { vs.deallocate(); dataL.deallocate(); dataR.deallocate(); lens.deallocate(); slotOf.deallocate(); chokeOf.deallocate(); turn.deallocate() }
+    override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
+        guard slotOf[pitch] >= 0 else { vs[i] = Voice(); vs[i].count = 0; return }
+        if chokeOf[pitch] > 0 { for j in 0..<voices where j != i && st[j].active && chokeOf[Int(st[j].pitch)] == chokeOf[pitch] { vs[j].rel = 0.997 } }
+        turn[pitch] = (turn[pitch] + 1) % 3
+        vs[i] = Voice(pad: pitch * 3 + turn[pitch], slot: slotOf[pitch], vel: velocity, count: lens[pitch * 3 + turn[pitch]])
+    }
+    override func release(_ i: Int) { vs[i].rel = min(vs[i].rel, 0.9975) }
+    override func render(_ i: Int, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
+        var v = vs[i]
+        guard v.count > 0, let a = dataL[v.pad], let b = dataR[v.pad] else { return false }
+        let q = DrumInstrument.global + v.slot * DrumInstrument.perPad
+        // Softer hits are darker as well as quieter.
+        let tone = clampf(params[q + 3] + (v.vel - 0.8) * 0.5, -1, 1), hi = 1 + max(-0.95, tone), lo = 1 - max(0, tone) * 0.8
+        let rate = Double(exp2((params[q + 1] + params[2]) / 12 + bend / 6)), dec = params[q + 2] * params[1], pan = params[q + 4]
+        let g = dbToGain(params[q]) * dbToGain(params[0]) * v.vel * v.vel * 0.85, gl = g * min(1, 1 - pan), gr = g * min(1, 1 + pan)
+        let fall = dec > 0.995 ? Float(1) : exp(-6.9 / (dec * dec * Float(v.count))), end = Double(v.count - 2)
+        for k in 0..<n {
+            if v.pos >= end { return false }
+            let j = Int(v.pos), f = Float(v.pos - Double(j))
+            let x = a[j] + (a[j + 1] - a[j]) * f, y = b[j] + (b[j + 1] - b[j]) * f
+            v.lowL += (x - v.lowL) * 0.14; v.lowR += (y - v.lowR) * 0.14
+            l[k] += (v.lowL * lo + (x - v.lowL) * hi) * gl * v.env; r[k] += (v.lowR * lo + (y - v.lowR) * hi) * gr * v.env
+            v.env *= fall * v.rel; v.pos += rate
+        }
+        vs[i] = v
+        return v.env > 0.0001
+    }
+}
+
+/// Plays the user's own recordings: pitched across the keyboard, or sliced onto keys from C1 (36) up.
+final class SamplerInstrument: Instrument, @unchecked Sendable {
+    static let specs: [ParamSpec] = [
+        ParamSpec("start", "Start", 0, 0.99, 0, .linear, "%", group: "Sample"), ParamSpec("tune", "Tune", -24, 24, 0, .linear, "st", group: "Sample"),
+        .flag("reverse", "Reverse", group: "Sample"), .flag("loop", "Loop", group: "Sample"), .flag("oneShot", "Play to end", group: "Sample"),
+        ParamSpec("ampA", "Attack", 0.0005, 3, 0.002, .log, "s", group: "Loudness"), ParamSpec("ampD", "Decay", 0.01, 12, 12, .log, "s", group: "Loudness"),
+        ParamSpec("ampS", "Sustain", 0, 1, 1, .linear, "%", group: "Loudness"), ParamSpec("ampR", "Release", 0.005, 8, 0.06, .log, "s", group: "Loudness"),
+        ParamSpec("cutoff", "Cutoff", 30, 20000, 20000, .log, "Hz", group: "Filter"), ParamSpec("reso", "Resonance", 0, 1, 0, .linear, "%", group: "Filter"),
+        ParamSpec("crush", "Lo-fi", 0, 1, 0, .linear, "%", group: "Filter"), .flag("mono", "Mono", group: "Playing"),
+        ParamSpec("velocity", "Velocity to loudness", 0, 1, 0.6, .linear, "%", group: "Playing"), ParamSpec("level", "Level", -24, 12, 0, .linear, "dB", group: "Playing"),
+    ]
+    struct Voice { var pos = 0.0, lo = 0.0, hi = 0.0, rate = 1.0, vel: Float = 1, env = Env(), fl = SVF(), fr = SVF(), holdL: Float = 0, holdR: Float = 0, hold: Float = 1 }
+    private let vs: UnsafeMutablePointer<Voice>, data: AudioData, root: Int, slices: UnsafeMutablePointer<Double>, sliceCount: Int
+    init(_ d: AudioData, root: Int, slices s: [Double]) {
+        data = d; self.root = root; sliceCount = s.count
+        slices = .allocate(capacity: s.count + 1)
+        for (i, x) in s.enumerated() { slices[i] = x * engineRate }
+        slices[s.count] = Double(d.count)
+        vs = .allocate(capacity: 24); vs.initialize(repeating: Voice(), count: 24)
+        super.init(specs: Self.specs, voices: 24)
+    }
+    deinit { vs.deallocate(); slices.deallocate() }
+    override var isMono: Bool { params[12] > 0.5 }
+    override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
+        var v = Voice(); v.vel = velocity; v.env.start()
+        if sliceCount > 0 {
+            let k = pitch - 36
+            guard k >= 0, k < sliceCount else { v.env.stage = .off; vs[i] = v; return }
+            v.lo = slices[k]; v.hi = slices[k + 1]
+        } else { v.lo = 0; v.hi = Double(data.count); v.rate = exp2(Double(pitch - root) / 12) }
+        v.lo += (v.hi - v.lo) * Double(params[0])
+        v.pos = params[2] > 0.5 ? v.hi - 3 : v.lo
+        vs[i] = v
+    }
+    override func release(_ i: Int) { if params[4] < 0.5 { vs[i].env.release() } }
+    override func render(_ i: Int, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
+        var v = vs[i]
+        if v.env.stage == .off { return false }
+        v.env.set(params[5], params[6], params[7], params[8])
+        v.fl.set(params[9], 0.6 + params[10] * params[10] * 10); v.fr.copyCoefs(v.fl)
+        let dir: Double = params[2] > 0.5 ? -1 : 1, step = v.rate * exp2(Double(params[1]) / 12 + Double(bend) / 6) * dir
+        let g = dbToGain(params[14]) * (1 - params[13] + params[13] * v.vel * v.vel), crush = params[11], loop = params[3] > 0.5
+        let hs = 1 / (1 + crush * crush * 14), lv = exp2(16 - crush * 11)
+        for k in 0..<n {
+            if v.pos >= v.hi - 2 || v.pos < v.lo {
+                if loop { v.pos = dir > 0 ? v.lo : v.hi - 3 } else { return false }
+            }
+            let j = Int(v.pos), f = Float(v.pos - Double(j))
+            var x = data.l[j] + (data.l[j + 1] - data.l[j]) * f, y = data.r[j] + (data.r[j + 1] - data.r[j]) * f
+            if crush > 0.001 {
+                v.hold += hs
+                if v.hold >= 1 { v.hold -= 1; v.holdL = (x * lv).rounded() / lv; v.holdR = (y * lv).rounded() / lv }
+                x = v.holdL; y = v.holdR
+            }
+            // Short ramps at slice edges keep chopped audio free of clicks.
+            let edge = Float(min(1, min(abs(v.pos - v.lo), v.hi - v.pos) / 96 + (dir > 0 && v.pos - v.lo < 96 ? 0.02 : 0)))
+            let e = v.env.tick() * g * (loop ? 1 : edge)
+            l[k] += v.fl.tick(x).lp * e; r[k] += v.fr.tick(y).lp * e
+            v.pos += step
+        }
+        vs[i] = v
+        return v.env.stage != .off
+    }
+}

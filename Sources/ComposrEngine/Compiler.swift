@@ -1,0 +1,185 @@
+import Foundation
+import ComposrCore
+
+/// What to line up on the timeline.
+public enum PlayScope: Hashable, Sendable {
+    case song
+    /// One section on its own; `use` applies that use's differences.
+    case section(ID, use: ID?)
+}
+public struct CompileOptions: Sendable {
+    public var scope: PlayScope, loop: ClosedRange<Double>?, slot: Int, jump: Double?
+    /// Render slow clips now rather than in the background; for exports.
+    public var wait: Bool
+    /// Only this track, with its effects but without master processing; for stems.
+    public var stem: ID?
+    public init(scope: PlayScope = .song, loop: ClosedRange<Double>? = nil, slot: Int = 0, jump: Double? = nil, wait: Bool = false, stem: ID? = nil) {
+        self.scope = scope; self.loop = loop; self.slot = slot; self.jump = jump; self.wait = wait; self.stem = stem
+    }
+}
+
+/// Turns songs into plans. Keeps instruments and effects alive between plans, so edits never interrupt sound.
+public final class Compiler: @unchecked Sendable {
+    public let store: AudioStore
+    private struct Held<T> { var kind: String, node: T }
+    private var instruments: [String: Held<Instrument>] = [:], strips: [String: Held<Strip>] = [:], effects: [String: Held<Effect>] = [:], aligns: [String: Align] = [:]
+    public init(store: AudioStore) { self.store = store }
+
+    struct Placement { var section: Section, start: Double, transpose: Int }
+    static func placements(_ song: Song, _ scope: PlayScope) -> [Placement] {
+        switch scope {
+        case .section(let id, let use):
+            if let u = song.arrangement.first(where: { $0.id == use }), let s = song.effective(u) { return [Placement(section: s, start: 0, transpose: u.variation.transpose)] }
+            return song.section(id).map { [Placement(section: $0, start: 0, transpose: 0)] } ?? []
+        case .song:
+            var at = 0.0
+            return song.arrangement.compactMap { u in guard let s = song.effective(u) else { return nil }; defer { at += song.length(of: s) }; return Placement(section: s, start: at, transpose: u.variation.transpose) }
+        }
+    }
+    public static func tempoMap(_ song: Song, _ scope: PlayScope) -> TempoMap { TempoMap(placements(song, scope).map { ($0.start, $0.section.tempo ?? song.tempo) } + []) }
+    public static func length(_ song: Song, _ scope: PlayScope) -> Double { placements(song, scope).last.map { $0.start + song.length(of: $0.section) } ?? 0 }
+
+    public func compile(_ song: Song, _ o: CompileOptions) -> Plan {
+        let places = Compiler.placements(song, o.scope)
+        var tempo = TempoMap(places.map { ($0.start, $0.section.tempo ?? song.tempo) })
+        if places.isEmpty { tempo = TempoMap([(0, song.tempo)]) }
+        let order = Compiler.sorted(song), index = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.id, $0) }), master = order.count - 1
+        let buses = song.buses.map(\.id), soloing = song.tracks.contains { $0.solo }, prefix = "\(o.slot)/"
+        var live = Set<String>()
+
+        // Delay compensation: how late each track's signal is, and how late each bus must wait to be.
+        let chains = order.map { t in t.effects.map { fx -> (EffectSlot, Effect)? in
+            guard !fx.bypass, let k = EffectKind.find(fx.type), !(o.stem != nil && t.kind == .master) else { return nil }
+            let key = prefix + t.id + "/" + fx.id
+            live.insert(key)
+            if effects[key]?.kind != fx.type { effects[key] = Held(kind: fx.type, node: k.make(k)) }
+            return (fx, effects[key]!.node)
+        }.compactMap { $0 } }
+        var arrive = [Int](repeating: 0, count: order.count), leave = arrive
+        func targets(_ t: Track) -> [(to: Int, gain: Int)] {
+            let out = t.output.flatMap { index[$0] }.flatMap { $0 != index[t.id] ? $0 : nil } ?? master
+            return [(out, -1)] + buses.enumerated().compactMap { k, b in t.sends[b] != nil && b != t.id && index[b]! > index[t.id]! ? (index[b]!, k) : nil }
+        }
+        for (i, t) in order.enumerated() {
+            leave[i] = arrive[i] + chains[i].reduce(0) { $0 + $1.1.latency }
+            if t.kind != .master { for e in targets(t) { arrive[e.to] = max(arrive[e.to], leave[i]) } }
+        }
+        // A solo also keeps the buses its tracks run through.
+        let heard = Set(order.filter { $0.solo }.flatMap { t in [t.id] + targets(t).map { order[$0.to].id } })
+
+        var out: [PlanTrack] = []
+        for (i, t) in order.enumerated() {
+            let key = prefix + t.id, preset = t.sound.map { Library.preset($0.preset) }
+            var ins: Instrument?
+            if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums {
+                let kind: String
+                if let sm = s.sampler { kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)" } else { kind = p.isDrums ? "kit:\(p.name)" : p.engineName }
+                live.insert(key)
+                if instruments[key]?.kind != kind {
+                    let node: Instrument
+                    if let sm = s.sampler { node = store.data(sm.file).map { SamplerInstrument($0, root: sm.root, slices: sm.slices) } ?? p.make() } else { node = p.make() }
+                    instruments[key] = Held(kind: kind, node: node)
+                }
+                ins = instruments[key]!.node
+            }
+            live.insert(key + "/strip")
+            let sk = buses.joined()
+            if strips[key]?.kind != sk { strips[key] = Held(kind: sk, node: Strip(buses: buses)) }
+            let strip = strips[key]!.node
+
+            var notes: [TimedNote] = [], regions: [Region] = [], keep: [AnyObject] = [], points: [String: [AutoPoint]] = [:]
+            for pl in places {
+                guard let part = pl.section.parts[t.id] else { continue }
+                let cx = SectionContext(song: song, section: pl.section, transpose: pl.transpose)
+                for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) {
+                    let a = Int(tempo.sample(max(0, pl.start + n.start)).rounded()), b = Int(tempo.sample(pl.start + n.end).rounded())
+                    notes.append(TimedNote(start: a, length: max(1, b - a), pitch: Int32(n.pitch), velocity: Float(n.velocity), tied: n.tied, gated: n.gated))
+                }
+                if !part.muted {
+                    var feel = song.feel(part.feel); feel?.push += part.push
+                    for c in part.clips where !c.takes.isEmpty {
+                        let bpm = pl.section.tempo ?? song.tempo
+                        guard let d = store.ready(AudioStore.Job(clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start), wait: o.wait) else { continue }
+                        let push = c.useFeel ? (feel?.push ?? part.push) : part.push, len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
+                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + Int(push / 1000 * engineRate), length: min(len, d.count), source: 0, gain: dbToGainFine(Float(c.gain)),
+                                              fadeIn: Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r, count: d.count))
+                        keep.append(d)
+                    }
+                }
+                let end = pl.start + cx.length
+                for a in part.automation where !a.points.isEmpty {
+                    // Each section's curve holds to its own edges, then hands over.
+                    let ps = a.points.sorted { $0.beat < $1.beat }
+                    func pt(_ b: Double, _ v: Double, _ c: Double, _ h: Bool) -> AutoPoint { AutoPoint(at: tempo.sample(b), value: Float(v), curve: Float(c), hold: h) }
+                    points[a.target, default: []] += [pt(pl.start, ps[0].value, 0, false)] + ps.map { pt(min(end - 0.001, pl.start + $0.beat), $0.value, $0.curve, $0.hold) } + [pt(end - 0.0005, ps.last!.value, 0, true)]
+                }
+            }
+            notes.sort { $0.start < $1.start }; regions.sort { $0.start < $1.start }
+
+            // Automation, including macros fanned out to the parameters they move.
+            var autos: [AutoLane] = [], driven: [ObjectIdentifier: Set<String>] = [:]
+            func drive(_ b: ParamBlock, _ id: String, _ ps: [AutoPoint]) {
+                guard let k = b.index[id] else { return }
+                let spec = b.specs[k], bl = Block(ps); keep.append(bl)
+                driven[ObjectIdentifier(b), default: []].insert(id)
+                autos.append(AutoLane(target: b.target + k, min: spec.min, max: spec.max, log: spec.kind == .log, stepped: !(spec.kind == .log || spec.kind == .linear), points: bl.p, count: ps.count))
+            }
+            for (target, ps) in points.sorted(by: { $0.key < $1.key }) {
+                let parts = target.split(separator: ".", maxSplits: 2).map(String.init)
+                switch parts[0] {
+                case "volume", "pan", "send": drive(strip.params, target, ps)
+                case "inst" where parts.count > 1: if let ins { drive(ins.params, parts.dropFirst().joined(separator: "."), ps) }
+                case "fx" where parts.count > 2: if let e = chains[i].first(where: { $0.0.id == parts[1] }) { drive(e.1.params, parts[2], ps) }
+                case "macro" where parts.count > 1:
+                    guard let ins, let p = preset, let s = t.sound, let m = Int(parts[1]), m < p.macros.count else { break }
+                    let def = p.macroDefault(m, s)
+                    for tg in p.macros[m].targets { if let sp = p.specs.first(where: { $0.id == tg.param }) { let b = p.base(tg.param, s, sp); drive(ins.params, tg.param, ps.map { var q = $0; q.value = b + ($0.value - def) * tg.amount; return q }) } }
+                default: break
+                }
+            }
+            if let ins, let s = t.sound {
+                let p = s.sampler != nil ? Presets.sampler : preset!
+                ins.params.apply(p.resolve(s), skip: driven[ObjectIdentifier(ins.params)] ?? [])
+            }
+            var mix: [String: Float] = ["volume": o.stem != nil && t.kind == .master ? 0 : Float(t.volume), "pan": Float(t.pan)]
+            for (b, v) in t.sends { mix["send." + b] = Float(v) }
+            strip.params.apply(mix, skip: driven[ObjectIdentifier(strip.params)] ?? [])
+            for (slot, fx) in chains[i] { fx.params.apply(slot.params.mapValues { Float($0) }, skip: driven[ObjectIdentifier(fx.params)] ?? []) }
+
+            let edges: [Edge] = t.kind == .master ? [] : targets(t).map { e in
+                let wait = arrive[e.to] - leave[i]
+                guard wait > 0 else { return Edge(to: e.to, gain: e.gain, align: nil) }
+                let ak = key + "/\(order[e.to].id)/\(e.gain)"
+                live.insert(ak)
+                if aligns[ak]?.n != wait { aligns[ak] = Align(wait) }
+                return Edge(to: e.to, gain: e.gain, align: aligns[ak])
+            }
+            var audible = !t.mute && (!soloing || t.solo || heard.contains(t.id) || t.kind == .master)
+            if let stem = o.stem { audible = t.id == stem || t.kind == .bus || t.kind == .master }
+            let side = chains[i].map { $0.0.sidechain.flatMap { index[$0] }.flatMap { $0 == i ? nil : $0 } ?? -1 }
+            out.append(PlanTrack(id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), side: side, notes: notes, regions: regions, autos: autos, edges: edges,
+                                 audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
+        }
+        // Forget nodes no plan of this version uses any more. Plans still playing hold their own references.
+        for k in instruments.keys where k.hasPrefix(prefix) && !live.contains(k) { instruments[k] = nil }
+        for k in strips.keys where k.hasPrefix(prefix) && !live.contains(k + "/strip") { strips[k] = nil }
+        for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }
+        for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }
+        return Plan(tracks: out, tempo: tempo, bar: song.barLength, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump)
+    }
+
+    /// Sources first, then buses in feeding order, master last. Tracks that key a compressor come before the track they duck.
+    static func sorted(_ song: Song) -> [Track] {
+        var out: [Track] = [], state: [ID: Int] = [:]
+        let rest = song.tracks.filter { $0.kind != .master }
+        func visit(_ t: Track) {
+            guard state[t.id] == nil else { return }
+            state[t.id] = 1
+            for k in t.effects.compactMap(\.sidechain) { if let s = rest.first(where: { $0.id == k }) { visit(s) } }
+            if t.kind == .bus { for s in rest where s.id != t.id && (s.output == t.id || s.sends[t.id] != nil) { visit(s) } }
+            state[t.id] = 2; out.append(t)
+        }
+        rest.filter { $0.kind != .bus }.forEach(visit); rest.filter { $0.kind == .bus }.forEach(visit)
+        return out + [song.master ?? Track(id: Song.masterID, name: "Master", kind: .master)]
+    }
+}

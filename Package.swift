@@ -12,7 +12,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "ComposrCore"),
-        .target(name: "ComposrEngine", dependencies: ["ComposrCore"]),
+        .target(name: "ComposrEngine", dependencies: ["ComposrCore"], swiftSettings: [.unsafeFlags(["-enforce-exclusivity=unchecked"])]),
         .executableTarget(name: "Composr", dependencies: ["ComposrCore", "ComposrEngine"]),
         .executableTarget(name: "composr-cli", dependencies: ["ComposrCore", "ComposrEngine"]),
         .testTarget(name: "ComposrCoreTests", dependencies: ["ComposrCore"]),

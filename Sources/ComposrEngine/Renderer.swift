@@ -1,0 +1,338 @@
+import Foundation
+import Synchronization
+import ComposrCore
+
+public struct Command: BitwiseCopyable {
+    public enum Kind: UInt8, BitwiseCopyable { case play, stop, seek, metronome, silence, clickGain }
+    public var kind: Kind, a: Double = 0, b: Double = 0
+    public init(_ kind: Kind, _ a: Double = 0, _ b: Double = 0) { self.kind = kind; self.a = a; self.b = b }
+}
+public struct LiveEvent: BitwiseCopyable {
+    var track: UInt64, event: NoteEvent, host: UInt64
+}
+
+/// Produces audio. Used identically by the live output and offline renders, so exports match playback.
+public final class Renderer: @unchecked Sendable {
+    // Main side → audio side.
+    private let pending = Atomic<UnsafeRawPointer?>(nil)
+    private let retired = Ring<UnsafeRawPointer>(capacity: 64)
+    public let commands = Ring<Command>(capacity: 256)
+    let liveMain = Ring<LiveEvent>(capacity: 512), liveMIDI = Ring<LiveEvent>(capacity: 1024)
+    /// Input monitoring: interleaved stereo pairs per hardware channel, supplied by the input callback.
+    var input: InputFeed?
+
+    // Audio-thread state.
+    private var plan: Plan?
+    private(set) var playing = false
+    private var pos = 0, startAt = 0
+    private var metronome = false, clickGain: Float = 0.35
+    private var clickPhase: Float = 0, clickEnv: Float = 0, clickHz: Float = 1500
+    private var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, hard = false
+    private let monL = allocate(maxBlock * 8), monR = allocate(maxBlock)
+    private let sine = Wavetable.sine
+
+    // Audio side → anyone.
+    private let seq = Atomic<UInt64>(0), aHost = Atomic<UInt64>(0), aPos = Atomic<Int64>(0), aFlags = Atomic<UInt64>(0)
+    public let peakL = RTFloat(), peakR = RTFloat(), load = RTFloat()
+    public let passes = Atomic<Int>(0), overloads = Atomic<Int>(0)
+    /// Rolling mono tap for the spectrum display.
+    public let scope = Ring<Float>(capacity: 8192)
+
+    public init() {}
+    deinit { if let p = pending.exchange(nil, ordering: .acquiringAndReleasing) { Unmanaged<Plan>.fromOpaque(p).release() }; collect(); monL.deallocate(); monR.deallocate() }
+
+    // MARK: Main side
+
+    public func publish(_ p: Plan) {
+        if let old = pending.exchange(nil, ordering: .acquiringAndReleasing) {
+            let o = Unmanaged<Plan>.fromOpaque(old).takeRetainedValue()
+            if p.jump == nil { p.jump = o.jump }   // a move that was never heard still has to happen
+        }
+        if let old = pending.exchange(UnsafeRawPointer(Unmanaged.passRetained(p).toOpaque()), ordering: .acquiringAndReleasing) { Unmanaged<Plan>.fromOpaque(old).release() }
+        collect()
+    }
+    /// Frees plans the audio thread is done with.
+    public func collect() { while let p = retired.pop() { Unmanaged<Plan>.fromOpaque(p).release() } }
+
+    public struct Clock { public var host: UInt64, sample: Int, playing: Bool }
+    public var clock: Clock {
+        while true {
+            let s = seq.load(ordering: .acquiring)
+            let c = Clock(host: aHost.load(ordering: .acquiring), sample: Int(aPos.load(ordering: .acquiring)), playing: aFlags.load(ordering: .acquiring) & 1 == 1)
+            if s & 1 == 0, seq.load(ordering: .acquiring) == s { return c }
+        }
+    }
+    func play(live e: NoteEvent, track: ID, host: UInt64, midi: Bool = false) { (midi ? liveMIDI : liveMain).push(LiveEvent(track: trackKey(track), event: e, host: host)) }
+
+    // MARK: Audio side
+
+    /// - Parameters:
+    ///   - now: host time when this buffer was requested; places live notes inside it.
+    ///   - out: host time when its first sample will be heard; 0 when offline.
+    public func render(_ outL: Buf, _ outR: Buf, _ frames: Int, now: UInt64 = 0, out: UInt64 = 0) {
+        adopt()
+        while let c = commands.pop() { run(c) }
+        seq.add(1, ordering: .acquiringAndReleasing)
+        aHost.store(out, ordering: .releasing); aPos.store(Int64(pos), ordering: .releasing); aFlags.store(playing ? 1 : 0, ordering: .releasing)
+        seq.add(1, ordering: .acquiringAndReleasing)
+
+        var at = 0
+        while at < frames {
+            var m = min(maxBlock, frames - at)
+            if playing, let p = plan {
+                if p.loopEnd > p.loopStart, pos < p.loopEnd { m = min(m, p.loopEnd - pos) }
+                if pos < startAt { m = min(m, startAt - pos) }
+            }
+            live(liveMain, at, m, frames, now); live(liveMIDI, at, m, frames, now)
+            block(outL + at, outR + at, m)
+            at += m
+        }
+        for i in stride(from: 0, to: frames, by: 2) { scope.push((outL[i] + outR[i]) * 0.5) }
+    }
+
+    private func adopt() {
+        guard let raw = pending.exchange(nil, ordering: .acquiringAndReleasing) else { return }
+        let new = Unmanaged<Plan>.fromOpaque(raw).takeUnretainedValue()
+        let old = plan
+        if let o = old {
+            if o.slot != new.slot { hard = true }
+            if new.jump == nil, !sameTempo(o, new) {
+                pos = Int(new.sample(o.beat(Double(pos))).rounded()); startAt = Int(new.sample(o.beat(Double(startAt))).rounded())
+            }
+        }
+        plan = new
+        if let j = new.jump { pos = Int(new.sample(j).rounded()); if playing { startAt = pos }; release(old ?? new); markJump(new) }
+        if new.loopEnd > new.loopStart, pos >= new.loopEnd, playing { pos = new.loopStart; markJump(new) }
+        for t in new.tracks { t.seek(pos) }
+        if playing, new.jump != nil || old?.slot != new.slot { chase(new) }
+        if let o = old { retired.push(UnsafeRawPointer(Unmanaged.passUnretained(o).toOpaque())) }
+    }
+    private func sameTempo(_ a: Plan, _ b: Plan) -> Bool {
+        guard a.segs.count == b.segs.count else { return false }
+        for i in 0..<a.segs.count where a.segs.p[i].bpm != b.segs.p[i].bpm || a.segs.p[i].beat != b.segs.p[i].beat { return false }
+        return true
+    }
+    private func markJump(_ p: Plan) { for t in p.tracks { t.strip.jumped = true } }
+    private func release(_ p: Plan) { for t in p.tracks { t.instrument?.send(NoteEvent(kind: .allOff)) } }
+
+    private func run(_ c: Command) {
+        switch c.kind {
+        case .play:
+            guard let p = plan else { return }
+            // a: beat to start from (or stay put if negative infinity), b: beats of count-in.
+            if c.a.isFinite { pos = Int(p.sample(c.a).rounded()) }
+            startAt = pos
+            if c.b > 0 { pos -= Int((c.b * 60 / p.seg(sample: Double(pos)).bpm * engineRate).rounded()) }
+            playing = true
+            passes.store(0, ordering: .releasing)
+            for t in p.tracks { t.seek(startAt) }
+            markJump(p); chase(p)
+        case .stop:
+            playing = false
+            if let p = plan { release(p) }
+        case .seek:
+            guard let p = plan else { return }
+            pos = Int(p.sample(c.a).rounded()); startAt = pos
+            release(p); markJump(p)
+            for t in p.tracks { t.seek(pos) }
+            if playing { chase(p) }
+        case .metronome: metronome = c.a > 0
+        case .clickGain: clickGain = Float(c.a)
+        case .silence: if let p = plan { for t in p.tracks { t.instrument?.send(NoteEvent(kind: .kill)) } }
+        }
+    }
+    /// Starts notes that are already sounding at the current position, so playback from the middle isn't missing its pads.
+    private func chase(_ p: Plan) {
+        for t in p.tracks where t.kind == .instrument {
+            guard let ins = t.instrument else { continue }
+            var i = t.cursor - 1, looked = 0
+            while i >= 0, looked < 64 {
+                let n = t.notes.p[i], left = n.start + n.length - startAt
+                if n.start < startAt, left > 4800 { ins.send(NoteEvent(kind: .on, pitch: n.pitch, value: n.velocity, length: left, gated: n.gated)) }
+                i -= 1; looked += 1
+            }
+        }
+    }
+
+    private func live(_ ring: Ring<LiveEvent>, _ at: Int, _ m: Int, _ frames: Int, _ now: UInt64) {
+        while let e = ring.peek() {
+            // Presses that arrived during the last buffer keep their spacing inside this one: constant latency, no jitter.
+            var o = 0
+            if e.host > 0, now > 0 {
+                o = Int(HostTime.seconds(Int64(bitPattern: e.host &- now)) * engineRate) + frames
+                if o >= frames { o = frames - 1 }
+            }
+            if o >= at + m { return }
+            _ = ring.pop()
+            guard let p = plan else { continue }
+            var ev = e.event; ev.offset = Int32(max(0, o - at))
+            for t in p.tracks where t.key == e.track { t.instrument?.send(ev) }
+        }
+    }
+
+    private func block(_ outL: Buf, _ outR: Buf, _ n: Int) {
+        guard let p = plan else { for i in 0..<n { outL[i] = 0; outR[i] = 0 }; return }
+        let s = p.seg(sample: Double(pos))
+        var cx = FXContext(tempo: Float(s.bpm), beat: p.beat(Double(pos)), playing: playing)
+        input?.read(n)
+        let last = p.tracks.count - 1
+        let sounding = playing && pos >= startAt
+
+        for (ti, t) in p.tracks.enumerated() {
+            let st = t.strip, l = st.l, r = st.r
+            if playing { for i in 0..<t.autos.count { let a = t.autos.p[i]; a.target.pointee = a.value(Double(pos)) } }
+            st.params.smooth()
+            // Buses start from what was sent to them.
+            for i in 0..<n { l[i] = st.inL[i]; r[i] = st.inR[i]; st.inL[i] = 0; st.inR[i] = 0 }
+            if sounding, let ins = t.instrument {
+                while t.cursor < t.notes.count, t.notes.p[t.cursor].start < pos + n {
+                    let e = t.notes.p[t.cursor]; t.cursor += 1
+                    ins.send(NoteEvent(kind: .on, pitch: e.pitch, value: e.velocity, length: e.length, offset: Int32(max(0, e.start - pos)), tied: e.tied, gated: e.gated))
+                }
+            }
+            t.instrument?.process(l, r, n)
+            if t.regions.count > 0 || st.clipGain > 0 { clips(t, n, sounding) }
+            if t.monitor, let f = input { f.add(t.input, t.stereoInput, l, r, n) }
+
+            // Tracks with nothing sounding for ten seconds (longer than any echo) cost nothing.
+            var peak: Float = 0
+            for i in 0..<n { peak = max(peak, max(abs(l[i]), abs(r[i]))) }
+            if peak < 1e-6, st.quiet > 480_000 { st.quiet += n; if ti == last { finish(l, r, outL, outR, n, p) }; continue }
+
+            for (ei, fx) in t.effects.enumerated() {
+                fx.params.smooth()
+                let k = t.side.p[ei]
+                if k >= 0 { cx.sideL = p.tracks[k].strip.l; cx.sideR = p.tracks[k].strip.r } else { cx.sideL = nil; cx.sideR = nil }
+                fx.process(l, r, n, cx)
+            }
+            // Fader, pan and mute, ramped across the block.
+            let g = dbToGain(st.params[0]), pan = st.params[1]
+            st.open += ((t.audible ? 1 : 0) - st.open) * (st.fresh ? 1 : 0.12)
+            if st.open < 0.0001 { st.open = 0 }
+            let tl = g * min(1, 1 - pan) * st.open, tr = g * min(1, 1 + pan) * st.open
+            if st.fresh { st.gl = tl; st.gr = tr; st.fresh = false }
+            let dl = (tl - st.gl) / Float(n), dr = (tr - st.gr) / Float(n)
+            var pl: Float = 0, pr: Float = 0
+            for i in 0..<n {
+                st.gl += dl; st.gr += dr; l[i] *= st.gl; r[i] *= st.gr
+                pl = max(pl, abs(l[i])); pr = max(pr, abs(r[i]))
+            }
+            if !pl.isFinite || !pr.isFinite { for i in 0..<n { l[i] = 0; r[i] = 0 }; pl = 0; pr = 0 }   // a runaway filter must not reach the speakers
+            st.quiet = max(pl, pr) < 1e-6 ? st.quiet + n : 0
+            st.peakL.peak(pl); st.peakR.peak(pr)
+
+            if ti == last { finish(l, r, outL, outR, n, p); continue }
+            for e in t.edges {
+                let d = p.tracks[e.to].strip
+                var g0: Float = 1, g1: Float = 1
+                if e.gain >= 0 { g1 = dbToGain(st.params[2 + e.gain]); g0 = st.sendGain[e.gain]; st.sendGain[e.gain] = g1; if g0 == 0, g1 == 0 { continue } }
+                let k = (g1 - g0) / Float(n)
+                if let a = e.align {
+                    for i in 0..<n { let g = g0 + k * Float(i); a.a.write(l[i]); a.b.write(r[i]); d.inL[i] += a.a.at(a.n + 1) * g; d.inR[i] += a.b.at(a.n + 1) * g }
+                } else { for i in 0..<n { let g = g0 + k * Float(i); d.inL[i] += l[i] * g; d.inR[i] += r[i] * g } }
+            }
+        }
+        if playing {
+            pos += n
+            if p.loopEnd > p.loopStart, pos == p.loopEnd {
+                pos = p.loopStart; startAt = min(startAt, pos)
+                passes.add(1, ordering: .relaxed)
+                for t in p.tracks { t.seek(pos) }
+                markJump(p)
+            }
+        }
+    }
+
+    private func clips(_ t: PlanTrack, _ n: Int, _ sounding: Bool) {
+        let st = t.strip, cl = st.clipL, cr = st.clipR
+        for i in 0..<n { cl[i] = 0; cr[i] = 0 }
+        if sounding {
+            for k in 0..<t.regions.count {
+                let g = t.regions.p[k]
+                if g.start >= pos + n { break }
+                let a = max(0, g.start - pos), b = min(n, g.start + g.length - pos)
+                guard a < b else { continue }
+                for i in a..<b {
+                    let x = pos + i - g.start, src = x + g.source
+                    if src < 0 || src >= g.count { continue }
+                    var e = g.gain
+                    if x < g.fadeIn { e *= Float(x) / Float(g.fadeIn) }
+                    let left = g.length - x
+                    if left < g.fadeOut { e *= Float(left) / Float(g.fadeOut) }
+                    cl[i] += g.l[src] * e; cr[i] += g.r[src] * e
+                }
+            }
+        }
+        if st.jumped {
+            // Cover a cut in the audio with a 3 ms slide from the old value.
+            st.offL = st.lastL - cl[0]; st.offR = st.lastR - cr[0]; st.jumped = false
+        }
+        let want: Float = sounding ? 1 : 0
+        if want == 0, st.clipGain > 0 { st.offL += st.lastL; st.offR += st.lastR }
+        st.clipGain = want
+        for i in 0..<n {
+            cl[i] += st.offL; cr[i] += st.offR; st.offL *= 0.98; st.offR *= 0.98
+            st.l[i] += cl[i]; st.r[i] += cr[i]
+        }
+        st.lastL = cl[n - 1]; st.lastR = cr[n - 1]
+    }
+
+    private func finish(_ l: Buf, _ r: Buf, _ outL: Buf, _ outR: Buf, _ n: Int, _ p: Plan) {
+        if hard { offL = lastL - l[0]; offR = lastR - r[0]; hard = false }
+        for i in 0..<n { outL[i] = l[i] + offL; outR[i] = r[i] + offR; offL *= 0.985; offR *= 0.985 }
+        lastL = outL[n - 1]; lastR = outR[n - 1]
+        if playing, metronome || pos < startAt { click(outL, outR, n, p) } else { clickEnv = 0 }
+        var a: Float = 0, b: Float = 0
+        for i in 0..<n { a = max(a, abs(outL[i])); b = max(b, abs(outR[i])) }
+        peakL.peak(a); peakR.peak(b)
+    }
+    private func click(_ l: Buf, _ r: Buf, _ n: Int, _ p: Plan) {
+        for i in 0..<n {
+            let s = Double(pos + i), b = p.beat(s), next = b.rounded(.up)
+            // A click starts on the first sample at or after each beat.
+            if clickEnv < 0.5, Int(p.sample(next).rounded()) == pos + i {
+                let inBar = next.truncatingRemainder(dividingBy: p.bar)
+                clickEnv = 1; clickPhase = 0; clickHz = abs(inBar) < 0.001 || abs(abs(inBar) - p.bar) < 0.001 ? 2100 : 1400
+            }
+            if clickEnv > 0.0005 {
+                let y = sinCycles(clickPhase, sine) * clickEnv * clickGain
+                l[i] += y; r[i] += y; clickPhase += clickHz / sr; clickEnv *= 0.9965
+            }
+        }
+    }
+}
+
+/// Mach host time in seconds.
+public enum HostTime {
+    static let scale: Double = { var t = mach_timebase_info_data_t(); mach_timebase_info(&t); return Double(t.numer) / Double(t.denom) / 1e9 }()
+    public static var now: UInt64 { mach_absolute_time() }
+    @inline(__always) static func seconds(_ d: Int64) -> Double { Double(d) * scale }
+    public static func seconds(_ h: UInt64) -> Double { Double(h) * scale }
+    public static func host(_ s: Double) -> UInt64 { UInt64(max(0, s) / scale) }
+}
+
+/// Lock-free path from the input device to the render callback, for hearing yourself through the track's effects.
+final class InputFeed: @unchecked Sendable {
+    let channels: Int, rate: Double
+    private let buf: Buf, cap = 16384
+    private let w = Atomic<Int>(0)
+    private var rpos = 0.0, primed = false
+    private let out: Buf
+    private var got = 0
+    init(channels: Int, rate: Double) { self.channels = channels; self.rate = rate; buf = allocate(channels * cap); out = allocate(channels * maxBlock) }
+    deinit { buf.deallocate(); out.deallocate() }
+    func write(_ ch: Int, _ p: UnsafePointer<Float>, _ n: Int) { let at = w.load(ordering: .relaxed), b = buf + ch * cap; for i in 0..<n { b[(at + i) & (cap - 1)] = p[i] } }
+    func advance(_ n: Int) { w.add(n, ordering: .releasing) }
+    func read(_ n: Int) {
+        let head = Double(w.load(ordering: .acquiring)), step = rate / engineRate, need = Double(n) * step + 2
+        // Re-sync when too far behind (latency would grow) or starved.
+        if !primed || head - rpos > 2048 || head - rpos < need { if head < 600 { got = 0; return }; rpos = head - max(need, 384); primed = true }
+        for c in 0..<channels { let b = buf + c * cap; for i in 0..<n { let x = rpos + Double(i) * step, j = Int(x), f = Float(x - Double(j)); out[c * maxBlock + i] = b[j & (cap - 1)] * (1 - f) + b[(j + 1) & (cap - 1)] * f } }
+        rpos += Double(n) * step; got = n
+    }
+    func add(_ ch: Int, _ stereo: Bool, _ l: Buf, _ r: Buf, _ n: Int) {
+        guard got >= n, ch < channels else { return }
+        let a = out + ch * maxBlock, b = stereo && ch + 1 < channels ? out + (ch + 1) * maxBlock : a
+        for i in 0..<n { l[i] += a[i]; r[i] += b[i] }
+    }
+}

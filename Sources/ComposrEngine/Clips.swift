@@ -1,0 +1,197 @@
+import Foundation
+import AVFoundation
+import ComposrCore
+
+public enum AudioIOError: LocalizedError {
+    case unreadable(String), empty, device(String, OSStatus)
+    public var errorDescription: String? {
+        switch self {
+        case .unreadable(let s): "Can't read \(s)."
+        case .empty: "The audio is empty."
+        case .device(let w, let c): "\(w) failed (\(c))."
+        }
+    }
+}
+
+public enum AudioFiles {
+    /// Reads any format macOS understands, converted to the engine's sample rate.
+    public static func read(_ url: URL) throws -> (channels: [[Float]], seconds: Double) {
+        let f = try AVAudioFile(forReading: url)
+        let inF = f.processingFormat, chans = min(2, inF.channelCount)
+        guard f.length > 0, let raw = AVAudioPCMBuffer(pcmFormat: inF, frameCapacity: AVAudioFrameCount(f.length)) else { throw AudioIOError.empty }
+        try f.read(into: raw)
+        var buf = raw
+        if inF.sampleRate != engineRate {
+            guard let outF = AVAudioFormat(standardFormatWithSampleRate: engineRate, channels: inF.channelCount), let c = AVAudioConverter(from: inF, to: outF),
+                  let o = AVAudioPCMBuffer(pcmFormat: outF, frameCapacity: AVAudioFrameCount(Double(raw.frameLength) * engineRate / inF.sampleRate) + 4096) else { throw AudioIOError.unreadable(url.lastPathComponent) }
+            c.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+            nonisolated(unsafe) var fed = false
+            nonisolated(unsafe) let src = raw
+            var err: NSError?
+            c.convert(to: o, error: &err) { _, st in if fed { st.pointee = .endOfStream; return nil }; fed = true; st.pointee = .haveData; return src }
+            if let err { throw err }
+            buf = o
+        }
+        let n = Int(buf.frameLength), d = buf.floatChannelData!
+        return ((0..<Int(chans)).map { Array(UnsafeBufferPointer(start: d[$0], count: n)) }, Double(n) / engineRate)
+    }
+    public enum Format: String, CaseIterable, Sendable { case wav16, wav24, wav32, aiff24, flac, m4a
+        public var title: String { switch self { case .wav16: "WAV 16-bit"; case .wav24: "WAV 24-bit"; case .wav32: "WAV 32-bit float"; case .aiff24: "AIFF 24-bit"; case .flac: "FLAC lossless"; case .m4a: "AAC 256 kbps" } }
+        public var ext: String { switch self { case .wav16, .wav24, .wav32: "wav"; case .aiff24: "aiff"; case .flac: "flac"; case .m4a: "m4a" } }
+    }
+    public static func write(_ chans: [[Float]], to url: URL, format: Format = .wav32) throws {
+        var s: [String: Any] = [AVSampleRateKey: engineRate, AVNumberOfChannelsKey: chans.count]
+        func pcm(_ bits: Int, float: Bool = false, big: Bool = false) { s[AVFormatIDKey] = kAudioFormatLinearPCM; s[AVLinearPCMBitDepthKey] = bits; s[AVLinearPCMIsFloatKey] = float; s[AVLinearPCMIsBigEndianKey] = big }
+        switch format {
+        case .wav16: pcm(16)
+        case .wav24: pcm(24)
+        case .wav32: pcm(32, float: true)
+        case .aiff24: pcm(24, big: true)
+        case .flac: s[AVFormatIDKey] = kAudioFormatFLAC; s[AVEncoderBitDepthHintKey] = 24
+        case .m4a: s[AVFormatIDKey] = kAudioFormatMPEG4AAC; s[AVEncoderBitRateKey] = 256_000
+        }
+        try? FileManager.default.removeItem(at: url)
+        let f = try AVAudioFile(forWriting: url, settings: s, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let n = chans[0].count, chunk = 65536
+        var at = 0
+        while at < n {
+            let m = min(chunk, n - at), b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(m))!
+            b.frameLength = AVAudioFrameCount(m)
+            for (c, x) in chans.enumerated() { x.withUnsafeBufferPointer { b.floatChannelData![c].update(from: $0.baseAddress! + at, count: m) } }
+            if format == .wav16 { for c in chans.indices { let p = b.floatChannelData![c]; for i in 0..<m { p[i] += (Float.random(in: -1...1) + Float.random(in: -1...1)) * 0.5 / 32768 } } }   // dither
+            try f.write(from: b); at += m
+        }
+    }
+}
+
+/// Decoded project audio, plus processed clips. All work here happens off the audio thread.
+public final class AudioStore: @unchecked Sendable {
+    public var folder: URL?
+    private let lock = NSLock()
+    private var files: [ID: [[Float]]] = [:], shared: [ID: AudioData] = [:], done: [String: AudioData] = [:], order: [String] = [], latest: [ID: AudioData] = [:], busy = Set<String>()
+    private var tracks: [String: PitchTrack] = [:]
+    private let queue = DispatchQueue(label: "composr.clips", qos: .userInitiated, attributes: .concurrent)
+    /// Called when a background clip render finishes.
+    public var onReady: (@Sendable () -> Void)?
+    public init(folder: URL? = nil) { self.folder = folder }
+
+    public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; shared = [:]; done = [:]; order = []; latest = [:]; tracks = [:] } }
+    public func url(_ id: ID) -> URL? { folder?.appendingPathComponent(id + ".wav") }
+    public func insert(_ id: ID, _ chans: [[Float]]) { lock.withLock { files[id] = chans; shared[id] = nil } }
+    public func channels(_ id: ID) -> [[Float]]? {
+        if let c = lock.withLock({ files[id] }) { return c }
+        guard let u = url(id), let r = try? AudioFiles.read(u) else { return nil }
+        lock.withLock { files[id] = r.channels }
+        return r.channels
+    }
+    func data(_ id: ID) -> AudioData? {
+        if let d = lock.withLock({ shared[id] }) { return d }
+        guard let c = channels(id) else { return nil }
+        let d = AudioData(l: c[0], r: c.count > 1 ? c[1] : c[0])
+        lock.withLock { shared[id] = d }
+        return d
+    }
+
+    /// The chosen takes joined into one recording, with short crossfades at the joins.
+    public func flatten(_ clip: AudioClip) -> [[Float]] {
+        let spb = 60 / clip.tempo * engineRate, n = max(1, Int(clip.length * spb)), xf = 240
+        var out = [[Float](repeating: 0, count: n), [Float](repeating: 0, count: n)], stereo = false
+        for (k, rg) in clip.compRegions.enumerated() {
+            guard let c = channels(rg.take.file) else { continue }
+            stereo = stereo || c.count > 1
+            let a = Int(rg.start * spb), b = min(n, Int(rg.end * spb)), off = Int(rg.take.offset * engineRate)
+            let lo = k == 0 ? a : max(0, a - xf), hi = b >= n ? b : min(n, b + xf)
+            for ch in 0..<2 {
+                let s = c[min(ch, c.count - 1)]
+                for i in lo..<max(lo, hi) {
+                    let q = i + off
+                    guard q >= 0, q < s.count else { continue }
+                    var g: Float = 1
+                    if k > 0, i < a + xf { g = sin(Float(i - lo) / Float(2 * xf) * .pi / 2) }
+                    if b < n, i > b - xf { g *= cos(Float(i - (b - xf)) / Float(2 * xf) * .pi / 2) }
+                    out[ch][i] += s[q] * g
+                }
+            }
+        }
+        return stereo ? out : [out[0]]
+    }
+    public func pitch(_ clip: AudioClip) -> PitchTrack {
+        let k = "\(clip.takes.map { $0.file + "\($0.offset)" })\(clip.comp)\(clip.length)\(clip.tempo)"
+        if let t = lock.withLock({ tracks[k] }) { return t }
+        let t = VoiceAnalysis.track(flatten(clip)[0])
+        lock.withLock { tracks[k] = t }
+        return t
+    }
+
+    struct Job { var clip: AudioClip, tempo: Double, feel: Feel?, chords: [ChordEvent], key: Key, startInSection: Double }
+    static func plain(_ j: Job) -> Bool { !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0) && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel)) }
+
+    /// Returns the clip ready to play. While a slow version renders in the background, the last good one stands in.
+    func ready(_ j: Job, wait: Bool) -> AudioData? {
+        var c = j.clip; c.gain = 0; c.fadeIn = 0; c.fadeOut = 0; c.name = ""; c.start = 0
+        if !c.useFeel && !c.tuning.on { c.tuning = c.tuning.transpose == 0 && c.tuning.formant == 0 ? PitchCorrection() : c.tuning }
+        let key = String(data: (try? JSONEncoder().encode(c)) ?? Data(), encoding: .utf8)! + "|\(AudioStore.plain(j) ? 0 : j.tempo)|\(j.clip.useFeel ? "\(j.feel?.hashValue ?? 0)\(j.startInSection)" : "")|\(c.tuning.on ? "\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")"
+        if let d = lock.withLock({ done[key] }) { return d }
+        if wait || AudioStore.plain(j) { let d = render(j); keep(key, d, j.clip.id); return d }
+        if lock.withLock({ busy.insert(key).inserted }) {
+            queue.async { [self] in let d = render(j); keep(key, d, j.clip.id); lock.withLock { _ = busy.remove(key) }; onReady?() }
+        }
+        if let d = lock.withLock({ latest[j.clip.id] }) { return d }
+        let f = flatten(j.clip); return AudioData(l: f[0], r: f.last!)
+    }
+    private func keep(_ k: String, _ d: AudioData, _ clip: ID) {
+        lock.withLock { done[k] = d; latest[clip] = d; order.append(k); if order.count > 64 { done[order.removeFirst()] = nil } }
+    }
+
+    private func render(_ j: Job) -> AudioData {
+        let flat = flatten(j.clip)
+        if AudioStore.plain(j) { return AudioData(l: flat[0], r: flat.last!) }
+        let secs = Double(flat[0].count) / engineRate, ratio = j.clip.stretch == .off ? 1 : j.clip.tempo / j.tempo, outLen = Int(secs * ratio * engineRate)
+        var map = TimeMap(out: [0, secs * ratio], src: [0, secs])
+        if j.clip.useFeel, let feel = j.feel, j.clip.stretch != .off {
+            var still = feel; still.push = 0   // the push moves the whole clip; only relative timing is warped
+            let on = VoiceAnalysis.onsets(flat[0]), sb = j.clip.tempo / 60
+            var o = [0.0], s = [0.0]
+            for (i, t) in on.enumerated() where t > 0.02 && t < secs - 0.05 {
+                let beat = t * sb + j.startInSection, moved = still.time(beat, tempo: j.tempo, seed: UInt64(i)) - j.startInSection, out = moved * 60 / j.tempo
+                // Keep every stretch between ×⅓ and ×3 so bunched onsets can't turn inside out.
+                let d = t - s.last!, e = min(max(out - o.last!, d * ratio / 3), d * ratio * 3)
+                if o.last! + e < secs * ratio - 0.02 { o.append(o.last! + e); s.append(t) }
+            }
+            o.append(secs * ratio); s.append(secs); map = TimeMap(out: o, src: s)
+        }
+        let tu = j.clip.tuning, pitched = tu.on || tu.transpose != 0 || tu.formant != 0
+        var out: [[Float]]
+        if j.clip.stretch == .voice || pitched {
+            let tr = pitch(j.clip), curve = Tuner.curve(tr, tuning: tu, key: j.key, chords: j.chords) { $0 * j.clip.tempo / 60 + j.startInSection }
+            out = Stretcher.voice(flat, track: tr, map: map, length: outLen, shift: { s in let i = Int(s * engineRate / Double(PitchTrack.hop)); return i >= 0 && i < curve.count ? Double(curve[i]) : tu.transpose }, formant: tu.formant)
+        } else { out = Stretcher.instrument(flat, map: map, length: outLen) }
+        return AudioData(l: out[0], r: out.last!)
+    }
+}
+
+public enum Tuner {
+    /// Semitones to move each analysis frame.
+    public static func curve(_ t: PitchTrack, tuning: PitchCorrection, key: Key, chords: [ChordEvent], beat: (Double) -> Double) -> [Float] {
+        var out = [Float](repeating: Float(tuning.transpose), count: t.midi.count)
+        guard tuning.on else { return out }
+        let h = Double(PitchTrack.hop) / engineRate, smooth = tuning.glide < 1 ? 1 : Float(1 - exp(-h * 1000 / tuning.glide))
+        for n in VoiceAnalysis.notes(t) {
+            let a = Int(n.start / h), b = min(t.midi.count, Int(n.end / h))
+            let goal = tuning.edits.min { abs($0.time - n.start) < abs($1.time - n.start) }.flatMap { abs($0.time - n.start) < 0.05 ? $0.pitch : nil } ?? target(n.pitch, tuning.target, key, chords.last { $0.beat <= beat((n.start + n.end) / 2) }?.chord ?? chords.first?.chord)
+            var off: Float = 0
+            for i in a..<b {
+                // Move the note's centre, then flatten what remains around it by however much vibrato should go.
+                let wobble = t.midi[i] - Float(n.pitch), want = Float(goal - n.pitch) - wobble * Float(1 - tuning.vibrato)
+                off += (want - off) * smooth
+                out[i] = off * Float(tuning.strength) + Float(tuning.transpose)
+            }
+        }
+        return out
+    }
+    static func target(_ p: Double, _ t: PitchCorrection.Target, _ key: Key, _ chord: Chord?) -> Double {
+        let pcs: Set<Int>
+        switch t { case .chromatic: return p.rounded(); case .key: pcs = Set(key.scale.steps.map { mod($0 + key.tonic, 12) }); case .chords: pcs = chord.map { Set($0.pitchClasses) } ?? Set(key.scale.steps.map { mod($0 + key.tonic, 12) }) }
+        return (Int(p) - 7...Int(p) + 8).filter { pcs.contains(mod($0, 12)) }.map(Double.init).min { abs($0 - p) < abs($1 - p) } ?? p.rounded()
+    }
+}

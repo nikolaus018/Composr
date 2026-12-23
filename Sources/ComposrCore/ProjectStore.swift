@@ -1,0 +1,88 @@
+import Foundation
+
+/// A song on disk: a folder holding the working song, its history and its recordings.
+///
+///     My Song.composr/
+///       song.json          working state, saved continuously
+///       history.json       versions and branches
+///       objects/<hash>     compressed snapshots
+///       audio/<id>.wav     recordings, never modified after writing
+public final class ProjectStore: @unchecked Sendable {
+    public let url: URL
+    public var audio: URL { url.appendingPathComponent("audio") }
+    private var objects: URL { url.appendingPathComponent("objects") }
+    private var written = Set<String>()
+    private let queue = DispatchQueue(label: "composr.save")
+
+    public init(url: URL) throws {
+        self.url = url
+        for d in [url, url.appendingPathComponent("audio"), url.appendingPathComponent("objects")] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        written = Set(try FileManager.default.contentsOfDirectory(atPath: url.appendingPathComponent("objects").path))
+    }
+    public func load() throws -> (Song, History) {
+        let song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json")))
+        var h = History()
+        if let d = try? Data(contentsOf: url.appendingPathComponent("history.json")) {
+            let dec = JSONDecoder(); dec.dateDecodingStrategy = .secondsSince1970
+            h = try dec.decode(History.self, from: d)
+            for c in h.commits.values where h.objects[c.object] == nil {
+                if let z = try? Data(contentsOf: objects.appendingPathComponent(c.object)), let raw = try? (z as NSData).decompressed(using: .zlib) { h.objects[c.object] = raw as Data }
+            }
+        }
+        return (song, h)
+    }
+    public func save(_ song: Song, _ history: History) throws { try queue.sync { try write(song, history) } }
+    public func saveLater(_ song: Song, _ history: History, done: @escaping @Sendable (Error?) -> Void) {
+        queue.async { do { try self.write(song, history); done(nil) } catch { done(error) } }
+    }
+    private func write(_ song: Song, _ history: History) throws {
+        // Snapshots go first, so the index never points at something missing.
+        for (h, d) in history.objects where !written.contains(h) {
+            try ((d as NSData).compressed(using: .zlib) as Data).write(to: objects.appendingPathComponent(h), options: .atomic); written.insert(h)
+        }
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; e.dateEncodingStrategy = .secondsSince1970
+        try e.encode(history).write(to: url.appendingPathComponent("history.json"), options: .atomic)
+        e.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try e.encode(song).write(to: url.appendingPathComponent("song.json"), options: .atomic)
+    }
+    public static let fileExtension = "composr"
+}
+
+/// Standard MIDI file export: one track per part, exactly as it plays.
+public enum MIDIFile {
+    public static func data(_ song: Song) -> Data {
+        let ppq = 480
+        func be(_ v: Int, _ n: Int) -> [UInt8] { (0..<n).reversed().map { UInt8(truncatingIfNeeded: v >> ($0 * 8)) } }
+        func vlq(_ v: Int) -> [UInt8] { var o = [UInt8(v & 127)], x = v >> 7; while x > 0 { o.insert(UInt8(x & 127) | 128, at: 0); x >>= 7 }; return o }
+        func chunk(_ ev: [(Int, [UInt8])]) -> [UInt8] {
+            var b: [UInt8] = [], last = 0
+            for (t, e) in ev.sorted(by: { ($0.0, $0.1[0] & 0xF0 == 0x80 ? 0 : 1) < ($1.0, $1.1[0] & 0xF0 == 0x80 ? 0 : 1) }) { b += vlq(max(0, t - last)) + e; last = max(last, t) }
+            b += [0, 0xFF, 0x2F, 0]
+            return Array("MTrk".utf8) + be(b.count, 4) + b
+        }
+        func text(_ k: UInt8, _ s: String) -> [UInt8] { let u = Array(s.utf8.prefix(127)); return [0xFF, k, UInt8(u.count)] + u }
+        var meta: [(Int, [UInt8])] = [(0, [0xFF, 0x58, 4, UInt8(song.meterTop), UInt8(log2(Double(song.meterBottom))), 24, 8])], at = 0.0
+        var tracks: [ID: [(Int, [UInt8])]] = [:]
+        for u in song.arrangement {
+            guard let s = song.effective(u) else { continue }
+            meta += [(Int(at * Double(ppq)), [0xFF, 0x51, 3] + be(Int(60_000_000 / (s.tempo ?? song.tempo)), 3)), (Int(at * Double(ppq)), text(6, s.name))]
+            let cx = SectionContext(song: song, section: s, transpose: u.variation.transpose)
+            for (id, p) in s.parts {
+                let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
+                for n in Resolver.resolve(p, in: cx, rhythms: song.rhythms, feels: song.feels) {
+                    let a = Int(((at + n.start) * Double(ppq)).rounded()), b = max(a + 1, Int(((at + n.end) * Double(ppq)).rounded()))
+                    tracks[id, default: []] += [(a, [0x90 | ch, UInt8(n.pitch), UInt8(max(1, min(127, n.velocity * 127)))]), (b, [0x80 | ch, UInt8(n.pitch), 0])]
+                }
+            }
+            at += song.length(of: s)
+        }
+        let list = song.tracks.filter { tracks[$0.id] != nil }
+        var out = Array("MThd".utf8) + be(6, 4) + be(1, 2) + be(list.count + 1, 2) + be(ppq, 2) + chunk(meta)
+        for (i, t) in list.enumerated() {
+            let ch = UInt8([0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15][i % 15])
+            let ev = tracks[t.id]!.map { (time, e) -> (Int, [UInt8]) in t.kind == .drums ? (time, e) : (time, [e[0] | ch] + e.dropFirst()) }
+            out += chunk([(0, text(3, t.name))] + ev)
+        }
+        return Data(out)
+    }
+}

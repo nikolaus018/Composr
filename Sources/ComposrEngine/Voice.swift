@@ -1,0 +1,189 @@
+import Foundation
+import Accelerate
+import ComposrCore
+
+/// Pitch over time, one frame every 5⅓ ms.
+public struct PitchTrack: Sendable {
+    public static let hop = 256
+    public var midi: [Float]      // 0 where unvoiced
+    public var level: [Float]
+    public func at(_ sec: Double) -> Float { let i = Int(sec * engineRate / Double(PitchTrack.hop)); return i >= 0 && i < midi.count ? midi[i] : 0 }
+}
+/// A sung or played note found in a recording.
+public struct SungNote: Sendable, Identifiable, Hashable { public var start: Double, end: Double, pitch: Double; public var id: Double { start } }
+
+public enum VoiceAnalysis {
+    /// YIN on a 16 kHz copy, with parabolic refinement.
+    public static func track(_ x: [Float]) -> PitchTrack {
+        let dec = 3, fs = Float(engineRate) / Float(dec)
+        var lp = Biquad(), lp2 = Biquad(); lp.set(.low, 3200, 0.6); lp2.set(.low, 3200, 0.8)
+        var y = [Float](); y.reserveCapacity(x.count / dec + 1)
+        for (i, v) in x.enumerated() { let q = lp2.tick(lp.tick(v)); if i % dec == 0 { y.append(q) } }
+        let W = 480, tmin = Int(fs / 1100), tmax = Int(fs / 62), frames = max(0, x.count / PitchTrack.hop)
+        var midi = [Float](repeating: 0, count: frames), level = midi
+        let n = y.count
+        y.withUnsafeBufferPointer { py in
+            midi.withUnsafeMutableBufferPointer { pm in level.withUnsafeMutableBufferPointer { pl in
+                nonisolated(unsafe) let m = pm, lv = pl, src = py
+                DispatchQueue.concurrentPerform(iterations: (frames + 63) / 64) { chunk in
+                    var d = [Float](repeating: 0, count: tmax + 2)
+                    for f in chunk * 64..<min(frames, chunk * 64 + 64) {
+                        let c = f * PitchTrack.hop / dec, a = c - (W + tmax) / 2
+                        guard a >= 0, a + W + tmax + 2 < n else { continue }
+                        let p = src.baseAddress! + a
+                        var rms: Float = 0; vDSP_rmsqv(p + tmax / 2, 1, &rms, vDSP_Length(W)); lv[f] = rms
+                        if rms < 0.0025 { continue }
+                        var run: Float = 0; d[0] = 1
+                        for t in 1...tmax { var s: Float = 0; vDSP_distancesq(p, 1, p + t, 1, &s, vDSP_Length(W)); run += s; d[t] = run > 0 ? s * Float(t) / run : 1 }
+                        var best = -1, t = tmin
+                        while t < tmax { if d[t] < 0.14 { while t + 1 < tmax, d[t + 1] < d[t] { t += 1 }; best = t; break }; t += 1 }
+                        if best < 0 { var lo: Float = 0.3; for t in tmin..<tmax where d[t] < lo { lo = d[t]; best = t } }
+                        guard best > 1, best < tmax else { continue }
+                        let a0 = d[best - 1], b0 = d[best], c0 = d[best + 1], den = a0 - 2 * b0 + c0
+                        let tau = Float(best) + (abs(den) > 1e-9 ? clampf(0.5 * (a0 - c0) / den, -0.5, 0.5) : 0)
+                        m[f] = 69 + 12 * log2(fs / tau / 440)
+                    }
+                }
+            } }
+        }
+        // A 5-frame median removes stray octave jumps without blurring note changes.
+        var out = midi
+        for i in 2..<max(3, frames - 2) where midi[i] > 0 {
+            let w = midi[i - 2...i + 2].filter { $0 > 0 }.sorted()
+            if w.count >= 3 { let md = w[w.count / 2]; if abs(md - midi[i]) > 3 { out[i] = md } } else { out[i] = 0 }
+        }
+        return PitchTrack(midi: out, level: level)
+    }
+    public static func notes(_ t: PitchTrack) -> [SungNote] {
+        let h = Double(PitchTrack.hop) / engineRate
+        var out: [SungNote] = [], i = 0
+        while i < t.midi.count {
+            guard t.midi[i] > 0 else { i += 1; continue }
+            var j = i, sum = 0.0, cnt = 0.0, away = 0
+            while j < t.midi.count, t.midi[j] > 0 {
+                let v = Double(t.midi[j]), mean = cnt > 0 ? sum / cnt : v
+                // Vibrato crosses the line briefly; a new note stays across it.
+                if abs(v - mean) > 0.62 { away += 1; if away > 9 { j -= 9; break } } else { away = 0; sum += v; cnt += 1 }
+                j += 1
+            }
+            if Double(j - i) * h > 0.06 { out.append(SungNote(start: Double(i) * h, end: Double(j) * h, pitch: sum / max(1, cnt))) }
+            i = max(j, i + 1)
+        }
+        return out
+    }
+    /// Attack times in seconds.
+    public static func onsets(_ x: [Float], sensitivity: Double = 0.5) -> [Double] {
+        let hop = 128, n = x.count / hop
+        guard n > 8 else { return [] }
+        var hp = Biquad(); hp.set(.high, 180, 0.7)
+        var e = [Float](repeating: 0, count: n), hi = e, prev: Float = 0
+        for i in 0..<n { var a: Float = 0, b: Float = 0; for k in 0..<hop { let v = hp.tick(x[i * hop + k]); a += v * v; let d = v - prev; prev = v; b += d * d }; e[i] = log10(1e-7 + a / Float(hop)); hi[i] = log10(1e-8 + b / Float(hop)) }
+        var flux = [Float](repeating: 0, count: n)
+        for i in 3..<n { flux[i] = max(0, e[i] - max(e[i - 2], e[i - 3])) + max(0, hi[i] - max(hi[i - 2], hi[i - 3])) }
+        let floorDb = (e.max() ?? -7) - 3.2
+        var out: [Double] = [], last = -100
+        let th = Float(1.1 - sensitivity * 0.9)
+        for i in 4..<n - 2 where flux[i] > th && e[min(n - 1, i + 2)] > floorDb && flux[i] >= flux[i - 1] && flux[i] >= flux[i + 1] && i - last > 20 {
+            // Walk back to where the rise began.
+            var k = i; while k > i - 4, k > 1, e[k - 1] < e[k] { k -= 1 }
+            out.append(Double(k * hop) / engineRate); last = i
+        }
+        return out
+    }
+}
+
+/// Output seconds → source seconds, piecewise linear.
+struct TimeMap {
+    var out: [Double], src: [Double]
+    func source(_ t: Double) -> Double {
+        if out.count < 2 { return t }
+        var i = out.partitionIndex { $0 > t } - 1
+        i = min(max(i, 0), out.count - 2)
+        let d = out[i + 1] - out[i]
+        return src[i] + (d > 0 ? (t - out[i]) / d : 0) * (src[i + 1] - src[i])
+    }
+    var isIdentity: Bool { zip(out, src).allSatisfy { abs($0 - $1) < 1e-5 } }
+}
+extension Array {
+    func partitionIndex(_ p: (Element) -> Bool) -> Int { var lo = 0, hi = count; while lo < hi { let m = (lo + hi) / 2; if p(self[m]) { hi = m } else { lo = m + 1 } }; return lo }
+}
+
+enum Stretcher {
+    /// Pitch-synchronous overlap-add: moves pitch and time of a single voice while keeping its character.
+    static func voice(_ chans: [[Float]], track: PitchTrack, map: TimeMap, length: Int, shift: (Double) -> Double, formant: Double) -> [[Float]] {
+        let mono = chans[0], n = mono.count
+        // Analysis marks: one per pitch period on the strongest nearby peak, or every 5 ms where unvoiced.
+        var marks: [Int] = [], periods: [Double] = [], voiced: [Bool] = [], t = 0.0, last = 240.0
+        while Int(t) < n {
+            let m = track.at(t / engineRate), v = m > 0, p = v ? engineRate / Pitch.frequency(Double(m)) : 240
+            var at = Int(t)
+            if v {
+                let w = Int(p * (voiced.last == true ? 0.18 : 0.5))
+                var best = -Float.infinity
+                for k in max(0, at - w)...min(n - 1, at + w) where mono[k] > best { best = mono[k]; at = k }
+            }
+            if let l = marks.last, at <= l { at = l + max(1, Int(p * 0.5)) }
+            marks.append(min(at, n - 1)); periods.append(p); voiced.append(v); last = p
+            t = Double(at) + p
+        }
+        _ = last
+        guard !marks.isEmpty else { return chans.map { _ in [Float](repeating: 0, count: length) } }
+        var out = chans.map { _ in [Float](repeating: 0, count: length + 4096) }
+        var pos = 0.0, j = 0
+        let fr = pow(2, formant / 12)
+        while pos < Double(length) {
+            let s = map.source(pos / engineRate) * engineRate
+            while j + 1 < marks.count, abs(Double(marks[j + 1]) - s) <= abs(Double(marks[j]) - s) { j += 1 }
+            while j > 0, abs(Double(marks[j - 1]) - s) < abs(Double(marks[j]) - s) { j -= 1 }
+            let p = periods[j], ratio = voiced[j] ? pow(2, shift(s / engineRate) / 12) : 1, step = p / ratio
+            // Grains span two source periods; their spacing sets the new pitch.
+            let half = Int(p), c = marks[j], o = Int(pos)
+            let g = Float(min(1.4, max(0.7, step / p)))
+            if s < Double(n) {
+                for k in -half...half {
+                    let di = o + k
+                    guard di >= 0, di < length else { continue }
+                    let w = 0.5 + 0.5 * cos(Float(k) / Float(half + 1) * .pi), sp = Double(c) + Double(k) * (voiced[j] ? fr : 1), si = Int(sp.rounded(.down))
+                    guard si >= 0, si + 1 < n else { continue }
+                    let f = Float(sp - Double(si))
+                    for ch in chans.indices { out[ch][di] += (chans[ch][si] * (1 - f) + chans[ch][si + 1] * f) * w * g }
+                }
+            }
+            pos += max(8, step)
+        }
+        for ch in out.indices { out[ch].removeLast(4096) }
+        return out
+    }
+
+    /// Waveform-similarity overlap-add for chords, drums and anything polyphonic.
+    static func instrument(_ chans: [[Float]], map: TimeMap, length: Int) -> [[Float]] {
+        let n = chans[0].count, win = 2048, hop = 1024, seek = 480
+        let mono = chans.count > 1 ? zip(chans[0], chans[1]).map { ($0 + $1) * 0.5 } : chans[0]
+        var out = chans.map { _ in [Float](repeating: 0, count: length + win) }
+        let w = (0..<win).map { Float(0.5 - 0.5 * cos(2 * .pi * (Double($0) + 0.5) / Double(win))) }
+        var o = -hop, follow = 0, first = true
+        while o < length {
+            let want = Int(map.source(Double(o) / engineRate) * engineRate)
+            var at = want
+            if !first, abs(want - follow) > 0 {
+                // Best continuation of what was just written, near where the map wants to be.
+                if abs(want - follow) <= 2 { at = follow } else {
+                    var best = -Float.infinity
+                    for d in stride(from: -seek, through: seek, by: 4) {
+                        let s = want + d
+                        var c: Float = 0, e: Float = 1e-6
+                        if s >= 0, s + hop < n, follow >= 0, follow + hop < n {
+                            for k in stride(from: 0, to: hop, by: 6) { c += mono[s + k] * mono[follow + k]; e += mono[s + k] * mono[s + k] }
+                        }
+                        let q = c / sqrt(e)
+                        if q > best { best = q; at = s }
+                    }
+                }
+            }
+            for k in 0..<win { let di = o + k, si = at + k; if di >= 0, di < length, si >= 0, si < n { for ch in chans.indices { out[ch][di] += chans[ch][si] * w[k] } } }
+            follow = at + hop; o += hop; first = false
+        }
+        for ch in out.indices { out[ch].removeLast(win) }
+        return out
+    }
+}
