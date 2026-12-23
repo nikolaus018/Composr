@@ -68,6 +68,18 @@ case "mix":
         }
     }
     lines.forEach { print($0, terminator: "") }
+case "measure":
+    // Renders a song from disk: loudness of the whole, of every section, and of each track inside it. A second path saves the audio.
+    let args = Array(args); guard args.count > 1 else { print("measure <song.composr> [out.wav]"); break }
+    let at = URL(fileURLWithPath: args[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), st = AudioStore(folder: at.appendingPathComponent("audio"))
+    let whole = Exporter.render(s, store: st), m = Exporter.measure(whole), b = VoiceAnalysis.bands(whole[0])
+    print(String(format: "%@: %.0f s, %.1f LUFS, peak %.1f dB   <120 %.0f  <500 %.0f  <2k %.0f  <8k %.0f  >8k %.0f", s.name, Double(whole[0].count) / engineRate, m.integrated, m.peak, b[0], b[1], b[2], b[3], b[4]))
+    if args.count > 2 { try AudioFiles.write(whole, to: URL(fileURLWithPath: args[2]), format: .wav24) }
+    let jobs = s.sections.flatMap { x in [(x, Track?.none)] + s.tracks.filter { $0.sound != nil && x.parts[$0.id]?.isEmpty == false }.map { (x, $0) } }
+    var lines = [String](repeating: "", count: jobs.count)
+    lines.withUnsafeMutableBufferPointer { p in nonisolated(unsafe) let o = p; DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+        let (x, t) = jobs[i], y = Exporter.measure(Exporter.render(s, store: st, scope: .section(x.id, use: nil), stem: t?.id, tail: 0)); o[i] = (t == nil ? x.name : "    " + t!.name).padding(toLength: 24, withPad: " ", startingAt: 0) + String(format: "%6.1f LUFS  peak %.1f", y.integrated, y.peak) } }
+    lines.forEach { print($0) }
 case "balance":
     // Sets starter faders from measurements: each role gets a loudness in the finished mix.
     let list = Starter.all.filter { $0.name != "Empty" }
