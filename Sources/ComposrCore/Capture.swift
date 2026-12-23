@@ -1,0 +1,62 @@
+import Foundation
+
+/// A key press as it arrived, in beats from the start of the section.
+public struct PlayedNote: Hashable, Sendable {
+    public var pitch: Int, start: Double, length: Double, velocity: Double
+    public init(pitch: Int, start: Double, length: Double, velocity: Double) { self.pitch = pitch; self.start = start; self.length = length; self.velocity = velocity }
+}
+
+public enum Capture {
+    /// Taps become a rhythm with their raw timing intact. Taps from several loop passes are merged onto one pass.
+    public static func rhythm(taps: [PlayedNote], name: String, length: Double, grid: Double = 0.25) -> Rhythm {
+        var hits: [Hit] = []
+        for t in taps.sorted(by: { $0.start < $1.start }) {
+            var time = t.start.truncatingRemainder(dividingBy: length)
+            if time < 0 { time += length }
+            // A tap just before the loop point is an early downbeat.
+            if length - time < grid * 0.5 { time = 0 }
+            let h = Hit(time, velocity: min(1, max(0.1, t.velocity)), length: max(0.05, t.length))
+            // A later pass replaces an earlier tap on the same step.
+            hits.removeAll { Int(($0.time / grid).rounded()) == Int((time / grid).rounded()) }
+            hits.append(h)
+        }
+        return Rhythm(name: name, length: length, grid: grid, hits: hits.sorted { $0.time < $1.time })
+    }
+
+    /// Splits a performance into its notes and its rhythm. Near-simultaneous keys become one step, keeping their spread.
+    public static func split(_ played: [PlayedNote], name: String, length: Double, grid: Double, chords: [ChordEvent],
+                             window: Double = 0.09) -> (steps: [NoteStep], rhythm: Rhythm) {
+        let sorted = played.sorted { $0.start < $1.start }
+        var groups: [[PlayedNote]] = []
+        for n in sorted {
+            if let g = groups.last, n.start - g[0].start <= window, !g.contains(where: { $0.pitch == n.pitch }) { groups[groups.count - 1].append(n) } else { groups.append([n]) }
+        }
+        var steps: [NoteStep] = [], hits: [Hit] = []
+        for g in groups {
+            var t = g[0].start
+            if t < 0 || length - t < grid * 0.25 { if t < 0 { t = 0 } else { continue } }
+            guard t < length else { continue }
+            let top = g.map(\.velocity).max()!
+            let nominal = (t / grid).rounded() * grid
+            let over = chords.last { $0.beat <= nominal + 1e-6 }?.chord ?? chords.first?.chord
+            var s = NoteStep([], over: over)
+            s.notes = g.sorted { $0.pitch < $1.pitch }.map { StepNote($0.pitch, offset: $0.start - g[0].start, velocity: $0.velocity / max(0.01, top)) }
+            steps.append(s)
+            hits.append(Hit(t, velocity: top, length: g.map(\.length).max()!))
+        }
+        return (steps, Rhythm(name: name, length: length, grid: grid, hits: hits))
+    }
+
+    /// Splits a two-handed performance at a pitch so each hand gets its own rhythm.
+    public static func hands(_ played: [PlayedNote]) -> (low: [PlayedNote], high: [PlayedNote])? {
+        let ps = played.map(\.pitch).sorted()
+        guard let lo = ps.first, let hi = ps.last, hi - lo >= 19 else { return nil }
+        // The widest empty band near the middle of the keyboard separates the hands.
+        var best = (gap: 0, at: 0)
+        let uniq = Array(Set(ps)).sorted()
+        for (a, b) in zip(uniq, uniq.dropFirst()) where b - a > best.gap && a >= 40 && b <= 76 { best = (b - a, b) }
+        guard best.gap >= 5 else { return nil }
+        let low = played.filter { $0.pitch < best.at }, high = played.filter { $0.pitch >= best.at }
+        return low.count > 1 && high.count > 1 ? (low, high) : nil
+    }
+}

@@ -1,0 +1,466 @@
+import Foundation
+
+// All musical time in the model is in quarter-note beats. Seconds only appear where they are what is meant
+// (pushing a part by milliseconds, offsets into audio files).
+
+// MARK: - Notes
+
+public struct StepNote: Codable, Hashable, Sendable {
+    public var pitch: Int
+    /// Beats after the hit, kept from performances so rolled chords stay rolled.
+    public var offset: Double
+    public var velocity: Double
+    public init(_ pitch: Int, offset: Double = 0, velocity: Double = 1) { self.pitch = pitch; self.offset = offset; self.velocity = velocity }
+}
+
+/// One entry in a lane's note list: a note, a chord, or a rest (no notes). Has no timing of its own.
+public struct NoteStep: Codable, Hashable, Sendable {
+    public var notes: [StepNote]
+    /// The chord sounding when this was written; lets the step follow later changes to the progression.
+    public var over: Chord?
+    public var articulation: Articulation?
+    public var accent: Bool
+    public init(_ pitches: [Int], over: Chord? = nil, articulation: Articulation? = nil, accent: Bool = false) {
+        notes = pitches.map { StepNote($0) }; self.over = over; self.articulation = articulation; self.accent = accent
+    }
+    public var isRest: Bool { notes.isEmpty }
+}
+
+public enum ArpStyle: String, Codable, CaseIterable, Sendable { case up, down, upDown, random, thumb
+    public var title: String { self == .upDown ? "Up & down" : rawValue.capitalized } }
+
+/// Where a lane's pitches come from.
+public enum NoteSource: Codable, Hashable, Sendable {
+    case written
+    case chords(Voicing)
+    case arp(ArpStyle, octaves: Int)
+    case root
+}
+
+public enum Follow: String, Codable, CaseIterable, Sendable {
+    case off, line, smooth
+    public var title: String { switch self { case .off: "Fixed pitches"; case .line: "Follow chords"; case .smooth: "Follow, least motion" } }
+}
+
+public enum NoteRestart: String, Codable, CaseIterable, Sendable {
+    case flow, rhythm, bar, chord
+    public var title: String { switch self { case .flow: "Keep flowing"; case .rhythm: "With each rhythm"; case .bar: "Every bar"; case .chord: "Every chord" } }
+}
+
+// MARK: - Articulation
+
+public struct Articulation: Codable, Hashable, Sendable {
+    public enum Style: String, Codable, CaseIterable, Sendable {
+        case legato, short, ring, cut, played
+        public var title: String {
+            switch self { case .legato: "Legato"; case .short: "Short"; case .ring: "Let ring"; case .cut: "Cut previous"; case .played: "As played" }
+        }
+        public var help: String {
+            switch self {
+            case .legato: "Each note connects to the next"
+            case .short: "Each note is a fraction of its gap"
+            case .ring: "Notes sustain until the chord changes"
+            case .cut: "Each note stops the one before, retriggering"
+            case .played: "Lengths exactly as performed"
+            }
+        }
+    }
+    public var style: Style
+    /// Length fraction, used by `short`.
+    public var amount: Double
+    public init(_ style: Style, amount: Double = 0.4) { self.style = style; self.amount = amount }
+}
+
+/// An adjustment to a single occurrence, stored on top of the notes and rhythm rather than inside them.
+public struct Tweak: Codable, Hashable, Sendable {
+    public var shift: Double = 0        // beats
+    public var length: Double?          // beats
+    public var pitch: Int = 0
+    public var velocity: Double?
+    public var muted = false
+    public var articulation: Articulation?
+    public init() {}
+    public var isEmpty: Bool { self == Tweak() }
+}
+
+// MARK: - Rhythm
+
+public struct Hit: Codable, Hashable, Sendable {
+    /// Raw time from the start of the rhythm, exactly as tapped or stepped.
+    public var time: Double
+    public var length: Double?
+    public var velocity: Double
+    /// Probability of sounding, decided once per occurrence so playback is repeatable.
+    public var chance: Double
+    /// Number of even retriggers inside one grid step.
+    public var roll: Int
+    public init(_ time: Double, velocity: Double = 0.8, length: Double? = nil, chance: Double = 1, roll: Int = 1) {
+        self.time = time; self.velocity = velocity; self.length = length; self.chance = chance; self.roll = roll
+    }
+}
+
+public struct Rhythm: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    public var length: Double
+    public var grid: Double
+    public var hits: [Hit]
+    public init(id: ID = newID(), name: String, length: Double = 4, grid: Double = 0.25, hits: [Hit] = []) {
+        self.id = id; self.name = name; self.length = length; self.grid = grid; self.hits = hits
+    }
+    public var stepCount: Int { max(1, Int((length / grid).rounded())) }
+
+    /// `x` hit, `X` accent, `o` soft, `2`–`9` roll, `?` half-chance, `-` hold, anything else rest. Spaces and bars are ignored.
+    public init?(id: ID = newID(), name: String, pattern: String, grid: Double = 0.25) {
+        let cells = pattern.filter { !$0.isWhitespace && $0 != "|" }
+        guard !cells.isEmpty else { return nil }
+        var hits: [Hit] = []
+        for (i, c) in cells.enumerated() {
+            let t = Double(i) * grid
+            switch c {
+            case "x": hits.append(Hit(t))
+            case "X": hits.append(Hit(t, velocity: 1))
+            case "o": hits.append(Hit(t, velocity: 0.5))
+            case "?": hits.append(Hit(t, chance: 0.5))
+            case "2"..."9": hits.append(Hit(t, roll: Int(String(c))!))
+            case "-": if var h = hits.popLast() { h.length = t + grid - h.time; hits.append(h) }
+            default: break
+            }
+        }
+        self.init(id: id, name: name, length: Double(cells.count) * grid, grid: grid, hits: hits)
+    }
+    public var pattern: String {
+        var cells = Array(repeating: Character("."), count: stepCount)
+        for h in hits.sorted(by: { $0.time < $1.time }) {
+            let i = min(stepCount - 1, max(0, Int((h.time / grid).rounded())))
+            cells[i] = h.roll > 1 ? Character(String(min(9, h.roll))) : h.chance < 1 ? "?" : h.velocity >= 0.93 ? "X" : h.velocity <= 0.6 ? "o" : "x"
+            if let l = h.length { for k in stride(from: i + 1, to: min(stepCount, i + Int((l / grid).rounded())), by: 1) { cells[k] = "-" } }
+        }
+        let perBeat = max(1, Int((1 / grid).rounded()))
+        return stride(from: 0, to: cells.count, by: perBeat).map { String(cells[$0..<min(cells.count, $0 + perBeat)]) }.joined(separator: " ")
+    }
+    public func hitIndex(atStep s: Int) -> Int? { hits.firstIndex { Int(($0.time / grid).rounded()) == s } }
+    public mutating func toggle(step s: Int, velocity: Double = 0.8) {
+        if hitIndex(atStep: s) != nil { hits.removeAll { Int(($0.time / grid).rounded()) == s } } else {
+            hits.append(Hit(Double(s) * grid, velocity: velocity)); hits.sort { $0.time < $1.time }
+        }
+    }
+}
+
+// MARK: - Feel
+
+/// A non-destructive timing and dynamics layer applied over the raw rhythm.
+public struct Feel: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    /// 0 keeps the timing exactly as played, 1 puts it on the grid.
+    public var tighten: Double
+    public var grid: Double
+    /// Position of the off-beat inside a pair, in percent: 50 is straight, 66.7 is triplet swing.
+    public var swing: Double
+    public var swingGrid: Double
+    /// Milliseconds; positive drags behind the beat, negative pushes ahead.
+    public var push: Double
+    public var human: Double
+    public var humanVelocity: Double
+    /// Repeating per-step timing offsets (fraction of a grid step) and velocity multipliers.
+    public var groove: [Double]
+    public var accents: [Double]
+    public init(id: ID = newID(), name: String, tighten: Double = 1, grid: Double = 0.25, swing: Double = 50, swingGrid: Double = 0.25,
+                push: Double = 0, human: Double = 0, humanVelocity: Double = 0, groove: [Double] = [], accents: [Double] = []) {
+        self.id = id; self.name = name; self.tighten = tighten; self.grid = grid; self.swing = swing; self.swingGrid = swingGrid
+        self.push = push; self.human = human; self.humanVelocity = humanVelocity; self.groove = groove; self.accents = accents
+    }
+}
+
+// MARK: - Lanes and parts
+
+/// One independent voice: which notes, when, and how long. A drum pad is a lane with a single pitch.
+public struct Lane: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    public var source: NoteSource
+    public var steps: [NoteStep]
+    public var rhythm: ID
+    public var articulation: Articulation
+    public var follow: Follow
+    public var restart: NoteRestart
+    /// Semitone centre for chord-driven sources.
+    public var center: Int
+    public var velocity: Double
+    public var muted: Bool
+    public var tweaks: [Int: Tweak]
+    public init(id: ID = newID(), name: String = "Line", source: NoteSource = .written, steps: [NoteStep] = [], rhythm: ID,
+                articulation: Articulation = Articulation(.legato), follow: Follow = .line, restart: NoteRestart = .flow,
+                center: Int = 60, velocity: Double = 1, muted: Bool = false, tweaks: [Int: Tweak] = [:]) {
+        self.id = id; self.name = name; self.source = source; self.steps = steps; self.rhythm = rhythm; self.articulation = articulation
+        self.follow = follow; self.restart = restart; self.center = center; self.velocity = velocity; self.muted = muted; self.tweaks = tweaks
+    }
+}
+
+public struct AutomationPoint: Codable, Hashable, Sendable {
+    public var beat: Double, value: Double
+    /// −1…1 bends the segment that follows; 0 is a straight line.
+    public var curve: Double
+    public var hold: Bool
+    public init(_ beat: Double, _ value: Double, curve: Double = 0, hold: Bool = false) { self.beat = beat; self.value = value; self.curve = curve; self.hold = hold }
+}
+
+public struct AutomationLane: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    /// "volume", "pan", "send.<bus>", "macro.<n>", "inst.<param>" or "fx.<slot>.<param>"
+    public var target: String
+    public var points: [AutomationPoint]
+    public init(id: ID = newID(), target: String, points: [AutomationPoint] = []) { self.id = id; self.target = target; self.points = points }
+
+    public func value(at beat: Double) -> Double? {
+        guard let first = points.first, let last = points.last else { return nil }
+        if beat <= first.beat { return first.value }
+        if beat >= last.beat { return last.value }
+        let i = points.lastIndex { $0.beat <= beat }!
+        let a = points[i], b = points[i + 1]
+        if a.hold || b.beat <= a.beat { return a.value }
+        return a.value + (b.value - a.value) * AutomationLane.shape((beat - a.beat) / (b.beat - a.beat), a.curve)
+    }
+    public static func shape(_ x: Double, _ curve: Double) -> Double { curve == 0 ? x : pow(x, pow(4, -curve)) }
+}
+
+public struct Part: Codable, Hashable, Sendable {
+    public var lanes: [Lane]
+    public var feel: ID?
+    /// Milliseconds added to the feel's own push, for this part only.
+    public var push: Double
+    public var muted: Bool
+    public var automation: [AutomationLane]
+    public var clips: [AudioClip]
+    public init(lanes: [Lane] = [], feel: ID? = nil, push: Double = 0, muted: Bool = false, automation: [AutomationLane] = [], clips: [AudioClip] = []) {
+        self.lanes = lanes; self.feel = feel; self.push = push; self.muted = muted; self.automation = automation; self.clips = clips
+    }
+    public var isEmpty: Bool { lanes.isEmpty && automation.isEmpty && clips.isEmpty }
+}
+
+// MARK: - Audio
+
+public struct AudioFile: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    public var seconds: Double
+    public var channels: Int
+    public init(id: ID = newID(), name: String, seconds: Double, channels: Int) { self.id = id; self.name = name; self.seconds = seconds; self.channels = channels }
+}
+
+public struct Take: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    public var file: ID
+    /// Seconds into the file where the clip begins. Loop passes share one file with different offsets.
+    public var offset: Double
+    public init(id: ID = newID(), name: String, file: ID, offset: Double) { self.id = id; self.name = name; self.file = file; self.offset = offset }
+}
+
+public struct CompSpan: Codable, Hashable, Sendable {
+    public var start: Double   // beats from the clip start
+    public var take: ID
+    public init(start: Double, take: ID) { self.start = start; self.take = take }
+}
+
+public struct PitchEdit: Codable, Hashable, Sendable {
+    public var time: Double    // seconds into the clip
+    public var pitch: Double
+    public init(time: Double, pitch: Double) { self.time = time; self.pitch = pitch }
+}
+
+public struct PitchCorrection: Codable, Hashable, Sendable {
+    public enum Target: String, Codable, CaseIterable, Sendable { case key, chords, chromatic }
+    public var on = false
+    public var target = Target.key
+    /// 0 leaves the performance alone, 1 lands every note.
+    public var strength = 0.8
+    /// Milliseconds to reach the note; near 0 gives the hard-tuned effect.
+    public var glide = 60.0
+    /// How much natural vibrato survives.
+    public var vibrato = 1.0
+    public var transpose = 0.0
+    public var formant = 0.0
+    public var edits: [PitchEdit] = []
+    public init() {}
+}
+
+public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
+    public enum Stretch: String, Codable, CaseIterable, Sendable { case voice, instrument, off }
+    public var id: ID
+    public var name: String
+    public var start: Double
+    public var length: Double
+    public var takes: [Take]
+    public var comp: [CompSpan]
+    public var gain: Double          // dB
+    public var fadeIn: Double        // seconds
+    public var fadeOut: Double
+    /// Tempo the audio was made at; the clip is stretched when the song's tempo differs.
+    public var tempo: Double
+    public var stretch: Stretch
+    /// Lets the part's feel move the audio's onsets.
+    public var useFeel: Bool
+    public var tuning: PitchCorrection
+    public init(id: ID = newID(), name: String, start: Double, length: Double, takes: [Take], tempo: Double, stretch: Stretch = .instrument) {
+        self.id = id; self.name = name; self.start = start; self.length = length; self.takes = takes
+        comp = takes.last.map { [CompSpan(start: 0, take: $0.id)] } ?? []
+        gain = 0; fadeIn = 0.005; fadeOut = 0.01; self.tempo = tempo; self.stretch = stretch; useFeel = false; tuning = PitchCorrection()
+    }
+
+    /// Uses `take` between two beats, leaving the rest of the comp as it was.
+    public mutating func choose(take: ID, from lo: Double, to hi: Double) {
+        let lo = max(0, lo), hi = min(length, hi)
+        guard hi > lo, takes.contains(where: { $0.id == take }) else { return }
+        let resume = comp.last { $0.start <= hi + 1e-9 }?.take
+        comp.removeAll { $0.start >= lo - 1e-9 && $0.start <= hi + 1e-9 }
+        comp.append(CompSpan(start: lo, take: take))
+        if hi < length - 1e-9, let resume { comp.append(CompSpan(start: hi, take: resume)) }
+        comp.sort { $0.start < $1.start }
+        var merged: [CompSpan] = []
+        for s in comp where merged.last?.take != s.take { merged.append(s) }
+        comp = merged
+    }
+    public var compRegions: [(start: Double, end: Double, take: Take)] {
+        comp.enumerated().compactMap { i, s in
+            guard let t = takes.first(where: { $0.id == s.take }) else { return nil }
+            return (s.start, i + 1 < comp.count ? comp[i + 1].start : length, t)
+        }
+    }
+}
+
+// MARK: - Sections and arrangement
+
+public struct ChordEvent: Codable, Hashable, Sendable {
+    public var beat: Double, chord: Chord
+    public init(beat: Double, chord: Chord) { self.beat = beat; self.chord = chord }
+}
+
+public struct Section: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    public var bars: Int
+    public var tempo: Double?
+    public var chords: [ChordEvent]
+    public var parts: [ID: Part]
+    public var color: Int
+    public init(id: ID = newID(), name: String, bars: Int = 4, tempo: Double? = nil, chords: [ChordEvent] = [], parts: [ID: Part] = [:], color: Int = 0) {
+        self.id = id; self.name = name; self.bars = bars; self.tempo = tempo; self.chords = chords; self.parts = parts; self.color = color
+    }
+}
+
+/// One appearance of a section in the song, holding only what differs from the section itself.
+public struct SectionUse: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var section: ID
+    public var variation: Variation
+    public init(id: ID = newID(), section: ID, variation: Variation = Variation()) { self.id = id; self.section = section; self.variation = variation }
+}
+
+// MARK: - Tracks
+
+public enum TrackKind: String, Codable, CaseIterable, Sendable { case instrument, drums, audio, bus, master }
+
+public struct Sound: Codable, Hashable, Sendable {
+    public var preset: String
+    /// Only the parameters changed from the preset.
+    public var params: [String: Double]
+    public var macros: [Int: Double]
+    /// Set when the track plays the user's own audio.
+    public var sampler: SamplerSource?
+    public init(preset: String, params: [String: Double] = [:], macros: [Int: Double] = [:], sampler: SamplerSource? = nil) {
+        self.preset = preset; self.params = params; self.macros = macros; self.sampler = sampler
+    }
+}
+
+public struct SamplerSource: Codable, Hashable, Sendable {
+    public var file: ID
+    public var root: Int
+    /// Slice boundaries in seconds. Empty plays the whole file pitched across the keyboard.
+    public var slices: [Double]
+    public init(file: ID, root: Int = 60, slices: [Double] = []) { self.file = file; self.root = root; self.slices = slices }
+}
+
+public struct EffectSlot: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var type: String
+    public var params: [String: Double]
+    public var bypass: Bool
+    public var sidechain: ID?
+    public init(id: ID = newID(), _ type: String, _ params: [String: Double] = [:], bypass: Bool = false, sidechain: ID? = nil) {
+        self.id = id; self.type = type; self.params = params; self.bypass = bypass; self.sidechain = sidechain
+    }
+}
+
+public struct Track: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    public var kind: TrackKind
+    public var color: Int
+    public var sound: Sound?
+    public var effects: [EffectSlot]
+    public var volume: Double        // dB
+    public var pan: Double           // −1…1
+    public var mute: Bool
+    public var solo: Bool
+    public var sends: [ID: Double]   // bus → dB
+    public var output: ID?           // nil is the master
+    public var input: Int            // first hardware channel, 0-based
+    public var stereoInput: Bool
+    public var monitor: Bool
+    public init(id: ID = newID(), name: String, kind: TrackKind, color: Int = 0, sound: Sound? = nil, effects: [EffectSlot] = [],
+                volume: Double = 0, pan: Double = 0, sends: [ID: Double] = [:]) {
+        self.id = id; self.name = name; self.kind = kind; self.color = color; self.sound = sound; self.effects = effects
+        self.volume = volume; self.pan = pan; mute = false; solo = false; self.sends = sends; output = nil; input = 0; stereoInput = false; monitor = false
+    }
+}
+
+// MARK: - Song
+
+public struct Song: Codable, Hashable, Sendable {
+    public var name: String
+    public var tempo: Double
+    public var meterTop: Int
+    public var meterBottom: Int
+    public var key: Key
+    public var tracks: [Track]
+    public var sections: [Section]
+    public var arrangement: [SectionUse]
+    public var rhythms: [Rhythm]
+    public var feels: [Feel]
+    public var files: [AudioFile]
+    public var notes: String
+
+    public init(name: String, tempo: Double = 100, key: Key = Key(0, .minor)) {
+        self.name = name; self.tempo = tempo; self.key = key; meterTop = 4; meterBottom = 4
+        tracks = []; sections = []; arrangement = []; rhythms = []; feels = []; files = []; notes = ""
+    }
+
+    public static let masterID: ID = "master"
+    public var barLength: Double { Double(meterTop) * 4 / Double(meterBottom) }
+    public func length(of s: Section) -> Double { Double(s.bars) * barLength }
+    public func track(_ id: ID) -> Track? { tracks.first { $0.id == id } }
+    public func trackIndex(_ id: ID) -> Int? { tracks.firstIndex { $0.id == id } }
+    public func section(_ id: ID) -> Section? { sections.first { $0.id == id } }
+    public func sectionIndex(_ id: ID) -> Int? { sections.firstIndex { $0.id == id } }
+    public func rhythm(_ id: ID) -> Rhythm? { rhythms.first { $0.id == id } }
+    public func feel(_ id: ID?) -> Feel? { id.flatMap { i in feels.first { $0.id == i } } }
+    public var master: Track? { tracks.first { $0.kind == .master } }
+    public var buses: [Track] { tracks.filter { $0.kind == .bus } }
+    public var totalBeats: Double { arrangement.reduce(0) { $0 + (section($1.section).map(length) ?? 0) } }
+
+    public func startBeat(of use: ID) -> Double? {
+        var b = 0.0
+        for u in arrangement { if u.id == use { return b }; b += section(u.section).map(length) ?? 0 }
+        return nil
+    }
+    /// The section as it sounds in a particular use, with that use's differences applied.
+    public func effective(_ use: SectionUse) -> Section? { section(use.section).map { use.variation.apply(to: $0) } }
+
+    /// How many lanes, across sections and their variations, play this rhythm.
+    public func usage(ofRhythm id: ID) -> Int {
+        sections.reduce(0) { $0 + $1.parts.values.reduce(0) { $0 + $1.lanes.filter { $0.rhythm == id }.count } }
+            + arrangement.reduce(0) { $0 + $1.variation.parts.values.reduce(0) { $0 + $1.lanes.values.filter { $0.rhythm == id }.count + $1.added.filter { $0.rhythm == id }.count } }
+    }
+}
