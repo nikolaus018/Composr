@@ -8,13 +8,14 @@ import ComposrEngine
     @State private var app = AppModel()
     var body: some Scene {
         Window("Composr", id: "main") {
-            RootView().environment(app).preferredColorScheme(.dark).tint(Look.now).frame(minWidth: 1080, minHeight: 680).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
+            RootView().environment(app).preferredColorScheme(.dark).tint(Look.now).frame(minWidth: 1080, minHeight: 680).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "shots" ? await SelfTest.shots(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1380, height: 880).windowStyle(.hiddenTitleBar).commands { Menus(app: app) }
         Settings { SettingsView().environment(app).preferredColorScheme(.dark) }
     }
 }
 final class Delegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ n: Notification) { NSApp.setActivationPolicy(.regular); NSWindow.allowsAutomaticWindowTabbing = false }
+    func applicationDidFinishLaunching(_ n: Notification) { NSApp.setActivationPolicy(ProcessInfo.processInfo.environment["COMPOSR_SILENT"] != nil ? .accessory : .regular);   // checks stay out of the way
+        NSWindow.allowsAutomaticWindowTabbing = false }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ n: Notification) { MainActor.assumeIsolated { AppModel.shared?.stop(); AppModel.shared?.saveNow() } }
 }

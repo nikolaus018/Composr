@@ -39,7 +39,7 @@ enum EffectLibrary {
             ParamSpec("depth", "Sweep", 0, 1, 0, .linear, "%"), .pick("rate", "Sweep rate", syncNames, 8), ParamSpec("follow", "Follow level", -1, 1, 0, .linear, "%"), ParamSpec("drive", "Drive", 0, 1, 0, .linear, "%")]) { FilterFX($0) },
         EffectKind(id: "comp", name: "Compressor", category: "Dynamics", about: "Evens out level, or ducks to another track", specs: [
             ParamSpec("threshold", "Threshold", -50, 0, -18, .linear, "dB"), ParamSpec("ratio", "Ratio", 1, 20, 3, .log, ":1"), ParamSpec("attack", "Attack", 0.0002, 0.2, 0.01, .log, "s"), ParamSpec("release", "Release", 0.01, 2, 0.12, .log, "s"),
-            ParamSpec("knee", "Knee", 0, 18, 6, .linear, "dB"), ParamSpec("makeup", "Make-up", 0, 24, 0, .linear, "dB"), ParamSpec("scHP", "Ignore below", 10, 500, 10, .log, "Hz"), mixSpec(1), ParamSpec("scLP", "Ignore above", 60, 20000, 20000, .log, "Hz")]) { Compressor($0) },
+            ParamSpec("knee", "Knee", 0, 18, 6, .linear, "dB"), ParamSpec("makeup", "Make-up", 0, 24, 0, .linear, "dB"), ParamSpec("scHP", "Hear above", 10, 500, 10, .log, "Hz"), mixSpec(1), ParamSpec("scLP", "Hear below", 60, 20000, 20000, .log, "Hz")]) { Compressor($0) },
         EffectKind(id: "multiband", name: "Multiband", category: "Dynamics", about: "Three-band compression for mastering", specs: [
             ParamSpec("xLow", "Low split", 60, 500, 160, .log, "Hz"), ParamSpec("xHigh", "High split", 1000, 8000, 3200, .log, "Hz"), ParamSpec("amount", "Amount", 0, 1, 0.4, .linear, "%"),
             ParamSpec("low", "Low", -12, 12, 0, .linear, "dB"), ParamSpec("mid", "Mid", -12, 12, 0, .linear, "dB"), ParamSpec("high", "High", -12, 12, 0, .linear, "dB"), ParamSpec("speed", "Speed", 0, 1, 0.5, .linear, "%")]) { Multiband($0) },

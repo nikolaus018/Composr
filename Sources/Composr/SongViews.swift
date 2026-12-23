@@ -289,7 +289,7 @@ struct SettingsView: View {
             }
             SwiftUI.Section("MIDI") {
                 if app.midiDevices.isEmpty { Text("No controllers connected. Plug one in and it works straight away.").foregroundStyle(.secondary) } else { ForEach(app.midiDevices, id: \.self) { Label($0, systemImage: "pianokeys") } }
-                if !app.controllers.isEmpty { ForEach(app.controllers.sorted { $0.key < $1.key }, id: \.key) { c in LabeledContent("Controller \(c.key)", value: c.value) }; Button("Forget these") { app.controllers = [:]; UserDefaults.standard.removeObject(forKey: "controllers") } }
+                if !app.controllers.isEmpty { ForEach(app.controllers.sorted { $0.key < $1.key }, id: \.key) { c in LabeledContent("Knob or button \(c.key)", value: c.value.hasPrefix("macro.") ? "Control \((Int(c.value.dropFirst(6)) ?? 0) + 1)" : c.value.capitalized) }; Button("Forget these") { app.controllers = [:]; UserDefaults.standard.removeObject(forKey: "controllers") } }
                 Button("Use a pad or button for Play…") { app.learn = "play" }; Button("Use a pad or button for Record…") { app.learn = "record" }
             }
         }.formStyle(.grouped).frame(width: 520, height: 620).onAppear { devices = Devices.all(); app.engine.onDevicesChanged = { Task { @MainActor in devices = Devices.all() } } }

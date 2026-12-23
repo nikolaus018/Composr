@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import CoreMIDI
+import SwiftUI
 import Synchronization
 import ComposrCore
 import ComposrEngine
@@ -18,6 +19,22 @@ import ComposrEngine
         // Correct for however late this task woke up.
         let k = 60 / (a.section?.tempo ?? a.song.tempo), late = (a.engine.beat() - beat) * k, host = HostTime.host(HostTime.seconds(HostTime.now) - late)
         a.down(pitch, v, host: host); await wait(hold); a.up(pitch, host: HostTime.host(HostTime.seconds(host) + hold))
+    }
+    /// Photographs screens that need several steps to reach.
+    static func shots(_ a: AppModel) async {
+        let dir = AppModel.home.appendingPathComponent("shots"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func shot(_ n: String, _ w: NSWindow? = nil) async {
+            await wait(0.7); guard let w = w ?? NSApp.windows.first(where: { $0.title == "Composr" }), let v = w.contentView?.superview ?? w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { print("no window for \(n)"); return }
+            v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(n + ".png")); print("shot", n); fflush(stdout)
+        }
+        a.create(Starter.all.first { $0.name == "Boom bap" }!); a.tab = .sound; await shot("drum-sound")
+        a.trackID = a.song.tracks[2].id; a.tab = .automation; let L = a.sectionLength; a.editPart { p, _ in p.automation = [AutomationLane(target: "volume", points: [AutomationPoint(0, 0.2, curve: 0.5), AutomationPoint(L / 2, 0.8), AutomationPoint(L * 0.75, 0.8, hold: true), AutomationPoint(L, 0.3)])] }; await shot("automation")
+        a.tab = .part; a.keysOpen = true; a.down(60, 0.8); a.down(64, 0.8); await shot("keyboard"); a.releaseAll(); a.keysOpen = false
+        a.trackID = Song.masterID; a.tab = .effects; await shot("master-effects")
+        a.saveVersion("Before the change"); a.edit { $0.tempo = 95; $0.tracks[1].volume = -10 }; a.screen = .versions; a.startCompare(a.history.log.first { $0.message == "Started" }!); await shot("compare"); a.endCompare()
+        a.exporting = true; await wait(1); if let s = NSApp.windows.first(where: { $0.title == "Composr" })?.attachedSheet { await shot("export", s) } else { print("no export sheet") }; a.exporting = false; await wait(0.5)
+        let h = NSHostingController(rootView: SettingsView().environment(a).preferredColorScheme(.dark)), w = NSWindow(contentViewController: h); w.orderBack(nil); await shot("settings", w)
+        let u = a.store!.url; a.saveNow(); try? FileManager.default.removeItem(at: u); exit(0)
     }
     /// Plays quiet clicks through the speakers, records them back, and measures how well they line up. Needs microphone access.
     static func microphone(_ a: AppModel) async {
@@ -88,7 +105,7 @@ import ComposrEngine
         a.addTrack(.instrument); a.addLane(.written); a.beginNotes(); a.editLane { $0.steps = [] }
         for n: UInt32 in [48, 55] { midi(0x20900064 | n << 8); await wait(0.12); midi(0x20800000 | n << 8); await wait(0.12) }
         a.endEntry(); check(a.lane?.steps.map { $0.notes.first?.pitch ?? 0 } == [48, 55], "MIDI keys enter notes")
-        a.learn = "macro.0"; midi(0x20B02A40); await wait(0.15); midi(0x20B02A7F); await wait(0.15); check(a.track?.sound?.macros[0] == 1, "a MIDI knob moves a control"); a.controllers[42] = nil
+        a.learn = "macro.0"; midi(0x20B02A40); await wait(0.15); midi(0x20B02A7F); await wait(0.15); check(a.track?.sound?.macros[0] == 1, "a MIDI knob moves a control"); a.controllers[42] = nil; UserDefaults.standard.set(a.controllers.reduce(into: [String: String]()) { $0["\($1.key)"] = $1.value }, forKey: "controllers")
         MIDIEndpointDispose(src); await wait(0.5); check(!a.midiDevices.contains("Test Keys"), "and can be unplugged")
 
         // Sounds

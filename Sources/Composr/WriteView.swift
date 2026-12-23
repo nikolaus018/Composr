@@ -246,6 +246,8 @@ struct ClipWave: View {
 
 struct Editor: View {
     @Environment(AppModel.self) private var app
+    /// Buses and the master play nothing themselves; audio tracks have no instrument.
+    private var tabs: [PartTab] { switch app.track?.kind { case .audio: [.part, .effects, .automation]; case .bus, .master: [.effects, .automation]; default: PartTab.allCases } }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -253,13 +255,13 @@ struct Editor: View {
                     RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4, height: 18)
                     Field(value: t.name, width: 140) { n in guard !n.isEmpty else { return false }; app.editTrack { $0.name = n }; return true }.accessibilityLabel("Track name")
                 }
-                Picks(items: PartTab.allCases.filter { $0 != .sound || app.track?.kind != .audio }.map { ($0, $0.title) }, value: app.tab == .sound && app.track?.kind == .audio ? .part : app.tab, tint: Look.hue(app.track?.color ?? 0)) { app.tab = $0 }
+                Picks(items: tabs.map { ($0, $0.title) }, value: tabs.contains(app.tab) ? app.tab : tabs[0], tint: Look.hue(app.track?.color ?? 0)) { app.tab = $0 }
                 Spacer()
                 if app.tab == .part { PlayInButtons() }
             }.padding(.horizontal, 14).frame(height: 42)
             Group {
                 if let t = app.track {
-                    switch app.tab {
+                    switch tabs.contains(app.tab) ? app.tab : tabs[0] {
                     case .part: if t.kind == .audio { AudioEditor() } else if t.kind == .drums { DrumEditor() } else { NoteEditor() }
                     case .sound: if t.kind == .audio { AudioEditor() } else { SoundEditor() }
                     case .effects: EffectsEditor(track: t)

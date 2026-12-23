@@ -134,7 +134,7 @@ struct EffectCard: View {
                 HStack(spacing: 6) {
                     Button { change { $0.bypass.toggle() } } label: { Image(systemName: "power") }.buttonStyle(Soft(on: !slot.bypass, tint: tint, compact: true)).help(slot.bypass ? "Turn on" : "Turn off").accessibilityLabel(slot.bypass ? "Turn on \(k.name)" : "Turn off \(k.name)")
                     Text(k.name).heading(); Spacer()
-                    if ["comp", "limiter", "multiband", "deess"].contains(k.id), !slot.bypass, let node { TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in Text(String(format: "%.1f dB", node.meter.value)).readout().frame(width: 52, alignment: .trailing) }.help("Gain reduction") }
+                    if ["comp", "limiter", "multiband", "deess"].contains(k.id), !slot.bypass, let node { TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in Text(String(format: "%.1f dB", node.meter.value > -0.05 ? 0 : node.meter.value)).readout().frame(width: 52, alignment: .trailing) }.help("Gain reduction") }
                     Menu {
                         Button("Move left") { move(-1) }.disabled(index == 0); Button("Move right") { move(1) }.disabled(index == track.effects.count - 1); Button("Reset") { change { $0.params = [:] } }
                         if k.id == "comp" || k.id == "gate" { Menu("Listen to") { Button("Its own input") { change { $0.sidechain = nil } }; ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { t in Button(t.name) { change { $0.sidechain = t.id } } } } }
