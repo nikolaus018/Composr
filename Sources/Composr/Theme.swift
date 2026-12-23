@@ -120,3 +120,6 @@ struct Wrap: Layout {
 
 /// Decibels with a sign, except at zero.
 func dB(_ v: Double) -> String { abs(v) < 0.05 ? "0.0 dB" : String(format: "%+.1f dB", v) }
+
+/// A click felt on the trackpad when something snaps into place.
+@MainActor func haptic(_ p: NSHapticFeedbackManager.FeedbackPattern = .alignment) { NSHapticFeedbackManager.defaultPerformer.perform(p, performanceTime: .now) }

@@ -1,0 +1,386 @@
+import SwiftUI
+import AppKit
+import ComposrCore
+import ComposrEngine
+
+/// The notes of the open part. Click selects, double-click adds or deletes, drag moves or selects, pinch zooms.
+struct NoteGrid: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let notes = app.gridNotes, live = app.liveNotes, open = app.openEnded && app.recording != nil
+        GridSurface(app: app, state: GridState(
+            notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.song.key, chords: app.context?.chords ?? [],
+            length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
+            sounding: Set(app.sounding.keys), playing: app.playing, busy: app.build != nil || app.recording != nil, mark: app.pasteAt,
+            place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.idea?.id ?? "")\(app.recording == nil)", home: Library.preset(app.track?.sound?.preset ?? "").center))
+            .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil, app.build == nil { empty.padding(.leading, KeyNames.width) } }
+            .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
+    }
+    /// The whole keyboard, always: rows must never move under the pointer.
+    private func rows(_ notes: [GridNote]) -> [Int] {
+        let used = Set(notes.map(\.pitch)), key = app.song.key, all = key.scale == .chromatic || !app.onlyKeyNotes
+        return (21...108).reversed().filter { all || key.contains($0) || used.contains($0) }
+    }
+    private var empty: some View {
+        VStack(spacing: 14) {
+            Text("Play something").font(.title2.weight(.semibold))
+            HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Use a Pattern") { app.stepIdea(1); if !app.playing { app.play(from: 0) } } }.controlSize(.large)
+            Text("or double-click in the grid to place notes").font(.callout).foregroundStyle(.secondary)
+        }.padding(26).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+struct Span: Equatable { var start: Double, length: Double }
+/// Everything the grid needs to draw itself.
+struct GridState: Equatable {
+    var notes: [GridNote] = [], spans: [NoteKey: Span] = [:], rows: [Int] = [], live: [GridNote] = [], picked: Set<NoteKey> = [], key = Key(0, .major), chords: [ChordEvent] = []
+    var length = 16.0, bar = 4.0, snap = 0.25, hue = 0, lane: ID?, sounding: Set<Int> = [], playing = false, busy = false, mark: Double?
+    /// Changes when a different set of notes is shown, so the view can bring them into sight.
+    var place = "", home = 60
+}
+
+struct GridSurface: NSViewRepresentable {
+    var app: AppModel, state: GridState
+    func makeNSView(context: Context) -> GridHost { let v = GridHost(app: app); v.canvas.state = state; return v }
+    func updateNSView(_ v: GridHost, context: Context) { v.show(state) }
+}
+
+/// Key names on the left, the notes in a scroll view beside them.
+final class GridHost: NSView {
+    let canvas: NoteCanvas, scroll = GridScroll(), names: KeyNames
+    private var size = NSSize.zero, settled = false
+    init(app: AppModel) {
+        canvas = NoteCanvas(app: app); names = KeyNames(canvas: canvas); super.init(frame: .zero)
+        scroll.documentView = canvas; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
+        scroll.usesPredominantAxisScrolling = true; scroll.horizontalScrollElasticity = .automatic; scroll.verticalScrollElasticity = .allowed; scroll.automaticallyAdjustsContentInsets = false
+        scroll.canvas = canvas; canvas.names = names; names.scroll = scroll; addSubview(scroll); addSubview(names); app.grid = canvas
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.names.needsDisplay = true } }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    func show(_ s: GridState) {
+        let old = canvas.state; guard s != old else { return }
+        canvas.app?.grid = canvas; canvas.state = s
+        if s.length != old.length || s.rows != old.rows { canvas.resize() }
+        if s.place != old.place { canvas.center() }
+        canvas.needsDisplay = true; names.needsDisplay = true; canvas.runHead()
+    }
+    override func layout() {
+        super.layout(); let w = KeyNames.width; names.frame = NSRect(x: 0, y: 0, width: w, height: bounds.height); scroll.frame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: bounds.height)
+        guard bounds.width > w + 20, bounds.height > 20, size != bounds.size else { return }
+        // Whatever is in the middle stays in the middle when the space changes.
+        let mid = settled ? (canvas.visibleRect.midY / canvas.rowH) : nil; size = bounds.size; canvas.resize()
+        if let mid { canvas.scrollTo(y: mid * canvas.rowH - bounds.height / 2) } else { settled = true; canvas.center() }
+        names.needsDisplay = true
+    }
+}
+final class GridScroll: NSScrollView {
+    weak var canvas: NoteCanvas?
+    override func scrollWheel(with e: NSEvent) {
+        canvas?.lastScroll = e.timestamp
+        // With a mouse there is no pinch: hold Option and scroll instead.
+        if e.modifierFlags.contains(.option), e.phase == [] , e.momentumPhase == [] || e.hasPreciseScrollingDeltas == false { canvas?.zoom(exp(e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 0.01 : 0.08)), 1, at: canvas!.convert(e.locationInWindow, from: nil)); return }
+        super.scrollWheel(with: e); canvas?.pointerMoved()
+    }
+    override func magnify(with e: NSEvent) { canvas?.magnify(with: e) }
+    override func smartMagnify(with e: NSEvent) { canvas?.smartMagnify(with: e) }
+}
+
+final class KeyNames: NSView {
+    static let width: CGFloat = 54
+    unowned let canvas: NoteCanvas; weak var scroll: NSScrollView?; private var last: Int?
+    init(canvas: NoteCanvas) { self.canvas = canvas; super.init(frame: .zero); clipsToBounds = true; setAccessibilityElement(false) }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func scrollWheel(with e: NSEvent) { scroll?.scrollWheel(with: e) }
+    private var top: CGFloat { scroll?.contentView.bounds.minY ?? 0 }
+    override func draw(_ r: NSRect) {
+        NSColor.textBackgroundColor.setFill(); bounds.fill(); let s = canvas.state, h = canvas.rowH, tint = canvas.tint, now = canvas.pointedRow
+        for (i, p) in s.rows.enumerated() {
+            let y = CGFloat(i) * h - top; if y < -h || y > bounds.height { continue }
+            let black = [1, 3, 6, 8, 10].contains(mod(p, 12)), root = mod(p - s.key.tonic, 12) == 0
+            (s.sounding.contains(p) ? tint : .labelColor.withAlphaComponent((black ? 0.14 : 0.05) + (now == i ? 0.12 : 0))).setFill(); NSRect(x: 0, y: y, width: Self.width - 2, height: h - 1).fill()
+            let t = NSAttributedString(string: Pitch.name(p, flats: s.key.prefersFlats), attributes: [.font: NSFont.systemFont(ofSize: min(13, max(10, h * 0.55)), weight: root ? .bold : .medium), .foregroundColor: root ? NSColor.controlAccentColor : .labelColor.withAlphaComponent(0.8)]), z = t.size()
+            t.draw(at: NSPoint(x: (Self.width - z.width) / 2, y: y + (h - z.height) / 2))
+        }
+    }
+    override func mouseDown(with e: NSEvent) { last = nil; mouseDragged(with: e) }
+    override func mouseDragged(with e: NSEvent) { let i = Int((convert(e.locationInWindow, from: nil).y + top) / canvas.rowH); if i != last, canvas.state.rows.indices.contains(i) { last = i; canvas.app?.hear([canvas.state.rows[i]]) } }
+}
+
+final class NoteCanvas: NSView {
+    weak var app: AppModel?; weak var names: KeyNames?
+    var state = GridState()
+    /// Points per beat and per row.
+    private(set) var beatW: CGFloat = 20, rowH: CGFloat = 20
+    private var zoomX: CGFloat?, zoomY: CGFloat?
+    var lastScroll = 0.0
+    private let head = CALayer()
+    private var link: CADisplayLink?
+    enum Edge { case none, left, right }
+    enum Act { case idle, ignore, press, select(Set<NoteKey>), move, trim(Edge), draw(GridNote) }
+    private var act = Act.idle, from = CGPoint.zero, now = CGPoint.zero, hit: (note: GridNote, edge: Edge)?, base: [GridNote] = [], moving: Set<NoteKey> = [], serial = 0, wasPicked = false, clicks = 1, step = "", box: NSRect?, timer: Timer?
+    private(set) var pointer: CGPoint?
+    private var erasing = false, erased = 0
+
+    init(app: AppModel) {
+        self.app = app; super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 400)); wantsLayer = true; clipsToBounds = true; layerContentsRedrawPolicy = .onSetNeedsDisplay; allowedTouchTypes = [.indirect]
+        head.isHidden = true; head.zPosition = 10; head.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]; layer?.addSublayer(head)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override var isOpaque: Bool { false }
+    var tint: NSColor { NSColor(Look.hue(state.hue)) }
+    private var view: NSSize { enclosingScrollView?.contentView.bounds.size ?? bounds.size }
+
+    // MARK: Size, zoom and scrolling
+
+    private var fitX: CGFloat { max(view.width / max(1, state.length), 84 / state.bar) }
+    private var fitY: CGFloat { max(20, view.height / CGFloat(max(1, state.rows.count))) }
+    func resize() {
+        beatW = min(480, max(fitX, zoomX ?? 0)); rowH = max(view.height / CGFloat(max(1, state.rows.count)), zoomY ?? fitY)
+        setFrameSize(NSSize(width: max(view.width, state.length * beatW), height: max(view.height, CGFloat(state.rows.count) * rowH))); needsDisplay = true; names?.needsDisplay = true
+    }
+    func scrollTo(x: CGFloat? = nil, y: CGFloat? = nil) {
+        guard let c = enclosingScrollView?.contentView else { return }; var o = c.bounds.origin
+        if let x { o.x = min(max(0, x), max(0, frame.width - view.width)) }; if let y { o.y = min(max(0, y), max(0, frame.height - view.height)) }
+        c.setBoundsOrigin(o); enclosingScrollView?.reflectScrolledClipView(c); names?.needsDisplay = true
+    }
+    /// Brings the notes into the middle, with rows as tall as comfortably fits them.
+    func center() {
+        guard view.height > 20 else { return }
+        let ix = Dictionary(uniqueKeysWithValues: state.rows.enumerated().map { ($1, $0) }), at = state.notes.compactMap { ix[$0.pitch] }.sorted()
+        if zoomY == nil, let a = at.first, let b = at.last { zoomY = min(28, max(20, view.height / CGFloat(b - a + 9))); resize(); zoomY = nil }
+        let mid = at.isEmpty ? state.rows.indices.min { abs(state.rows[$0] - state.home) < abs(state.rows[$1] - state.home) } ?? 0 : (at.first! + at.last!) / 2
+        scrollTo(x: 0, y: (CGFloat(mid) + 0.5) * rowH - view.height / 2)
+    }
+    /// Zooms around a point, which stays under the fingers.
+    func zoom(_ kx: CGFloat, _ ky: CGFloat, at p: CGPoint) {
+        let o = visibleRect.origin, dx = p.x - o.x, dy = p.y - o.y, b = p.x / beatW, r = p.y / rowH
+        if kx != 1 { zoomX = min(480, max(fitX, beatW * kx)) }; if ky != 1 { zoomY = min(48, max(13, rowH * ky)) } else { zoomY = rowH }
+        resize(); scrollTo(x: b * beatW - dx, y: r * rowH - dy); pointerMoved()
+    }
+    func zoomStep(_ k: CGFloat) { let v = visibleRect; zoom(k, 1, at: pointer.flatMap { v.contains($0) ? $0 : nil } ?? CGPoint(x: v.midX, y: v.midY)) }
+    func zoomToFit() { zoomX = nil; zoomY = nil; resize(); center() }
+    private var pinch = (x: true, y: true)
+    override func magnify(with e: NSEvent) {
+        if e.phase.contains(.began) {
+            // The direction of the pinch decides: fingers side by side stretch time, one above the other stretches pitch.
+            let t = Array(e.touches(matching: .touching, in: nil)); pinch = (true, true)
+            if t.count >= 2 { let w = abs(t[0].normalizedPosition.x - t[1].normalizedPosition.x) * t[0].deviceSize.width, h = abs(t[0].normalizedPosition.y - t[1].normalizedPosition.y) * t[0].deviceSize.height; if w > h * 1.7 { pinch.y = false } else if h > w * 1.7 { pinch.x = false } }
+        }
+        let k = 1 + e.magnification; guard k > 0.1 else { return }
+        zoom(pinch.x ? k : 1, pinch.y ? k : 1, at: convert(e.locationInWindow, from: nil))
+    }
+    /// Double-tap with two fingers: in on this bar, and back out.
+    override func smartMagnify(with e: NSEvent) {
+        if zoomX != nil && beatW > fitX * 1.05 { zoomToFit(); return }
+        let p = convert(e.locationInWindow, from: nil), k = view.width / (state.bar * min(2, max(1, state.length / state.bar / 2))) / beatW
+        zoom(max(1.5, k), max(1, 28 / rowH), at: p)
+    }
+
+    // MARK: Finding things
+
+    private func rect(_ n: GridNote) -> NSRect? {
+        guard let i = state.rows.firstIndex(of: n.pitch) else { return nil }; let q = state.spans[NoteKey(n)] ?? Span(start: n.time, length: n.length ?? 0.25)
+        return NSRect(x: q.start * beatW, y: CGFloat(i) * rowH + 1, width: max(6, min(q.length, state.length - q.start) * beatW - 1.5), height: rowH - 2.5)
+    }
+    /// The note under a point, forgiving at the sides, and which end of it.
+    func find(_ p: CGPoint) -> (note: GridNote, edge: Edge)? {
+        let i = Int(p.y / rowH); guard p.y >= 0, state.rows.indices.contains(i) else { return nil }; let pitch = state.rows[i]
+        let near = state.notes.filter { $0.pitch == pitch }.compactMap { n in rect(n).map { (n, $0) } }
+        if let (n, r) = near.last(where: { p.x >= $0.1.minX && p.x <= $0.1.maxX }) {
+            if r.width > 16, p.x > r.maxX - min(10, r.width * 0.3) { return (n, .right) }
+            if r.width > 30, p.x < r.minX + min(8, r.width * 0.2) { return (n, .left) }
+            return (n, .none)
+        }
+        guard let (n, r) = near.min(by: { gap(p.x, $0.1) < gap(p.x, $1.1) }), gap(p.x, r) <= 6 else { return nil }
+        return (n, p.x > r.maxX ? .right : .none)
+    }
+    private func gap(_ x: CGFloat, _ r: NSRect) -> CGFloat { max(r.minX - x, x - r.maxX, 0) }
+    var pointedRow: Int? { pointer.map { Int($0.y / rowH) } }
+    private func beat(_ x: CGFloat) -> Double { ((x / beatW / state.snap + 0.001).rounded(.down) * state.snap) }
+
+    // MARK: Pointer
+
+    override func updateTrackingAreas() { super.updateTrackingAreas(); for a in trackingAreas { removeTrackingArea(a) }; addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+    override func mouseMoved(with e: NSEvent) { point(convert(e.locationInWindow, from: nil)) }
+    override func mouseExited(with e: NSEvent) { pointer = nil; NSCursor.arrow.set(); needsDisplay = true; names?.needsDisplay = true }
+    override func cursorUpdate(with e: NSEvent) { cursor() }
+    func pointerMoved() { guard pointer != nil, let w = window else { return }; point(convert(w.mouseLocationOutsideOfEventStream, from: nil)) }
+    private func point(_ p: CGPoint) { pointer = p; cursor(); if erasing { sweep() }; needsDisplay = true; names?.needsDisplay = true }
+    private func cursor() {
+        guard !state.busy, let p = pointer, let f = find(p) else { NSCursor.arrow.set(); return }
+        if f.edge != .none { NSCursor.resizeLeftRight.set() } else if NSEvent.modifierFlags.contains(.option) { NSCursor.dragCopy.set() } else { NSCursor.arrow.set() }
+    }
+    private func tap() { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+
+    override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self); guard let app, !state.busy, !app.swallows(start: true) else { act = .ignore; return }
+        from = convert(e.locationInWindow, from: nil); now = from; pointer = from; clicks = e.clickCount; serial += 1; step = ""; base = app.solidNotes; hit = find(from)
+        let more = !e.modifierFlags.intersection([.shift, .command]).isEmpty
+        if let h = hit {
+            let k = NoteKey(h.note); wasPicked = app.picked.contains(k)
+            if more { app.picked.formSymmetricDifference([k]) } else if !wasPicked { app.picked = [k] }
+            moving = app.picked; act = .press; app.hear([h.note.pitch], h.note.velocity)
+        } else if clicks % 2 == 0, !more {
+            let i = Int(from.y / rowH), t = beat(from.x); guard state.rows.indices.contains(i), t < state.length - 0.01 else { act = .ignore; return }
+            let n = GridNote(lane: app.lane?.id ?? newID(), time: t, pitch: state.rows[i], length: min(state.length - t, app.newLength)); act = .draw(n); tap(); app.hear([n.pitch]); put(n)
+        } else { act = .select(more ? app.picked : []); if !more { app.picked = []; app.pasteAt = beat(from.x) } }
+        needsDisplay = true
+    }
+    private func put(_ n: GridNote) { let k = NoteKey(n); app?.setNotes(base.filter { NoteKey($0) != k } + [n], select: [n], key: "grid\(serial)") }
+    override func mouseDragged(with e: NSEvent) {
+        spot = e.locationInWindow; drag(convert(spot, from: nil), e.modifierFlags)
+        // Keep scrolling while the pointer rests at an edge.
+        if timer == nil, case .idle = act {} else if timer == nil { let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.creep() } }; RunLoop.main.add(t, forMode: .common); timer = t }
+    }
+    private func creep() {
+        if case .ignore = act { return }; guard box != nil || step != "" else { return }; let v = visibleRect, p = convert(spot, from: nil), m: CGFloat = 8
+        let dx = p.x < v.minX + m ? p.x - v.minX - m : p.x > v.maxX - m ? p.x - v.maxX + m : 0, dy = p.y < v.minY + m ? p.y - v.minY - m : p.y > v.maxY - m ? p.y - v.maxY + m : 0
+        guard dx != 0 || dy != 0 else { return }; let o = v.origin; scrollTo(x: o.x + max(-9, min(9, dx * 0.15)), y: o.y + max(-6, min(6, dy * 0.12))); if visibleRect.origin != o { drag(convert(spot, from: nil), NSEvent.modifierFlags) }
+    }
+    private func drag(_ p: CGPoint, _ flags: NSEvent.ModifierFlags) {
+        guard let app else { return }; now = p; pointer = p; var dx = p.x - from.x, dy = p.y - from.y; let snap = flags.contains(.command) ? 1.0 / 96 : state.snap
+        switch act {
+        case .idle, .ignore: return
+        case .select(let kept):
+            guard box != nil || hypot(dx, dy) > 4 else { return }
+            let b = NSRect(x: min(from.x, p.x), y: min(from.y, p.y), width: max(1, abs(dx)), height: max(1, abs(dy))); box = b; app.pasteAt = nil
+            let got = kept.union(state.notes.filter { rect($0)?.intersects(b) == true }.map(NoteKey.init)); if got != app.picked { if got.count > app.picked.count { tap() }; app.picked = got }
+            needsDisplay = true
+        case .press:
+            guard let h = hit, hypot(dx, dy) > 4 else { return }; clicks = 1
+            if !moving.contains(NoteKey(h.note)) { moving.insert(NoteKey(h.note)) }
+            act = h.edge == .none ? .move : .trim(h.edge); step = "0"; drag(p, flags)
+        case .move:
+            guard let h = hit else { return }
+            if flags.contains(.shift) { if abs(dx) > abs(dy) { dy = 0 } else { dx = 0 } }
+            let mine = base.filter { moving.contains(NoteKey($0)) }, lo = mine.map(\.time).min() ?? 0, hi = mine.map(\.time).max() ?? 0
+            // Sideways drags shouldn't slip onto the next row, so a row takes more than half its height.
+            var dt = abs(dx) < 5 ? 0 : (dx / beatW / snap).rounded() * snap; let dr = dy > 0 ? (dy / rowH + 0.35).rounded(.down) : (dy / rowH - 0.35).rounded(.up)
+            dt = max(-lo, min(dt, max(0, ((state.length - 0.01 - hi) / snap).rounded(.down) * snap)))
+            let ix = mine.compactMap { state.rows.firstIndex(of: $0.pitch) }, di = max(-(ix.min() ?? 0), min(Int(dr), state.rows.count - 1 - (ix.max() ?? 0))), copy = flags.contains(.option)
+            (copy ? NSCursor.dragCopy : .closedHand).set()
+            guard again("\(dt) \(di) \(copy)") else { return }
+            let new = mine.map { n -> GridNote in var n = n; n.time += dt; if di != 0, let i = state.rows.firstIndex(of: n.pitch) { n.pitch = state.rows[i + di] }; return n }, keys = Set(new.map(NoteKey.init))
+            app.setNotes((copy ? base : base.filter { !moving.contains(NoteKey($0)) }).filter { !keys.contains(NoteKey($0)) } + new, select: new, key: "grid\(serial)")
+            if di != heard, let i = state.rows.firstIndex(of: h.note.pitch) { heard = di; app.hear([state.rows[max(0, min(state.rows.count - 1, i + di))]], h.note.velocity) }
+        case .trim(let edge):
+            guard let h = hit, let a = base.first(where: { NoteKey($0) == NoteKey(h.note) }), let l = a.length else { return }
+            NSCursor.resizeLeftRight.set(); let least = min(snap, 0.125)
+            func mark(_ t: Double) -> Double { (t / snap).rounded() * snap }
+            let d = edge == .right ? mark(a.time + l + dx / beatW) - a.time - l : mark(a.time + dx / beatW) - a.time
+            guard again(String(format: "%.4f", d)) else { return }
+            var new: [GridNote] = []
+            let all = base.map { n -> GridNote in guard moving.contains(NoteKey(n)), let l = n.length else { return n }; var n = n
+                if edge == .right { n.length = min(state.length - n.time, max(least, l + d)) } else { let s = max(0, min(n.time + l - least, n.time + d)); n.length = n.time + l - s; n.time = s }
+                new.append(n); return n }
+            app.setNotes(all, select: new, key: "grid\(serial)"); if let x = new.first(where: { $0.pitch == a.pitch })?.length { app.newLength = x }
+        case .draw(var n):
+            guard dx > 4 || step != "" else { return }; let end = ((p.x / beatW) / snap).rounded(.up) * snap, l = min(state.length - n.time, max(snap, end - n.time)); guard again("\(l)") else { return }
+            n.length = l; act = .draw(n); app.newLength = l; put(n)
+        }
+    }
+    private var heard = 0, spot = CGPoint.zero
+    /// True when a drag has reached a new position on the grid. Each one is felt on the trackpad.
+    private func again(_ s: String) -> Bool { if s == step { return false }; if step != "0" && step != "" { tap() }; step = s; return true }
+    override func mouseUp(with e: NSEvent) {
+        timer?.invalidate(); timer = nil; defer { act = .idle; box = nil; hit = nil; base = []; heard = 0; needsDisplay = true; cursor() }
+        guard let app, case .press = act, let h = hit else { return }
+        if clicks % 2 == 0, e.modifierFlags.intersection([.shift, .command]).isEmpty { remove([NoteKey(h.note)], "grid\(serial)"); return }
+        if wasPicked, e.modifierFlags.intersection([.shift, .command]).isEmpty { app.picked = [NoteKey(h.note)] }
+    }
+    private func remove(_ k: Set<NoteKey>, _ key: String) { guard let app else { return }; app.setNotes(app.solidNotes.filter { !k.contains(NoteKey($0)) }, select: [], key: key); NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
+
+    // MARK: Delete under the pointer
+
+    /// Delete with nothing selected takes the note under the pointer. Hold it and sweep to clear more.
+    func beginErase() -> Bool { guard !state.busy, let p = pointer, visibleRect.contains(p) else { return false }; if !erasing { erasing = true; erased += 1 }; sweep(); return true }
+    func endErase() { erasing = false }
+    private func sweep() { if let p = pointer, let f = find(p) { remove([NoteKey(f.note)], "erase\(erased)") } }
+
+    // MARK: Menu
+
+    override func menu(for e: NSEvent) -> NSMenu? {
+        guard let app, !state.busy else { return nil }; window?.makeFirstResponder(self); let p = convert(e.locationInWindow, from: nil), m = NSMenu(); pointer = p
+        func add(_ t: String, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, to menu: NSMenu? = nil, on: Bool = true, _ f: @escaping () -> Void) { let i = Item(t, f); i.keyEquivalent = key; i.keyEquivalentModifierMask = mods; i.isEnabled = on; (menu ?? m).addItem(i) }
+        m.autoenablesItems = false
+        if let h = find(p) {
+            if !app.picked.contains(NoteKey(h.note)) { app.picked = [NoteKey(h.note)] }
+            add("Delete", "\u{8}", []) { app.deletePicked() }; m.addItem(.separator()); add("Cut", "x") { app.cutPicked() }; add("Copy", "c") { app.copyPicked() }; add("Repeat", "d") { app.duplicatePicked() }; m.addItem(.separator())
+            let l = NSMenu(); l.autoenablesItems = false; for (t, b) in [("1/16 Note", 0.25), ("1/8 Note", 0.5), ("1/4 Note", 1), ("1/2 Note", 2), ("Whole Bar", state.bar)] { add(t, to: l) { app.changePicked { $0.length = b }; app.newLength = b } }
+            let li = NSMenuItem(title: "Length", action: nil, keyEquivalent: ""); li.submenu = l; m.addItem(li)
+            let s = NSMenu(); s.autoenablesItems = false; for (t, v) in [("Soft", 0.35), ("Medium", 0.6), ("Strong", 0.8), ("Hardest", 1)] { add(t, to: s) { app.changePicked { $0.velocity = v } } }
+            let si = NSMenuItem(title: "Strength", action: nil, keyEquivalent: ""); si.submenu = s; m.addItem(si)
+        } else {
+            let i = Int(p.y / rowH), t = beat(p.x); app.pasteAt = t
+            if state.rows.indices.contains(i) { let pitch = state.rows[i]; add("Add \(Pitch.name(pitch, flats: state.key.prefersFlats)) Here") { app.addNote(at: t, pitch) } }
+            add("Paste", "v", on: app.canPaste) { app.pasteNotes() }; m.addItem(.separator()); add("Zoom to Fit", "0") { [weak self] in self?.zoomToFit() }
+        }
+        m.addItem(.separator()); add("Select All", "a", on: !state.notes.isEmpty) { app.pickAll() }
+        needsDisplay = true; return m
+    }
+    private final class Item: NSMenuItem { let f: () -> Void; init(_ t: String, _ f: @escaping () -> Void) { self.f = f; super.init(title: t, action: #selector(go), keyEquivalent: ""); target = self }; required init(coder: NSCoder) { fatalError() }; @objc func go() { f() } }
+
+    // MARK: Drawing
+
+    override func draw(_ dirty: NSRect) {
+        let s = state, r0 = max(0, Int(dirty.minY / rowH)), r1 = min(s.rows.count - 1, Int(dirty.maxY / rowH)); guard r0 <= r1 else { return }; let ink = NSColor.labelColor, tint = tint, width = s.length * beatW
+        for i in r0...r1 { let p = s.rows[i]; ink.withAlphaComponent((mod(p - s.key.tonic, 12) == 0 ? 0.09 : s.key.contains(p) ? 0.045 : 0.01) + (pointedRow == i && !s.busy ? 0.03 : 0)).setFill(); NSRect(x: dirty.minX, y: CGFloat(i) * rowH, width: min(dirty.width, width - dirty.minX), height: rowH - 1).fill(using: .sourceOver) }
+        // Rows belonging to the chord of the moment glow faintly: safe notes, visible at a glance.
+        tint.withAlphaComponent(0.085).setFill()
+        for (k, e) in s.chords.enumerated() { let end = k + 1 < s.chords.count ? s.chords[k + 1].beat : s.length, pcs = e.chord.pitchClasses; for i in r0...r1 where pcs.contains(mod(s.rows[i], 12)) { NSRect(x: e.beat * beatW, y: CGFloat(i) * rowH, width: (end - e.beat) * beatW, height: rowH - 1).fill(using: .sourceOver) } }
+        // Lines get finer as you zoom in.
+        let third = abs(s.snap - 1.0 / 3) < 0.01, fine: Double = ([1, third ? 1.0 / 3 : 0.5, third ? 1.0 / 3 : 0.25, 0.125] as [Double]).last { $0 * Double(beatW) >= 11 && $0 >= min(0.25, s.snap) - 0.001 } ?? 1
+        var k = Int((dirty.minX / beatW / fine).rounded(.down)); let last = Int(min(dirty.maxX / beatW, s.length) / fine) + 1
+        while k <= last { let x = Double(k) * fine, bar = abs((x / s.bar) - (x / s.bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= s.length { ink.withAlphaComponent(bar ? 0.3 : one ? 0.13 : 0.055).setFill(); NSRect(x: x * beatW, y: dirty.minY, width: bar ? 1.5 : 1, height: dirty.height).fill(using: .sourceOver) }; k += 1 }
+        if let m = s.mark, !s.busy, s.picked.isEmpty { NSColor.controlAccentColor.withAlphaComponent(0.8).setFill(); NSRect(x: m * beatW - 0.5, y: dirty.minY, width: 1.5, height: dirty.height).fill(using: .sourceOver) }
+
+        let over = drags ? nil : pointer.flatMap { find($0) }, overKey = over.map { NoteKey($0.note) }
+        for n in s.notes {
+            guard let r = rect(n), r.intersects(dirty) else { continue }
+            let k = NoteKey(n), on = s.picked.contains(k), quiet = s.lane != nil && n.lane != s.lane, a = on ? 1 : quiet ? 0.25 : 0.35 + 0.65 * n.velocity, path = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+            tint.withAlphaComponent(a).setFill(); path.fill()
+            if r.width > 8 { NSColor.white.withAlphaComponent(quiet ? 0.2 : 0.75).setFill(); NSBezierPath(roundedRect: NSRect(x: r.minX, y: r.minY, width: 3, height: r.height), xRadius: 1.5, yRadius: 1.5).fill() }
+            if rowH >= 19, r.width > 34 { NSAttributedString(string: Pitch.name(n.pitch, flats: s.key.prefersFlats), attributes: [.font: NSFont.systemFont(ofSize: min(12, rowH * 0.5), weight: .semibold), .foregroundColor: a > 0.55 ? NSColor.white : ink.withAlphaComponent(0.75)]).draw(at: NSPoint(x: r.minX + 7, y: r.midY - min(12, rowH * 0.5) * 0.62)) }
+            if on { let o = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: 3.5, yRadius: 3.5); o.lineWidth = 2; ink.setStroke(); o.stroke() } else if k == overKey, !s.busy { let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), xRadius: 3.5, yRadius: 3.5); o.lineWidth = 1.5; ink.withAlphaComponent(0.6).setStroke(); o.stroke() }
+            // A handle shows where an end can be pulled.
+            if k == overKey, let e = over?.edge, e != .none, r.width > 16 { NSColor.white.setFill(); NSBezierPath(roundedRect: NSRect(x: e == .right ? r.maxX - 6 : r.minX + 3, y: r.minY + r.height * 0.2, width: 3, height: r.height * 0.6), xRadius: 1.5, yRadius: 1.5).fill() }
+        }
+        NSColor.systemRed.setFill()
+        for n in s.live { if let i = s.rows.firstIndex(of: n.pitch) { NSBezierPath(roundedRect: NSRect(x: n.time * beatW, y: CGFloat(i) * rowH + 1, width: max(4, (n.length ?? 0.2) * beatW), height: rowH - 2), xRadius: 3, yRadius: 3).fill() } }
+        if let b = box { NSColor.controlAccentColor.withAlphaComponent(0.15).setFill(); b.fill(using: .sourceOver); NSColor.controlAccentColor.withAlphaComponent(0.7).setStroke(); NSBezierPath(rect: b.insetBy(dx: 0.5, dy: 0.5)).stroke() }
+        else if !drags, !s.busy, over == nil, let p = pointer, s.rows.indices.contains(Int(p.y / rowH)), beat(p.x) < s.length - 0.01 {
+            let t = beat(p.x), o = NSBezierPath(roundedRect: NSRect(x: t * beatW, y: CGFloat(Int(p.y / rowH)) * rowH + 1, width: max(8, min(app?.newLength ?? 1, s.length - t) * beatW - 1.5), height: rowH - 2.5), xRadius: 4, yRadius: 4); tint.withAlphaComponent(0.45).setStroke(); o.stroke()
+        }
+    }
+    private var drags: Bool { if case .idle = act { return false }; return true }
+
+    // MARK: Playhead
+
+    func runHead() { if state.playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; head.isHidden = true } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { link?.invalidate(); link = nil; timer?.invalidate(); timer = nil } else { runHead() } }
+    @objc private func tick() {
+        guard let app, let b = local(app), b <= state.length else { head.isHidden = true; return }
+        let x = b * beatW, v = visibleRect; effectiveAppearance.performAsCurrentDrawingAppearance { head.backgroundColor = NSColor.labelColor.cgColor }
+        head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: v.minY, width: 1.5, height: v.height)
+        // Zoomed in, the view turns the page with the music, unless you're busy looking elsewhere.
+        if frame.width > view.width + 2, !drags, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
+    }
+
+    // MARK: Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? { "Note grid, \(state.notes.count) notes" }
+    override func accessibilityChildren() -> [Any]? {
+        state.notes.compactMap { n in guard let r = rect(n) else { return nil }
+            let e = NoteElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height)); e.setAccessibilitySelected(state.picked.contains(NoteKey(n)))
+            e.setAccessibilityLabel("\(Pitch.name(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) * 100).rounded() / 100 + 1))"); e.press = { [weak self] in self?.app?.picked = [NoteKey(n)] }; return e }
+    }
+    private final class NoteElement: NSAccessibilityElement { var press: (() -> Void)?; override func accessibilityPerformPress() -> Bool { press?(); return true } }
+}

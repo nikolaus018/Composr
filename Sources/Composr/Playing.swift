@@ -234,6 +234,17 @@ extension AppModel {
     // MARK: Notes on the grid
 
     var gridNotes: [GridNote] { guard let p = part, let cx = context else { return [] }; return NoteEdit.notes(p, in: cx, rhythms: song.rhythms) }
+    /// Where each note is drawn: tightened, but without swing and drift, so the grid stays readable.
+    func spans(_ notes: [GridNote]) -> [NoteKey: Span] {
+        guard var p = part, var cx = context else { return [:] }
+        cx.transpose = 0; p.muted = false; p.push = 0
+        var f = song.feel(p.feel) ?? Feel(name: ""); f.swing = 50; f.push = 0; f.human = 0; f.groove = []; f.accents = []; p.feel = f.id
+        let r = Resolver.resolve(p, in: cx, rhythms: song.rhythms, feels: [f]); var o: [NoteKey: Span] = [:], left = Dictionary(grouping: r) { "\($0.lane)|\($0.pitch)" }
+        for n in notes { let k = "\(n.lane)|\(n.pitch)"; guard let i = left[k]?.indices.min(by: { abs(left[k]![$0].start - n.time) < abs(left[k]![$1].start - n.time) }) else { continue }; let x = left[k]!.remove(at: i); o[NoteKey(n)] = Span(start: x.start, length: x.length) }
+        return o
+    }
+    /// The notes with the lengths you see. Editing starts from these, so touching one note never changes another.
+    var solidNotes: [GridNote] { let n = gridNotes, s = spans(n); return n.map { var x = $0; if x.length == nil { x.length = s[NoteKey(x)]?.length }; return x } }
     var pickedNotes: [GridNote] { gridNotes.filter { picked.contains(NoteKey($0)) } }
     /// Replaces the part's notes with an edited set.
     func setNotes(_ notes: [GridNote], select: [GridNote]? = nil, key: String? = nil) {
@@ -251,22 +262,34 @@ extension AppModel {
         if let select { picked = Set(select.map(NoteKey.init)) }
     }
     func addNote(at t: Double, _ pitch: Int) {
-        let id = lane?.id ?? newID(), n = GridNote(lane: id, time: t, pitch: pitch)
-        var all = gridNotes.filter { !($0.lane == id && $0.pitch == pitch && abs($0.time - t) < 0.02) }; all.append(n)
+        let id = lane?.id ?? newID(), n = GridNote(lane: id, time: t, pitch: pitch, length: min(newLength, max(0.0625, sectionLength - t)))
+        var all = solidNotes.filter { !($0.lane == id && $0.pitch == pitch && abs($0.time - t) < 0.02) }; all.append(n)
         setNotes(all, select: [n]); hear([pitch])
     }
-    func changePicked(_ key: String? = nil, _ f: (inout GridNote) -> Void) {
-        var all = gridNotes, now: [GridNote] = []
+    func changePicked(_ key: String? = nil, solid: Bool = true, _ f: (inout GridNote) -> Void) {
+        var all = solid ? solidNotes : gridNotes, now: [GridNote] = []
         for i in all.indices where picked.contains(NoteKey(all[i])) { f(&all[i]); all[i].time = min(sectionLength - 0.01, max(0, all[i].time)); all[i].pitch = min(120, max(12, all[i].pitch)); now.append(all[i]) }
         setNotes(all, select: now, key: key)
     }
-    func deletePicked() { let k = picked; guard !k.isEmpty else { return }; setNotes(gridNotes.filter { !k.contains(NoteKey($0)) }, select: []) }
+    func deletePicked() { let k = picked; guard !k.isEmpty else { return }; setNotes(solidNotes.filter { !k.contains(NoteKey($0)) }, select: []) }
+    func pickAll() { if track?.kind == .instrument { picked = Set(gridNotes.map(NoteKey.init)) } }
+    var canPaste: Bool { !clipboard.isEmpty && track?.kind == .instrument }
+    func copyPicked() { let p = solidNotes.filter { picked.contains(NoteKey($0)) }; if !p.isEmpty { clipboard = p; pasteAt = nil } }
+    func cutPicked() { let at = pickedNotes.map(\.time).min(); copyPicked(); deletePicked(); pasteAt = at }
+    /// Puts copied notes where you last clicked, or right after the ones they came from.
+    func pasteNotes() {
+        guard canPaste, let first = clipboard.map(\.time).min(), let last = clipboard.map({ $0.time + ($0.length ?? 0.25) }).max() else { return }
+        let bar = song.barLength, span = last - first, unit = span > bar * 0.75 ? bar : 1, base = (first / unit).rounded(.down) * unit, at = pasteAt.map { $0 } ?? base + ((last - base) / unit - 0.01).rounded(.up) * unit, dt = pasteAt == nil ? at - base : at - first
+        let id = lane?.id ?? newID(), new = clipboard.map { n -> GridNote in var n = n; n.time += dt; n.lane = id; return n }.filter { $0.time < sectionLength - 0.01 }
+        guard !new.isEmpty else { notice = "There's no room there. Click where the notes should start, then paste."; return }
+        let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new); clipboard = new; pasteAt = nil
+    }
     func duplicatePicked() {
         let p = pickedNotes; guard let a = p.map(\.time).min(), let b = p.map(\.time).max() else { return }
         let span = max(1, ((b - a) + 0.25).rounded(.up)), bar = song.barLength, step = span <= 1 ? 1 : span <= 2 ? 2 : (span / bar).rounded(.up) * bar
         let new = p.map { var n = $0; n.time += step; return n }.filter { $0.time < sectionLength - 0.01 }
         guard !new.isEmpty else { notice = "There's no room after these notes. Make the section longer first."; return }
-        setNotes(gridNotes + new, select: new)
+        let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new)
     }
     func hear(_ pitches: [Int], _ v: Double = 0.75) { guard !playing || pitches.count == 1, let t = trackID else { return }; for p in pitches { engine.audition(t, p, v, seconds: 0.35) } }
 
@@ -352,7 +375,7 @@ extension AppModel {
     func stretchPicked(_ k: Double) {
         guard var p = part, let cx = context else { return }
         p.muted = false; let r = Resolver.resolve(p, in: cx, rhythms: song.rhythms, feels: song.feels)
-        changePicked { n in let now = n.length ?? r.filter { $0.lane == n.lane && $0.pitch == n.pitch + cx.transpose }.min { abs($0.raw - n.time) < abs($1.raw - n.time) }?.length ?? 0.5; n.length = min(self.sectionLength, max(0.0625, now * k)) }
+        changePicked { n in let now = r.isEmpty ? 0.5 : n.length ?? r.filter { $0.lane == n.lane && $0.pitch == n.pitch + cx.transpose }.min { abs($0.raw - n.time) < abs($1.raw - n.time) }?.length ?? 0.5; n.length = min(self.sectionLength, max(0.0625, now * k)) }
     }
     func swapRhythm(_ r: Rhythm) {
         typed = []; guard let cx = context, let l = lane else { return }

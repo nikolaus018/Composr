@@ -86,7 +86,7 @@ struct SelectedNotes: View {
         let n = app.pickedNotes, v = n.map(\.velocity).max() ?? 0.8
         if !n.isEmpty {
             SwiftUI.Section(n.count == 1 ? "Note \(Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes") {
-                Slide(name: "Strength", value: v, range: 0.05...1, reset: 0.8, text: "\(Int(v * 100))%") { x in let k = x / max(0.02, v); app.changePicked("strength") { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }
+                Slide(name: "Strength", value: v, range: 0.05...1, reset: 0.8, text: "\(Int(v * 100))%") { x in let k = x / max(0.02, v); app.changePicked("strength", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }
                 LabeledContent("Length") { ControlGroup { Button("Shorter") { app.stretchPicked(0.5) }; Button("Longer") { app.stretchPicked(2) } }.fixedSize() }
                 if n.contains(where: { $0.length != nil }) { Button("Use the Part's Length") { app.changePicked { $0.length = nil } } }
                 LabeledContent("Octave") { ControlGroup { Button("Down", systemImage: "minus") { app.changePicked { $0.pitch -= 12 } }; Button("Up", systemImage: "plus") { app.changePicked { $0.pitch += 12 } } }.labelStyle(.iconOnly).fixedSize() }

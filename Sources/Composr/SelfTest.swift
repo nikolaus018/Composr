@@ -85,6 +85,41 @@ import ComposrEngine
         let u = a.store!.url; if u.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: u) }; print(failures == 0 ? "all passed" : "\(failures) failed"); fflush(stdout); exit(0)
     }
 
+    /// Drives the grid with real mouse events: every gesture, on its own part.
+    static func hands(_ a: AppModel) async {
+        print("gestures"); a.create(Starter.all.first { $0.name == "Pop" }!)
+        a.addTrack(.instrument, preset: "Grand Piano"); await wait(0.4); guard let g = a.grid, let w = g.window else { check(false, "the grid is on screen"); return }
+        var n = 0
+        func ev(_ t: NSEvent.EventType, _ p: CGPoint, _ clicks: Int = 1, _ m: NSEvent.ModifierFlags = []) -> NSEvent { n += 1; return NSEvent.mouseEvent(with: t, location: g.convert(p, to: nil), modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: 1)! }
+        func at(_ beat: Double, _ pitch: Int) -> CGPoint { CGPoint(x: beat * g.beatW, y: (CGFloat(g.state.rows.firstIndex(of: pitch)!) + 0.5) * g.rowH) }
+        func click(_ p: CGPoint, _ m: NSEvent.ModifierFlags = []) async { g.mouseDown(with: ev(.leftMouseDown, p, 1, m)); g.mouseUp(with: ev(.leftMouseUp, p, 1, m)); await wait(0.05) }
+        func double(_ p: CGPoint) async { await click(p); g.mouseDown(with: ev(.leftMouseDown, p, 2)); g.mouseUp(with: ev(.leftMouseUp, p, 2)); await wait(0.05) }
+        func drag(_ p: CGPoint, _ q: CGPoint, _ m: NSEvent.ModifierFlags = [], clicks: Int = 1) async { g.mouseDown(with: ev(.leftMouseDown, p, clicks, m)); for i in 1...8 { g.mouseDragged(with: ev(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * CGFloat(i) / 8, y: p.y + (q.y - p.y) * CGFloat(i) / 8), 1, m)) }; g.mouseUp(with: ev(.leftMouseUp, q, 1, m)); await wait(0.05) }
+        func all() -> [String] { a.solidNotes.map { "\($0.pitch)@\(String(format: "%g", $0.time))x\(String(format: "%g", (($0.length ?? 0) * 1000).rounded() / 1000))" } }
+        let k = a.song.key, p0 = (60...71).first { k.contains($0) }!, p1 = k.moveInScale(p0, by: 2), p2 = k.moveInScale(p0, by: 1)
+        a.newLength = 1; await click(at(1.1, p0)); check(a.gridNotes.isEmpty, "a click on nothing adds nothing")
+        await double(at(1.1, p0)); check(all() == ["\(p0)@1x1"], "a double-click adds a note", "\(all())")
+        if let host = g.enclosingScrollView?.superview, let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: r); let q = host.convert(at(1.7, p0), from: g), k = CGFloat(r.pixelsWide) / host.bounds.width, on = r.colorAt(x: Int(q.x * k), y: Int(q.y * k))?.usingColorSpace(.sRGB), off = r.colorAt(x: Int(host.convert(at(6.6, p0), from: g).x * k), y: Int(q.y * k))?.usingColorSpace(.sRGB)
+            check((on?.saturationComponent ?? 0) > (off?.saturationComponent ?? 1) + 0.15, "the note is drawn", String(format: "%.2f against %.2f", on?.saturationComponent ?? -1, off?.saturationComponent ?? -1))
+        }
+        await click(at(8, p1)); await drag(at(2.1, p1), at(4.95, p1), clicks: 2); check(all() == ["\(p0)@1x1", "\(p1)@2x3"], "holding the second click draws its length", "\(all())")
+        await click(at(8, p1)); await drag(at(1.5, p0), at(2.6, p0)); check(all().contains("\(p0)@2x1"), "drag moves it, and the other note keeps its length", "\(all())")
+        await click(at(8, p1)); await drag(at(2.95, p0), CGPoint(x: at(3.95, p0).x, y: at(3.95, p0).y + g.rowH * 0.5)); check(all().contains("\(p0)@2x2"), "pull the end to lengthen", "\(all())")
+        await click(at(8, p1)); await drag(CGPoint(x: at(2.5, p0).x, y: at(2.5, p0).y), CGPoint(x: at(3.5, p0).x, y: at(3.5, p0).y + g.rowH * 0.55)); check(all().contains("\(p0)@3x2"), "a slightly crooked drag stays on its row", "\(all())")
+        await click(at(8, p1)); await drag(at(3.5, p0), at(3.5, p2)); check(all().contains("\(p2)@3x2"), "drag up changes the pitch", "\(all())")
+        await click(at(8, p1)); await drag(at(3.5, p2), at(7.5, p2), [.option]); check(a.gridNotes.count == 3 && all().contains("\(p2)@7x2"), "Option-drag copies", "\(all())"); a.undo(); check(a.gridNotes.count == 2, "one drag is one undo")
+        await drag(CGPoint(x: at(1.2, p1).x, y: at(0, p1).y - g.rowH), CGPoint(x: at(6, p0).x, y: at(6, p0).y + g.rowH)); check(a.picked.count == 2, "a drag over nothing selects", "\(a.picked.count)")
+        a.copyPicked(); a.pasteNotes(); check(a.gridNotes.count == 4 && a.picked.count == 2, "copy and paste", "\(all())"); a.deletePicked(); check(a.gridNotes.count == 2, "delete the selection")
+        await click(at(2.3, p1)); check(a.picked.count == 1, "click selects one"); await click(at(3.8, p2), [.shift]); check(a.picked.count == 2, "Shift-click adds to it"); await click(at(14, p0)); check(a.picked.isEmpty && a.gridNotes.count == 2, "a click on nothing lets go")
+        await double(at(2.5, p1)); check(a.gridNotes.count == 1, "a double-click deletes a note", "\(all())"); g.mouseMoved(with: ev(.mouseMoved, at(3.8, p2))); _ = g.beginErase(); g.endErase(); check(a.gridNotes.isEmpty, "Delete takes the note under the pointer"); a.undo(); check(a.gridNotes.count == 1, "and undo brings it back")
+        let top = g.visibleRect.minY; g.mouseDown(with: ev(.leftMouseDown, at(8, p1))); let low = CGPoint(x: at(9, p1).x, y: g.visibleRect.maxY + 40), e = ev(.leftMouseDragged, low); g.mouseDragged(with: e); await wait(0.5); let moved = g.visibleRect.minY - top; g.mouseUp(with: ev(.leftMouseUp, low)); check(moved > 20 && moved < 260, "holding a drag past the edge scrolls gently", String(format: "%.0f points in half a second", moved)); g.center()
+        let b = g.beatW, x = at(4, p2); g.zoom(2.5, 1, at: x); let y = g.visibleRect.origin; check(g.beatW > b * 2, "pinch zooms in", "\(g.beatW)"); check(abs((4 * g.beatW - y.x) - x.x) < 2 || y.x == 0, "around the fingers"); g.zoomToFit(); check(abs(g.beatW - b) < 0.5, "and fits again")
+        if let m = g.menu(for: ev(.rightMouseDown, at(3.5, p2))) { check(m.items.first?.title == "Delete" && a.picked.count == 1, "a two-finger click offers Delete first"); m.items.first.map { _ = $0.target?.perform($0.action) }; check(a.gridNotes.isEmpty, "and it deletes") } else { check(false, "the grid has a menu") }
+        if a.song.arrangement.count > 1 { a.select(use: a.song.arrangement[0].id); a.skipAhead(); check(a.useID == a.song.arrangement[1].id, "next goes to the next section"); a.play(from: 0); await wait(0.1); a.skipBack(); check(a.useID == a.song.arrangement[0].id && a.playing, "previous goes back one while playing"); await wait(0.9); a.stop(); await wait(0.1); let was = a.engine.beat(); a.skipBack(); await wait(0.15); check(a.playing && a.engine.beat() < 0.6, "previous while paused starts from the top", String(format: "from %.2f to %.2f", was, a.engine.beat())); a.stop() }
+        let u = a.store!.url; a.saveNow(); if u.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: u) }; print(failures == 0 ? "all passed" : "\(failures) failed"); fflush(stdout); exit(0)
+    }
+
     /// Photographs every screen, in light and dark.
     static func shots(_ a: AppModel) async {
         let dir = AppModel.home.appendingPathComponent("shots"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

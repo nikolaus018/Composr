@@ -43,11 +43,17 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var showChords = false
     var useID: ID?
     private var looseSection: ID?
-    var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; build = nil; review = nil; releaseAll(); updateMIDITarget() } } }
+    var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; pasteAt = nil; build = nil; review = nil; releaseAll(); updateMIDITarget() } } }
     /// Which line new notes go to, when a part has several.
     var laneID: ID?
     /// Notes selected in the grid.
     var picked: Set<NoteKey> = []
+    /// Where the next paste lands: the last empty spot you clicked.
+    var pasteAt: Double?
+    /// New notes are as long as the last one you shaped.
+    @ObservationIgnored var newLength = 1.0
+    var clipboard: [GridNote] = []
+    @ObservationIgnored weak var grid: NoteCanvas?
     /// Snap, in beats.
     var snap = 0.25
     var onlyKeyNotes = UserDefaults.standard.object(forKey: "onlyKeyNotes") as? Bool ?? true { didSet { UserDefaults.standard.set(onlyKeyNotes, forKey: "onlyKeyNotes") } }
@@ -202,7 +208,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     func edit(_ key: String? = nil, _ f: (inout Song) -> Void) {
         var s = song; f(&s)
         guard s != song else { return }
-        if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 { undoStack.append(song); if undoStack.count > 300 { undoStack.removeFirst() } }
+        if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && key?.hasPrefix("grid") != true && key?.hasPrefix("erase") != true { undoStack.append(song); if undoStack.count > 300 { undoStack.removeFirst() } }
         lastKey = key; lastEdit = Date(); redoStack = []
         song = s; hearingOther = false
         reload(); saveSoon()
@@ -230,7 +236,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var context: SectionContext? { section.map { SectionContext(song: song, section: $0, transpose: use?.variation.transpose ?? 0) } }
     var editsHere: Bool { onlyHere && use != nil }
 
-    func select(use id: ID?) { useID = id; if let s = use?.section { looseSection = s }; picked = []; clipID = nil; review = nil; if onlyHere && useCount < 2 { onlyHere = false }; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
+    func select(use id: ID?) { useID = id; if let s = use?.section { looseSection = s }; picked = []; pasteAt = nil; clipID = nil; review = nil; if onlyHere && useCount < 2 { onlyHere = false }; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
     func select(section id: ID) { looseSection = id; useID = song.arrangement.first { $0.section == id }?.id; picked = []; reload() }
 
     /// Changes one track's part: in the section itself, or only in the selected block.
@@ -305,7 +311,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         edit { s in s.tracks.insert(t, at: s.trackIndex(id)! + 1); for i in s.sections.indices { s.sections[i].parts[t.id] = s.sections[i].parts[id] }; for i in s.arrangement.indices { s.arrangement[i].variation.parts[t.id] = s.arrangement[i].variation.parts[id] } }
         trackID = t.id
     }
-    func moveTrack(_ id: ID, by d: Int) { edit { s in guard let i = s.trackIndex(id), s.tracks.indices.contains(i + d), s.tracks[i + d].kind != .master else { return }; s.tracks.swapAt(i, i + d) } }
+    func moveTrack(_ id: ID, by d: Int) { edit { s in guard let i = s.trackIndex(id) else { return }; let end = s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count, j = min(max(0, i + d), end - 1); guard j != i, i < end else { return }; let t = s.tracks.remove(at: i); s.tracks.insert(t, at: j) } }
 
     func addSection(copying: Bool = false) {
         var n = SongSection(name: nextName("Section A"), bars: section?.bars ?? 4, chords: section?.chords ?? [], color: song.sections.count)
@@ -393,6 +399,20 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         engine.stop(); playing = false
     }
     func rewind() { engine.seek(0) }
+    /// The previous key. Paused, it starts again from the top. Playing, it goes back to where this section starts, or to the one before if it only just started.
+    func skipBack() {
+        guard isOpen, recording == nil, build == nil else { return }; let b = engine.beat(), uses = song.arrangement
+        if !playing { if !loopSection, let u = uses.first { select(use: u.id) }; play(from: 0); return }
+        if loopSection || uses.isEmpty { if b > 1 || uses.isEmpty { rewind(); return }; if let i = uses.firstIndex(where: { $0.id == useID }), i > 0 { select(use: uses[i - 1].id) }; rewind(); return }
+        let i = section(at: b), start = song.startBeat(of: uses[i].id) ?? 0, to = b - start > 1 || i == 0 ? i : i - 1
+        select(use: uses[to].id); engine.seek(song.startBeat(of: uses[to].id) ?? 0)
+    }
+    func skipAhead() {
+        guard isOpen, recording == nil, build == nil else { return }; let uses = song.arrangement
+        guard let i = loopSection ? uses.firstIndex(where: { $0.id == useID }) : uses.isEmpty ? nil : section(at: engine.beat()), i + 1 < uses.count else { return }
+        select(use: uses[i + 1].id); engine.seek(loopSection ? 0 : song.startBeat(of: uses[i + 1].id) ?? 0)
+    }
+    private func section(at b: Double) -> Int { song.arrangement.lastIndex { (song.startBeat(of: $0.id) ?? 0) <= b + 0.01 } ?? 0 }
     func seek(_ b: Double) { engine.seek(max(0, b)) }
     private func tick() {
         engine.renderer.collect()

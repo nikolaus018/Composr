@@ -8,7 +8,7 @@ import ComposrEngine
     @State private var app = AppModel()
     var body: some Scene {
         Window("Composr", id: "main") {
-            RootView().environment(app).frame(minWidth: 860, minHeight: 560).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "shots" ? await SelfTest.shots(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
+            RootView().environment(app).frame(minWidth: 860, minHeight: 560).onAppear { Keys.install(app); MediaKeys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "mic" ? await SelfTest.microphone(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "shots" ? await SelfTest.shots(app) : ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == "hands" ? await SelfTest.hands(app) : await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1180, height: 760).windowToolbarStyle(.unified).commands { Menus(app: app) }
         Settings { SettingsView().environment(app) }
     }
@@ -46,21 +46,27 @@ struct Menus: Commands {
             Menu("Open Recent") { ForEach(app.recents().prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } } }
         CommandGroup(replacing: .saveItem) { Button("Save Version") { app.saveNamed() }.keyboardShortcut("s").disabled(!app.isOpen); Button("Rename…") { app.renaming = true }.disabled(!app.isOpen); Button("Duplicate") { app.duplicateSong() }.disabled(!app.isOpen); Button("Show in Finder") { if let u = app.store?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }.disabled(!app.isOpen); Divider(); Button("Import Audio…") { app.importPanel() }.keyboardShortcut("i").disabled(!app.isOpen); Button("Export…") { app.exporting = true }.keyboardShortcut("e").disabled(!app.isOpen) }
         CommandGroup(replacing: .undoRedo) { Button("Undo") { app.undo() }.keyboardShortcut("z").disabled(!app.canUndo); Button("Redo") { app.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.canRedo) }
+        CommandGroup(replacing: .pasteboard) {
+            Button("Cut") { text(#selector(NSText.cut(_:))) { app.cutPicked() } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { app.copyPicked() } }.keyboardShortcut("c")
+            Button("Paste") { text(#selector(NSText.paste(_:))) { app.pasteNotes() } }.keyboardShortcut("v"); Button("Delete") { text(#selector(NSText.delete(_:))) { app.deletePicked() } }; Button("Select All") { text(#selector(NSText.selectAll(_:))) { app.pickAll() } }.keyboardShortcut("a")
+        }
         CommandMenu("Song") {
             Button("Find Anything…") { app.palette = true }.keyboardShortcut("k"); Divider()
             Button(app.playing ? "Stop" : "Play") { app.togglePlay() }; Button(app.recording != nil ? "Finish Recording" : "Record") { app.record() }.keyboardShortcut("r"); Button("Keep What I Just Played") { app.keepRecent() }.keyboardShortcut("r", modifiers: [.command, .shift]); Button("Tap a New Rhythm") { app.beginTap() }.keyboardShortcut("t"); Button(app.loopSection ? "Play Whole Song" : "Loop Section") { app.toggleLoop() }.keyboardShortcut("l"); Divider()
             Button("New Section with the Same Parts") { app.addSection(copying: true) }; Button(app.picked.isEmpty ? "Repeat Section" : "Repeat Notes") { app.picked.isEmpty ? app.duplicateUse() : app.duplicatePicked() }.keyboardShortcut("d"); Button("Double Section Length") { app.doubleSection() }
         }
         CommandMenu("Track") { ForEach(Add.allCases, id: \.self) { a in Button("Add \(a.rawValue)") { app.add(a) } }; Divider(); Button("Choose a Sound") { app.choosing.toggle() }.keyboardShortcut("b"); Button("Next Pattern") { app.stepIdea(1) }.keyboardShortcut("]"); Button("Previous Pattern") { app.stepIdea(-1) }.keyboardShortcut("["); Divider(); Button("Duplicate") { if let t = app.trackID { app.duplicateTrack(t) } }; Button("Delete") { if let t = app.trackID { app.deleteTrack(t) } } }
-        CommandGroup(before: .sidebar) { Button("Song") { app.screen = .song }.keyboardShortcut("1"); Button("Mixer") { app.screen = .mix }.keyboardShortcut("2"); Button("Versions") { app.versions = true }.keyboardShortcut("3"); Button(app.keysOpen ? "Hide Keyboard" : "Show Keyboard") { app.keysOpen.toggle() }.keyboardShortcut("k", modifiers: [.command, .shift]); Button(app.showChords ? "Hide Empty Chord Row" : "Show Chord Row") { app.showChords.toggle() }; Button(app.inspecting ? "Hide Settings" : "Show Settings") { app.inspecting.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]); Divider() }
+        CommandGroup(before: .sidebar) { Button("Song") { app.screen = .song }.keyboardShortcut("1"); Button("Mixer") { app.screen = .mix }.keyboardShortcut("2"); Button("Versions") { app.versions = true }.keyboardShortcut("3"); Button(app.keysOpen ? "Hide Keyboard" : "Show Keyboard") { app.keysOpen.toggle() }.keyboardShortcut("k", modifiers: [.command, .shift]); Button(app.showChords ? "Hide Empty Chord Row" : "Show Chord Row") { app.showChords.toggle() }; Button("Zoom In") { app.grid?.zoomStep(1.4) }.keyboardShortcut("="); Button("Zoom Out") { app.grid?.zoomStep(1 / 1.4) }.keyboardShortcut("-"); Button("Zoom to Fit") { app.grid?.zoomToFit() }.keyboardShortcut("0"); Button(app.inspecting ? "Hide Settings" : "Show Settings") { app.inspecting.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]); Divider() }
     }
+    /// Edit commands belong to a text field while one is being typed in, and to the notes otherwise.
+    private func text(_ a: Selector, else f: () -> Void) { if NSApp.keyWindow?.firstResponder is NSTextView { NSApp.sendAction(a, to: nil, from: nil) } else { f() } }
 }
 
 /// Plain-key shortcuts, tapping, and the computer keyboard as a piano.
 @MainActor enum Keys {
     static let piano: [UInt16: Int] = [0: 0, 13: 1, 1: 2, 14: 3, 2: 4, 3: 5, 17: 6, 5: 7, 16: 8, 4: 9, 32: 10, 38: 11, 40: 12, 31: 13, 37: 14, 35: 15, 41: 16, 39: 17]   // A W S E D F T G Y H U J K O L P ; '
     static let labels = ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K", "O", "L", "P", ";", "'"]
-    private static var pressed: [UInt16: Int] = [:], installed = false
+    private static var pressed: [UInt16: Int] = [:], installed = false, eraser = false
     static func install(_ app: AppModel) {
         if installed { return }; installed = true
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { e in MainActor.assumeIsolated { handle(e, app) } ? nil : e }
@@ -84,7 +90,7 @@ struct Menus: Commands {
     private static func clicked(_ w: NSWindow) -> Bool { NSApp.currentEvent.map { ($0.type == .leftMouseDown || $0.type == .keyDown) && w.firstResponder is NSTextView } ?? false }
     private static func handle(_ e: NSEvent, _ a: AppModel) -> Bool {
         let host = HostTime.host(e.timestamp), k = e.keyCode
-        if e.type == .keyUp { if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
+        if e.type == .keyUp { if k == 51 || k == 117 { a.grid?.endErase() }; if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
         let typing = e.window?.firstResponder is NSTextView
         if typing || a.palette || a.exporting || a.versions || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true { return false }
         let shift = e.modifierFlags.contains(.shift), opt = e.modifierFlags.contains(.option)
@@ -99,7 +105,7 @@ struct Menus: Commands {
         if a.build == .notes { if k == 51 { if !a.typed.isEmpty { a.typed.removeLast(); a.typedStamp = 0 }; return true }; if k == 36 { a.beginTap(); return true } }
         if k == 49 { if !e.isARepeat { a.togglePlay() }; return true }
         if k == 36 { a.rewind(); return true }
-        if k == 51 || k == 117 { remove(a); return true }
+        if k == 51 || k == 117 { remove(a, again: e.isARepeat); return true }
         if [123, 124, 125, 126].contains(k) { return arrow(k, a, shift, opt) }
         return false
     }
@@ -108,7 +114,7 @@ struct Menus: Commands {
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
     private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }
     static func padLabel(_ pitch: Int) -> String { DrumKit.slots.firstIndex { $0.0 == pitch }.flatMap { i in let o = homeRow + upperRow; return o.indices.contains(i) ? labels[o[i]] : nil } ?? "" }
-    private static func remove(_ a: AppModel) { if !a.picked.isEmpty { a.deletePicked() } else if let c = a.clipID { a.editPart { p, _ in p.clips.removeAll { $0.id == c } }; a.clipID = nil } }
+    private static func remove(_ a: AppModel, again: Bool) { if !again { eraser = a.picked.isEmpty }; if !a.picked.isEmpty { if !again { a.deletePicked() } } else if a.track?.kind == .instrument, a.screen == .song { if eraser { _ = a.grid?.beginErase() } } else if again {} else if let c = a.clipID { a.editPart { p, _ in p.clips.removeAll { $0.id == c } }; a.clipID = nil } }
     private static func arrow(_ k: UInt16, _ a: AppModel, _ shift: Bool, _ opt: Bool) -> Bool {
         let dx = k == 123 ? -1 : k == 124 ? 1 : 0, dy = k == 126 ? 1 : k == 125 ? -1 : 0
         if !a.picked.isEmpty {

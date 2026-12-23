@@ -17,13 +17,29 @@ Needs macOS 26 and Xcode's command-line tools. Songs are saved by themselves in 
 2. **Add** drums, bass, chords, a melody or your voice. Each comes with a pattern that fits what's already there.
 3. **Play it yourself** on a MIDI keyboard or the letter keys. Press Record: the first take sets the length, then it loops.
    Press ⇧⌘R to keep something you played without recording.
-4. **Change notes** by clicking in the grid, or step through ready-made patterns with the arrows beside the pattern's name.
+4. **Change notes** in the grid (below), or step through ready-made patterns with the arrows beside the pattern's name.
 5. **Click a chord** to swap it. Bass, chords and melody follow.
 6. **Hard to play in time?** Choose Play Notes, Then Tap Rhythm: play the pitches at your own pace, then tap when they should land.
 7. **Add a section**, change what's different, then mix (⌘2) and export (⌘E).
 
+### The grid on a trackpad
+| | |
+|---|---|
+| Click a note | Select it. ⇧-click adds more |
+| Double-click a note, or point at it and press Delete | Delete it. Hold Delete and sweep to clear many |
+| Double-click an empty spot | Add a note. Keep holding and drag to set its length |
+| Drag a note, or either end | Move it, or change its length. ⌥ copies, ⇧ keeps it straight, ⌘ ignores the grid |
+| Drag across an empty area | Select everything inside |
+| Two-finger click | Menu with Delete first |
+| Pinch | Zoom time (fingers side by side) or pitch (one above the other). Double-tap with two fingers zooms in and back |
+| ⌘C, ⌘X, ⌘V | Copy, cut, paste where you last clicked, also into other parts |
+
+Drag section names and track names to reorder them. Pinch in the song to zoom it.
+
+### Keys
 | Key | |
 |---|---|
+| Previous, play/pause, next | Back to the start (from the top if paused), play or stop, next section |
 | Letters | Play the selected part (home row is the drum kit) |
 | Z, X | Octave down, up |
 | Space, Return | Play or stop, go to the beginning |
@@ -44,6 +60,6 @@ Needs macOS 26 and Xcode's command-line tools. Songs are saved by themselves in 
 
 ## Checks
 - `Scripts/test.sh`: unit tests, and offline renders that measure when notes start.
-- `Scripts/selftest.sh`: plays the real app through its features, silently. Add `mic` to test recording (turn the speakers on), or
+- `Scripts/selftest.sh`: plays the real app through its features, silently. Add `hands` for only the grid gestures, `mic` to test recording (turn the speakers on), or
   `shots` to photograph every screen.
 - `Scripts/try.sh loud`: opens a separate copy with its own songs, for trying things out.

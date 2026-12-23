@@ -7,6 +7,8 @@ Everything in the brief is built. The interface was then rebuilt from scratch, a
 |---|---|
 | Making a song from a blank start | By hand in the running app: beat, chords, bass, melody, clap, second section, chord change, mix |
 | Playing, recording, pass choosing, notes-then-tap, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
+| Grid gestures: select, add, delete, move, resize, copy, paste, zoom, edge scrolling | Self-test with real mouse events, and by hand. Pinch itself and haptics need fingers |
+| Previous, play/pause and next keys | Real key presses sent to the Mac |
 | Key and chord detection, parts that follow them | Unit tests; self-test |
 | Sections, versions, alternates, copying a track between versions, renaming | Unit tests; self-test |
 | Note timing | Offline renders: every note within 1 sample at five tempos and buffer sizes, through loops, live edits, tempo changes |
@@ -26,7 +28,7 @@ Everything in the brief is built. The interface was then rebuilt from scratch, a
 - Device delay can shift by about 2 ms between sessions.
 - The time signature is the same for the whole song. Key changes work by transposing sections.
 - Audio is held in memory: about 11 MB per mono minute.
-- The app is signed for this Mac only. macOS asks for the microphone again after each rebuild unless `COMPOSR_SIGN_ID` is set.
+- The app is signed for development, so it runs on this Mac but can't be handed to others without notarizing.
 
 ## Not checked
 - A physical MIDI keyboard, and an external audio interface.

@@ -22,6 +22,11 @@ Each line: the choice, then why.
 - **Three toolbar buttons: mixer, settings, export.** The mixer was only in the menu bar, where few people would find it.
 - **The Add row never changes.** Buttons that come and go make people miss.
 - **The note grid always covers the whole keyboard.** Rows that appear as you add notes move the grid under the pointer.
+- **One click selects, two add or delete.** On a trackpad a near miss is common, and a near miss must never change the music.
+- **The note grid is an AppKit view.** Pinch around the fingers, momentum, haptics and exact two-finger clicks need real trackpad events.
+- **Editing one note never changes another.** Notes keep the lengths you see, even in parts that connect their notes automatically.
+- **Track names never turn into something else under the pointer.** A volume slider used to appear there and catch the click.
+- **Test songs live outside Documents, and builds are signed with one certificate.** Otherwise macOS asks for permission again after every build.
 - **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.
 - **The first recording has no fixed length.** You don't have to know how long the idea is before playing it.
 - **Exports are written elsewhere and moved into place when complete.** Cancelling must never cost you the older file.
@@ -40,7 +45,7 @@ Each line: the choice, then why.
 - **Audio thread reads an immutable plan swapped by one atomic pointer.** No locks; old plans are freed on the main side.
 - **Notes carry their length into the voice.** There are no note-off events to lose, so edits during playback can't leave stuck notes.
 - **Audio clips are held in RAM.** Keeps file access off the audio thread; costs about 11 MB per mono minute.
-- **Ad-hoc code signing by default.** Needs no account; set `COMPOSR_SIGN_ID` to keep microphone permission across rebuilds.
+- **Signed with the Apple Development certificate when there is one, ad hoc otherwise.** Permissions then survive rebuilds.
 - **Swift 5 language mode.** Real-time code needs unchecked sharing that strict concurrency can't express usefully.
 - **Always build and test with `-c release`.** Debug DSP is far too slow for real time.
 - **Project lives in `~/Documents/Composr`, mirrored to a private GitHub repo.** The user asked for both; private is the safer default.

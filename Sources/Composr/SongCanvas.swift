@@ -9,6 +9,9 @@ struct SongCanvas: View {
     @Environment(AppModel.self) private var app
     @State private var scrollX: CGFloat = 0
     @State private var zoom = 1.0
+    @State private var pinch: (zoom: Double, x: CGFloat, at: CGFloat)?
+    @State private var pos = ScrollPosition()
+    @State private var held: (id: ID, x: CGFloat)?
     @State private var chordAt: ChordSpot?
     struct ChordSpot: Equatable, Identifiable { var use: ID, beat: Double; var id: String { "\(use)\(beat)" } }
     struct Block: Identifiable { var use: SectionUse, section: SongSection, start: Double, length: Double; var id: ID { use.id } }
@@ -21,7 +24,7 @@ struct SongCanvas: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     Color.clear.frame(width: headW)
-                    ZStack(alignment: .topLeading) { ForEach(blocks) { b in header(b, unit) } }.frame(width: width, height: 28, alignment: .topLeading).offset(x: -scrollX).frame(width: min(room, width), alignment: .leading).clipped()
+                    ZStack(alignment: .topLeading) { ForEach(blocks) { b in header(b, unit, blocks) }; if let h = held { let k = slot(blocks, unit, h), rest = blocks.filter { $0.id != h.id }, x = k < rest.count ? rest[k].start : rest.last.map { $0.start + $0.length } ?? 0; Capsule().fill(Color.accentColor).frame(width: 3, height: 26).offset(x: x * unit - 3, y: 1) } }.frame(width: width, height: 28, alignment: .topLeading).offset(x: -scrollX).frame(width: min(room, width), alignment: .leading).clipped()
                     addSection.padding(.leading, 4); Spacer(minLength: 0)
                 }.frame(height: 30).padding(.top, 8)
                 if app.showChords || blocks.contains(where: { !$0.section.chords.isEmpty }) {
@@ -40,13 +43,23 @@ struct SongCanvas: View {
                                     VStack(alignment: .leading, spacing: 4) { ForEach(tracks) { t in ZStack(alignment: .topLeading) { ForEach(blocks) { b in Cell(track: t, use: b.use, section: b.section).frame(width: b.length * unit - 4, height: 46).offset(x: b.start * unit) } }.frame(width: width, height: 46, alignment: .topLeading) } }
                                     playhead(blocks, unit)
                                 }
-                            }.scrollDisabled(width <= room + 1).onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in scrollX = x }.frame(width: min(room, width))
+                            }.scrollPosition($pos).scrollDisabled(width <= room + 1).onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in scrollX = x }.frame(width: min(room, width))
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.scrollBounceBehavior(.basedOnSize)
                 AddRow().padding(.leading, 16).frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .leading)
             }
+            .simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0.01).onChanged { v in
+                // Zoom around the fingers: the beat under them stays put.
+                if pinch == nil { pinch = (zoom, scrollX, max(0, v.startLocation.x - headW)) }
+                guard let p = pinch else { return }; zoom = min(12, max(1, p.zoom * v.magnification)); pos.scrollTo(x: max(0, (p.x + p.at) * zoom / p.zoom - p.at))
+            }.onEnded { _ in pinch = nil })
         }.background(Look.desk)
+    }
+    /// Where a dragged section would land.
+    private func slot(_ blocks: [Block], _ unit: CGFloat, _ h: (id: ID, x: CGFloat)) -> Int {
+        guard let b = blocks.first(where: { $0.id == h.id }) else { return 0 }; let mid = b.start * unit + h.x + b.length * unit / 2
+        return blocks.filter { $0.id != h.id && ($0.start + $0.length / 2) * unit < mid }.count
     }
 
     private var addSection: some View {
@@ -55,9 +68,12 @@ struct SongCanvas: View {
             Divider(); ForEach(app.song.sections) { s in Button("\(s.name) Again") { app.place(section: s.id) } }
         } label: { Label("Add a Section", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Add a section").accessibilityLabel("Add a section")
     }
-    private func header(_ b: Block, _ unit: CGFloat) -> some View {
+    private func header(_ b: Block, _ unit: CGFloat, _ blocks: [Block]) -> some View {
         let on = app.useID == b.id, c = Look.hue(b.section.color)
-        return SectionHead(use: b.use, section: b.section, on: on, tint: c).frame(width: b.length * unit - 4, height: 26).offset(x: b.start * unit, y: 1)
+        return SectionHead(use: b.use, section: b.section, on: on, tint: c).frame(width: b.length * unit - 4, height: 26).offset(x: b.start * unit + (held?.id == b.id ? held!.x : 0), y: 1).zIndex(held?.id == b.id ? 1 : 0).opacity(held?.id == b.id ? 0.85 : 1)
+            .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged { d in
+                guard blocks.count > 1 else { return }; let was = held.map { slot(blocks, unit, $0) }; held = (b.id, d.translation.width); if let was, let h = held, slot(blocks, unit, h) != was { haptic() }
+            }.onEnded { _ in if let h = held { let k = slot(blocks, unit, h); if blocks.firstIndex(where: { $0.id == h.id }) != k { app.moveUse(h.id, to: k); app.select(use: h.id) } }; held = nil })
     }
     /// One text size for every chord, small enough for the tightest one.
     private func chordSize(_ blocks: [Block], _ unit: CGFloat) -> CGFloat {
@@ -124,14 +140,17 @@ struct TrackHead: View {
     @Environment(AppModel.self) private var app
     var track: Track
     @State private var hover = false
+    @State private var lift: CGFloat?
     var body: some View {
         let on = app.trackID == track.id, tint = Look.hue(track.color)
         HStack(spacing: 9) {
             Image(systemName: icon).font(.body).foregroundStyle(track.mute ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint)).frame(width: 20)
-            if hover { MiniFader(db: track.volume, tint: tint) { v in app.editTrack(track.id, "vol") { $0.volume = v } } } else { Text(track.name).font(.body.weight(on ? .medium : .regular)).lineLimit(1).foregroundStyle(track.mute ? .secondary : .primary); Spacer(minLength: 0) }
+            Text(track.name).font(.body.weight(on ? .medium : .regular)).lineLimit(1).foregroundStyle(track.mute ? .secondary : .primary); Spacer(minLength: 0)
             if hover || track.mute { Button(track.mute ? "Unmute" : "Mute", systemImage: track.mute ? "speaker.slash.fill" : "speaker.wave.2") { app.editTrack(track.id) { $0.mute.toggle() } }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(track.mute ? .red : .secondary).help(track.mute ? "Unmute" : "Mute") }
             if hover || track.solo { Button("Solo", systemImage: "headphones") { app.editTrack(track.id) { $0.solo.toggle() } }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(track.solo ? .yellow : .secondary).help("Hear only this") }
         }.padding(.leading, 14).padding(.trailing, 10).frame(height: 46).background(on ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear)).contentShape(Rectangle()).onHover { hover = $0 }.onTapGesture { app.trackID = track.id }
+            .offset(y: lift ?? 0).zIndex(lift == nil ? 0 : 1).opacity(lift == nil ? 1 : 0.85)
+            .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global).onChanged { d in let was = Int(((lift ?? 0) / 50).rounded()); lift = d.translation.height; if Int((d.translation.height / 50).rounded()) != was { haptic() } }.onEnded { d in let n = Int((d.translation.height / 50).rounded()); lift = nil; if n != 0 { app.moveTrack(track.id, by: n) } })
             .contextMenu {
                 Button(track.mute ? "Unmute" : "Mute") { app.editTrack(track.id) { $0.mute.toggle() } }; Button("Solo") { app.editTrack(track.id) { $0.solo.toggle() } }; Divider()
                 Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Move Up") { app.moveTrack(track.id, by: -1) }; Button("Move Down") { app.moveTrack(track.id, by: 1) }
@@ -141,11 +160,6 @@ struct TrackHead: View {
     }
     private var icon: String { if track.kind == .drums { return "circle.grid.2x2.fill" }; if track.kind == .audio { return "mic.fill" }; let c = track.sound.map { Library.preset($0.preset).category } ?? ""; return ["Keys": "pianokeys", "Organs": "pianokeys", "Guitars": "guitars.fill", "Bass": "guitars.fill", "Pads": "cloud.fill", "Voices": "person.2.fill", "Mallets": "bell.fill", "Plucks": "sparkles", "Leads": "bolt.fill", "Winds": "wind", "Brass": "horn.fill"][c] ?? "music.note" }
 }
-struct MiniFader: View {
-    var db: Double, tint: Color, set: (Double) -> Void
-    var body: some View { Slider(value: Binding(get: { Fader.pos(db) }, set: { set(Fader.db($0)) }), in: 0...1).controlSize(.mini).labelsHidden().help(String(format: "Volume %+.1f dB", db)).accessibilityLabel("Volume").accessibilityValue(String(format: "%.1f decibels", db)) }
-}
-
 /// One track in one section.
 struct Cell: View {
     @Environment(AppModel.self) private var app
