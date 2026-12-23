@@ -7,10 +7,12 @@ import ComposrEngine
 struct LyricsPanel: View {
     @Environment(AppModel.self) private var app
     @State private var line = 0
+    /// Something was asked from here, so the answer belongs here too.
+    @State private var asked = false
     var body: some View {
         let a = app.assistant, chat = a.chat, words = app.song.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? lines[line].trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn == true
         VStack(spacing: 0) {
-            HStack { Text("Lyrics").font(.headline); Spacer(); Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Add a heading") }.padding(.horizontal, 14).frame(height: 40)
+            HStack { Spacer(); Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("Add a heading like Verse or Hook") }.padding(.horizontal, 14).padding(.bottom, 8)
             LyricsText(text: words, line: $line) { t in app.edit("lyrics", label: "Edit Lyrics") { $0.lyrics = t.isEmpty ? nil : t } }.overlay(alignment: .topLeading) { if words.isEmpty { Text("Write your lyrics here.\n\nThe number beside a line is its syllables. Lines with the same color rhyme.").foregroundStyle(.tertiary).padding(.leading, 47).padding(.top, 8).padding(.trailing, 14).allowsHitTesting(false) } }
             Divider()
             if let o = a.words { offers(o) }
@@ -22,11 +24,11 @@ struct LyricsPanel: View {
                     ask("Rework", "Other ways to say this line", now) { "Offer 4 other ways to say line \(line + 1) of my lyrics (\"\(now)\"): same meaning, same rhyme, about the same syllables, more concrete and less expected. Use the lyrics tool with kind replace." }
                     ask("Flow", "Does this line fit the beat?", now) { "Check how line \(line + 1) of my lyrics (\"\(now)\") sits on my beat: tempo, bars, syllables against the lines around it. If it's too full or too empty, offer 3 versions that sit better with the lyrics tool and kind replace. Say in one short sentence what was off." }
                 }.controlSize(.small).disabled(chat.busy).padding(.horizontal, 14).padding(.vertical, 10)
-                if let l = chat.lines.last, !l.mine, a.words != nil { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
+                if asked, !chat.busy, let l = chat.lines.last, !l.mine { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
             } else { Text(Chat.claude == nil ? "Install Claude Code to get rhymes and line ideas here." : "Sign in to Claude to get rhymes and line ideas here.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
         }.onAppear { chat.checkSignIn() }
     }
-    private func ask(_ t: String, _ help: String, _ now: String, _ q: @escaping () -> String) -> some View { Button { app.assistant.words = nil; app.assistant.chat.ask(q(), shown: "\(t): \(now)") } label: { Text(t).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(now.isEmpty || Lyrics.isHeading(now)).help(help) }
+    private func ask(_ t: String, _ help: String, _ now: String, _ q: @escaping () -> String) -> some View { Button { app.assistant.words = nil; asked = true; app.assistant.chat.ask(q(), shown: "\(t): \(now)") } label: { Text(t).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(now.isEmpty || Lyrics.isHeading(now)).help(help) }
     private func offers(_ o: Assistant.Words) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack { Text(["words": "Rhymes", "next": "Next line", "replace": "Instead of line \(o.line + 1)"][o.kind] ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Close", systemImage: "xmark") { app.assistant.words = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }

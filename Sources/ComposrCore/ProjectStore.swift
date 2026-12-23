@@ -24,7 +24,8 @@ public final class ProjectStore: @unchecked Sendable {
         var h = History()
         if let d = try? Data(contentsOf: url.appendingPathComponent("history.json")) {
             let dec = JSONDecoder(); dec.dateDecodingStrategy = .secondsSince1970
-            h = try dec.decode(History.self, from: d)
+            // Damaged versions mustn't keep the song itself from opening. The file is set aside, not thrown away.
+            do { h = try dec.decode(History.self, from: d) } catch { try? d.write(to: url.appendingPathComponent("history-damaged.json")) }
             for c in h.commits.values where h.objects[c.object] == nil {
                 if let z = try? Data(contentsOf: objects.appendingPathComponent(c.object)), let raw = try? (z as NSData).decompressed(using: .zlib) { h.objects[c.object] = raw as Data }
             }
@@ -52,6 +53,15 @@ public final class ProjectStore: @unchecked Sendable {
     public static let fileExtension = "composr"
 }
 
+extension Song {
+    /// Where the tempo changes along the playlist. When blocks overlap, the one that started first decides, the same as in playback.
+    var tempos: [(Double, Double)] {
+        let p = placed.filter { $0.use.muted != true && $0.natural > 0 }; var o: [(Double, Double)] = []
+        for b in Set([0] + p.map(\.start) + p.map(\.end)).sorted() { let t = p.filter { $0.start <= b + 1e-6 && $0.end > b + 1e-6 }.sorted { $0.start < $1.start }.compactMap { effective($0.use)?.tempo }.first ?? tempo; if o.last?.1 != t { o.append((b, t)) } }
+        return o
+    }
+}
+
 /// Standard MIDI file export: one track per part, exactly as it plays.
 public enum MIDIFile {
     public static func data(_ song: Song) -> Data {
@@ -71,7 +81,7 @@ public enum MIDIFile {
             guard let s = song.effective(p.use), p.natural > 0 else { continue }
             for k in stride(from: 0, to: p.length - 0.001, by: p.natural) {
                 let at = p.start + k, limit = p.length - k < p.natural - 0.001 ? p.length - k : .infinity
-                meta += [(Int(at * Double(ppq)), [0xFF, 0x51, 3] + be(Int(60_000_000 / (s.tempo ?? song.tempo)), 3)), (Int(at * Double(ppq)), text(6, s.name))]
+                meta.append((Int(at * Double(ppq)), text(6, s.name)))
                 let cx = SectionContext(song: song, section: s, transpose: p.use.variation.transpose)
                 for (id, part) in s.parts {
                     let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
@@ -82,6 +92,7 @@ public enum MIDIFile {
                 }
             }
         }
+        for (b, t) in song.tempos { meta.append((Int((b * Double(ppq)).rounded()), [0xFF, 0x51, 3] + be(Int(60_000_000 / t), 3))) }
         let list = song.tracks.filter { tracks[$0.id] != nil }
         var out = Array("MThd".utf8) + be(6, 4) + be(1, 2) + be(list.count + 1, 2) + be(ppq, 2) + chunk(meta)
         for (i, t) in list.enumerated() {

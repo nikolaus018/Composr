@@ -204,7 +204,6 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
             for u in s.arrangement { #expect(s.effective(u) != nil) }
             #expect(st.chords.isEmpty || Progression.parse(st.chords, barLength: 4) != nil, "\(st.name)"); if let c = st.chorus { #expect(Progression.parse(c, barLength: 4) != nil) }
         }
-        for p in ProgressionLibrary.all { #expect(Progression.parse(p.degrees, barLength: 4) != nil, "\(p.name)") }
     }
     @Test func midiFileIsWellFormed() { let d = MIDIFile.data(Starter.all[4].song()); #expect(d.prefix(4) == Data("MThd".utf8)); #expect(d.count > 1000); #expect(d.suffix(3) == Data([0xFF, 0x2F, 0])) }
 }
@@ -236,10 +235,6 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
     @Test func recordingFindsItsLength() {
         func b(_ t: Double) -> Int { Listen.bars([PlayedNote(pitch: 60, start: 0, length: 1, velocity: 1), PlayedNote(pitch: 60, start: t, length: 1, velocity: 1)], bar: 4) }
         #expect(b(15) == 4); #expect(b(15.8) == 4); #expect(b(6) == 2); #expect(b(30) == 8); #expect(b(12.1) == 4); #expect(b(2) == 1); #expect(b(17) == 5)
-    }
-    @Test func everyIdeaPlaysInKey() {
-        for i in PartIdea.all { let (l, r) = i.make(chords: cx.chords, key: cx.key, center: i.kind == .bass ? 36 : 60), n = Resolver.resolve(Part(lanes: l), in: cx, rhythms: r, feels: []); #expect(!n.isEmpty, "\(i.id)"); if i.kind != .drums { #expect(n.allSatisfy { cx.key.contains($0.pitch) }, "\(i.id) \(n.map(\.pitch))") } }
-        #expect(Set(PartIdea.all.map(\.id)).count == PartIdea.all.count); for f in PartIdea.all.compactMap(\.feel) where f != "straight12" { #expect(FeelLibrary.all.contains { $0.id == f }) }
     }
     @Test func nearlyJoinedPlayingJoinsUp() {
         let r = Rhythm(name: "r", length: 8, hits: [Hit(0, length: 0.9), Hit(1, length: 1.1), Hit(2, length: 0.4)]), n = Resolver.resolve(Part(lanes: [Lane(steps: [NoteStep([60]), NoteStep([62]), NoteStep([64])], rhythm: r.id, articulation: Articulation(.played), follow: .off)]), in: cx, rhythms: [r], feels: [])

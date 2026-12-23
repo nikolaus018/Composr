@@ -36,6 +36,8 @@ public final class Ring<T: BitwiseCopyable>: @unchecked Sendable {
         let t = tail.load(ordering: .relaxed)
         return t == head.load(ordering: .acquiring) ? nil : buf[t & mask]
     }
+    /// How many more fit right now.
+    public var room: Int { mask + 1 - count }
     public var count: Int { head.load(ordering: .acquiring) - tail.load(ordering: .acquiring) }
     public func clear() { while pop() != nil {} }
 }

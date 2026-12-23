@@ -106,21 +106,25 @@ public enum SongDiff {
         if a.key != b.key { add(.changed, "Key", "\(a.key.name) → \(b.key.name)") }
         if a.barLength != b.barLength { add(.changed, "Meter", "\(a.meterTop)/\(a.meterBottom) → \(b.meterTop)/\(b.meterBottom)") }
 
+        if (a.lyrics ?? "") != (b.lyrics ?? "") { add(.changed, "Lyrics") }
+
         for t in b.tracks {
-            guard let o = a.track(t.id) else { add(.added, t.name, "track", track: t.id); continue }
+            guard let o = a.track(t.id) else { add(.added, t.name, "channel", track: t.id); continue }
             var d: [String] = []
             if o.sound != t.sound { d.append("sound") }
             if o.effects != t.effects { d.append("effects") }
-            if o.volume != t.volume || o.pan != t.pan || o.sends != t.sends || o.mute != t.mute { d.append("mix") }
+            if o.volume != t.volume || o.pan != t.pan || o.sends != t.sends || o.mute != t.mute || o.solo != t.solo || o.output != t.output { d.append("mix") }
             if o.name != t.name { d.append("renamed from \(o.name)") }
             if !d.isEmpty { add(.changed, t.name, d.joined(separator: ", "), track: t.id) }
         }
-        for t in a.tracks where b.track(t.id) == nil { add(.removed, t.name, "track", track: t.id) }
+        for t in a.tracks where b.track(t.id) == nil { add(.removed, t.name, "channel", track: t.id) }
 
         let changedRhythms = Set(b.rhythms.filter { r in a.rhythm(r.id).map { $0 != r } ?? false }.map(\.id))
         let changedFeels = Set(b.feels.filter { f in a.feel(f.id).map { $0 != f } ?? false }.map(\.id))
         for s in b.sections {
-            guard let o = a.section(s.id) else { add(.added, s.name, "section", section: s.id); continue }
+            guard let o = a.section(s.id) else { add(.added, s.name, "pattern", section: s.id); continue }
+            if o.name != s.name { add(.changed, s.name, "renamed from \(o.name)", section: s.id) }
+            if o.tempo != s.tempo { add(.changed, s.name, "tempo \(o.tempo.map(fmt) ?? "as the song") → \(s.tempo.map(fmt) ?? "as the song")", section: s.id) }
             if o.chords != s.chords { add(.changed, s.name, "chords", section: s.id) }
             if o.bars != s.bars { add(.changed, s.name, "\(o.bars) → \(s.bars) bars", section: s.id) }
             for id in Set(o.parts.keys).union(s.parts.keys).sorted() {
@@ -132,8 +136,8 @@ public enum SongDiff {
                 if !fields.isEmpty { add(pa.isEmpty ? .added : pb.isEmpty ? .removed : .changed, "\(s.name) · \(name)", fields.joined(separator: ", "), track: id, section: s.id) }
             }
         }
-        for s in a.sections where b.section(s.id) == nil { add(.removed, s.name, "section", section: s.id) }
-        if a.arrangement != b.arrangement { add(.changed, "Arrangement", "\(a.arrangement.count) → \(b.arrangement.count) blocks") }
+        for s in a.sections where b.section(s.id) == nil { add(.removed, s.name, "pattern", section: s.id) }
+        if a.arrangement != b.arrangement { add(.changed, "Playlist", "\(a.arrangement.count) → \(b.arrangement.count) blocks") }
         return out
     }
     static func fmt(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(format: "%.1f", d) }

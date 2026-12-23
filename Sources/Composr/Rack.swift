@@ -54,7 +54,7 @@ struct ChannelName: View {
         HStack(spacing: 7) {
             Button(row.muted ? "Unmute" : "Mute", systemImage: row.muted ? "circle" : "circle.fill") { mute(kit) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 9)).foregroundStyle(row.muted ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.green)).help(row.muted ? "Unmute" : "Mute. Right-click to hear only this.").contextMenu { Button("Solo") { app.editTrack(row.track, label: "Solo") { $0.solo.toggle() } } }
             RoundedRectangle(cornerRadius: 2).fill(Look.hue(row.hue)).frame(width: 3, height: 20)
-            Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular).foregroundStyle(row.muted ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) { Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular); if kit, app.song.parts.filter({ $0.kind == .drums && $0.sound?.sampler == nil }).count > 1, let t { Text(t.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1) } }.foregroundStyle(row.muted ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
             if own { Image(systemName: "waveform").font(.caption2).foregroundStyle(.tint).help("Plays your own sound") }
             if t?.solo == true { Image(systemName: "headphones").font(.caption).foregroundStyle(.yellow) }
             if app.keysOpen || app.recording != nil, kit { Text(Keys.padLabel(row.pitch)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
@@ -63,7 +63,7 @@ struct ChannelName: View {
             .onTapGesture(count: 2) { pick(); naming = true }.simultaneousGesture(TapGesture().onEnded { pick(); app.hearRow(row) })
             .onDrop(of: [.fileURL], isTargeted: $over) { items in guard let i = items.first else { return false }; _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if kit { pick(); app.usePad(u, row.pitch, row.name) } else { app.addSample(u) } } } }; return true }
             .popover(isPresented: $naming, arrowEdge: .bottom) { VStack(alignment: .leading, spacing: 8) { Text("Name").font(.headline); Field(value: row.name, width: 200, big: true) { n in guard !n.isEmpty else { return false }; if let l = row.lane { app.editLane(l) { $0.name = n }; if !kit { app.editTrack(row.track) { $0.name = n } } } else { app.editTrack(row.track) { $0.name = n } }; naming = false; return true } }.padding(14) }
-            .contextMenu { menu(t, kit, own) }.accessibilityElement(children: .contain).accessibilityLabel(row.name).accessibilityAddTraits(on ? .isSelected : [])
+            .contextMenu { menu(t, kit, own) }.accessibilityElement(children: .contain).accessibilityLabel(kit ? "\(row.name), \(t?.name ?? "")" : row.name).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func pick() { if app.trackID != row.track { app.trackID = row.track }; if app.laneID != row.lane { app.laneID = row.lane } }
     private func mute(_ kit: Bool) { if kit, let l = row.lane { pick(); app.editLane(l) { $0.muted.toggle() } } else { app.editTrack(row.track, label: row.muted ? "Unmute" : "Mute") { $0.mute.toggle() } } }
@@ -82,7 +82,7 @@ struct ChannelName: View {
         if t?.sound?.sampler != nil, t?.kind == .drums { Button("Play It on the Keys") { app.playOnKeys(row.track) } }
         Divider(); if row.lane == nil || !kit { Button("Move Up") { app.moveTrack(row.track, by: -1) }; Button("Move Down") { app.moveTrack(row.track, by: 1) }; Button("Duplicate Channel") { app.duplicateTrack(row.track) } }
         Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.editTrack(row.track) { $0.color = i } } } }
-        Button("Remove \(row.name)", role: .destructive) { if kit, let l = row.lane, (app.section?.parts[row.track]?.lanes.count ?? 0) > 1 { pick(); app.editPart(row.track, label: "Remove \(row.name)") { p, _ in p.lanes.removeAll { $0.id == l } } } else { app.deleteTrack(row.track) } }
+        Button("Remove \(row.name)", role: .destructive) { if kit, let l = row.lane, app.song.sections.contains(where: { x in x.parts[row.track]?.lanes.contains { x.id != app.sectionID || $0.id != l } == true }) { pick(); app.editPart(row.track, label: "Remove \(row.name)") { p, _ in p.lanes.removeAll { $0.id == l } } } else { app.deleteTrack(row.track) } }
     }
     private func edit(_ f: @escaping (inout Rhythm) -> Void) { pick(); if let l = row.lane { app.editDrum(l) { f(&$0) } } }
     private func fill(_ n: Double) { edit { r in r.hits = stride(from: 0.0, to: r.length - 0.01, by: n).map { t in r.hits.first { abs($0.time - t) < 0.05 } ?? Hit(t) } } }

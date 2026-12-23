@@ -44,18 +44,18 @@ struct ClipSettings: View {
         if let t = app.track {
             SwiftUI.Section("Input") {
                 Picker("Channel", selection: Binding(get: { t.stereoInput ? t.input + 100 : t.input }, set: { v in app.editTrack { $0.input = v % 100; $0.stereoInput = v >= 100 } })) { ForEach(0..<max(1, app.engine.inputChannels), id: \.self) { i in Text("Input \(i + 1)").tag(i); if i + 1 < app.engine.inputChannels { Text("Inputs \(i + 1) and \(i + 2)").tag(i + 100) } } }
-                Toggle("Hear Yourself", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help("Plays your input through this track's effects. Use headphones.")
+                Toggle("Hear Yourself", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help("Plays your input through this channel's effects. Use headphones.")
                 Toggle("Count In", isOn: Bindable(app).countIn)
-            }
+            }.id(Side.part)
         }
         if let c = clip {
             SwiftUI.Section("Recording") {
                 Slide(name: "Level", value: c.gain, range: -24...18, reset: 0, text: dB(c.gain)) { v in change(c, "gain") { $0.gain = v } }
                 Picker("Follow Tempo As", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Don't Follow").tag(AudioClip.Stretch.off) }
-                Toggle("Tighten Timing", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum with the part's feel")
+                Toggle("Tighten Timing", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum with the channel's feel")
                 Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in change(c, "fi") { $0.fadeIn = v } }; Slide(name: "Fade Out", value: c.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", c.fadeOut)) { v in change(c, "fo") { $0.fadeOut = v } }
-                LabeledContent("Starts at Beat") { Field(value: String(format: "%g", c.start + 1), width: 60) { t in guard let v = Double(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
-                LabeledContent("Recorded Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = Double(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
+                LabeledContent("Starts at Beat") { Field(value: String(format: "%g", c.start + 1), width: 60) { t in guard let v = number(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
+                LabeledContent("Recorded Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = number(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
                 Button("Chop Into Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
             }

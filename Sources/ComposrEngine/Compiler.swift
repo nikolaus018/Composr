@@ -66,15 +66,19 @@ public final class Compiler: @unchecked Sendable {
         }.compactMap { $0 } }
         var arrive = [Int](repeating: 0, count: order.count), leave = arrive
         func targets(_ t: Track) -> [(to: Int, gain: Int)] {
-            let out = t.output.flatMap { index[$0] }.flatMap { $0 != index[t.id] ? $0 : nil } ?? master
+            let out = t.output.flatMap { index[$0] }.flatMap { $0 > index[t.id]! ? $0 : nil } ?? master   // two buses into each other would howl
             return [(out, -1)] + buses.enumerated().compactMap { k, b in t.sends[b] != nil && b != t.id && index[b]! > index[t.id]! ? (index[b]!, k) : nil }
         }
         for (i, t) in order.enumerated() {
             leave[i] = arrive[i] + chains[i].reduce(0) { $0 + $1.1.latency }
             if t.kind != .master { for e in targets(t) { arrive[e.to] = max(arrive[e.to], leave[i]) } }
         }
-        // A solo also keeps the buses its tracks run through.
-        let heard = Set(order.filter { $0.solo }.flatMap { t in [t.id] + targets(t).map { order[$0.to].id } })
+        // A solo keeps what it's made of and everything it runs through: a soloed bus still hears the tracks inside it.
+        var heard = Set(order.filter(\.solo).map(\.id)); let picked = heard
+        for t in order.reversed() { if let o = t.output, heard.contains(o) { heard.insert(t.id) } }
+        // What only sends to a soloed bus keeps feeding it, but isn't heard itself.
+        let feeding = Set(order.filter { t in !heard.contains(t.id) && t.sends.keys.contains { picked.contains($0) } }.map(\.id))
+        for t in order where heard.contains(t.id) { for e in targets(t) { heard.insert(order[e.to].id) } }
 
         var out: [PlanTrack] = []
         for (i, t) in order.enumerated() {
@@ -86,7 +90,7 @@ public final class Compiler: @unchecked Sendable {
                 live.insert(key)
                 if instruments[key]?.kind != kind {
                     let node: Instrument
-                    if let sm = s.sampler { node = store.data(sm.file).map { SamplerInstrument($0, root: sm.root, slices: sm.slices) } ?? p.make(wait: o.wait) } else if case .drums(let k) = p.engine, let own = s.pads, !own.isEmpty { node = DrumInstrument(k, own: own.compactMapValues { store.hit($0) }) } else { node = p.make(wait: o.wait) }
+                    if let sm = s.sampler { let quiet = [Float](repeating: 0, count: 64); node = SamplerInstrument(store.data(sm.file) ?? AudioData(l: quiet, r: quiet), root: sm.root, slices: sm.slices) } else if case .drums(let k) = p.engine, let own = s.pads, !own.isEmpty { node = DrumInstrument(k, own: own.compactMapValues { store.hit($0) }) } else { node = p.make(wait: o.wait) }
                     instruments[key] = Held(kind: kind, node: node)
                 }
                 ins = instruments[key]!.node
@@ -109,10 +113,12 @@ public final class Compiler: @unchecked Sendable {
                     var feel = song.feel(part.feel); feel?.push += part.push
                     for c in part.clips where !c.takes.isEmpty && c.start < pl.limit - 0.001 {
                         let bpm = pl.section.tempo ?? song.tempo
-                        guard let d = store.ready(AudioStore.Job(clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start), wait: o.wait) else { continue }
+                        let job = AudioStore.Job(clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start), own = store.direct(job)
+                        guard let d = own?.data ?? store.ready(job, wait: o.wait) else { continue }
+                        let source = own?.source ?? 0
                         let push = c.useFeel ? (feel?.push ?? part.push) : part.push, len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
                         let room = pl.limit.isFinite ? Int(tempo.sample(pl.start + pl.limit) - tempo.sample(pl.start + c.start)) : Int.max
-                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + Int(push / 1000 * engineRate), length: min(len, d.count, room), source: 0, gain: dbToGainFine(Float(c.gain)),
+                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + Int(push / 1000 * engineRate), length: min(len, own == nil ? d.count : max(0, d.count - source), room), source: source, gain: dbToGainFine(Float(c.gain)),
                                               fadeIn: Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r, count: d.count))
                         keep.append(d)
                     }
@@ -165,7 +171,7 @@ public final class Compiler: @unchecked Sendable {
             strip.params.apply(mix, skip: driven[ObjectIdentifier(strip.params)] ?? [])
             for (slot, fx) in chains[i] { fx.params.apply(slot.params.mapValues { Float($0) }, skip: driven[ObjectIdentifier(fx.params)] ?? []) }
 
-            let edges: [Edge] = t.kind == .master ? [] : targets(t).map { e in
+            let edges: [Edge] = t.kind == .master ? [] : targets(t).filter { e in !soloing || o.stem != nil || !feeding.contains(t.id) || heard.contains(order[e.to].id) && e.gain >= 0 }.map { e in
                 let wait = arrive[e.to] - leave[i]
                 guard wait > 0 else { return Edge(to: e.to, gain: e.gain, align: nil) }
                 let ak = key + "/\(order[e.to].id)/\(e.gain)"
@@ -173,7 +179,7 @@ public final class Compiler: @unchecked Sendable {
                 if aligns[ak]?.n != wait { aligns[ak] = Align(wait) }
                 return Edge(to: e.to, gain: e.gain, align: aligns[ak])
             }
-            var audible = !t.mute && (!soloing || t.solo || heard.contains(t.id) || t.kind == .master)
+            var audible = !t.mute && (!soloing || heard.contains(t.id) || feeding.contains(t.id) || t.kind == .master)
             if let stem = o.stem { audible = t.id == stem || t.kind == .bus || t.kind == .master }
             let side = chains[i].map { $0.0.sidechain.flatMap { index[$0] }.flatMap { $0 == i ? nil : $0 } ?? -1 }
             out.append(PlanTrack(id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), side: side, notes: notes, regions: regions, autos: autos, edges: edges,

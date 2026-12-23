@@ -23,7 +23,7 @@ import ComposrAssist
     private(set) var working: String?
     /// Parts that just changed, as "track|section", so the song can show where.
     private(set) var glow: Set<String> = []
-    var open = false { didSet { if open, !oldValue { chat.checkSignIn(); AppModel.shared?.writing = false } } }
+    var open: Bool { get { AppModel.shared.map { $0.panelOpen && $0.panel == .claude } ?? false } set { AppModel.shared?.panel(.claude, newValue) } }
     let chat = Chat()
     @ObservationIgnored private var server: Wire.Server?
     @ObservationIgnored private var outcome: String?
@@ -174,7 +174,9 @@ import ComposrAssist
         o += "\nOn screen: " + (app.screen == .mix ? "mixer" : app.tab == .automation ? "a control changing over time" : app.pane == .steps ? "steps" : "piano roll") + (app.writing ? ", lyrics" : ""); if let q = offer { o += "\nIdeas waiting: \(q.title), \(q.choice.map { "trying \(q.options[$0].name)" } ?? "none tried yet")" } else if let x = outcome { o += "\n" + x }; return String(o.prefix(9000))
     }
     /// Points Claude at something and puts the cursor in the box.
-    func point(at what: String?) { app.writing = false; open = true; chat.about = what; chat.focus += 1 }
+    /// Opens the chat with the cursor in the box, or closes it when it's already in front.
+    func ask() { if open { open = false } else { open = true; chat.focus += 1 } }
+    func point(at what: String?) { open = true; chat.about = what; chat.focus += 1 }
     func show(_ e: Entry) { app.screen = .song; if let p = e.place, app.sectionID != p.section { app.open(pattern: p.section) }; if let t = e.track, app.song.track(t) != nil { app.trackID = t } }
 
     // MARK: Trying ideas

@@ -140,7 +140,8 @@ final class InputUnit: @unchecked Sendable {
         feed.advance(m); level.peak(pk)
         if recording.load(ordering: .acquiring) {
             if firstHost.load(ordering: .relaxed) == 0 { firstHost.store(ts.pointee.mHostTime &- extra, ordering: .releasing) }
-            for i in 0..<m { for c in 0..<channels where !tape.push(bufs[c][i]) { dropped.add(1, ordering: .relaxed) } }
+            // Whole frames only: half of one would swap the channels for the rest of the take.
+            for i in 0..<m { if tape.room >= channels { for c in 0..<channels { tape.push(bufs[c][i]) } } else { dropped.add(1, ordering: .relaxed) } }
         }
         return noErr
     }

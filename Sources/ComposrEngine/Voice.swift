@@ -21,6 +21,7 @@ public enum VoiceAnalysis {
         for (i, v) in x.enumerated() { let q = lp2.tick(lp.tick(v)); if i % dec == 0 { y.append(q) } }
         let W = 480, tmin = Int(fs / 1100), tmax = Int(fs / 62), frames = max(0, x.count / PitchTrack.hop)
         var midi = [Float](repeating: 0, count: frames), level = midi
+        guard frames > 4 else { return PitchTrack(midi: midi, level: level) }   // too short to have a pitch
         let n = y.count
         y.withUnsafeBufferPointer { py in
             midi.withUnsafeMutableBufferPointer { pm in level.withUnsafeMutableBufferPointer { pl in

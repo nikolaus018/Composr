@@ -39,22 +39,6 @@ public enum FeelLibrary {
     ]
 }
 
-public struct ProgressionIdea: Sendable, Hashable, Identifiable { public var name: String, minor: Bool, degrees: String; public var id: String { name } }
-public enum ProgressionLibrary {
-    /// Written in C major or A minor; moved to the song's key when used.
-    public static let all: [ProgressionIdea] = [
-        .init(name: "Four chords", minor: false, degrees: "C | G | Am | F"), .init(name: "Doo-wop", minor: false, degrees: "C | Am | F | G"), .init(name: "Emotional lift", minor: false, degrees: "F | G | Am | C"), .init(name: "Jazz ii–V–I", minor: false, degrees: "Dm7 | G7 | Cmaj7 | Cmaj7"),
-        .init(name: "Neo-soul", minor: false, degrees: "Fmaj9 | Em7 | Dm9 | G13"), .init(name: "Royal road", minor: false, degrees: "Fmaj7 | G7 | Em7 | Am7"), .init(name: "Canon", minor: false, degrees: "C | G | Am | Em | F | C | F | G"), .init(name: "Gospel lift", minor: false, degrees: "C | C/E | F | F#dim7 | C/G | A7 | Dm7 | G7sus4"),
-        .init(name: "Blues", minor: false, degrees: "C7 | F7 | C7 | C7 | F7 | F7 | C7 | C7 | G7 | F7 | C7 | G7"), .init(name: "Dreamy", minor: false, degrees: "Cmaj7 | Fm6 | Cmaj7 | Bb7"), .init(name: "Bossa", minor: false, degrees: "Cmaj7 | D7 | Dm7 | G7"),
-        .init(name: "Minor pop", minor: true, degrees: "Am | F | C | G"), .init(name: "Andalusian", minor: true, degrees: "Am | G | F | E7"), .init(name: "Dark trap", minor: true, degrees: "Am | Am | F | E7"), .init(name: "Epic minor", minor: true, degrees: "Am | C | G | F"), .init(name: "Minor jazz", minor: true, degrees: "Bm7b5 | E7b9 | Am9 | Am9"),
-        .init(name: "Lo-fi minor", minor: true, degrees: "Am9 | Dm9 | Fmaj7 | Em7"), .init(name: "House minor", minor: true, degrees: "Am7 | Em7 | Fmaj7 | Dm7"), .init(name: "Phrygian", minor: true, degrees: "Am | Bb | Am | Gm"), .init(name: "One chord", minor: true, degrees: "Am7"),
-    ]
-    public static func chords(_ p: ProgressionIdea, in key: Key, barLength: Double) -> [ChordEvent] {
-        let shift = key.tonic - (p.minor ? 9 : 0)
-        return (Progression.parse(p.degrees, barLength: barLength) ?? []).map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(shift)) }
-    }
-}
-
 // MARK: - Starting points
 
 public struct Starter: Identifiable, Sendable {

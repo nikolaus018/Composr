@@ -35,4 +35,23 @@ import Testing
         let h = try JSONDecoder().decode(Hit.self, from: Data(#"{"time":1,"velocity":0.8,"chance":1,"roll":1}"#.utf8))
         #expect(h.time == 1 && h.exact == nil)
     }
+    @Test func damagedVersionsDontLoseTheSong() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("t\(newID()).composr"); defer { try? FileManager.default.removeItem(at: u) }
+        var s = Song(name: "x"); s.tempo = 77; var h = History(); try h.commit(s, message: "one"); try ProjectStore(url: u).save(s, h)
+        try Data("{broken".utf8).write(to: u.appendingPathComponent("history.json")); let (b, g) = try ProjectStore(url: u).load(); #expect(b.tempo == 77 && g.commits.isEmpty && FileManager.default.fileExists(atPath: u.appendingPathComponent("history-damaged.json").path))
+    }
+    @Test func comparingNoticesWordsAndNames() {
+        var a = Song(name: "x"); a.sections = [Section(id: "s", name: "A", bars: 1)]; var b = a; b.lyrics = "hello"; b.sections[0].name = "B"; b.sections[0].tempo = 90
+        let d = SongDiff.changes(from: a, to: b); #expect(d.map(\.what) == ["Lyrics", "B", "B"] && d[1].detail == "renamed from A" && d[2].detail == "tempo as the song → 90")
+        b = a; b.lyrics = ""; #expect(SongDiff.changes(from: a, to: b).isEmpty)
+    }
+    @Test func aNewTimeSignatureKeepsTheBars() {
+        var s = Song(name: "m"); let r = Rhythm(name: "k", length: 4, hits: [Hit(0), Hit(2)]), e = Rhythm(name: "e", length: 4); s.rhythms = [r, e]; s.tracks = [Track(id: "d", name: "d", kind: .drums)]
+        var x = Section(id: "a", name: "a", bars: 2, chords: Progression.parse("Am F | C", barLength: 4)!); x.parts["d"] = Part(lanes: [Lane(id: "l", steps: [NoteStep([36])], rhythm: r.id), Lane(id: "m", steps: [NoteStep([38])], rhythm: e.id)]); s.sections = [x]
+        s.arrangement = [SectionUse(section: "a"), SectionUse(section: "a", at: 16, row: 1, span: 12)]; let was = s; s.setMeter(3, 4)
+        #expect(s.placed.map { $0.start / 3 } == [0, 4] && s.placed.map { $0.length / 3 } == [2, 3]); #expect(s.sections[0].chords.map(\.beat) == [0, 2, 3])
+        #expect(s.rhythm(s.sections[0].parts["d"]!.lanes[0].rhythm)!.hits.map(\.time) == [0, 2, 4, 6]); #expect(s.rhythm(s.sections[0].parts["d"]!.lanes[1].rhythm)!.length == 3)
+        s.setMeter(4, 4); #expect(s.placed.map(\.start) == was.placed.map(\.start) && s.placed.map(\.length) == was.placed.map(\.length) && s.sections[0].chords.map(\.beat) == [0, 2, 4])
+        let n = s; s.setMeter(0, 4); s.setMeter(4, 3); #expect(s == n, "nonsense changes nothing")
+    }
 }

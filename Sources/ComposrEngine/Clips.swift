@@ -33,7 +33,8 @@ public enum AudioFiles {
             buf = o
         }
         let n = Int(buf.frameLength), d = buf.floatChannelData!
-        return ((0..<Int(chans)).map { Array(UnsafeBufferPointer(start: d[$0], count: n)) }, Double(n) / engineRate)
+        // A damaged file can hold values that aren't numbers. One of them would silence every filter it reaches for good.
+        return ((0..<Int(chans)).map { c in UnsafeBufferPointer(start: d[c], count: n).map { $0.isFinite ? $0 : 0 } }, Double(n) / engineRate)
     }
     public enum Format: String, CaseIterable, Sendable { case wav16, wav24, wav32, aiff24, flac, m4a
         public var title: String { switch self { case .wav16: "WAV 16-bit"; case .wav24: "WAV 24-bit"; case .wav32: "WAV 32-bit float"; case .aiff24: "AIFF 24-bit"; case .flac: "FLAC lossless"; case .m4a: "AAC 256 kbps" } }
@@ -131,6 +132,10 @@ public final class AudioStore: @unchecked Sendable {
     }
 
     struct Job { var clip: AudioClip, tempo: Double, feel: Feel?, chords: [ChordEvent], key: Key, startInSection: Double }
+    /// A recording that plays as it is, from one take, needs no copy of its own: where it starts in the file, in samples.
+    func direct(_ j: Job) -> (data: AudioData, source: Int)? {
+        guard AudioStore.plain(j), j.clip.compRegions.count == 1, let t = j.clip.compRegions.first?.take, let d = data(t.file) else { return nil }; return (d, Int(t.offset * engineRate))
+    }
     static func plain(_ j: Job) -> Bool { !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0) && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel)) }
 
     /// Returns the clip ready to play. While a slow version renders in the background, the last good one stands in.
@@ -138,7 +143,8 @@ public final class AudioStore: @unchecked Sendable {
         var c = j.clip; c.gain = 0; c.fadeIn = 0; c.fadeOut = 0; c.name = ""; c.start = 0
         if !c.useFeel && !c.tuning.on { c.tuning = c.tuning.transpose == 0 && c.tuning.formant == 0 ? PitchCorrection() : c.tuning }
         let key = String(data: (try? JSONEncoder().encode(c)) ?? Data(), encoding: .utf8)! + "|\(AudioStore.plain(j) ? 0 : j.tempo)|\(j.clip.useFeel ? "\(j.feel?.hashValue ?? 0)\(j.startInSection)" : "")|\(c.tuning.on ? "\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")"
-        if let d = lock.withLock({ done[key] }) { return d }
+        // What's still in use moves to the back of the line, so a song with many recordings never throws away what it's playing.
+        if let d = lock.withLock({ () -> AudioData? in guard let d = done[key] else { return nil }; if let i = order.lastIndex(of: key), i < order.count - 1 { order.remove(at: i); order.append(key) }; return d }) { return d }
         if wait || AudioStore.plain(j) { let d = render(j); keep(key, d, j.clip.id); return d }
         if lock.withLock({ busy.insert(key).inserted }) {
             queue.async { [self] in let d = render(j); keep(key, d, j.clip.id); lock.withLock { _ = busy.remove(key) }; onReady?() }
@@ -147,7 +153,7 @@ public final class AudioStore: @unchecked Sendable {
         let f = flatten(j.clip); return AudioData(l: f[0], r: f.last!)
     }
     private func keep(_ k: String, _ d: AudioData, _ clip: ID) {
-        lock.withLock { done[k] = d; latest[clip] = d; order.append(k); if order.count > 64 { done[order.removeFirst()] = nil } }
+        lock.withLock { done[k] = d; latest[clip] = d; order.removeAll { $0 == k }; order.append(k); if order.count > 512 { done[order.removeFirst()] = nil } }
     }
 
     private func render(_ j: Job) -> AudioData {

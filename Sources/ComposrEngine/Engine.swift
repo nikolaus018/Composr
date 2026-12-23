@@ -75,6 +75,17 @@ public final class AudioEngine: @unchecked Sendable {
     public private(set) var settings = AudioSettings()
     public var onError: (@Sendable (String) -> Void)?, onDevicesChanged: (@Sendable () -> Void)?
     private var deviceListener: AudioObjectPropertyListenerBlock?
+    /// Devices whose sample rate is being watched. Bluetooth headsets change it when their microphone opens.
+    private var watched: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:], rates: [AudioDeviceID: Double] = [:]
+    private func watch() {
+        let now = Set([out?.device, inp?.device].compactMap { $0 }); var a = Devices.addr(kAudioDevicePropertyNominalSampleRate)
+        for (d, b) in watched where !now.contains(d) { AudioObjectRemovePropertyListenerBlock(d, &a, DispatchQueue.main, b); watched[d] = nil; rates[d] = nil }
+        for d in now { rates[d] = Devices.get(d, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(0)); if watched[d] == nil { let b: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.rateChanged(d) }; watched[d] = b; AudioObjectAddPropertyListenerBlock(d, &a, DispatchQueue.main, b) } }
+    }
+    private func rateChanged(_ d: AudioDeviceID) {
+        let r = Devices.get(d, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(0)); guard r != rates[d], !isRecording else { return }; rates[d] = r
+        if d == out?.device { openOutput() }; if d == inp?.device { closeInput(); _ = openInput() }
+    }
 
     public init() {
         compiler = Compiler(store: store)
@@ -104,12 +115,14 @@ public final class AudioEngine: @unchecked Sendable {
     private func openOutput() {
         out?.stop(); out = nil
         guard let d = resolve(settings.output, input: false) else { onError?("No audio output is available."); return }
-        do { out = try OutputUnit(d, renderer: renderer, buffer: settings.buffer) } catch { onError?(error.localizedDescription) }
+        do { out = try OutputUnit(d, renderer: renderer, buffer: settings.buffer); watch() } catch { onError?(error.localizedDescription) }
     }
     private func devicesChanged() {
         // Follow the system, or fall back when the chosen interface is unplugged.
         if let d = resolve(settings.output, input: false), d != out?.device { openOutput() }
-        if let i = inp, resolve(settings.input, input: true) != i.device { closeInput(); _ = openInput() }
+        if let i = inp, resolve(settings.input, input: true) != i.device {
+            closeInput(); if i === taping { onError?("The microphone was disconnected. Everything up to then is kept when you stop.") } else { _ = openInput() }
+        }
         onDevicesChanged?()
     }
     public var inputReady: Bool { inp != nil }
@@ -119,7 +132,7 @@ public final class AudioEngine: @unchecked Sendable {
     @discardableResult public func openInput() -> Bool {
         if inp != nil { return true }
         guard let d = resolve(settings.input, input: true) else { onError?("No audio input is available."); return false }
-        do { let i = try InputUnit(d, buffer: settings.buffer); inp = i; renderer.input = i.feed; return true } catch { onError?(error.localizedDescription); return false }
+        do { let i = try InputUnit(d, buffer: settings.buffer); inp = i; renderer.input = i.feed; watch(); return true } catch { onError?(error.localizedDescription); return false }
     }
     public func closeInput() { let old = inp; renderer.input = nil; inp = nil; old?.stop(); if let old { retiredInputs.append(old) } }
     /// The renderer may still hold the feed for one more block, so closed inputs are kept a while.
@@ -191,10 +204,17 @@ public final class AudioEngine: @unchecked Sendable {
     private var writer: Thread?, tape: [[Float]] = [], recStart: (beat: Double, loop: Double, looping: Bool)?
     private let tapeLock = NSLock(), writing = Atomic<Bool>(false), startHost = Atomic<UInt64>(0)
     public var isRecording: Bool { recStart != nil }
+    /// The input being recorded. It stays here if it's unplugged, so the take survives.
+    private var taping: InputUnit?
+    /// A Bluetooth headset changes its sample rate when its microphone opens. The first take has to wait for that, or it would be unreadable.
+    private func settle() {
+        guard let i = inp, let t = Devices.get(i.device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, UInt32(0)), t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE else { return }
+        for _ in 0..<20 { Thread.sleep(forTimeInterval: 0.05); if let r = Devices.get(i.device, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(0)), r != i.rate { closeInput(); openInput(); return } }
+    }
 
     /// Starts capture, then playback. `loop` is the pass length in beats, or 0 for a single pass.
     public func record(from beat: Double, countIn: Double, loop: Double) -> Bool {
-        guard openInput(), let i = inp else { return false }
+        let new = inp == nil; guard openInput() else { return false }; if new { settle() }; guard let i = inp else { return false }; taping = i
         flush()
         tape = Array(repeating: [], count: i.channels); i.tape.clear(); i.firstHost.store(0, ordering: .relaxed); i.dropped.store(0, ordering: .relaxed)
         startHost.store(0, ordering: .relaxed); recStart = (beat, loop, loop > 0)
@@ -231,7 +251,8 @@ public final class AudioEngine: @unchecked Sendable {
         }
     }
     public func finishRecording(channel: Int, stereo: Bool) -> Recording? {
-        guard let i = inp, let r = recStart else { return nil }
+        guard let i = taping, let r = recStart else { recStart = nil; taping = nil; return nil }
+        defer { taping = nil; if inp == nil { openInput() }; for d in Array(rates.keys) { rateChanged(d) } }
         i.recording.store(false, ordering: .releasing); writing.store(false, ordering: .releasing)
         renderer.commands.push(Command(.stop))
         while i.tape.count >= i.channels { Thread.sleep(forTimeInterval: 0.01) }

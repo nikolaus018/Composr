@@ -15,6 +15,26 @@ extension Song {
         sections[i].bars = n; sections[i].chords = fit(sections[i].chords)
         for u in arrangement.indices where arrangement[u].section == id { if let c = arrangement[u].variation.chords { arrangement[u].variation.chords = fit(c) } }
     }
+    /// A new time signature. Blocks and chords stay in the bars they were in, and notes keep their timing: only the bar lines move.
+    public mutating func setMeter(_ top: Int, _ bottom: Int) {
+        guard (1...32).contains(top), [1, 2, 4, 8, 16, 32].contains(bottom), top != meterTop || bottom != meterBottom else { return }
+        let old = barLength; pin(); let was = sections.map(length(of:)); meterTop = top; meterBottom = bottom; let new = barLength; guard abs(new - old) > 1e-9 else { return }
+        func bars(_ b: Double) -> Double { let k = (b / old + 1e-6).rounded(.down), rest = max(0, b - k * old); return k * new + (rest < 1e-6 ? 0 : min(rest, max(0, new - 0.25))) }
+        func fit(_ c: [ChordEvent], _ end: Double) -> [ChordEvent] { var o: [ChordEvent] = []; for e in c.sorted(by: { $0.beat < $1.beat }) { let b = bars(e.beat); if b < end - 0.01, o.last.map({ abs($0.beat - b) > 0.01 }) != false { o.append(ChordEvent(beat: b, chord: e.chord)) } }; return o }
+        for i in arrangement.indices {
+            if let a = arrangement[i].at { arrangement[i].at = bars(a) }; if let n = arrangement[i].span { arrangement[i].span = max(0.25, n / old * new) }
+            if let c = arrangement[i].variation.chords, let k = sectionIndex(arrangement[i].section) { arrangement[i].variation.chords = fit(c, length(of: sections[k])) }
+        }
+        for i in sections.indices {
+            sections[i].chords = fit(sections[i].chords, length(of: sections[i]))
+            for (t, var p) in sections[i].parts {
+                for l in p.lanes.indices { guard let r = rhythm(p.lanes[l].rhythm), r.length < was[i] - 0.01 || r.hits.isEmpty, p.lanes[l].restart == .flow || p.lanes[l].steps.count <= 1 else { continue }
+                    // A short rhythm that went round and round is written out, or it would drift against the new bars.
+                    var q = r.hits.isEmpty ? Rhythm(name: r.name, length: new, grid: r.grid) : NoteEdit.repeated(r, to: was[i]); q.id = newID(); rhythms.append(q); p.lanes[l].rhythm = q.id }
+                sections[i].parts[t] = p
+            }
+        }
+    }
     /// Moves chords, written notes and the key together. Drums and sliced recordings stay where they are.
     public mutating func transpose(_ n: Int) {
         func lanes(_ l: inout [Lane]) {

@@ -9,7 +9,7 @@ struct SoundList: View {
     @State private var open: Set<String> = []
     var body: some View {
         let drums = app.isDrums, now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil, found = query.isEmpty ? [] : Library.search(query).filter { $0.isDrums == drums }
-        List(selection: Binding(get: { now }, set: { if let n = $0, n != now { app.choose(Library.preset(n)) } })) {
+        List(selection: Binding(get: { now }, set: { x in DispatchQueue.main.async { if let n = x, n != now { app.choose(Library.preset(n)) } } })) {
             if app.isPlayable {
                 if !query.isEmpty { ForEach(found) { Text($0.name).tag($0.name) } } else if drums { ForEach(Library.presets.filter(\.isDrums)) { Text($0.name).tag($0.name) } } else {
                     ForEach(Library.categories.filter { $0 != "Drums" }, id: \.self) { g in DisclosureGroup(isExpanded: Binding(get: { open.contains(g) }, set: { if $0 { open.insert(g) } else { open.remove(g) } })) { ForEach(Library.presets.filter { $0.category == g }) { Text($0.name).tag($0.name) } } label: { Label(g, systemImage: icon(g)) } }
@@ -24,24 +24,21 @@ struct SoundList: View {
 
 enum Side: String, CaseIterable { case part = "Part", sound = "Sound", effects = "Effects" }
 
-/// Settings for whatever is selected, in tabs like the format sidebars in Pages and Keynote.
+/// Everything about the selected channel on one page: its level, its sound, its timing and its effects.
 struct Inspector: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        @Bindable var app = app
         if let t = app.track {
-            let sides: [Side] = app.screen == .mix || t.kind == .bus || t.kind == .master ? [.sound, .effects] : Side.allCases, side = sides.contains(app.side) ? app.side : sides[0]
-            VStack(spacing: 0) {
-                Picker("Inspector", selection: Binding(get: { side }, set: { app.side = $0 })) { ForEach(sides, id: \.self) { Text($0 == .sound && !app.isPlayable ? "Channel" : $0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 2)
+            ScrollViewReader { sv in
                 Form {
-                    switch side {
-                    case .part: if t.kind == .audio { ClipSettings() } else { PartSettings() }
-                    case .sound: TrackSettings(track: t); if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
-                    case .effects: EffectSettings(track: t)
-                    }
-                }.formStyle(.grouped)
+                    if app.screen == .song, app.recording == nil, !app.picked.isEmpty, t.kind == .instrument { SelectedNotes() }
+                    TrackSettings(track: t)
+                    if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
+                    if app.screen == .song { if t.kind == .audio { ClipSettings() } else if app.isPlayable { PartSettings() } }
+                    EffectSettings(track: t)
+                }.formStyle(.grouped).onChange(of: app.sideAsked, initial: true) { let s = app.side; DispatchQueue.main.async { withAnimation { sv.scrollTo(s, anchor: .top) } } }
             }
-        } else { ContentUnavailableView("No Selection", systemImage: "slider.horizontal.3", description: Text("Select a channel to see its settings.")) }
+        } else { ContentUnavailableView("No Channel Selected", systemImage: "slider.horizontal.3", description: Text("Click a channel to see its settings.")) }
     }
 }
 /// One engine parameter as a standard form row.
@@ -59,7 +56,6 @@ struct ParamRow: View {
 struct PartSettings: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        if app.recording == nil, !app.picked.isEmpty, app.track?.kind == .instrument { SelectedNotes() }
         if let p = app.part, let l = app.lane {
             if !app.isDrums {
                 SwiftUI.Section("Note Lengths") {
@@ -68,16 +64,16 @@ struct PartSettings: View {
                 }
             }
             if let f = app.song.feel(p.feel) ?? app.song.feels.first {
-                SwiftUI.Section("Feel") {
+                SwiftUI.Section("Timing") {
                     Picker("Style", selection: Binding(get: { f.id }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || $0.id == f.id }) { Text($0.name).tag($0.id) } }
                     Slide(name: "Tightness", value: f.tighten, range: 0...1, reset: 1, text: f.tighten == 0 ? "As played" : f.tighten == 1 ? "On the grid" : "\(Int(f.tighten * 100))%") { v in app.changeFeel("tight") { $0.tighten = v } }
                     Slide(name: "Swing", value: f.swing, range: 50...75, reset: 50, text: f.swing <= 50.2 ? "Straight" : String(format: "%.0f%%", f.swing)) { v in app.changeFeel("swing") { $0.swing = v < 50.4 ? 50 : v } }
                     Slide(name: "Timing", value: p.push + f.push, range: -40...40, reset: 0, text: abs(p.push + f.push) < 0.5 ? "On the beat" : String(format: "%.0f ms %@", abs(p.push + f.push), p.push + f.push < 0 ? "early" : "late")) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
                     Slide(name: "Looseness", value: f.human, range: 0...25, reset: 0, text: f.human < 0.5 ? "None" : String(format: "±%.0f ms", f.human)) { v in app.changeFeel("human") { $0.human = v; $0.humanVelocity = v / 120 } }
                     Button("Use for Every Channel") { app.shareFeel() }
-                }
+                }.id(Side.part)
             }
-        } else { SwiftUI.Section { Text("This channel is empty in this pattern.").foregroundStyle(.secondary) } }
+        }
     }
 }
 struct SelectedNotes: View {
@@ -88,7 +84,7 @@ struct SelectedNotes: View {
             SwiftUI.Section(n.count == 1 ? "Note \(Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes") {
                 Slide(name: "Strength", value: v, range: 0.05...1, reset: 0.8, text: "\(Int(v * 100))%") { x in let k = x / max(0.02, v); app.changePicked("strength", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }
                 LabeledContent("Length") { ControlGroup { Button("Shorter") { app.stretchPicked(0.5) }; Button("Longer") { app.stretchPicked(2) } }.fixedSize() }
-                if n.contains(where: { $0.length != nil }) { Button("Use the Part's Length") { app.changePicked { $0.length = nil } } }
+                if n.contains(where: { $0.length != nil }) { Button("Use the Channel's Length") { app.changePicked { $0.length = nil } } }
                 LabeledContent("Octave") { ControlGroup { Button("Down", systemImage: "minus") { app.changePicked { $0.pitch -= 12 } }; Button("Up", systemImage: "plus") { app.changePicked { $0.pitch += 12 } } }.labelStyle(.iconOnly).fixedSize() }
                 HStack { Button("Repeat") { app.duplicatePicked() }; Button("Delete", role: .destructive) { app.deletePicked() } }
             }
@@ -99,7 +95,7 @@ struct TrackSettings: View {
     @Environment(AppModel.self) private var app
     var track: Track
     var body: some View {
-        SwiftUI.Section("Channel") {
+        SwiftUI.Section {
             if track.kind != .master { TextField("Name", text: Binding(get: { track.name }, set: { n in app.editTrack(track.id, "name") { $0.name = n } })) }
             Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : dB(track.volume), over: (track.id, "volume")) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
             Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int(abs(track.pan) * 100)) \(track.pan < 0 ? "Left" : "Right")", over: (track.id, "pan")) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
@@ -113,14 +109,14 @@ struct SoundSettings: View {
     @State private var open: Set<String> = []
     var body: some View {
         let p = sound.sampler != nil ? Preset.userAudio : Library.preset(sound.preset), v = p.resolve(sound)
-        SwiftUI.Section(sound.sampler != nil ? "Your Audio" : sound.preset) {
+        SwiftUI.Section(sound.sampler != nil ? "Sound: Your Audio" : "Sound: \(sound.preset)") {
             if let s = sound.sampler { SamplerRows(source: s) }
             ForEach(Array(p.macros.enumerated()), id: \.1.id) { i, m in
                 let d = Double(p.macroDefault(i, sound)), x = sound.macros[i] ?? d, sp = p.specs.first { $0.id == m.targets[0].param }
                 Slide(name: m.name, value: min(1, max(0, x)), range: 0...1, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "", over: (track.id, "macro.\(i)"), learn: "macro.\(i)") { app.setMacro(i, $0) }
             }
             if !sound.macros.isEmpty || !sound.params.isEmpty { Button("Reset Sound") { app.editTrack { $0.sound?.params = [:]; $0.sound?.macros = [:] } } }
-        }
+        }.id(Side.sound)
         if p.isDrums {
             SwiftUI.Section("One Drum") {
                 Picker("Drum", selection: $pad) { ForEach(DrumKit.slots, id: \.0) { Text($0.1).tag($0.0) } }.onChange(of: pad) { if app.lanePad != pad { app.engine.audition(track.id, pad, 0.9) } }.onChange(of: app.lanePad, initial: true) { if let p = app.lanePad { pad = p } }
@@ -155,8 +151,8 @@ struct EffectSettings: View {
         if !sends.isEmpty {
             SwiftUI.Section("Space") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: (db + 60) / 66, range: 0...1, reset: 0, text: db <= -59 ? "Off" : "\(Int(((db + 60) / 66 * 100).rounded()))%", over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.01 ? nil : n * 66 - 60 } } } }
         }
+        SwiftUI.Section("Effects") { if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }; AddEffect(track: track) }.id(Side.effects)
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }
-        SwiftUI.Section { AddEffect(track: track) }
     }
 }
 struct EffectSection: View {
@@ -168,7 +164,7 @@ struct EffectSection: View {
             SwiftUI.Section {
                 if open, !slot.bypass {
                     if k.id == "eq" { EQCurve(slot: slot, tint: .accentColor) { id, v in change("eq") { $0.params[id] = v } }.frame(height: 110) }
-                    if k.id == "comp" || k.id == "gate" { Picker("Listens To", selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })) { Text("This Track").tag(""); ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { Text($0.name).tag($0.id) } } }
+                    if k.id == "comp" || k.id == "gate" { Picker("Listens To", selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })) { Text("This Channel").tag(""); ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { Text($0.name).tag($0.id) } } }
                     ForEach(k.specs) { sp in ParamRow(spec: sp, value: Float(slot.params[sp.id] ?? Double(sp.def)), over: (track.id, "fx.\(slot.id).\(sp.id)")) { v in change(sp.id) { $0.params[sp.id] = v } } }
                 }
             } header: {

@@ -16,8 +16,14 @@ import ComposrEngine
 struct SampleFile: Identifiable, Hashable {
     var url: URL, folder: Bool; var id: URL { url }; var name: String { folder ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent }
     static let types: Set<String> = ["wav", "aif", "aiff", "mp3", "m4a", "flac", "caf"]
+    /// Folders that were read before, so moving around in a big library stays quick. Read again when something was added or removed.
+    @MainActor private static var memo: [URL: (date: Date, files: [SampleFile])] = [:]
+    @MainActor static func list(_ u: URL) -> [SampleFile] {
+        let d = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date ?? .distantPast; if let m = memo[u], m.date == d { return m.files }
+        let f = inside(u); if memo.count > 500 { memo = [:] }; memo[u] = (d, f); return f
+    }
     /// Read when a folder is opened, never before.
-    var children: [SampleFile]? { folder ? SampleFile.inside(url) : nil }
+    @MainActor var children: [SampleFile]? { folder ? SampleFile.list(url) : nil }
     static func inside(_ u: URL) -> [SampleFile] { ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []).compactMap { x in let d = (try? x.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true; return d || types.contains(x.pathExtension.lowercased()) ? SampleFile(url: x, folder: d) : nil }.sorted { ($0.folder ? 0 : 1, $0.name.lowercased()) < ($1.folder ? 0 : 1, $1.name.lowercased()) } }
     static func search(_ q: String, _ roots: [String]) -> [SampleFile] {
         let words = q.lowercased().split(separator: " "); var o: [SampleFile] = []
@@ -49,7 +55,7 @@ struct BrowserView: View {
     private func sound(_ p: Preset) -> some View { Text(p.name).lineLimit(1).tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) } }
     @ViewBuilder private func samples(_ b: Browser) -> some View {
         if b.folders.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {
-            ForEach(b.folders, id: \.self) { f in SwiftUI.Section { OutlineGroup(SampleFile.inside(URL(fileURLWithPath: f)), children: \.children) { file($0) } } header: { Text((f as NSString).lastPathComponent).contextMenu { Button("Remove This Folder") { b.folders.removeAll { $0 == f } } } } }
+            ForEach(b.folders, id: \.self) { f in SwiftUI.Section { OutlineGroup(SampleFile.list(URL(fileURLWithPath: f)), children: \.children) { file($0) } } header: { Text((f as NSString).lastPathComponent).contextMenu { Button("Remove This Folder") { b.folders.removeAll { $0 == f } } } } }
         }
     }
     private func file(_ f: SampleFile) -> some View { Label(f.name, systemImage: f.folder ? "folder" : "waveform").lineLimit(1).tag(f.url.path).onDrag { NSItemProvider(object: f.url as NSURL) } }

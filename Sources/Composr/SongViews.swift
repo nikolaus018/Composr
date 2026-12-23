@@ -34,7 +34,7 @@ struct ChannelStrip: View {
                 HStack(spacing: 6) {
                     Toggle("Mute", systemImage: "speaker.slash.fill", isOn: Binding(get: { track.mute }, set: { v in app.editTrack(track.id) { $0.mute = v } })).tint(track.mute ? .red : .secondary); Toggle("Solo", systemImage: "headphones", isOn: Binding(get: { track.solo }, set: { v in app.editTrack(track.id) { $0.solo = v } })).tint(track.solo ? .yellow : .secondary)
                 }.toggleStyle(.button).labelStyle(.iconOnly).controlSize(.small)
-            } else { HStack(spacing: 5) { Loud(); Button("Balance All Levels", systemImage: "wand.and.rays") { app.balance() }.labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.small).disabled(app.balancing).help("Balance all levels: sets every track's volume from how loud it really is") } }
+            } else { HStack(spacing: 5) { Loud(); Button("Balance All Levels", systemImage: "wand.and.rays") { app.balance() }.labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.small).disabled(app.balancing).help("Balance all levels: sets every channel's volume from how loud it really is") } }
             HStack(spacing: 5) { Circle().fill(tint).frame(width: 8, height: 8); Text(track.name).font(.callout.weight(.medium)).lineLimit(1) }.frame(maxWidth: .infinity)
         }.padding(.horizontal, 12).padding(.vertical, 14).frame(width: 118).background(on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
             .contextMenu { if track.kind != .master { if !app.song.buses.isEmpty { Picker("Output", selection: Binding(get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })) { Text("Master").tag(""); ForEach(app.song.buses.filter { $0.id != track.id }) { Text($0.name).tag($0.id) } } }; Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Ask Claude About This…") { app.trackID = track.id; app.assistant.point(at: "\(track.name) in the mix") }; Button("Delete", role: .destructive) { app.deleteTrack(track.id) } }; Divider(); Button("New Effects Bus") { app.addTrack(.bus) } }
@@ -92,7 +92,7 @@ struct VersionsView: View {
                     List(ch) { c in HStack { VStack(alignment: .leading, spacing: 1) { Text(c.what); Text(c.kind == .added ? "Only in that version" : c.kind == .removed ? "Not in that version" : c.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); Button("Bring Over") { app.bring(c) }.help("Take just this into your song") }.padding(.vertical, 2) }
                     Divider()
                     HStack { Picker("Listen To", selection: Binding(get: { app.hearingOther }, set: { if $0 != app.hearingOther { app.flip() } })) { Text("Now").tag(false); Text("That Version").tag(true) }.pickerStyle(.segmented).fixedSize(); Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }.labelStyle(.iconOnly); Spacer(); Button("Go Back to This Version") { app.adoptCompared(); dismiss() }.disabled(ch.isEmpty) }.padding(14)
-                } else { ContentUnavailableView("Select a Version", systemImage: "clock.arrow.circlepath", description: Text("Hear it, bring parts of it over, or go back to it.")) }
+                } else { ContentUnavailableView("Select a Version", systemImage: "clock.arrow.circlepath", description: Text("Hear it, bring some of it over, or go back to it.")) }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }.safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) { Divider(); HStack {
@@ -108,7 +108,7 @@ struct VersionsView: View {
     }
 }
 
-/// Type to find any command, sound, rhythm, feel or section, or set the tempo, key or chords directly.
+/// Type to find any command, sound, feel or pattern, or set the tempo, key or chords directly.
 struct Palette: View {
     @Environment(AppModel.self) private var app
     @State private var q = ""
@@ -134,7 +134,7 @@ struct Palette: View {
         if t.isEmpty { return Action.all(app) }
         var o: [Action] = []
         let words = low.split(separator: " ").map(String.init)
-        if words[0] == "tempo" || words[0] == "bpm", words.count > 1, let v = Double(words[1]), (20...300).contains(v) { o.append(Action(title: "Set the Tempo to \(words[1])", group: "Song", icon: "metronome", ai: "change song") { $0.edit { $0.tempo = v } }) } else if words.count == 1, let v = Double(low), (40...300).contains(v) { o.append(Action(title: "Set the Tempo to \(low)", group: "Song", icon: "metronome", ai: "change song") { $0.edit { $0.tempo = v } }) }
+        if words[0] == "tempo" || words[0] == "bpm", words.count > 1, let v = number(words[1]), (20...300).contains(v) { o.append(Action(title: "Set the Tempo to \(words[1])", group: "Song", icon: "metronome", ai: "change song") { $0.edit { $0.tempo = v } }) } else if words.count == 1, let v = number(low), (40...300).contains(v) { o.append(Action(title: "Set the Tempo to \(low)", group: "Song", icon: "metronome", ai: "change song") { $0.edit { $0.tempo = v } }) }
         if words[0] == "key", let k = Key.parse(String(t.dropFirst(3))) { o.append(Action(title: "Set the Key to \(k.name)", group: "Song", icon: "music.note", ai: "change song") { $0.edit { $0.key = k } }) }
         if t.contains("|") || t.split(separator: " ").count > 1, let c = Progression.parse(t, barLength: app.song.barLength), !c.isEmpty { o.append(Action(title: "Use the Chords \(t)", group: "Chords", icon: "pianokeys", ai: "change chords") { $0.setChords(c) }) }
         var all = Action.all(app)
@@ -171,7 +171,7 @@ struct ExportView: View {
                     Picker("Export", selection: $what) { Text("Whole Song").tag(What.song); Text("This Pattern").tag(What.section); Text("Separate Channels").tag(What.stems); Text("MIDI File").tag(What.midi) }.onChange(of: what) { done = nil }
                     if what != .midi { Picker("Format", selection: $o.format) { ForEach(AudioFiles.Format.allCases, id: \.self) { Text($0.title).tag($0) } } }
                     if what == .song || what == .section { Picker("Loudness", selection: $loud) { ForEach(Loudest.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
-                } footer: { if what == .stems { Text("One file per channel, all starting together, without the master effects.") } else if what == .midi { Text("Every part exactly as it plays.") } }
+                } footer: { if what == .stems { Text("One file per channel, all starting together, without the master effects.") } else if what == .midi { Text("Every channel exactly as it plays.") } }
                 if busy || done != nil || failed != nil { SwiftUI.Section { if busy { ProgressView(value: progress) }; if let d = done { LabeledContent { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) } } label: { Label(d.0, systemImage: "checkmark.circle.fill").foregroundStyle(.green, .primary) } }; if let f = failed { Label(f, systemImage: "exclamationmark.triangle.fill") } } }
             }.formStyle(.grouped).scrollDisabled(true)
             HStack { Spacer(); Button(done == nil ? "Cancel" : "Done") { if busy { cancel.on = true } else { app.exporting = false } }.keyboardShortcut(.cancelAction); Button("Export…") { go() }.disabled(busy).keyboardShortcut(.defaultAction) }.padding(16)
@@ -180,7 +180,7 @@ struct ExportView: View {
     private func go() {
         failed = nil; done = nil
         let p = NSSavePanel(); p.canCreateDirectories = true; let base = what == .section ? "\(app.song.name) \(app.section?.name ?? "")" : app.song.name
-        p.nameFieldStringValue = what == .midi ? base + ".mid" : what == .stems ? base + " tracks" : base + "." + o.format.ext
+        p.nameFieldStringValue = what == .midi ? base + ".mid" : what == .stems ? base + " channels" : base + "." + o.format.ext
         guard p.runModal() == .OK, let u = p.url else { return }
         let song = app.song, st = app.engine.store, w = what, flag = Flag(); cancel = flag; var x = o; x.loudness = loud.target; x.scope = w == .section ? .section(app.sectionID ?? "", use: app.useID) : .song
         busy = true; progress = 0
@@ -189,7 +189,7 @@ struct ExportView: View {
             let r: Result<(String, URL), Error> = await Task.detached { [x] in Result {
                 switch w {
                 case .midi: try MIDIFile.data(song).write(to: u, options: .atomic); return ("Saved.", u)
-                case .stems: let f = try Exporter.stems(song, store: st, to: u, x, progress: tick); return ("Saved \(f.count) tracks.", u)
+                case .stems: let f = try Exporter.stems(song, store: st, to: u, x, progress: tick); return ("Saved \(f.count) channels.", u)
                 default:
                     // Written next to the song's place and moved in when complete, so an older file survives a cancelled export.
                     let dir = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: u, create: true); defer { try? FileManager.default.removeItem(at: dir) }

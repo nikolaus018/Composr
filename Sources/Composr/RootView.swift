@@ -10,12 +10,12 @@ struct RootView: View {
         @Bindable var app = app
         Group {
             if app.isOpen, !app.showStart {
-                VStack(spacing: 0) {
+                Steady(width: 420) { VStack(spacing: 0) {
                     if let e = app.saveError { SaveWarning(why: e); Divider() }
                     if let o = app.assistant.offer, !app.assistant.open { OfferBar(offer: o); Divider() }
                     if app.screen == .mix { MixView() } else { WorkView() }
                     if app.keysOpen, app.screen == .song, app.isPlayable { Divider(); KeyStrip().transition(.move(edge: .bottom)) }
-                }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk).inspector(isPresented: Binding(get: { app.inspecting || app.assistant.open || app.writing }, set: { if !$0 { app.inspecting = false; app.assistant.open = false; app.writing = false } })) { Group { if app.assistant.open { AssistantPanel() } else if app.writing { LyricsPanel() } else { Inspector() } }.inspectorColumnWidth(min: 270, ideal: 310, max: 420) }.toolbar { MainToolbar() }
+                } }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk).inspector(isPresented: $app.panelOpen) { SidePanel().inspectorColumnWidth(min: 280, ideal: 320, max: 440) }.toolbar { MainToolbar() }
                     .navigationTitle(app.song.name).navigationSubtitle(app.history.head == "main" ? "" : app.history.head)
             } else { StartView().navigationTitle("Composr") }
         }
@@ -26,7 +26,7 @@ struct RootView: View {
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }
         .alert("Move a knob or press a button on your controller", isPresented: Binding(get: { app.learn != nil }, set: { if !$0 { app.learn = nil } })) { Button("Cancel", role: .cancel) { app.learn = nil } } message: { Text("Composr will use it for this control from now on.") }
-        .onDrop(of: [.fileURL], isTargeted: nil) { items in for i in items { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in u.pathExtension == "composr" ? app.open(u) : app.importAudio(u) } } } }; return true }
+        .onDrop(of: [.fileURL], isTargeted: nil) { items in for i in items { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if u.pathExtension == "composr" { app.open(u) } else if app.isOpen, !app.showStart { app.importAudio(u) } else { app.newSong(named: u.deletingPathExtension().lastPathComponent) { app.importAudio(u) } } } } } }; return true }
     }
 }
 /// A brief message that doesn't interrupt, on the system's glass material.
@@ -39,6 +39,25 @@ struct Notice: View {
     }
 }
 
+/// Fills the space it's given and never asks for more. Without this, text squeezed for a moment while a panel slides could push the whole window apart.
+struct Steady<C: View>: View {
+    var width: CGFloat = 0; @ViewBuilder var content: C
+    var body: some View { GeometryReader { g in content.frame(width: max(width, g.size.width), height: g.size.height, alignment: .top).frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped() } }
+}
+/// Claude, the lyrics and the channel's settings, in the place where Mac apps keep what belongs to the document.
+struct SidePanel: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        @Bindable var app = app
+        Steady(width: 280) {
+            VStack(spacing: 0) {
+                Picker("Panel", selection: $app.panel) { ForEach(AppModel.Panel.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 14).padding(.vertical, 10)
+                Group { switch app.panel { case .claude: AssistantPanel(); case .lyrics: LyricsPanel(); case .channel: Inspector() } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
 struct MainToolbar: ToolbarContent {
     @Environment(AppModel.self) private var app
     @State private var settings = false
@@ -46,20 +65,18 @@ struct MainToolbar: ToolbarContent {
         ToolbarItemGroup(placement: .principal) {
             Button("Go to Beginning", systemImage: "backward.end.fill") { app.rewind() }.help("Go to the beginning (Return)")
             Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }.help("Play or stop (Space)")
-            Button(app.recording != nil ? "Finish Recording" : "Record", systemImage: app.recording != nil ? "record.circle.fill" : "record.circle") { app.record() }.foregroundStyle(.red).help("Record on the selected part (⌘R)")
+            Button(app.recording != nil ? "Finish Recording" : "Record", systemImage: app.recording != nil ? "record.circle.fill" : "record.circle") { app.record() }.foregroundStyle(.red).help("Record on the selected channel (⌘R)")
         }
         ToolbarItem(placement: .navigation) { Toggle("Browser", systemImage: "sidebar.leading", isOn: Bindable(app).browsing).help("Sounds and samples (⌥⌘S)").disabled(app.screen == .mix) }
         ToolbarItem(placement: .principal) { Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) { Text("Pattern").tag(true); Text("Song").tag(false) }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)") }
         ToolbarItem(placement: .principal) {
             Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.song.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); Text(app.song.key.name).foregroundStyle(.secondary) }.padding(.horizontal, 6) }.help("Tempo, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
         }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Toggle("Claude", systemImage: "sparkles", isOn: Bindable(app.assistant).open).symbolEffect(.pulse, isActive: app.assistant.working != nil || app.assistant.chat.busy).help("Ask Claude for help, and see what it did (⌘J)")
-            Toggle("Lyrics", systemImage: "text.quote", isOn: Bindable(app).writing).help("Write lyrics, with rhymes and syllables (⌘4)")
-            Toggle("Mixer", systemImage: "slider.vertical.3", isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })).help(app.screen == .mix ? "Back to the song (⌘1)" : "Mixer (⌘2)")
-            Toggle("Settings", systemImage: "sidebar.trailing", isOn: Binding(get: { app.inspecting && !app.assistant.open && !app.writing }, set: { app.inspecting = $0; app.assistant.open = false; app.writing = false })).help("Fine-tune the selected part (⌥⌘I)")
-            Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)")
-        }
+        ToolbarItem(placement: .primaryAction) { Toggle("Mixer", systemImage: "slider.vertical.3", isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })).help(app.screen == .mix ? "Back to the song (⌘3)" : "Mixer (⌘3)") }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) { Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)") }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) { Button(app.panelOpen ? "Hide Panel" : "Show Panel", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.symbolEffect(.pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)).help(app.panelOpen ? "Hide Claude, lyrics and channel settings (⌥⌘I)" : "Show Claude, lyrics and channel settings (⌥⌘I)") }
     }
 }
 struct Position: View {
@@ -77,14 +94,14 @@ struct SongSettings: View {
     @State private var taps: [Date] = []
     var body: some View {
         Form {
-            LabeledContent("Tempo") { HStack { Field(value: String(format: "%g", app.song.tempo), width: 64) { t in guard let v = Double(t.replacingOccurrences(of: ",", with: ".")), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }; Stepper("Tempo", value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }), step: 1).labelsHidden() } }
+            LabeledContent("Tempo") { HStack { Field(value: String(format: "%g", app.song.tempo), width: 64) { t in guard let v = number(t), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }; Stepper("Tempo", value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }), step: 1).labelsHidden() } }
             Toggle("Metronome", isOn: Bindable(app).metronome); Toggle("Count In Before Recording", isOn: Bindable(app).countIn)
             LabeledContent("Tap Tempo") { Button("Tap") { let n = Date(); taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]; if taps.count >= 4 { let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0]); app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) } } } }
             Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) { ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) } }
             Picker("Scale", selection: Binding(get: { app.song.key.scale }, set: { s in app.edit { $0.key = Key($0.key.tonic, s) } })) { ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) } }
             LabeledContent("Not Sure?") { Button("Find the Key") { app.findKey() } }.help("Works out the key from the notes in your song")
             LabeledContent("Transpose Song") { HStack { Button("Down", systemImage: "minus") { app.transposeSong(-1) }.labelStyle(.iconOnly); Button("Up", systemImage: "plus") { app.transposeSong(1) }.labelStyle(.iconOnly) } }
-            Picker("Time Signature", selection: Binding(get: { "\(app.song.meterTop)/\(app.song.meterBottom)" }, set: { v in let p = v.split(separator: "/").compactMap { Int($0) }; app.edit { $0.meterTop = p[0]; $0.meterBottom = p[1] } })) { ForEach(["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"], id: \.self) { Text($0).tag($0) } }
+            Picker("Time Signature", selection: Binding(get: { "\(app.song.meterTop)/\(app.song.meterBottom)" }, set: { v in let p = v.split(separator: "/").compactMap { Int($0) }; app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1]) } })) { ForEach(["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"], id: \.self) { Text($0).tag($0) } }
         }.formStyle(.grouped)
     }
 }

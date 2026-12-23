@@ -488,6 +488,11 @@ public struct Song: Codable, Hashable, Sendable {
         if feels.contains(where: { !own.contains($0.id) && !f.contains($0.id) }) { feels.removeAll { !own.contains($0.id) && !f.contains($0.id) } }
     }
 
+    /// Every recording something in the song plays.
+    public var audioInUse: Set<ID> {
+        func of(_ c: [AudioClip]) -> [ID] { c.flatMap { $0.takes.map(\.file) } }
+        return Set(sections.flatMap { $0.parts.values.flatMap { of($0.clips) } } + arrangement.flatMap { $0.variation.parts.values.flatMap { of($0.clips ?? []) } } + tracks.flatMap { t in (t.sound?.sampler.map { [$0.file] } ?? []) + Array((t.sound?.pads ?? [:]).values) })
+    }
     /// How many lanes, across sections and their variations, play this rhythm.
     public func usage(ofRhythm id: ID) -> Int {
         sections.reduce(0) { $0 + $1.parts.values.reduce(0) { $0 + $1.lanes.filter { $0.rhythm == id }.count } }

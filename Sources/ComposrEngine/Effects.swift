@@ -1,6 +1,6 @@
 import Foundation
 
-struct FXContext { var tempo: Float = 120; var beat: Double = 0; var playing = false; var sideL: Buf?; var sideR: Buf? }
+struct FXContext { var tempo: Float = 120; var beat: Double = 0; var playing = false; var bar: Float = 4; var sideL: Buf?; var sideR: Buf? }
 
 public struct EffectKind: Sendable, Identifiable {
     public var id: String, name: String, category: String, about: String
@@ -22,8 +22,8 @@ public class Effect: @unchecked Sendable {
 }
 
 let syncNames = ["1/32", "1/16T", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4", "1/2T", "1/4.", "1/2", "1 bar", "2 bars"]
-@inline(__always) func syncBeats(_ i: Int) -> Float {
-    switch i { case 0: 0.125; case 1: 1 / 6; case 2: 0.25; case 3: 1 / 3; case 4: 0.375; case 5: 0.5; case 6: 2 / 3; case 7: 0.75; case 8: 1; case 9: 4 / 3; case 10: 1.5; case 11: 2; case 12: 4; default: 8 }
+@inline(__always) func syncBeats(_ i: Int, _ bar: Float) -> Float {
+    switch i { case 0: 0.125; case 1: 1 / 6; case 2: 0.25; case 3: 1 / 3; case 4: 0.375; case 5: 0.5; case 6: 2 / 3; case 7: 0.75; case 8: 1; case 9: 4 / 3; case 10: 1.5; case 11: 2; case 12: bar; default: bar * 2 }
 }
 private func mixSpec(_ d: Float) -> ParamSpec { ParamSpec("mix", "Mix", 0, 1, d, .linear, "%") }
 
@@ -116,7 +116,7 @@ final class FilterFX: Effect, @unchecked Sendable {
     var a = SVF(), b = SVF(), env: Float = 0
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         let t = Int(p(0)), g = 1 + p(6) * 8, inv = 1 / (1 + p(6) * 2)
-        let x = Float((cx.beat / Double(syncBeats(Int(p(4))))).truncatingRemainder(dividingBy: 1)), w = -cos(2 * .pi * x)
+        let x = Float((cx.beat / Double(syncBeats(Int(p(4)), cx.bar))).truncatingRemainder(dividingBy: 1)), w = -cos(2 * .pi * x)
         for i in 0..<n { env += (max(abs(l[i]), abs(r[i])) - env) * 0.004 }
         a.set(p(1) * exp2(w * p(3) * 3 + p(5) * min(1, env * 3) * 5), 0.6 + p(2) * p(2) * 14); b.copyCoefs(a)
         for i in 0..<n {
@@ -247,7 +247,7 @@ final class DeEsser: Effect, @unchecked Sendable {
 final class Pump: Effect, @unchecked Sendable {
     var g: Float = 1
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
-        let len = Double(syncBeats(Int(p(0)))), db = Double(cx.tempo) / 60 / engineRate
+        let len = Double(syncBeats(Int(p(0)), cx.bar)), db = Double(cx.tempo) / 60 / engineRate
         for i in 0..<n {
             var x = Float(((cx.beat + Double(i) * db) / len + Double(p(3))).truncatingRemainder(dividingBy: 1)); if x < 0 { x += 1 }
             let u = min(1, x / p(2)), w = cx.playing ? 1 - p(1) * (1 - u * u * (3 - 2 * u)) : 1
@@ -322,7 +322,8 @@ final class LoFi: Effect, @unchecked Sendable {
     deinit { dl.free(); dr.free() }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         lp.0.set(17000 * exp2(-p(2) * 2.9), 0.65); lp.1.copyCoefs(lp.0); nl.set(4200, 0.6)
-        let sat = 1 + p(2) * 1.6
+        // Only as far behind as the wobble needs, or lo-fi drums would drag against everything else.
+        let sat = 1 + p(2) * 1.6, rest = 5 + p(0) * 210 * 1.7 + p(1) * 11
         // The tape runs while music does; its noise shouldn't hang on after Stop.
         var pk: Float = 0; for i in 0..<n { pk = max(pk, abs(l[i])) }
         since = pk > 0.0005 || cx.playing ? 0 : min(1 << 30, since + n)
@@ -332,7 +333,7 @@ final class LoFi: Effect, @unchecked Sendable {
             ph += 0.55 / sr; if ph >= 1 { ph -= 1; target = nz.next() }
             ph2 += 7.3 / sr; if ph2 >= 1 { ph2 -= 1 }
             drift += (target - drift) * 0.00003
-            let d = 700 + (sinCycles(ph, sine) * 0.7 + drift) * p(0) * 210 + sinCycles(ph2, sine) * p(1) * 11
+            let d = rest + (sinCycles(ph, sine) * 0.7 + drift) * p(0) * 210 + sinCycles(ph2, sine) * p(1) * 11
             dl.write(l[i]); dr.write(r[i])
             var a = lp.0.tick(softclip(dl.read(d) * sat) / sat).lp, b = lp.1.tick(softclip(dr.read(d) * sat) / sat).lp
             let h = nl.tick(nz.next()).lp * p(3) * p(3) * 0.03 * live; a += h; b += h * 0.8
@@ -391,7 +392,7 @@ final class Phaser: Effect, @unchecked Sendable {
 final class Tremolo: Effect, @unchecked Sendable {
     var gl: Float = 1, gr: Float = 1
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
-        let len = Double(syncBeats(Int(p(0)))), db = Double(cx.tempo) / 60 / engineRate, k = 1 + p(3) * p(3) * 20
+        let len = Double(syncBeats(Int(p(0)), cx.bar)), db = Double(cx.tempo) / 60 / engineRate, k = 1 + p(3) * p(3) * 20
         for i in 0..<n {
             let x = Float(((cx.beat + Double(i) * db) / len).truncatingRemainder(dividingBy: 1)), w = softclip(cos(2 * .pi * x) * k) / softclip(k)
             let a = 1 - p(1) * 0.5 * (1 - w), b = 1 - p(1) * 0.5 * (1 - w * (1 - 2 * p(2)))
@@ -422,7 +423,7 @@ final class BeatRepeat: Effect, @unchecked Sendable {
     var dl = DelayLine(96000), dr = DelayLine(96000), since = 0, on = false, g: Float = 0
     deinit { dl.free(); dr.free() }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
-        let spb = 60 / Double(cx.tempo) * engineRate, every = Double(syncBeats(Int(p(1)))), slice = min(90000, Int(Double(syncBeats(Int(p(0)))) * spb))
+        let spb = 60 / Double(cx.tempo) * engineRate, every = Double(syncBeats(Int(p(1)), cx.bar)), slice = min(90000, Int(Double(syncBeats(Int(p(0)), cx.bar)) * spb))
         for i in 0..<n {
             let x = ((cx.beat + Double(i) / spb) / every).truncatingRemainder(dividingBy: 1), want = cx.playing && x > 1 - Double(p(2))
             if want && !on { on = true; since = 0 } else if !want { on = false }
@@ -445,7 +446,7 @@ final class Delay: Effect, @unchecked Sendable {
     let sine = Wavetable.sine
     deinit { dl.free(); dr.free() }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
-        let want = min(390_000, syncBeats(Int(p(0))) * 60 / cx.tempo * sr), fb = p(1), pp = p(2) > 0.5, m = p(7)
+        let want = min(390_000, syncBeats(Int(p(0)), cx.bar) * 60 / cx.tempo * sr), fb = p(1), pp = p(2) > 0.5, m = p(7)
         if t == 0 { t = want }
         a.0.set(p(3), 0.6); a.1.copyCoefs(a.0); a.2.set(p(4), 0.6); a.3.copyCoefs(a.2)
         for i in 0..<n {

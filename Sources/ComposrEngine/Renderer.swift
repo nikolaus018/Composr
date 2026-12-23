@@ -146,7 +146,7 @@ public final class Renderer: @unchecked Sendable {
         for t in p.tracks where t.kind == .instrument {
             guard let ins = t.instrument else { continue }
             var i = t.cursor - 1, looked = 0
-            while i >= 0, looked < 64 {
+            while i >= 0, looked < 1024 {
                 let n = t.notes.p[i], left = n.start + n.length - startAt
                 if n.start < startAt, left > 4800 { ins.send(NoteEvent(kind: .on, pitch: n.pitch, value: n.velocity, length: left, gated: n.gated)) }
                 i -= 1; looked += 1
@@ -173,7 +173,7 @@ public final class Renderer: @unchecked Sendable {
     private func block(_ outL: Buf, _ outR: Buf, _ n: Int) {
         guard let p = plan else { for i in 0..<n { outL[i] = 0; outR[i] = 0 }; return }
         let s = p.seg(sample: Double(pos))
-        var cx = FXContext(tempo: Float(s.bpm), beat: p.beat(Double(pos)), playing: playing)
+        var cx = FXContext(tempo: Float(s.bpm), beat: p.beat(Double(pos)), playing: playing, bar: Float(p.bar))
         input?.read(n)
         let last = p.tracks.count - 1
         let sounding = playing && pos >= startAt

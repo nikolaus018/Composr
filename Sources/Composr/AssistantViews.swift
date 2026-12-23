@@ -38,10 +38,14 @@ struct AssistantPanel: View {
     @FocusState private var focus: Bool
     private enum Item: Identifiable { case line(Chat.Line), done(Assistant.Entry); var id: UUID { switch self { case .line(let l): l.id; case .done(let e): e.id } }; var at: Date { switch self { case .line(let l): l.at; case .done(let e): e.at } } }
     var body: some View {
-        let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn == true
+        let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn != false
         VStack(spacing: 0) {
-            HStack { Text("Claude").font(.headline); Spacer(); if !chat.lines.isEmpty { Button("New Conversation", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Start a new conversation. The song stays as it is.") } }.padding(.horizontal, 16).frame(height: 40)
-            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { ideas(chat) } else { setup(chat) }; Spacer(minLength: 0) } else {
+            HStack(spacing: 8) {
+                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().disabled(chat.past.isEmpty).help("Earlier chats about this song")
+                Spacer()
+                Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
+            }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
+            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { suggestions(chat) } } else {
                 ScrollViewReader { sv in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -69,7 +73,7 @@ struct AssistantPanel: View {
                 if chat.about != nil { Button("Clear", systemImage: "xmark.circle.fill") { chat.about = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary) }
             }.font(.caption).padding(.horizontal, 16).help("What Claude sees along with your message")
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(chat.busy ? "Add something for after this" : "Ask for anything", text: $text, axis: .vertical).lineLimit(1...8).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
+                TextField(chat.busy ? "Add something for after this" : "Message Claude", text: $text, axis: .vertical).lineLimit(1...8).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
                 if chat.busy, text.isEmpty { Button("Stop", systemImage: "stop.circle.fill") { chat.cancel() }.help("Stop") } else { Button("Send", systemImage: "arrow.up.circle.fill", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).help("Send (Return)") }
             }.labelStyle(.iconOnly).buttonStyle(.borderless).imageScale(.large).padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 7).background(Look.well, in: RoundedRectangle(cornerRadius: 16)).overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Look.line) }.padding(.horizontal, 12).padding(.bottom, 12)
         }
@@ -99,12 +103,17 @@ struct AssistantPanel: View {
             HStack { Button("Discard") { app.assistant.dismiss() }; Spacer(); Button("Keep") { app.assistant.keep() }.buttonStyle(.borderedProminent).disabled(o.choice == nil) }.controlSize(.small)
         }.padding(12).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Look.line) }
     }
-    private func ideas(_ chat: Chat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("What should Claude help with?").font(.headline)
-            ForEach(Tools.prompts, id: \.name) { p in Button { chat.ask(p.text, shown: p.title) } label: { Label(p.title, systemImage: ["whats_missing": "puzzlepiece.extension", "drums_for_this": "circle.grid.2x2", "fix_mix": "slider.vertical.3", "variation": "shuffle"][p.name] ?? "sparkles").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered).controlSize(.large) }
-            Text("Or say what you hear in your head: the mood, the sounds, a song it should feel like. Claude can do anything here that you can.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.padding(16).disabled(!app.isOpen)
+    private var welcome: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "sparkles").font(.system(size: 30)).foregroundStyle(.tint)
+            Text("Ask Claude").font(.title3.weight(.semibold)); Text("Claude knows this song and can do anything here that you can. Say it in your own words.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }.padding(.horizontal, 24)
+    }
+    /// Starting points, never the only way in. Ones that end in … go in the box for you to finish.
+    private func suggestions(_ chat: Chat) -> some View {
+        Wrap(spacing: 6) {
+            if app.isBlank { ForEach([("Make a Beat…", "Make a beat that feels like "), ("Write a Melody…", "Write a melody that "), ("Find a Sound…", "Find me a sound that's ")], id: \.0) { p in Button(p.0) { text = p.1; focus = true } } } else { ForEach(Tools.prompts, id: \.name) { p in Button(p.title) { chat.ask(p.text, shown: p.title) } } }
+        }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .leading)
     }
     @ViewBuilder private func setup(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 8) {

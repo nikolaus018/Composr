@@ -106,7 +106,7 @@ public enum Tools {
         ("whats_missing", "What's Missing?", "Look at my song in Composr and work out the one thing it needs most. Suggest two or three different ways to add it that I can listen to."),
         ("drums_for_this", "Drums for What I Played", "Look at what I played in Composr and suggest three different drum grooves that answer its rhythm and mood."),
         ("fix_mix", "Fix My Mix", "Listen to my song in Composr, tell me in plain words what's wrong with the mix, and fix it without changing any notes."),
-        ("variation", "Vary This Part", "Suggest three variations of the part I have open in Composr: one subtle, one with more space, one surprising."),
+        ("variation", "Vary This Pattern", "Suggest three variations of the part I have open in Composr: one subtle, one with more space, one surprising."),
     ]
 }
 

@@ -30,7 +30,10 @@ import ComposrAssist
     @ObservationIgnored private var idle: Task<Void, Never>?
 
     /// A stand-in can be used in tests, so they don't cost anything.
-    static var claude: URL? { if let p = ProcessInfo.processInfo.environment["COMPOSR_CLAUDE"] { return URL(fileURLWithPath: p) }; let h = FileManager.default.homeDirectoryForCurrentUser.path; return [h + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", h + "/.claude/local"].map { $0 + "/claude" }.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) } }
+    static var claude: URL? { if let f = found.url, Date().timeIntervalSince(found.at) < 5 { return f }; let u = look(); found = (u, Date()); return u }
+    /// Asked for on every redraw, so the disk is only looked at now and then.
+    private static var found: (url: URL?, at: Date) = (nil, .distantPast)
+    private static func look() -> URL? { if let p = ProcessInfo.processInfo.environment["COMPOSR_CLAUDE"] { return URL(fileURLWithPath: p) }; let h = FileManager.default.homeDirectoryForCurrentUser.path; return [h + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", h + "/.claude/local"].map { $0 + "/claude" }.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) } }
     static var helper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/composr-mcp") }
     private static var clean: [String: String] { ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") } }
     /// Always the same place, so a conversation can be picked up again another day.
@@ -51,17 +54,27 @@ import ComposrAssist
 
     // MARK: The conversation
 
-    private struct File: Codable { var session: String?, lines: [Line] }
+    /// A conversation from before, kept so you can go back to it.
+    struct Old: Codable, Identifiable { var id = UUID(); var session: String?, lines: [Line], fork: Bool?; var title: String { String((lines.first { $0.mine } ?? lines.first)?.text.split(separator: "\n").first?.prefix(60) ?? "Chat") }; var at: Date { lines.last?.at ?? .distantPast } }
+    private(set) var past: [Old] = []
+    private struct File: Codable { var session: String?, lines: [Line], fork: Bool?, past: [Old]? }
+    @ObservationIgnored private var fork = false
     /// Every song keeps its own conversation, next to its notes.
     func open(_ song: URL?) {
-        quit(); lines = []; session = nil; waiting = []; about = nil; writing = ""; busy = false; folder = song
-        if let u = song, let d = try? Data(contentsOf: u.appendingPathComponent("chat.json")), let f = try? JSONDecoder().decode(File.self, from: d) { lines = f.lines; session = f.session }
+        quit(); lines = []; past = []; session = nil; fork = false; waiting = []; about = nil; writing = ""; busy = false; folder = song
+        if let u = song, let d = try? Data(contentsOf: u.appendingPathComponent("chat.json")), let f = try? JSONDecoder().decode(File.self, from: d) { lines = f.lines; session = f.session; fork = f.fork == true; past = f.past ?? [] }
     }
     func moved(to u: URL) { folder = u }
+    /// A copied song keeps what was said, but its Claude goes its own way from there.
+    static func split(_ song: URL) { let u = song.appendingPathComponent("chat.json"); guard let d = try? Data(contentsOf: u), var f = try? JSONDecoder().decode(File.self, from: d) else { return }; f.fork = f.session != nil ? true : nil; for i in (f.past ?? []).indices where f.past![i].session != nil { f.past![i].fork = true }; try? JSONEncoder().encode(f).write(to: u, options: .atomic) }
     /// Claude itself opened another song, so the conversation goes along instead of being cut off.
     func carry(to u: URL?) { folder = u; save() }
-    private func save() { guard let u = folder, FileManager.default.fileExists(atPath: u.path) else { return }; let f = File(session: session, lines: Array(lines.suffix(200))); try? JSONEncoder().encode(f).write(to: u.appendingPathComponent("chat.json"), options: .atomic) }
-    func startOver() { quit(); lines = []; session = nil; waiting = []; writing = ""; busy = false; doing = ""; save() }
+    private func save() { guard let u = folder, FileManager.default.fileExists(atPath: u.path) else { return }; let f = File(session: session, lines: Array(lines.suffix(200)), fork: fork ? true : nil, past: past.isEmpty ? nil : past); try? JSONEncoder().encode(f).write(to: u.appendingPathComponent("chat.json"), options: .atomic) }
+    /// Starts afresh. What was said moves to the earlier chats.
+    func startOver() { shelve(); quit(); lines = []; session = nil; fork = false; about = nil; waiting = []; writing = ""; busy = false; doing = ""; save(); focus += 1 }
+    private func shelve() { if !writing.isEmpty { lines.append(Line(mine: false, text: writing, failed: nil)) }; if lines.contains(where: \.mine) { past.insert(Old(session: session, lines: Array(lines.suffix(200)), fork: fork ? true : nil), at: 0); if past.count > 40 { past.removeLast() } } }
+    func goBack(to id: UUID) { guard let i = past.firstIndex(where: { $0.id == id }) else { return }; let o = past.remove(at: i); shelve(); quit(); lines = o.lines; session = o.session; fork = o.fork == true; about = nil; waiting = []; writing = ""; busy = false; doing = ""; save(); focus += 1 }
+    func forget() { past = []; save() }
     private func say(_ t: String, mine: Bool = false, failed: Bool = false) { lines.append(Line(mine: mine, text: t, failed: failed ? true : nil)); save() }
 
     /// `shown` is what appears in the conversation when a button asked instead of the keyboard.
@@ -91,7 +104,7 @@ import ComposrAssist
         settled = false; if process?.isRunning == true { return true }; guard let exe = Chat.claude else { return false }
         var env = Chat.clean; env["PATH"] = exe.deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin"; var server: [String: JSON] = ["command": .string(Chat.helper.path)]; if let s = env["COMPOSR_SOCKET"] { server["env"] = ["COMPOSR_SOCKET": .string(s)] }
         let p = Process(), i = Pipe(), o = Pipe(), e = Pipe(); p.executableURL = exe; p.environment = env; p.currentDirectoryURL = Chat.home; p.standardInput = i; p.standardOutput = o; p.standardError = e; resumed = session != nil
-        p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--strict-mcp-config", "--mcp-config", String(decoding: JSON.object(["mcpServers": ["composr": .object(server)]]).data, as: UTF8.self), "--tools", "", "--allowedTools", "mcp__composr", "--append-system-prompt", Chat.manner] + (session.map { ["--resume", $0] } ?? [])
+        p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--strict-mcp-config", "--mcp-config", String(decoding: JSON.object(["mcpServers": ["composr": .object(server)]]).data, as: UTF8.self), "--tools", "", "--allowedTools", "mcp__composr", "--append-system-prompt", Chat.manner] + (session.map { ["--resume", $0] + (fork ? ["--fork-session"] : []) } ?? [])
         let box = LineBox { l in Task { @MainActor in AppModel.shared?.assistant.chat.got(l, p) } }; o.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { box.add(d) } }
         let err = Tail(); e.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { err.add(d) } }
         p.terminationHandler = { p in Task { @MainActor in try? await Task.sleep(for: .milliseconds(200)); AppModel.shared?.assistant.chat.ended(p, err.text) } }
@@ -105,8 +118,10 @@ import ComposrAssist
     func quit() { idle?.cancel(); let p = process; process = nil; input = nil; settled = true; skip = 0; p?.terminate() }
 
     private func got(_ l: Data, _ p: Process) {
-        guard p === process, let j = JSON.parse(l) else { return }; if let s = j["session_id"].text, s != session { session = s; save() }
+        guard p === process, let j = JSON.parse(l) else { return }; if let s = j["session_id"].text, s != session { session = s; fork = false; save() }
         if skip > 0 { if j["type"].text == "result" { skip -= 1; settled = skip == 0 && !busy }; return }
+        // It's answering, so the conversation was found. From here on a failure isn't a reason to start over.
+        if ["stream_event", "assistant"].contains(j["type"].text ?? "") { resumed = false }
         switch j["type"].text {
         case "stream_event" where busy:
             let e = j["event"]; if e["type"].text == "content_block_delta", let t = e["delta"]["text"].text { writing += t; doing = "" } else if e["type"].text == "message_start" { if !writing.isEmpty { writing += "\n\n" } } else if e["type"].text == "content_block_start", e["content_block"]["type"].text == "tool_use" { doing = Chat.verb(e["content_block"]["name"].text ?? "") }

@@ -30,6 +30,7 @@ struct EditorBar: View {
         @Bindable var app = app
         HStack(spacing: 14) {
             Picker("Editor", selection: $app.pane) { Text("Steps").tag(AppModel.Pane.steps); Text(app.pane == .roll && app.track?.kind == .audio ? "Recording" : "Piano Roll").tag(AppModel.Pane.roll) }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Steps (⌘1) or piano roll (⌘2)")
+            if app.blockDiffers, app.recording == nil, let u = app.use { Menu("Only This Block", systemImage: "square.dashed") { Button("Make It Its Own Pattern") { app.makeUnique(u.id) }; Button("Go Back to the Pattern") { app.resetBlock() } }.fixedSize().help("This block plays \(app.section?.name ?? "the pattern") a little differently. What you change here stays in this block.") }
             if app.recording != nil { Spacer(); Text(app.openEnded ? "Play as long as you like" : app.loopSection ? "It repeats until you stop" : "Recording over the song").foregroundStyle(.secondary); Button { app.togglePlay() } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)")
             } else if app.tab == .automation { Text(app.track?.name ?? "").fontWeight(.semibold); Spacer(); Button("Done") { app.tab = .notes } } else if app.pane == .steps { StepsBar() } else { RollBar() }
         }.menuStyle(.button).buttonStyle(.borderless).lineLimit(1).padding(.horizontal, 14)
@@ -37,8 +38,11 @@ struct EditorBar: View {
 }
 struct StepsBar: View {
     @Environment(AppModel.self) private var app
+    @State private var asking = false
+    @State private var bars = ""
     var body: some View {
-        Menu("\(app.section?.bars ?? 1) Bar\(app.section?.bars == 1 ? "" : "s")") { ForEach([1, 2, 3, 4, 6, 8, 12, 16], id: \.self) { n in Button("\(n) Bar\(n == 1 ? "" : "s")") { app.setBars(n) } }; Divider(); Button("Double, Repeating What's There") { app.doubleSection() } }.fixedSize().help("How long this pattern is")
+        Menu("\(app.section?.bars ?? 1) Bar\(app.section?.bars == 1 ? "" : "s")") { ForEach([1, 2, 3, 4, 6, 8, 12, 16], id: \.self) { n in Button("\(n) Bar\(n == 1 ? "" : "s")") { app.setBars(n) } }; Button("Other…") { bars = "\(app.section?.bars ?? 1)"; asking = true }; Divider(); Button("Double, Repeating What's There") { app.doubleSection() } }.fixedSize().help("How long this pattern is")
+            .alert("Pattern Length", isPresented: $asking) { TextField("Bars", text: $bars); Button("Set") { if let n = Int(bars.trimmingCharacters(in: .whitespaces)), (1...64).contains(n) { app.setBars(n) } else { NSSound.beep() } }; Button("Cancel", role: .cancel) {} } message: { Text("From 1 to 64 bars.") }
         Menu(["0.25": "1/16 Steps", "0.125": "1/32 Steps", "0.5": "1/8 Steps"][String(grid)] ?? "Triplets") { Picker("Steps", selection: Binding(get: { grid }, set: { g in app.setGrid(g) })) { Text("1/8 Steps").tag(0.5); Text("1/16 Steps").tag(0.25); Text("1/32 Steps").tag(0.125); Text("Triplets").tag(1.0 / 3) }.pickerStyle(.inline).labelsHidden() }.fixedSize().help("How finely the steps divide the bar")
         HStack(spacing: 6) { Text("Swing").foregroundStyle(.secondary); Slider(value: Binding(get: { app.swing }, set: { app.setSwing($0) }), in: 50...70).controlSize(.mini).frame(width: 80).labelsHidden().accessibilityLabel("Swing"); Text(app.swing < 50.5 ? "Off" : "\(Int(app.swing.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 32, alignment: .leading) }.help("Moves every second step later, for the whole pattern")
         Spacer(minLength: 0)
@@ -53,13 +57,13 @@ struct RollBar: View {
         let tunes = app.song.parts.filter { $0.kind != .drums }, has = app.part?.lanes.isEmpty == false
         if let t = app.track, t.kind != .drums {
             Menu(t.name) { ForEach(tunes) { x in Button { app.trackID = x.id } label: { if x.id == t.id { Label(x.name, systemImage: "checkmark") } else { Text(x.name) } } } }.fontWeight(.semibold).fixedSize().help("Which channel you're writing for")
-            if t.kind == .instrument { Button { app.choosing.toggle() } label: { HStack(spacing: 4) { Text(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "").foregroundStyle(Color.primary); Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary) } }.help("Change the sound (⌘B)").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) } }
+            if t.kind == .instrument { Button { app.choosing.toggle() } label: { HStack(spacing: 4) { Text("Sound: \(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "")").foregroundStyle(Color.primary); Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary) } }.help("Change the sound (⌘B)").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) } }
         }
         Spacer(minLength: 4)
         if app.track?.kind == .audio { AudioBar() } else if app.track?.kind == .instrument {
             if !app.picked.isEmpty { SelectionBar() } else {
                 Menu("Snap: \(snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "Off")") { Picker("Snap", selection: $app.snap) { ForEach(snaps, id: \.1) { Text($0.0).tag($0.1) } }.pickerStyle(.inline).labelsHidden() }.fixedSize().help("What notes snap to. Hold ⌘ to ignore it.")
-                if has { Menu(app.song.feel(app.part?.feel)?.name ?? "Feel") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Use for Every Channel") { app.shareFeel() }; Button("Adjust…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.fixedSize().help("Swing and timing") }
+                if has { Menu("Timing: \(app.song.feel(app.part?.feel)?.name ?? "Straight")") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Use for Every Channel") { app.shareFeel() }; Button("Adjust…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.fixedSize().help("Swing and timing") }
             }
             MoreMenu()
         }

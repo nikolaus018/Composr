@@ -46,7 +46,7 @@ struct PatternList: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) { Text("Patterns").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Duplicate Pattern", systemImage: "plus.square.on.square") { app.newPattern(copy: true) }.help("Copy this pattern"); Button("New Pattern", systemImage: "plus") { app.newPattern() }.help("New pattern (⌘P)") }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 12).frame(height: 28)
-            List(selection: Binding(get: { app.sectionID }, set: { if let i = $0, i != app.sectionID { app.open(pattern: i) } })) {
+            List(selection: Binding(get: { app.sectionID }, set: { x in DispatchQueue.main.async { if let i = x, i != app.sectionID { app.open(pattern: i) } } })) {
                 ForEach(app.song.sections) { s in
                     HStack(spacing: 7) { RoundedRectangle(cornerRadius: 2).fill(Look.hue(s.color)).frame(width: 4, height: 18); if renaming == s.id { Field(value: s.name) { app.rename(pattern: s.id, $0); renaming = nil; return true } } else { Text(s.name).lineLimit(1) }; Spacer(minLength: 0); Text("\(s.bars)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).help("\(s.bars) bar\(s.bars == 1 ? "" : "s")") }
                         .tag(s.id).contentShape(Rectangle()).onDrag { NSItemProvider(object: "composr-pattern:\(s.id)" as NSString) }
@@ -62,7 +62,7 @@ final class PlaylistCanvas: TimeCanvas {
     private(set) var s = PlaylistState(); private(set) var picked = Set<ID>()
     static let ruler: CGFloat = 22, row: CGFloat = 46
     private enum Act { case none, seek, press, move, size, box(Set<ID>) }
-    private var act = Act.none, hit: PlaylistState.Block?, base: [PlaylistState.Block] = [], frameBox: NSRect?, copied = false, clipboard: [PlaylistState.Block] = []
+    private var act = Act.none, hit: PlaylistState.Block?, base: [PlaylistState.Block] = [], frameBox: NSRect?, copied = false, clipboard: [Song.Placed] = []
     override init(app: AppModel) { super.init(app: app); registerForDraggedTypes([.string, .fileURL]) }
     required init?(coder: NSCoder) { fatalError() }
     func show(_ n: PlaylistState) { s = n; bar = n.bar; snap = n.bar; playing = n.playing; length = max(16 * bar, ((n.blocks.map { $0.start + $0.length }.max() ?? 0) / bar + 8).rounded(.up) * bar); picked.formIntersection(n.blocks.map(\.id)) }
@@ -110,10 +110,10 @@ final class PlaylistCanvas: TimeCanvas {
     override func erase(at p: CGPoint) { if let b = block(p) { haptic(.levelChange); app?.remove(blocks: [b.id]) } }
     override func letGo() -> Bool { guard !picked.isEmpty else { return false }; picked = []; needsDisplay = true; return true }
     override func pickEverything() -> Bool { picked = Set(s.blocks.map(\.id)); needsDisplay = true; return true }
-    override func copyOut() -> Bool { guard !picked.isEmpty else { return false }; clipboard = s.blocks.filter { picked.contains($0.id) }; return true }
+    override func copyOut() -> Bool { guard !picked.isEmpty else { return false }; clipboard = app?.song.placed.filter { picked.contains($0.use.id) } ?? []; return !clipboard.isEmpty }
     override func pasteIn() -> Bool {
-        guard let app, let a = clipboard.map(\.start).min(), let e = clipboard.map({ $0.start + $0.length }).max() else { return false }; let to = s.blocks.filter { picked.contains($0.id) }.map { $0.start + $0.length }.max() ?? (e / bar).rounded(.up) * bar
-        let new = clipboard.filter { c in app.song.section(c.pattern) != nil }.map { c in SectionUse(section: c.pattern, at: c.start - a + to, row: c.row, span: abs(c.length - c.natural) < 0.01 ? nil : c.length) }; app.edit(label: "Paste") { $0.pin(); $0.arrangement += new }; picked = Set(new.map(\.id)); return true
+        guard let app, let a = clipboard.map(\.start).min(), let e = clipboard.map(\.end).max() else { return false }; let to = s.blocks.filter { picked.contains($0.id) }.map { $0.start + $0.length }.max() ?? (e / bar).rounded(.up) * bar
+        let new = clipboard.filter { c in app.song.section(c.use.section) != nil }.map { c -> SectionUse in var u = c.use; u.id = newID(); u.at = c.start - a + to; return u }; guard !new.isEmpty else { return true }; app.edit(label: "Paste") { $0.pin(); $0.arrangement += new }; picked = Set(new.map(\.id)); return true
     }
     override func duplicateSelection() -> Bool { guard !picked.isEmpty, let app else { return false }; picked = app.duplicate(blocks: picked); return true }
     override func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool {
@@ -137,7 +137,7 @@ final class PlaylistCanvas: TimeCanvas {
     override func performDragOperation(_ d: NSDraggingInfo) -> Bool {
         guard let app else { return false }; let p = convert(d.draggingLocation, from: nil)
         if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-pattern:") { if let u = app.place(pattern: String(t.dropFirst(15)), at: cell(p.x), row: rowAt(p.y)) { picked = [u]; haptic() }; return true }
-        if let u = d.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL], !u.isEmpty { for x in u { x.pathExtension == "composr" ? app.open(x) : app.placeAudio(x, at: cell(p.x), row: rowAt(p.y)) }; return true }
+        if let u = d.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL], !u.isEmpty { for (i, x) in u.enumerated() { x.pathExtension == "composr" ? app.open(x) : app.placeAudio(x, at: cell(p.x), row: rowAt(p.y) + i) }; return true }
         return false
     }
 

@@ -159,7 +159,7 @@ final class TimeScroll: NSScrollView {
     override func smartMagnify(with e: NSEvent) { canvas?.smartMagnify(with: e) }
 }
 final class SideView: NSView {
-    unowned let canvas: TimeCanvas; init(_ c: TimeCanvas) { canvas = c; super.init(frame: .zero); clipsToBounds = true; setAccessibilityElement(false) }
+    let canvas: TimeCanvas; init(_ c: TimeCanvas) { canvas = c; super.init(frame: .zero); clipsToBounds = true; setAccessibilityElement(false) }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func scrollWheel(with e: NSEvent) { canvas.enclosingScrollView?.scrollWheel(with: e) }

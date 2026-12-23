@@ -61,11 +61,15 @@ extension AppModel {
     // MARK: Channels
 
     func addDrumRow(_ pitch: Int, _ name: String) {
+        asOne("Add \(name)") {
         if track?.kind != .drums || track?.sound?.sampler != nil { if let t = song.parts.first(where: { $0.kind == .drums && $0.sound?.sampler == nil }) { trackID = t.id } else { addTrack(.drums, preset: "808 Kit"); editTrack { $0.name = "Drums" } } }
         if part?.lanes.contains(where: { $0.steps.first?.notes.first?.pitch == pitch }) != true { addDrum(pitch, name) }; laneID = part?.lanes.last?.id; pane = .steps
+        }
     }
     func addSound(_ p: Preset) {
-        if p.isDrums { addTrack(.drums, preset: p.name); edit("addkit") { s in if let t = trackID, let i = s.sectionIndex(sectionID ?? "") { s.sections[i].parts[t] = AppModel.emptyRows([(36, "Kick"), (38, "Snare"), (42, "Hat"), (46, "Open hat")], &s) } }; pane = .steps } else { addTrack(.instrument, preset: p.name); pane = .roll }
+        asOne("Add \(p.name)") {
+            if p.isDrums { addTrack(.drums, preset: p.name); edit("addkit") { s in if let t = trackID, let i = s.sectionIndex(sectionID ?? "") { s.sections[i].parts[t] = AppModel.emptyRows([(36, "Kick"), (38, "Snare"), (42, "Hat"), (46, "Open hat")], &s) } }; pane = .steps } else { addTrack(.instrument, preset: p.name); pane = .roll }
+        }
     }
     /// Gives a drum channel its usual rows in a pattern where it had none.
     func startRows(_ t: ID) {
@@ -96,7 +100,7 @@ extension AppModel {
     static let shared = Preview(); private var player: AVAudioPlayer?, job: Task<Void, Never>?
     private var silent: Bool { ProcessInfo.processInfo.environment["COMPOSR_SILENT"] != nil }
     func stop() { job?.cancel(); player?.stop(); player = nil }
-    func play(_ u: URL) { stop(); guard !silent, let p = try? AVAudioPlayer(contentsOf: u) else { return }; p.volume = 0.8; p.play(); player = p }
+    func play(_ u: URL) { stop(); guard !silent, let p = try? AVAudioPlayer(contentsOf: u) else { return }; p.volume = 0.8; p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p }
     func play(_ p: Preset) {
         stop(); guard !silent else { return }
         job = Task {
@@ -107,7 +111,7 @@ extension AppModel {
                 let a = Exporter.render(s, store: AudioStore(), tail: 1).map { Array($0.prefix(Int(2.2 * engineRate))) }, f = FileManager.default.temporaryDirectory.appendingPathComponent("composr-preview-\(newID()).wav"); defer { try? FileManager.default.removeItem(at: f) }
                 try? AudioFiles.write(a, to: f, format: .wav16); return try? Data(contentsOf: f)
             }.value
-            guard !Task.isCancelled, let d, let q = try? AVAudioPlayer(data: d) else { return }; q.volume = 0.8; q.play(); player = q
+            guard !Task.isCancelled, let d, let q = try? AVAudioPlayer(data: d) else { return }; q.volume = 0.8; q.currentDevice = AppModel.shared?.audio.output; q.play(); player = q
         }
     }
 }

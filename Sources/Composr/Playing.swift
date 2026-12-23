@@ -41,7 +41,7 @@ extension AppModel {
         let pitch = isDrums ? (track?.sound?.sampler != nil ? 60 : MIDITarget.pad(raw)) : raw
         var pitches = [pitch]
         if build == .tap { pitches = nextTap(); for p in pitches { engine.noteOn(t.id, p, velocity, host: host) } } else if !sounded { engine.noteOn(t.id, pitch, velocity, host: host) }
-        held[raw] = (host, velocity, pitches, playing ? engine.beat(at: host) : -1)
+        held[raw] = (host, velocity, pitches, playing ? engine.beat(at: host) : -1, t.id)
         for p in pitches { sounding[p, default: 0] += 1 }
         if build == .notes {
             // Keys struck within 90 ms belong to one chord.
@@ -51,7 +51,7 @@ extension AppModel {
     }
     private var trackMuted: Bool { track?.mute == true || (song.tracks.contains { $0.solo } && track?.solo == false) }
     func up(_ raw: Int, host: UInt64 = HostTime.now, sounded: Bool = false) {
-        guard let h = held.removeValue(forKey: raw), let t = trackID else { return }
+        guard let h = held.removeValue(forKey: raw) else { return }; let t = h.track
         for p in h.pitches { if let n = sounding[p] { sounding[p] = n > 1 ? n - 1 : nil } }
         if build == .tap || !sounded { for p in h.pitches { engine.noteOff(t, p, host: host) } }
         let p = Played(pitch: h.pitches.first ?? raw, on: h.host, off: host, velocity: h.velocity, beat: h.beat, tap: build == .tap)
@@ -87,9 +87,9 @@ extension AppModel {
         if recording == .notes { finishNotes(stop: false); return }
         guard isOpen else { return }
         if build == .tap { finishTap() }; build = nil; review = nil; picked = []
-        guard let t = track, t.kind != .bus, t.kind != .master else { notice = "Choose the track you want to record on."; return }
+        guard let t = track, t.kind != .bus, t.kind != .master else { notice = "Choose the channel you want to record on."; return }
         if t.kind == .audio { recordAudio(); return }
-        releaseAll(); pedalled = []; recording = .notes; mark = recent.count; tab = .notes; if midiDevices.isEmpty, !keysOpen { keysOpen = true; keysForRecording = true }
+        releaseAll(); pedalled = []; recording = .notes; recordingTo = trackID; mark = recent.count; tab = .notes; if midiDevices.isEmpty, !keysOpen { keysOpen = true; keysForRecording = true }
         engine.metronome(true)
         if playing { return }   // join in where the music is
         openEnded = isBlank
@@ -99,7 +99,7 @@ extension AppModel {
     func finishNotes(stop: Bool) {
         releaseAll(); if pedalDown { for p in pedalled { keepPlayed(p) } }; pedalled = []
         let got = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.beat >= -0.2 && !$0.tap }.sorted { $0.on < $1.on }, wasOpen = openEnded
-        recording = nil; openEnded = false; engine.metronome(metronome); if keysForRecording { keysOpen = false; keysForRecording = false }
+        recording = nil; backToRecording(); openEnded = false; engine.metronome(metronome); if keysForRecording { keysOpen = false; keysForRecording = false }
         if stop || got.isEmpty && wasOpen { engine.stop(); playing = false }
         guard !got.isEmpty else { reload(jump: wasOpen ? 0 : nil); return }
         var offset = 0.0; if !loopSection, !wasOpen, let u = useID { offset = song.startBeat(of: u) ?? 0 }
@@ -130,7 +130,7 @@ extension AppModel {
     /// Swaps in another pass, or all of them together.
     func choosePass(_ i: Int?) {
         guard var r = review else { return }
-        r.choice = i; put(i.map { r.passes[$0] } ?? r.passes.flatMap { $0 }, on: r.before, open: false); review = r
+        r.choice = i; let n = stepMark; put(i.map { r.passes[$0] } ?? r.passes.flatMap { $0 }, on: r.before, open: false); joinSteps(from: n); review = r
     }
     private func put(_ all: [PlayedNote], on base: Song, open: Bool) {
         guard let t = track, let sid = sectionID else { return }
@@ -358,7 +358,7 @@ extension AppModel {
     func readChords() {
         guard let s = section else { return }
         let n = gridNotes.map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.held ?? $0.length ?? 1, velocity: $0.velocity) }, c = Listen.chords(n, length: song.length(of: s), bar: song.barLength, key: song.key)
-        guard !c.isEmpty else { notice = "I couldn't hear clear chords in this part."; return }
+        guard !c.isEmpty else { notice = "I couldn't hear clear chords in this channel."; return }
         // The notes already fit these chords, so they mustn't move because of them.
         let keep = gridNotes; setChords(c); setNotes(keep); notice = "Chords: " + c.map { $0.chord.symbol(flats: song.key.prefersFlats) }.joined(separator: ", ") + "."
     }

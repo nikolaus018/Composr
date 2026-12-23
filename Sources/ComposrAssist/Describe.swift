@@ -11,7 +11,7 @@ public enum Describe {
     }
 
     public static func overview(_ s: Song, _ f: Focus) -> String {
-        var o: [String] = []; let bar = s.barLength, order = s.placed.sorted { ($0.start, $0.use.row ?? 0) < ($1.start, $1.use.row ?? 0) }.map { p in "\(s.effective(p.use)?.name ?? "") \(Int(p.start / bar) + 1)–\(Int((p.end / bar).rounded(.up))) row \((p.use.row ?? 0) + 1)" + (p.use.muted == true ? " muted" : "") + (p.use.variation.transpose == 0 ? "" : " \(p.use.variation.transpose > 0 ? "+" : "")\(p.use.variation.transpose) semitones") }
+        var o: [String] = []; let bar = s.barLength, order = s.placed.sorted { ($0.start, $0.use.row ?? 0) < ($1.start, $1.use.row ?? 0) }.map { p in "\(s.effective(p.use)?.name ?? "") \(Int(p.start / bar) + 1)–\(Int((p.end / bar).rounded(.up))) row \((p.use.row ?? 0) + 1)" + (p.use.muted == true ? " muted" : "") + (p.use.variation.parts.isEmpty && p.use.variation.chords == nil ? "" : " (differs from the pattern here)") + (p.use.variation.transpose == 0 ? "" : " \(p.use.variation.transpose > 0 ? "+" : "")\(p.use.variation.transpose) semitones") }
         o.append("Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.totalBeats / bar, 1)) bars, \(time(s.totalBeats * 60 / s.tempo))")
         var see: [String] = []
         if let id = f.section, let p = s.section(id) { see.append("pattern \(p.name)") }

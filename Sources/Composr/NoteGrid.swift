@@ -83,7 +83,7 @@ final class GridHost: NSView {
 /// How hard each note is played. Drag across to draw.
 final class StrengthLane: NSView {
     static let height: CGFloat = 54
-    unowned let canvas: NoteCanvas; private var base: [GridNote] = [], serial = 0, last: CGPoint?
+    let canvas: NoteCanvas; private var base: [GridNote] = [], serial = 0, last: CGPoint?
     init(_ c: NoteCanvas) { canvas = c; super.init(frame: .zero); clipsToBounds = true; toolTip = "Strength. Drag to change." }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
@@ -121,7 +121,7 @@ final class GridScroll: NSScrollView {
 
 final class KeyNames: NSView {
     static let width: CGFloat = 54
-    unowned let canvas: NoteCanvas; weak var scroll: NSScrollView?; private var last: Int?
+    let canvas: NoteCanvas; weak var scroll: NSScrollView?; private var last: Int?
     init(canvas: NoteCanvas) { self.canvas = canvas; super.init(frame: .zero); clipsToBounds = true; setAccessibilityElement(false) }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }

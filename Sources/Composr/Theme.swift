@@ -15,10 +15,8 @@ enum Look {
 extension Text {
     func label() -> some View { font(.callout).foregroundStyle(.secondary) }
     func heading() -> some View { font(.headline) }
-    func readout() -> some View { font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
 }
 extension View {
-    func card(_ p: CGFloat = 12) -> some View { padding(p).background(.quinary, in: RoundedRectangle(cornerRadius: 8)) }
     func well() -> some View { background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)) }
 }
 
@@ -30,38 +28,13 @@ struct Soft: PrimitiveButtonStyle {
     }
 }
 struct Plain: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label.opacity(c.isPressed ? 0.6 : 1).contentShape(Rectangle()) } }
-struct Tiny: PrimitiveButtonStyle { var on: Bool, tint: Color; func makeBody(configuration c: Configuration) -> some View { Button(c).buttonStyle(.borderless).foregroundStyle(on ? tint : Color.secondary) } }
+
 
 struct Picks<T: Hashable>: View {
     var items: [(T, String)], value: T, tint = Color.accentColor, set: (T) -> Void
     var body: some View { Picker("", selection: Binding(get: { value }, set: set)) { ForEach(items, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented).labelsHidden().fixedSize() }
 }
 
-/// A labelled system slider with its value, sized to sit in rows.
-struct Knob: View {
-    @Environment(AppModel.self) private var app
-    var name: String, value: Double, reset: Double, text: String, tint: Color = .accentColor, size: CGFloat = 40, bipolar = false, learn: String? = nil
-    var set: (Double) -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) { Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1); Spacer(minLength: 2); Text(text).font(.caption.monospacedDigit()).lineLimit(1) }
-            Slider(value: Binding(get: { min(1, max(0, value)) }, set: set), in: 0...1).controlSize(.mini).labelsHidden()
-        }.frame(minWidth: 88, idealWidth: 132, maxWidth: 150).simultaneousGesture(TapGesture(count: 2).onEnded { set(reset) })
-            .contextMenu { Button("Reset to Default") { set(reset) }; if let learn { Button("Assign MIDI Controller…") { app.learn = learn }; if app.controllers.values.contains(learn) { Button("Remove MIDI Assignment") { app.controllers = app.controllers.filter { $0.value != learn } } } } }
-            .accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(text).accessibilityAdjustableAction { set(min(1, max(0, value + ($0 == .increment ? 0.05 : -0.05)))) }
-    }
-}
-struct ParamKnob: View {
-    var spec: ParamSpec, value: Float, tint: Color = .accentColor, size: CGFloat = 40, def: Float? = nil
-    var set: (Double) -> Void
-    var body: some View {
-        switch spec.kind {
-        case .choice(let o): VStack(alignment: .leading, spacing: 2) { Text(spec.name).font(.caption).foregroundStyle(.secondary); Picker("", selection: Binding(get: { Int(value.rounded()) }, set: { set(Double($0)) })) { ForEach(o.indices, id: \.self) { Text(o[$0]).tag($0) } }.labelsHidden().controlSize(.small) }.frame(width: 132, alignment: .leading)
-        case .toggle: Toggle(spec.name, isOn: Binding(get: { value > 0.5 }, set: { set($0 ? 1 : 0) })).toggleStyle(.switch).controlSize(.mini).font(.caption).frame(width: 132, alignment: .leading)
-        default: Knob(name: spec.name, value: Double(spec.normalized(value)), reset: Double(spec.normalized(def ?? spec.def)), text: spec.text(value)) { set(Double(spec.value(Float($0)))) }.frame(width: 132)
-        }
-    }
-}
 /// A slider row for forms and popovers.
 struct Slide: View {
     var name: String, value: Double, range: ClosedRange<Double>, reset: Double, text: String, tint: Color = .accentColor, over: (track: ID, target: String)? = nil, learn: String? = nil, set: (Double) -> Void
@@ -105,6 +78,8 @@ struct Meter: View {
         guard let s else { return (0, 0) }
         let k = ObjectIdentifier(s), o = v[k] ?? (0, 0, .distantPast), dt = now.timeIntervalSince(o.2)
         if dt < 0.01 { return (o.0, o.1) }
+        // Just came into view: whatever peaked while nobody was looking is old news.
+        if dt > 1 { _ = s.peakL.take(); _ = s.peakR.take(); v[k] = (0, 0, now); return (0, 0) }
         let f = Float(pow(0.05, min(1, dt))), n = (max(s.peakL.take(), o.0 * f), max(s.peakR.take(), o.1 * f)); v[k] = (n.0, n.1, now)
         if v.count > 300 { v = v.filter { now.timeIntervalSince($0.value.2) < 5 } }
         return n
@@ -122,6 +97,8 @@ struct Wrap: Layout {
     }
 }
 
+/// A typed number, with a point or a comma.
+func number(_ t: String) -> Double? { Double(t.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) }
 /// Decibels with a sign, except at zero.
 func dB(_ v: Double) -> String { abs(v) < 0.05 ? "0.0 dB" : String(format: "%+.1f dB", v) }
 

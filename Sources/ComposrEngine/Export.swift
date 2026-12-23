@@ -8,7 +8,8 @@ public struct ExportOptions: Sendable {
     /// Integrated loudness to aim for, or nil to leave the level alone.
     public var loudness: Double?
     public var ceiling = -1.0
-    public var tail = 4.0
+    /// Room for the last echo and reverb. Silence at the end is cut off again.
+    public var tail = 12.0
     public init() {}
 }
 public struct Loudness: Sendable { public var integrated: Double, peak: Double }
@@ -34,7 +35,8 @@ public enum Exporter {
         var end = n
         while end > body, abs(l[end - 1]) < 1e-5, abs(rr[end - 1]) < 1e-5 { end -= 1 }
         end = min(n, end + 480)
-        for i in 0..<min(480, end) { let g = Float(i) / 480; l[end - 1 - i] *= g; rr[end - 1 - i] *= g }
+        let fade = end == n && n > body ? min(end, Int(engineRate * 1.5), n - body) : min(480, end)   // still sounding: let it go gently
+        for i in 0..<fade { let g = Float(i) / Float(fade); l[end - 1 - i] *= g; rr[end - 1 - i] *= g }
         return [Array(l[..<end]), Array(rr[..<end])]
     }
 

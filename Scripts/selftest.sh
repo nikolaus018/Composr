@@ -2,12 +2,25 @@
 # Plays the real app through its features on throwaway folders: the walkthrough, the gestures, an AI assistant and the Claude window, side by side.
 # `mic` tests recording (it has to hear itself), `shots` photographs every screen. Everything else is silent.
 cd "$(dirname "$0")/.."
+# Tests run a copy with a name of its own, so they never touch the settings of the real app.
+T=build/Test.app
+if [ ! -e $T ] || [ build/Composr.app/Contents/MacOS/Composr -nt $T/Contents/MacOS/Composr ]; then
+  rm -rf $T; ditto build/Composr.app $T; plutil -replace CFBundleIdentifier -string win.ringtwo.composr.test $T/Contents/Info.plist; codesign -f -s - --deep $T 2> /dev/null; touch $T/Contents/MacOS/Composr
+fi
 run() {
-  mkdir -p testhome/$2; [ $1 = assist ] && rm -rf testhome/assist/*.composr(N) testhome/assist/Exports
-  COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" build/Composr.app/Contents/MacOS/Composr
+  mkdir -p testhome/$2; [[ $1 = assist || $1 = window ]] && rm -rf testhome/$2/*.composr(N) testhome/$2/Exports
+  COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $T/Contents/MacOS/Composr
 }
 if [ "$1" = mic ]; then run mic self; exit; fi
 export COMPOSR_SILENT=1
+if [ "$1" = panels ]; then
+  # Every panel over every screen, at three window sizes side by side.
+  export COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py"; for k in 0 1 2; do COMPOSR_PART=$k run panels panels$k > build/panels$k.log 2>&1 & done; run newchat newchat > build/panels3.log 2>&1 & wait; cat build/panels[0123].log; ! grep -q FAIL build/panels[0123].log; exit
+fi
+if [ "$1" = monkey ]; then
+  # Careless users with different habits, side by side. A second argument picks where the habits start.
+  export COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py"; b=${2:-1}; for k in $b $((b + 1)) $((b + 2)) $((b + 3)); do ( export COMPOSR_PART=$k; run monkey monkey$((k - b)) > build/monkey$((k - b)).log 2>&1; c=$?; [ $c = 0 ] || echo "copy $((k - b)) ended with $c" >> build/monkey$((k - b)).log ) & done; wait; cat build/monkey[0123].log; ! grep -qE "FAIL|ended with" build/monkey[0123].log; exit
+fi
 if [ "$1" = shots ]; then
   # Light and dark at the same time. Pictures land in testhome/dark/shots and testhome/light/shots.
   for l in dark light; do rm -rf testhome/$l/*.composr(N); COMPOSR_LOOK=$l run shots $l & done; wait; exit

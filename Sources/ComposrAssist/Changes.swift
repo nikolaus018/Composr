@@ -41,7 +41,7 @@ public enum Changes {
             var did: [String] = []
             if let t = try c.number("tempo", 20...300) { c.song.tempo = t; did.append("\(Notation.short(t)) bpm") }
             if c.text("key")?.lowercased() == "find" { guard let k = Balancer.key(c.song) else { throw AssistError("There aren't enough different notes yet to tell the key.") }; c.song.key = k; did.append("it sounds like \(k.name)") } else if let k = c.text("key") { guard let k = Key.parse(k) else { throw AssistError("\"\(k)\" isn't a key. Write it like \"F minor\", \"Eb major\" or \"D dorian\".") }; c.song.key = k; did.append(k.name) }
-            if let m = c.text("meter") { let p = m.split(separator: "/").compactMap { Int($0) }; guard p.count == 2, (1...15).contains(p[0]), [2, 4, 8, 16].contains(p[1]) else { throw AssistError("\"\(m)\" isn't a time signature like 4/4 or 6/8.") }; c.song.meterTop = p[0]; c.song.meterBottom = p[1]; did.append(m) }
+            if let m = c.text("meter") { let p = m.split(separator: "/").compactMap { Int($0) }; guard p.count == 2, (1...15).contains(p[0]), [2, 4, 8, 16].contains(p[1]) else { throw AssistError("\"\(m)\" isn't a time signature like 4/4 or 6/8.") }; c.song.setMeter(p[0], p[1]); did.append(m) }
             if let n = try c.number("transpose", -12...12), n != 0 { c.song.transpose(Int(n)); did.append("everything moved \(Int(n)) semitones, now in \(c.song.key.name)") }
             guard !did.isEmpty else { throw AssistError("Give it a tempo, key, meter or transpose.") }; c.said = "Song: " + did.joined(separator: ", ")
         },
