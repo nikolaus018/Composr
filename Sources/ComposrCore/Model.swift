@@ -359,7 +359,13 @@ public struct SectionUse: Codable, Hashable, Identifiable, Sendable {
     public var id: ID
     public var section: ID
     public var variation: Variation
-    public init(id: ID = newID(), section: ID, variation: Variation = Variation()) { self.id = id; self.section = section; self.variation = variation }
+    /// Where it sits in the playlist, in beats. Without one it follows the block before it, as songs did before the playlist was free.
+    public var at: Double?
+    public var row: Int?
+    /// Beats it lasts. Longer than the pattern repeats it, shorter cuts it off.
+    public var span: Double?
+    public var muted: Bool?
+    public init(id: ID = newID(), section: ID, variation: Variation = Variation(), at: Double? = nil, row: Int? = nil, span: Double? = nil) { self.id = id; self.section = section; self.variation = variation; self.at = at; self.row = row; self.span = span }
 }
 
 // MARK: - Tracks
@@ -437,6 +443,8 @@ public struct Song: Codable, Hashable, Sendable {
     public var feels: [Feel]
     public var files: [AudioFile]
     public var notes: String
+    /// The words, one line per line.
+    public var lyrics: String?
 
     public init(name: String, tempo: Double = 100, key: Key = Key(0, .minor)) {
         self.name = name; self.tempo = tempo; self.key = key; meterTop = 4; meterBottom = 4
@@ -454,13 +462,19 @@ public struct Song: Codable, Hashable, Sendable {
     public func feel(_ id: ID?) -> Feel? { id.flatMap { i in feels.first { $0.id == i } } }
     public var master: Track? { tracks.first { $0.kind == .master } }
     public var buses: [Track] { tracks.filter { $0.kind == .bus } }
-    public var totalBeats: Double { arrangement.reduce(0) { $0 + (section($1.section).map(length) ?? 0) } }
-
-    public func startBeat(of use: ID) -> Double? {
-        var b = 0.0
-        for u in arrangement { if u.id == use { return b }; b += section(u.section).map(length) ?? 0 }
-        return nil
+    /// A block with its place worked out.
+    public struct Placed: Sendable { public var use: SectionUse, start: Double, length: Double, natural: Double; public var end: Double { start + length } }
+    public var placed: [Placed] {
+        var next = 0.0
+        return arrangement.compactMap { u in
+            guard let n = section(u.section).map(length) else { return nil }
+            let p = Placed(use: u, start: u.at ?? next, length: u.span ?? n, natural: n); next = p.end; return p
+        }
     }
+    public var totalBeats: Double { placed.map(\.end).max() ?? 0 }
+    public func startBeat(of use: ID) -> Double? { placed.first { $0.use.id == use }?.start }
+    /// Writes every block's place down, so moving one leaves the others where they are.
+    public mutating func pin() { let p = placed; for i in arrangement.indices where arrangement[i].at == nil { if let q = p.first(where: { $0.use.id == arrangement[i].id }) { arrangement[i].at = q.start; arrangement[i].row = arrangement[i].row ?? 0 } } }
     /// The section as it sounds in a particular use, with that use's differences applied.
     public func effective(_ use: SectionUse) -> Section? { section(use.section).map { use.variation.apply(to: $0) } }
 

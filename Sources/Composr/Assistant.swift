@@ -15,12 +15,15 @@ import ComposrAssist
     private(set) var busyElsewhere = false
     private(set) var log: [Entry] = []
     private(set) var offer: Offer?
+    struct Words { var kind: String, line: Int, items: [String] }
+    /// Words or lines on offer beside the lyrics.
+    var words: Words?
     /// Who asked for something, and when.
     private(set) var last: (name: String, at: Date)?
     private(set) var working: String?
     /// Parts that just changed, as "track|section", so the song can show where.
     private(set) var glow: Set<String> = []
-    var open = false { didSet { if open, !oldValue { chat.checkSignIn() } } }
+    var open = false { didSet { if open, !oldValue { chat.checkSignIn(); AppModel.shared?.writing = false } } }
     let chat = Chat()
     @ObservationIgnored private var server: Wire.Server?
     @ObservationIgnored private var outcome: String?
@@ -42,7 +45,7 @@ import ComposrAssist
     }
     func stop() { server?.stop(); server = nil }
     /// Another song is open now, so everything here belongs to the past.
-    func songChanged() { log = []; offer = nil; glow = []; outcome = nil; guarded = false; chat.reset() }
+    func songChanged() { log = []; words = nil; offer = nil; glow = []; outcome = nil; guarded = false; chat.reset() }
 
     // MARK: Requests
 
@@ -62,7 +65,7 @@ import ComposrAssist
     }
     /// Reasons to rewrite, or nil when it's good enough to be heard.
     private func sendBack(_ v: Critic.Verdict, _ ops: [JSON]) -> String? {
-        let wrote = ops.filter { ["drums", "notes", "comp", "pattern"].contains($0["op"].text ?? "") }.count; guard v.serious.count >= (wrote >= 3 ? 1 : 2), sentBack < 2 else { sentBack = 0; return nil }
+        let wrote = ops.filter { ["drums", "notes"].contains($0["op"].text ?? "") }.count; guard v.serious.count >= (wrote >= 3 ? 1 : 2), sentBack < 2 else { sentBack = 0; return nil }
         sentBack += 1; return (v.serious + v.minor).map { "- " + $0 }.joined(separator: "\n") + "\nRewrite the parts named here and send everything again."
     }
     private func levels(_ ops: [JSON]) async throws -> [ID: Double]? {
@@ -76,7 +79,7 @@ import ComposrAssist
         let store = app.engine.store
         switch tool {
         case "look":
-            try need(); let s = app.song, f = focus, tq = a["track"].text, sq = a["section"].text; if tq == nil, sq == nil {
+            try need(); let s = app.song, f = focus, tq = a["track"].text, sq = a["pattern"].text; if tq == nil, sq == nil {
                 var o = Describe.overview(s, f); if let t = f.track.flatMap({ s.track($0) }), let x = f.section { o += "\n\nOpen part: " + Describe.part(t, Place(x, use: f.use), s) }
                 if let q = offer { o += "\n\nIdeas waiting for the musician: \(q.title). " + (q.choice.map { "Trying \"\(q.options[$0].name)\" now." } ?? "None tried yet.") } else if let x = outcome { o += "\n\n" + x }; return o
             }
@@ -101,14 +104,14 @@ import ComposrAssist
             offer = Offer(title: String((a["title"].text ?? "Ideas").prefix(60)), by: who, options: opts, choice: nil, base: app.song, levels: v); outcome = nil
             return "The musician now sees \(opts.count == 1 ? "it" : "all \(opts.count)") in Composr and can try \(opts.count == 1 ? "it" : "each one") over their music. Nothing has changed yet. Tell them it's there; look says later what they kept."
         case "listen":
-            try need(); let s = app.song, f = focus, sq = a["section"].text, t = try a["track"].text.map { try s.find(track: $0, f) }; var scope = PlayScope.song, title = "the whole song"
+            try need(); let s = app.song, f = focus, sq = a["pattern"].text, t = try a["track"].text.map { try s.find(track: $0, f) }; var scope = PlayScope.song, title = "the whole song"
             if sq?.lowercased() != "song" { let p = try s.find(section: sq, f); scope = .section(p.section, use: p.use); title = s.title(p) }; let sc = scope, ti = title
             return await Task.detached { Ear.listen(s, store: store, scope: sc, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t) }.value
         case "play":
-            try need(); let w = a["action"].text ?? ""; guard ["section", "song", "stop"].contains(w) else { throw AssistError("\"action\" is section, song or stop.") }; guard app.recording == nil, app.build == nil else { throw AssistError("The musician is recording, so playback was left alone.") }
+            try need(); let w = a["action"].text ?? ""; guard ["pattern", "song", "stop"].contains(w) else { throw AssistError("\"action\" is pattern, song or stop.") }; guard app.recording == nil, app.build == nil else { throw AssistError("The musician is recording, so playback was left alone.") }
             if w == "stop" { app.stop(); return "Stopped." }; if app.showStart { app.showStart = false }
             if w == "song" { if app.loopSection { app.loopSection = false }; app.reload(jump: 0); app.play(from: 0); return "Playing the whole song." }
-            if a["section"].text != nil { let p = try app.song.find(section: a["section"].text, focus); if let u = p.use { app.select(use: u) } else { app.select(section: p.section) } }; app.loopSection = true; app.reload(jump: 0); app.play(from: 0); return "Playing \(app.section?.name ?? "the section") on repeat."
+            if a["pattern"].text != nil { let p = try app.song.find(section: a["pattern"].text, focus); if let u = p.use { app.select(use: u) } else { app.open(pattern: p.section) } }; app.loopSection = true; app.reload(jump: 0); app.play(from: 0); return "Playing \(app.section?.name ?? "the pattern") on repeat."
         case "undo":
             try need(); try await quiet(); let n = max(1, min(20, Int(a["steps"].number ?? 1))); var back: [String] = []
             while back.count < n, let s = app.undoStack.last, s.by == who { back.append(s.label ?? "a change"); app.undo() }
@@ -124,6 +127,11 @@ import ComposrAssist
                 if !app.history.isClean(app.song) { app.saveVersion("Before going back to \(c.message)") }; let s = try app.history.song(at: c.id), old = app.song; app.edit(label: "Go Back to \(c.message)", by: who) { $0 = s }; note(who, "Went back to \(c.message)", old, s); return "The song is back at \"\(c.message)\". What it was before is saved as a version too."
             default: throw AssistError("\"action\" is list, save or restore.")
             }
+        case "lyrics": try need(); let all = (app.song.lyrics ?? "").components(separatedBy: "\n")
+            if a["action"].text == "read" { guard app.song.lyrics?.isEmpty == false else { return "There are no lyrics yet." }; let r = Lyrics.rhymes(all), s = app.song; return "\(Notation.short(s.tempo)) bpm, a bar lasts \(Notation.short(s.barLength * 60 / s.tempo, 1)) seconds.\n" + all.enumerated().map { i, l in "\(i + 1). \(l)" + (Lyrics.syllables(l) > 0 ? "  (\(Lyrics.syllables(l)) syllables\(r[i].map { ", rhyme \(String(UnicodeScalar(65 + UInt8($0 % 26))))" } ?? ""))" : "") }.joined(separator: "\n") }
+            guard a["action"].text == "offer", let k = a["kind"].text, ["words", "next", "replace"].contains(k), let n = a["line"].number.map({ Int($0) - 1 }), all.indices.contains(n) else { throw AssistError("To offer, give kind (words, next or replace), a line from 1 to \(all.count), and items.") }
+            let items = (a["items"].list ?? []).compactMap(\.text).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }; guard !items.isEmpty, items.count <= (k == "words" ? 14 : 6) else { throw AssistError("Give up to 12 words, or up to 5 lines.") }; guard !items.contains(where: { $0.contains("\n") }) else { throw AssistError("One line at a time. This is for ideas, not whole verses.") }
+            words = Words(kind: k, line: n, items: items.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }); app.writing = true; open = false; return "They're beside the lyrics now, for the musician to pick from. Don't repeat them in your answer."
         case "export": return try await export(a)
         default: throw AssistError("Composr has no tool called \(tool).")
         }
@@ -132,22 +140,20 @@ import ComposrAssist
         let n = a["name"].text?.trimmingCharacters(in: .whitespaces) ?? ""
         switch a["action"].text {
         case "list": app.findRecents(); return app.recents.prefix(60).map { "- " + $0.deletingPathExtension().lastPathComponent + ($0.standardizedFileURL == app.store?.url.standardizedFileURL ? " (open)" : "") }.joined(separator: "\n").ifEmpty("There are no songs yet.")
-        case "styles": return Starter.all.dropFirst().map { "\($0.name): \(Int($0.tempo)) bpm, \($0.key)" }.joined(separator: "\n")
         case "open":
             app.findRecents(); let all = app.recents.map { ($0, $0.deletingPathExtension().lastPathComponent) }, l = n.lowercased(); guard !l.isEmpty else { throw AssistError("Say which song.") }
             let hit = all.filter { $0.1.lowercased() == l }.first.map { [$0] } ?? all.filter { $0.1.lowercased().contains(l) }; guard hit.count == 1 else { throw AssistError(hit.isEmpty ? "There's no song called \"\(n)\". Songs: \(all.prefix(20).map(\.1).joined(separator: ", "))." : "Several songs match: \(hit.map(\.1).joined(separator: ", ")).") }
             try await quiet(); app.open(hit[0].0); guard app.song.name == hit[0].1 || app.store?.url.standardizedFileURL == hit[0].0.standardizedFileURL else { throw AssistError(app.notice ?? "Couldn't open it.") }; return "Opened.\n\n" + Describe.overview(app.song, focus)
         case "new":
-            var st = Starter.all[0]; if let q = a["style"].text, !q.isEmpty { guard let x = Starter.all.first(where: { $0.name.lowercased() == q.lowercased() }) else { throw AssistError("There's no style called \"\(q)\". Styles: \(Starter.all.dropFirst().map(\.name).joined(separator: ", ")).") }; st = x }
-            try await quiet(); app.create(st, named: n.isEmpty ? (st.name == "Empty" ? "New Song" : st.name) : n); return "Started \"\(app.song.name)\".\n\n" + Describe.overview(app.song, focus)
-        default: throw AssistError("\"action\" is list, styles, open or new.")
+            try await quiet(); app.newSong(named: n.isEmpty ? "New Song" : n); return "Started \"\(app.song.name)\" with four empty drum rows.\n\n" + Describe.overview(app.song, focus)
+        default: throw AssistError("\"action\" is list, open or new.")
         }
     }
     private func export(_ a: JSON) async throws -> String {
-        try need(); let s = app.song, st = app.engine.store, what = a["what"].text ?? "song"; guard ["song", "section", "tracks", "midi"].contains(what) else { throw AssistError("\"what\" is song, section, tracks or midi.") }
+        try need(); let s = app.song, st = app.engine.store, what = a["what"].text ?? "song"; guard ["song", "pattern", "tracks", "midi"].contains(what) else { throw AssistError("\"what\" is song, pattern, tracks or midi.") }
         var o = ExportOptions(); let f = a["format"].text ?? "wav"; guard let x = ["wav": AudioFiles.Format.wav24, "m4a": .m4a, "flac": .flac, "aiff": .aiff24][f] else { throw AssistError("\"format\" is wav, m4a, flac or aiff.") }; o.format = x
         if let l = a["loudness"].number { guard (-30 ... -6).contains(l) else { throw AssistError("\"loudness\" goes from -30 to -6 LUFS.") }; o.loudness = l }; var name = s.name
-        if what == "section" { let p = try s.find(section: a["section"].text, focus); o.scope = .section(p.section, use: p.use); name += " " + (s.seen(p)?.name ?? "") }
+        if what == "pattern" { let p = try s.find(section: a["pattern"].text, focus); o.scope = .section(p.section, use: p.use); name += " " + (s.seen(p)?.name ?? "") }
         let dir = AppModel.home.appendingPathComponent("Exports"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let ext = what == "midi" ? ".mid" : what == "tracks" ? " tracks" : "." + x.ext; name = AppModel.fileName(name)
         var u = dir.appendingPathComponent(name + ext), k = 2; while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(name) \(k)\(ext)"); k += 1 }; let to = u, opt = o
         return try await Task.detached { switch what { case "midi": try MIDIFile.data(s).write(to: to, options: .atomic); return "Saved \(to.path)"; case "tracks": let n = try Exporter.stems(s, store: st, to: to, opt).count; return "Saved \(n) tracks in \(to.path)"; default: let m = try Exporter.export(s, store: st, to: to, opt); return String(format: "Saved %@ (%.1f LUFS, peak %.1f dB)", to.path, m.integrated, m.peak) } }.value
@@ -166,7 +172,7 @@ import ComposrAssist
         func show(_ s: Song, _ t: ID, _ x: SongSection) -> String { guard let p = x.parts[t] else { return "" }; return p.lanes.map { l in "\(l.source)\(l.steps)\(l.muted)\(l.articulation)\(l.center)" + (s.rhythm(l.rhythm).map { "\($0.hits)\($0.length)" } ?? "") }.joined() + "\(s.feel(p.feel).map { "\($0.swing)\($0.push)\($0.human)\($0.tighten)" } ?? "")\(p.muted)\(p.automation)" }
         return b.sections.flatMap { x in b.parts.compactMap { t in show(b, t.id, x) != (a.section(x.id).map { show(a, t.id, $0) } ?? "") ? (t.id, x.id) : nil } }
     }
-    func show(_ e: Entry) { app.screen = .song; if let p = e.place, app.sectionID != p.section { app.select(section: p.section) }; if let t = e.track, app.song.track(t) != nil { app.trackID = t } }
+    func show(_ e: Entry) { app.screen = .song; if let p = e.place, app.sectionID != p.section { app.open(pattern: p.section) }; if let t = e.track, app.song.track(t) != nil { app.trackID = t } }
 
     // MARK: Trying ideas
 
@@ -177,7 +183,7 @@ import ComposrAssist
         q.choice = i; let old = q.base; app.edit("offer", label: q.title, by: q.by) { $0 = s }; offer = q; if i == nil { glow = []; return }
         let hit = changed(old, s); light(hit); app.screen = .song
         // Show it and play it: an idea nobody hears isn't worth much.
-        if let h = hit.first, !hit.contains(where: { $0.section == app.sectionID }) { app.select(section: h.section) }; if let h = hit.first(where: { $0.section == app.sectionID }), !hit.contains(where: { $0.section == app.sectionID && $0.track == app.trackID }) { app.trackID = h.track }
+        if let h = hit.first, !hit.contains(where: { $0.section == app.sectionID }) { app.open(pattern: h.section) }; if let h = hit.first(where: { $0.section == app.sectionID }), !hit.contains(where: { $0.section == app.sectionID && $0.track == app.trackID }) { app.trackID = h.track }
         if !app.playing { app.play(from: app.loopSection ? 0 : nil) }
     }
     func keep() { guard let q = offer, let i = q.choice else { return }; let n = q.options[i].name; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(n)\"."; log.append(Entry(by: q.by, what: "\(q.title): \(n)", place: app.sectionID.map { Place($0) }, track: app.trackID)); app.endStep() }

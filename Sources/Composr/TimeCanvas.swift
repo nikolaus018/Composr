@@ -11,12 +11,12 @@ import ComposrEngine
     /// Deletes what's under the pointer, and keeps doing so until `endErase`.
     func beginErase() -> Bool; func endErase()
     func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool
-    func copyOut() -> Bool; func pasteIn() -> Bool; func pickEverything() -> Bool
+    func copyOut() -> Bool; func pasteIn() -> Bool; func pickEverything() -> Bool; func duplicateSelection() -> Bool
     func letGo() -> Bool
 }
 extension EditSurface {
     func dropSelection() -> Bool { false }; func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { false }
-    func copyOut() -> Bool { false }; func pasteIn() -> Bool { false }; func pickEverything() -> Bool { false }; func letGo() -> Bool { false }
+    func copyOut() -> Bool { false }; func pasteIn() -> Bool { false }; func pickEverything() -> Bool { false }; func letGo() -> Bool { false }; func duplicateSelection() -> Bool { false }
 }
 extension NoteCanvas: EditSurface {}
 
@@ -72,6 +72,7 @@ class TimeCanvas: NSView, EditSurface {
     func copyOut() -> Bool { false }
     func pasteIn() -> Bool { false }
     func pickEverything() -> Bool { false }
+    func duplicateSelection() -> Bool { false }
     func letGo() -> Bool { false }
     var headBeat: Double? { app.flatMap { local($0) } }
 

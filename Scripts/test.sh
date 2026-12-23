@@ -7,7 +7,7 @@ F=(-c release --scratch-path .build-test -Xswiftc -enable-testing)
 swift build --build-tests $F 2>&1 | grep -E "error:" && exit 1
 T=$(mktemp -d); i=0
 for f in "--filter ComposrCoreTests" "--filter TimingTests|MixTests" "--filter RealTimeTests" "--filter everySoundPlaysAndStops" "--filter pitchedSoundsAreInTune" \
-         "--filter SoundTests --skip everySoundPlaysAndStops --skip pitchedSoundsAreInTune" "--filter AudioClipTests|HandoverTests" "--filter ComposrAssistTests"; do
+         "--filter SoundTests --skip everySoundPlaysAndStops --skip pitchedSoundsAreInTune" "--filter AudioClipTests|HandoverTests|PlaylistTests" "--filter ComposrAssistTests"; do
   i=$((i+1)); (swift test --skip-build $F ${=f} > $T/$i.txt 2>&1; echo $? > $T/$i.code) &
 done
 wait

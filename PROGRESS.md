@@ -1,11 +1,13 @@
 # Progress
 
-Everything in the brief is built. The interface was then rebuilt from scratch, and the main instruments replaced with recordings.
+Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, with nothing premade.
 
 ## Done and checked
 | Area | How it was checked |
 |---|---|
-| Making a song from a blank start | By hand in the running app: beat, chords, bass, melody, clap, second section, chord change, mix |
+| Patterns that overlap, repeat and are cut short | Unit tests on what the engine plays; self-test with real mouse events |
+| Generic beats are sent back | Unit tests, with the beat that caused the complaint |
+| Claude writing a beat from an empty song, and offering lyrics | Real runs, read and measured, not heard |
 | Playing, recording, pass choosing, notes-then-tap, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
 | Grid gestures: select, add, delete, move, resize, copy, paste, zoom, edge scrolling | Self-test with real mouse events, and by hand. Pinch itself and haptics need fingers |
 | Beat, takes, tuning and automation: every gesture | Self-test with real mouse events, and by hand |
@@ -19,7 +21,6 @@ Everything in the brief is built. The interface was then rebuilt from scratch, a
 | Note timing | Offline renders: every note within 1 sample at five tempos and buffer sizes, through loops, live edits, tempo changes |
 | Audio thread | Heap watched while songs play: zero allocations |
 | 187 sounds, 23 effects | Each rendered: plays, stops, in tune, stable at extreme settings, similar loudness |
-| 16 starter songs | Rendered: −12 to −15 LUFS, no clipping |
 | MIDI | Virtual controller connected and removed while running: notes, pedal, knobs |
 | Microphone recording, loop takes | Real recording on this Mac |
 | Comping, tuning, time-stretch, tightening audio to the feel | Tests on generated audio; screens inspected |
@@ -39,8 +40,9 @@ Everything in the brief is built. The interface was then rebuilt from scratch, a
 - A physical MIDI keyboard, and an external audio interface.
 - Hearing yourself through effects while recording (needs headphones).
 - Recording alignment in the latest build: the speakers were muted. It measured 0.0 ms off in an earlier build, and that code hasn't changed.
-- Asking Claude from inside the app (⌘J): Claude Code isn't signed in on this Mac. The connection it uses is tested; the conversation isn't.
 - The Connect buttons for Claude Code, Claude and Cursor: they change those apps' settings, so they were left for you.
+- How the new layout feels on a trackpad, and how AI beats sound. Both need the user.
+- Dragging from the browser and from Finder by hand.
 - The save and open dialogs and drag and drop by hand; the code behind them is tested, except for replacing an existing file on export.
 
 ## Continue from here

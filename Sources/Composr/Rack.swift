@@ -1,0 +1,175 @@
+import SwiftUI
+import AppKit
+import ComposrCore
+import ComposrEngine
+import UniformTypeIdentifiers
+
+/// Every channel of the pattern under each other: steps for drums and samples, a small picture of the notes for the rest.
+struct RackView: View {
+    @Environment(AppModel.self) private var app
+    static let row: CGFloat = 38, gap: CGFloat = 4, names: CGFloat = 214
+    var body: some View {
+        let rows = rows, h = CGFloat(rows.count) * (Self.row + Self.gap), _ = app.moves
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(spacing: Self.gap) { ForEach(rows, id: \.id) { ChannelName(row: $0) } }.frame(width: Self.names)
+                    Timeline(app: app, state: RackState(rows: rows, length: app.sectionLength, bar: app.song.barLength, playing: app.playing, live: app.recording == .notes && app.isDrums ? app.liveNotes : [], liveTrack: app.trackID ?? ""), make: { RackCanvas(app: $0) }) { $0.show($1) }.frame(height: max(Self.row, h))
+                }
+                AddChannel().padding(.top, 8)
+            }.padding(.horizontal, 14).padding(.vertical, 8)
+        }.contentShape(Rectangle()).onDrop(of: [.fileURL, .plainText], isTargeted: nil) { items in
+            for i in items { if i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in app.addSample(u) } } } } else { _ = i.loadObject(ofClass: NSString.self) { t, _ in if let t = t as? String, t.hasPrefix("composr-sound:") { Task { @MainActor in app.addSound(Library.preset(String(t.dropFirst(13)))) } } } } }; return true
+        }
+    }
+    private var rows: [RackState.Row] {
+        let s = app.song, len = app.sectionLength; guard let x = app.section else { return [] }; let cx = SectionContext(song: s, section: x)
+        return s.parts.flatMap { t -> [RackState.Row] in
+            let p = x.parts[t.id]
+            if t.kind == .drums {
+                // A drum track with nothing in this pattern still shows its usual rows.
+                let lanes = p?.lanes ?? []; if lanes.isEmpty { return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 36, rhythm: Rhythm(name: "", length: len), muted: t.mute, hue: t.color, kind: .none)] }
+                return lanes.map { l in RackState.Row(id: l.id, track: t.id, lane: l.id, name: l.name, pitch: l.steps.first?.notes.first?.pitch ?? 36, rhythm: s.rhythm(l.rhythm).map { NoteEdit.repeated($0, to: len) } ?? Rhythm(name: "", length: len), muted: l.muted || t.mute, hue: t.color, kind: .steps) }
+            }
+            var m: [RackState.Mini] = []; if let p { var q = p; q.muted = false; let n = Resolver.resolve(q, in: cx, rhythms: s.rhythms, feels: []); if let a = n.map(\.pitch).min(), let b = n.map(\.pitch).max() { let span = Double(max(12, b - a)); m = n.map { RackState.Mini(x: $0.start, w: $0.length, y: 1 - Double($0.pitch - a) / span) } }; m += p.clips.map { RackState.Mini(x: $0.start, w: $0.length, y: -1) } }
+            return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 60, rhythm: Rhythm(name: "", length: len), muted: t.mute, hue: t.color, kind: t.kind == .audio ? .audio : .notes, minis: m)]
+        }
+    }
+}
+struct RackState: Equatable {
+    enum Kind { case steps, notes, audio, none }
+    struct Mini: Equatable { var x: Double, w: Double, y: Double }
+    struct Row: Equatable { var id: ID, track: ID, lane: ID?, name: String, pitch: Int, rhythm: Rhythm, muted: Bool, hue: Int, kind: Kind, minis: [Mini] = [] }
+    var rows: [Row] = [], length = 4.0, bar = 4.0, playing = false, live: [GridNote] = [], liveTrack = ""
+}
+
+/// Mute, name and volume. Always the same three things in the same three places.
+struct ChannelName: View {
+    @Environment(AppModel.self) private var app
+    var row: RackState.Row
+    @State private var naming = false
+    @State private var over = false
+    var body: some View {
+        let t = app.song.track(row.track), kit = t?.kind == .drums && t?.sound?.sampler == nil && row.lane != nil, on = app.trackID == row.track && (row.lane == nil || app.laneID == row.lane), own = t?.sound?.pads?[row.pitch] != nil
+        HStack(spacing: 7) {
+            Button(row.muted ? "Unmute" : "Mute", systemImage: row.muted ? "circle" : "circle.fill") { mute(kit) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 9)).foregroundStyle(row.muted ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.green)).help(row.muted ? "Unmute" : "Mute. Right-click to hear only this.").contextMenu { Button("Solo") { app.editTrack(row.track, label: "Solo") { $0.solo.toggle() } } }
+            RoundedRectangle(cornerRadius: 2).fill(Look.hue(row.hue)).frame(width: 3, height: 20)
+            Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular).foregroundStyle(row.muted ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
+            if own { Image(systemName: "waveform").font(.caption2).foregroundStyle(.tint).help("Plays your own sound") }
+            if t?.solo == true { Image(systemName: "headphones").font(.caption).foregroundStyle(.yellow) }
+            if app.keysOpen || app.recording != nil, kit { Text(Keys.padLabel(row.pitch)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+            volume(t, kit).frame(width: 62)
+        }.padding(.horizontal, 8).frame(height: RackView.row).background(on ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 7)).overlay { if over { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 2) } }.contentShape(Rectangle())
+            .onTapGesture(count: 2) { pick(); naming = true }.simultaneousGesture(TapGesture().onEnded { pick(); app.hearRow(row) })
+            .onDrop(of: [.fileURL], isTargeted: $over) { items in guard let i = items.first else { return false }; _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if kit { pick(); app.usePad(u, row.pitch, row.name) } else { app.addSample(u) } } } }; return true }
+            .popover(isPresented: $naming, arrowEdge: .bottom) { VStack(alignment: .leading, spacing: 8) { Text("Name").font(.headline); Field(value: row.name, width: 200, big: true) { n in guard !n.isEmpty else { return false }; if let l = row.lane { app.editLane(l) { $0.name = n }; if !kit { app.editTrack(row.track) { $0.name = n } } } else { app.editTrack(row.track) { $0.name = n } }; naming = false; return true } }.padding(14) }
+            .contextMenu { menu(t, kit, own) }.accessibilityElement(children: .contain).accessibilityLabel(row.name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private func pick() { if app.trackID != row.track { app.trackID = row.track }; if app.laneID != row.lane { app.laneID = row.lane } }
+    private func mute(_ kit: Bool) { if kit, let l = row.lane { pick(); app.editLane(l) { $0.muted.toggle() } } else { app.editTrack(row.track, label: row.muted ? "Unmute" : "Mute") { $0.mute.toggle() } } }
+    @ViewBuilder private func volume(_ t: Track?, _ kit: Bool) -> some View {
+        if kit, let t { let k = "p\(row.pitch).level", v = t.sound?.params[k] ?? 0
+            Slider(value: Binding(get: { (v + 24) / 36 }, set: { x in app.editTrack(t.id, k, label: "Change Volume") { $0.sound?.params[k] = abs(x - 2.0 / 3) < 0.02 ? nil : x * 36 - 24 } }), in: 0...1).controlSize(.mini).labelsHidden().help("Volume of this drum: \(dB(v))").accessibilityLabel("\(row.name) volume")
+        } else if let t { Slider(value: Binding(get: { Fader.pos(t.volume) }, set: { v in app.editTrack(t.id, "vol", label: "Change Volume") { $0.volume = Fader.db(v) } }), in: 0...1).controlSize(.mini).labelsHidden().help("Volume: \(t.volume <= -59.5 ? "off" : dB(t.volume))").accessibilityLabel("\(row.name) volume").contextMenu { Button("Set to 0 dB") { app.editTrack(t.id) { $0.volume = 0 } }; Button("Change Over Time…") { app.automate("volume", t.id) } } }
+    }
+    @ViewBuilder private func menu(_ t: Track?, _ kit: Bool, _ own: Bool) -> some View {
+        Button("Rename…") { pick(); naming = true }
+        if row.kind == .notes { Button("Open Piano Roll") { pick(); app.pane = .roll } }
+        Button("Sound and Effects…") { pick(); app.side = .sound; app.inspecting = true; app.assistant.open = false }
+        if kit { Button("Use Your Own Sound…") { pick(); app.pickPad(row.pitch, row.name) }; if own { Button("Back to the Kit's Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } } }; Menu("Change To") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { pick(); if let l = row.lane { app.editLane(l) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } } } }
+        if row.kind == .steps { Divider(); Menu("Fill Every") { ForEach([(1.0, "Beat"), (0.5, "2 Steps"), (0.75, "3 Steps"), (0.25, "Step")], id: \.0) { n in Button(n.1) { fill(n.0) } } }; Button("Shift Right") { shift(1) }; Button("Shift Left") { shift(-1) }; Button("Tap This Rhythm") { pick(); app.beginTap() }; Button("Clear Steps") { edit { $0.hits = [] } } }
+        if t?.sound?.sampler != nil, t?.kind == .drums { Button("Play It on the Keys") { app.playOnKeys(row.track) } }
+        Divider(); if row.lane == nil || !kit { Button("Move Up") { app.moveTrack(row.track, by: -1) }; Button("Move Down") { app.moveTrack(row.track, by: 1) }; Button("Duplicate Channel") { app.duplicateTrack(row.track) } }
+        Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.editTrack(row.track) { $0.color = i } } } }
+        Button("Remove \(row.name)", role: .destructive) { if kit, let l = row.lane, (app.section?.parts[row.track]?.lanes.count ?? 0) > 1 { pick(); app.editPart(row.track, label: "Remove \(row.name)") { p, _ in p.lanes.removeAll { $0.id == l } } } else { app.deleteTrack(row.track) } }
+    }
+    private func edit(_ f: @escaping (inout Rhythm) -> Void) { pick(); if let l = row.lane { app.editDrum(l) { f(&$0) } } }
+    private func fill(_ n: Double) { edit { r in r.hits = stride(from: 0.0, to: r.length - 0.01, by: n).map { t in r.hits.first { abs($0.time - t) < 0.05 } ?? Hit(t) } } }
+    private func shift(_ d: Double) { edit { r in for i in r.hits.indices { r.hits[i].time = (r.hits[i].time + d * r.grid + r.length).truncatingRemainder(dividingBy: r.length) }; r.hits.sort { $0.time < $1.time } } }
+}
+struct AddChannel: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let have = Set((app.track?.kind == .drums ? app.part?.lanes : nil ?? []) .map { $0.compactMap { $0.steps.first?.notes.first?.pitch } } ?? [])
+        Menu { Menu("Drum") { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrumRow(s.0, s.1) } } }; Button("Sound…") { app.browsing = true; app.browser.kind = .sounds }; Button("Sample from a File…") { app.samplePanel() }; Button("Recording") { app.addTrack(.audio); app.editTrack { $0.name = "Voice" }; app.pane = .roll } } label: { Label("Add Channel", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
+    }
+}
+
+/// One click adds or takes away a step. Paint along a row, drag a step up or down for strength, sideways to move it. Clicking a picture of notes opens the piano roll.
+final class RackCanvas: TimeCanvas {
+    private(set) var s = RackState()
+    private enum Act { case none, paint, hit, move, strength, open }
+    private var act = Act.none, row = 0, hit = 0, base: [Hit] = [], last = 0, seen = Set<Int>(), shown: Double?
+    func show(_ n: RackState) { s = n; length = n.length; bar = n.bar; snap = 0.25; playing = n.playing }
+    override var headBeat: Double? { super.headBeat.map { $0.truncatingRemainder(dividingBy: max(0.25, length)) } }
+    private var pitchY: CGFloat { RackView.row + RackView.gap }
+    private func top(_ i: Int) -> CGFloat { CGFloat(i) * pitchY }
+    private func stepW(_ r: Rhythm) -> CGFloat { r.grid * beatW }
+    private func step(_ x: CGFloat, _ r: Rhythm) -> Int { min(r.stepCount - 1, max(0, Int(x / stepW(r)))) }
+    private func rowAt(_ y: CGFloat) -> Int? { let i = Int(y / pitchY); return y >= 0 && s.rows.indices.contains(i) && y - top(i) <= RackView.row + 2 ? i : nil }
+    private func box(_ i: Int, _ k: Int) -> NSRect { let w = stepW(s.rows[i].rhythm), g: CGFloat = w > 12 ? 1.5 : 0.75; return NSRect(x: CGFloat(k) * w + g, y: top(i) + 2, width: w - g * 2, height: RackView.row - 4) }
+    private func body(_ i: Int, _ h: Hit) -> NSRect { let b = box(i, min(s.rows[i].rhythm.stepCount - 1, Int((h.time / s.rows[i].rhythm.grid).rounded()))), t = b.height * (0.3 + 0.7 * h.velocity); return NSRect(x: b.minX, y: b.maxY - t, width: b.width, height: t) }
+    private func index(_ i: Int, _ k: Int) -> Int? { s.rows[i].rhythm.hitIndex(atStep: k) }
+    private func steps(_ i: Int) -> Bool { s.rows[i].kind == .steps }
+    private func edge(_ p: CGPoint) -> Bool { guard let i = rowAt(p.y), steps(i), let h = index(i, step(p.x, s.rows[i].rhythm)) else { return false }; return abs(p.y - body(i, s.rows[i].rhythm.hits[h]).minY) < 4 }
+    override func cursor(at p: CGPoint) -> NSCursor { if let i = rowAt(p.y), !steps(i) { return .pointingHand }; return edge(p) ? .resizeUpDown : .arrow }
+    private func choose(_ i: Int) { let r = s.rows[i]; if app?.trackID != r.track { app?.trackID = r.track }; if app?.laneID != r.lane { app?.laneID = r.lane } }
+    private func put(_ h: [Hit]) { s.rows[row].rhythm.hits = h; if let id = s.rows[row].lane { app?.editDrum(id, key) { $0.hits = h } } }
+    private func hear(_ v: Double) { if let a = app, !a.playing { a.engine.audition(s.rows[row].track, s.rows[row].pitch, v) } }
+    override func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        act = .none; shown = nil; guard let i = rowAt(p.y) else { return }; row = i; app?.picked = []; choose(i); guard steps(i) else { act = .open; return }
+        let r = s.rows[i].rhythm, k = step(p.x, r); base = r.hits; last = k; seen = [k]
+        if let h = index(i, k) { hit = h; act = .hit } else { act = .paint; haptic(); hear(0.85); put((base + [Hit(Double(k) * r.grid, velocity: f.contains(.shift) ? 1 : 0.8)]).sorted { $0.time < $1.time }) }
+    }
+    override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        guard s.rows.indices.contains(row), steps(row) else { return }; let r = s.rows[row].rhythm, k = step(p.x, r), dx = p.x - from.x, dy = p.y - from.y
+        switch act {
+        case .none, .open: break
+        case .paint:
+            guard k != last else { return }; var h = r.hits; for j in min(k, last)...max(k, last) where seen.insert(j).inserted && !h.contains(where: { Int(($0.time / r.grid).rounded()) == j }) { h.append(Hit(Double(j) * r.grid, velocity: 0.8)) }
+            last = k; haptic(); put(h.sorted { $0.time < $1.time })
+        case .hit: if (edge(from) && abs(dy) > 4) || (abs(dy) > 7 && abs(dy) > abs(dx) * 1.3) { act = .strength; pull(p, f) } else if abs(dx) > max(8, stepW(r) * 0.55) { act = .move; pull(p, f) }
+        case .move:
+            let o = base[hit], a = Int((o.time / r.grid).rounded()), to = min(r.stepCount - 1, max(0, a + Int((dx / stepW(r)).rounded()))), copy = f.contains(.option); (copy ? NSCursor.dragCopy : .closedHand).set()
+            onStep("\(to)\(copy)") { var n = o; n.time = max(0, o.time + Double(to - a) * r.grid); put((base.enumerated().filter { (copy || $0.offset != hit) && Int(($0.element.time / r.grid).rounded()) != to }.map(\.element) + [n]).sorted { $0.time < $1.time }) }
+        case .strength: NSCursor.resizeUpDown.set(); let v = min(1, max(0.08, base[hit].velocity - dy / 60)); shown = v; onStep("\(Int(v * 10))") {}; var h = base; h[hit].velocity = v; put(h)
+        }
+    }
+    override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        if case .open = act { if s.rows.indices.contains(row), s.rows[row].kind == .none { app?.startRows(s.rows[row].track) } else { app?.showEditor() } } else if case .hit = act { haptic(.levelChange); var h = base; h.remove(at: hit); put(h) } else if case .strength = act { hear(shown ?? 0.8) }; act = .none; shown = nil
+    }
+    override func erase(at p: CGPoint) { guard let i = rowAt(p.y), steps(i), let h = index(i, step(p.x, s.rows[i].rhythm)) else { return }; row = i; choose(i); var q = s.rows[i].rhythm.hits; q.remove(at: h); haptic(.levelChange); put(q); needsDisplay = true }
+    override func fill(_ m: NSMenu, at p: CGPoint) {
+        guard let i = rowAt(p.y) else { return }; choose(i); guard steps(i) else { m.add("Open \(s.rows[i].name)") { [weak self] in self?.app?.showEditor() }; return }; let r = s.rows[i].rhythm, k = step(p.x, r)
+        func edit(_ t: String, check: Bool = false, to n: NSMenu? = nil, _ g: @escaping (inout [Hit]) -> Void) { (n ?? m).add(t, check: check) { [weak self] in guard let self else { return }; self.serial += 1; self.row = i; var h = self.s.rows[i].rhythm.hits; g(&h); self.put(h.sorted { $0.time < $1.time }); self.needsDisplay = true } }
+        if let h = index(i, k) {
+            let o = r.hits[h]; edit("Delete") { $0.remove(at: h) }; m.line()
+            m.sub("Strength") { n in for (t, v) in [("Ghost", 0.3), ("Soft", 0.5), ("Normal", 0.8), ("Accent", 1.0)] { edit(t, check: abs(o.velocity - v) < 0.05, to: n) { $0[h].velocity = v } } }
+            m.sub("Roll") { n in for q in [1, 2, 3, 4, 6, 8] { edit(q == 1 ? "Single Hit" : "\(q) Quick Hits", check: o.roll == q, to: n) { $0[h].roll = q } } }
+            m.sub("Plays") { n in for c in [1.0, 0.75, 0.5, 0.25] { edit(c == 1 ? "Every Time" : "\(Int(c * 100))% of the Time", check: o.chance == c, to: n) { $0[h].chance = c } } }
+        } else { edit("Add a Hit") { $0.append(Hit(Double(k) * r.grid)) } }
+        if s.length > s.bar + 0.01 { m.line(); let b = Int(p.x / beatW / s.bar)
+            m.add("Copy Bar \(b + 1) of \(s.rows[i].name) to Every Bar") { [weak self] in guard let self else { return }; self.serial += 1; self.row = i; let L = self.s.bar, all = self.s.length, one = self.s.rows[i].rhythm.hits.filter { $0.time >= Double(b) * L - 0.001 && $0.time < Double(b + 1) * L - 0.001 }; self.put((0..<Int((all / L).rounded(.up))).flatMap { n in one.map { var h = $0; h.time += Double(n - b) * L; return h } }.filter { $0.time < all - 0.01 }) } }
+    }
+    override func draw(_ r: NSRect) {
+        let ink = NSColor.labelColor, spot = held ? nil : pointer
+        for (i, q) in s.rows.enumerated() where NSRect(x: r.minX, y: top(i), width: r.width, height: RackView.row).intersects(r) {
+            let tint = NSColor(Look.hue(q.hue)), dim: CGFloat = q.muted ? 0.35 : 1
+            guard q.kind == .steps else {
+                let f = NSRect(x: 0, y: top(i) + 2, width: length * beatW, height: RackView.row - 4), path = NSBezierPath(roundedRect: f, xRadius: 6, yRadius: 6); let over = spot.map { rowAt($0.y) == i } ?? false; ink.withAlphaComponent(over ? 0.1 : 0.055).setFill(); path.fill(); NSGraphicsContext.saveGraphicsState(); path.addClip(); grid(r, from: f.minY, to: f.maxY)
+                for m in q.minis { tint.withAlphaComponent((m.y < 0 ? 0.35 : 0.9) * dim).setFill(); (m.y < 0 ? NSRect(x: m.x * beatW, y: f.minY + 5, width: m.w * beatW - 1, height: f.height - 10) : NSRect(x: m.x * beatW, y: f.minY + 4 + m.y * (f.height - 11), width: max(2, m.w * beatW - 1), height: 3)).fill(using: .sourceOver) }
+                if q.minis.isEmpty { NSAttributedString(string: q.kind == .audio ? "Click to record" : q.kind == .none ? "Click for steps" : "Click to write notes", attributes: [.font: NSFont.preferredFont(forTextStyle: .callout), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: NSPoint(x: visibleRect.minX + 12, y: f.midY - 8)) }
+                NSGraphicsContext.restoreGraphicsState(); continue
+            }
+            let w = stepW(q.rhythm), per = max(1, Int((1 / q.rhythm.grid).rounded())), inBar = max(1, Int((s.bar / q.rhythm.grid).rounded())), over = spot.flatMap { p in rowAt(p.y) == i ? step(p.x, q.rhythm) : nil }
+            for k in max(0, Int(r.minX / w))...min(q.rhythm.stepCount - 1, max(0, Int(r.maxX / w))) { let b = box(i, k), rad = min(5, w * 0.2); (over == k ? tint.withAlphaComponent(0.25) : ink.withAlphaComponent((k / per) % 2 == 0 ? 0.13 : 0.065)).setFill(); NSBezierPath(roundedRect: b, xRadius: rad, yRadius: rad).fill(); if k > 0, k % inBar == 0 { ink.withAlphaComponent(0.45).setFill(); NSRect(x: b.minX - 2.5, y: b.minY, width: 2, height: b.height).fill(using: .sourceOver) } }
+            for h in q.rhythm.hits { let b = body(i, h), rad = min(5, w * 0.2); tint.withAlphaComponent((h.chance < 1 ? 0.45 : 0.5 + 0.5 * h.velocity) * dim).setFill(); NSBezierPath(roundedRect: b, xRadius: rad, yRadius: rad).fill(); if h.roll > 1 { NSColor.black.withAlphaComponent(0.6).setFill(); for k in 1..<h.roll { NSRect(x: b.minX + b.width * CGFloat(k) / CGFloat(h.roll) - 0.75, y: b.minY, width: 1.5, height: b.height).fill(using: .sourceOver) } } }
+            if let k = over, let h = index(i, k), w > 16 { let b = body(i, q.rhythm.hits[h]); NSColor.white.withAlphaComponent(0.9).setFill(); NSBezierPath(roundedRect: NSRect(x: b.midX - min(9, b.width * 0.3), y: b.minY + 2.5, width: min(18, b.width * 0.6), height: 2.5), xRadius: 1.2, yRadius: 1.2).fill() }
+            NSColor.systemRed.setFill(); if q.track == s.liveTrack { for n in s.live where n.pitch == q.pitch { NSBezierPath(roundedRect: NSRect(x: n.time.truncatingRemainder(dividingBy: s.length) * beatW - 2, y: top(i) + 3, width: 5, height: RackView.row - 6), xRadius: 2, yRadius: 2).fill() } }
+        }
+        if let v = shown, let p = pointer { bubble("\(Int((v * 100).rounded()))%", at: CGPoint(x: from.x, y: min(p.y, top(row) + RackView.row))) }
+    }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? { "Steps, \(s.rows.map { "\($0.name) \($0.kind == .steps ? $0.rhythm.pattern : "\($0.minis.count) notes")" }.joined(separator: ", "))" }
+}

@@ -7,7 +7,7 @@ import ComposrEngine
 private func beat() -> Song {
     var s = Library.song(Starter.all[0]), f = Focus(); s.key = Key(0, .minor); f.section = s.sections[0].id
     _ = try! Changes.apply([["op": "chords", "chords": "Cm7 | Abmaj7 | Eb | Bb"], ["op": "add_track", "name": "Drums", "sound": "Trap Kit"], ["op": "add_track", "name": "Bass", "sound": "808 Sub"], ["op": "add_track", "name": "Keys", "sound": "Grand Piano"],
-        ["op": "drums", "track": "Drums", "lines": ["Kick": "X..x..X.|..x.....", "Snare": "....X.......X...", "Hats": "x.x.x.x3x.x.x.4."]], ["op": "comp", "track": "Bass", "plays": "root", "rhythm": "x-----x---x-----", "length": "mono"], ["op": "notes", "track": "Keys", "notes": "1:1 [C4 Eb4 G4] 2, 1:3.5 Bb4 0.5 v60"]], to: &s, f)
+        ["op": "drums", "track": "Drums", "lines": ["Kick": "X..x..X.|..x.....", "Snare": "....X.......X...", "Hats": "x.x.x.x3x.x.x.4."]], ["op": "notes", "track": "Bass", "notes": "1:1 C2 1.5, 1:2.5 C2 1, 2:1 Ab1 3, 3:1 Eb2 1.5, 4:1 Bb1 2"], ["op": "notes", "track": "Keys", "notes": "1:1 [C4 Eb4 G4] 2, 1:3.5 Bb4 0.5 v60"]], to: &s, f)
     return s
 }
 private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s; do { _ = try Changes.apply([op], to: &x, Focus()); Issue.record("worked: \(op)") } catch let e as AssistError { #expect(e.message.contains(says), "\(e.message)"); #expect(x == s) } catch { Issue.record("\(error)") } }
@@ -34,14 +34,18 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
     }
     @Test func mistakesExplainThemselvesAndChangeNothing() {
         fails(["op": "dance"], "Ops:"); fails(["op": "drums", "track": "Drums", "lines": ["Kick": "x..y"]], "isn't a step"); fails(["op": "drums", "track": "Drums", "lines": ["Banjo": "x"]], "Kick, Snare")
-        fails(["op": "notes", "track": "Keys", "notes": "9:1 C4 1"], "after the section ends"); fails(["op": "notes", "track": "Keys", "notes": "1:1 H4 1"], "isn't a pitch"); fails(["op": "notes", "track": "Drums", "notes": "1:1 C4 1"], "drums op"); fails(["op": "notes", "track": "Keys", "notes": "1:1 C4"], "no length")
+        fails(["op": "notes", "track": "Keys", "notes": "9:1 C4 1"], "after the pattern ends"); fails(["op": "notes", "track": "Keys", "notes": "1:1 H4 1"], "isn't a pitch"); fails(["op": "notes", "track": "Drums", "notes": "1:1 C4 1"], "drums op"); fails(["op": "notes", "track": "Keys", "notes": "1:1 C4"], "no length")
         fails(["op": "edit_track", "track": "Nobody", "volume": 0], "Drums, Bass, Keys"); fails(["op": "song", "tempo": 9000], "20 to 300"); fails(["op": "chords", "chords": "Am | Hx"], "Can't read"); fails(["op": "effect", "track": "Keys", "effect": "Compressor", "set": ["Threshold": "5 dB"]], "takes"); fails(["op": "drums", "track": "Drums", "lines": ["Kick": "x"], "tempo": 3], "doesn't take")
         var s = beat(); let was = s; #expect(throws: AssistError.self) { try Changes.apply([["op": "song", "tempo": 90], ["op": "clear", "track": "Nope"]], to: &s, Focus()) }; #expect(s == was)
     }
     @Test func oneCopyCanDiffer() throws {
-        var s = beat(); let id = s.sections[0].id, n = s.sections[0].name; _ = try Changes.apply([["op": "arrange", "order": [.string(n), .string(n)]], ["op": "mute_part", "track": "Drums", "section": .string("\(n)@2")]], to: &s, Focus())
+        var s = beat(); let id = s.sections[0].id, n = s.sections[0].name; _ = try Changes.apply([["op": "playlist", "blocks": [["pattern": .string(n), "bar": 1], ["pattern": .string(n), "bar": 5]]], ["op": "mute_part", "track": "Drums", "pattern": .string("\(n)@2")]], to: &s, Focus())
         let d = try s.find(track: "Drums", Focus()).id; #expect(s.effective(s.arrangement[0])!.parts[d]!.muted == false); #expect(s.effective(s.arrangement[1])!.parts[d]!.muted == true); #expect(s.section(id)!.parts[d]!.muted == false)
-        _ = try Changes.apply([["op": "arrange", "order": [.string(n), .string(n), .string(n)]]], to: &s, Focus()); #expect(s.effective(s.arrangement[1])!.parts[d]!.muted == true)
+        _ = try Changes.apply([["op": "playlist", "add": true, "blocks": [["pattern": .string(n), "bar": 3, "bars": 10, "row": 2, "transpose": 5]]]], to: &s, Focus()); #expect(s.effective(s.arrangement[1])!.parts[d]!.muted == true && s.arrangement[2].at == 8 && s.arrangement[2].span == 40 && s.arrangement[2].row == 1 && s.totalBeats == 48)
+    }
+    @Test func barsOfABeatCanDiffer() throws {
+        var s = beat(); let f = Focus(section: s.sections[0].id), d = try s.find(track: "Drums", f).id; _ = try Changes.apply([["op": "drums", "track": "Drums", "bars": [4], "lines": ["Kick": "x.x.x.x.x.x.x.x.", "Snare": "", "Crash": "X"]]], to: &s, f)
+        let l = s.part(d, Place(f.section!))!.lanes, k = s.rhythm(l[0].rhythm)!, sn = s.rhythm(l[1].rhythm)!; #expect(k.length == 16 && k.hits.filter { $0.time < 4 }.map(\.time) == [0, 0.75, 1.5, 2.5] && k.hits.filter { $0.time >= 12 }.count == 8); #expect(sn.hits.count == 6 && sn.hits.allSatisfy { $0.time < 12 }); #expect(l.last?.name == "Crash")
     }
     @Test func editsKeepTheRest() throws {
         var s = beat(); let f = Focus(section: s.sections[0].id), id = try s.find(track: "Keys", f).id; func notes() -> [String] { NoteEdit.solid(s.part(id, Place(f.section!))!, in: s.context(Place(f.section!))!, rhythms: s.rhythms, feels: s.feels).map { "\($0.time) \($0.pitch)" } }
@@ -61,15 +65,35 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
         var s = beat(); let f = Focus(section: s.sections[0].id), k = try s.find(track: "Bass", f).id; func loud(_ b: Int) -> Float { let x = Exporter.render(s, store: AudioStore(), stem: k, tail: 0)[0], n = x.count / 4; return x[(b * n)..<((b + 1) * n)].map(abs).max()! }
         let was = loud(3); _ = try Changes.apply([["op": "automate", "track": "Bass", "target": "volume", "points": "1:1 -50, 3:1 -50, 3:1.01 -6, end -6"]], to: &s, f); #expect(loud(0) < was * 0.1 && loud(3) > was * 0.5)
     }
-    @Test func buildsASongAndBalances() throws {
-        var s = beat(); _ = try Changes.apply([["op": "build_song"]], to: &s, Focus(section: s.sections[0].id)); #expect(s.arrangement.count >= 8); let names = s.arrangement.compactMap { s.effective($0)?.name }; #expect(names.first == "Intro" && names.last == "Outro")
-        for u in s.arrangement { #expect(s.effective(u)!.parts.values.contains { !$0.muted }) }
+    @Test func balances() throws {
+        var s = beat()
         let v = Balancer.levels(s, store: AudioStore()); #expect(v.count == 3); for (t, x) in v { s.tracks[s.trackIndex(t)!].volume = x }; let w = Balancer.levels(s, store: AudioStore()); for (t, x) in v where x > -39 && x < 8.9 { #expect(abs(w[t]! - x) < 1.5) }
     }
     @Test func describesEverything() throws {
         for st in Starter.all { let s = Library.song(st), f = Focus(track: s.parts.first?.id, section: s.sections[0].id, use: s.arrangement[0].id); #expect(Describe.overview(s, f).contains(s.name)); for t in s.parts { for x in s.sections { _ = Describe.part(t, Place(x.id), s) }; #expect(!Describe.controls(t, s).isEmpty) } }
         for k in Catalog.kinds where k != "controls" { let r = try Catalog.find(k, nil, track: nil, nil); #expect(!r.isEmpty) }; let r = try Catalog.find("sounds", "808", track: nil, nil); #expect(r.contains("808 Sub"))
         let s = beat(); #expect(Ear.listen(s, store: AudioStore(), scope: .section(s.sections[0].id, use: nil), title: "it").contains("LUFS"))
+    }
+}
+
+/// The beat that started this: chords everybody uses, every part on autopilot, bars copied, a bass too low to hear.
+@Suite struct CriticTests {
+    private func verdict(_ ops: [JSON], bars: Int = 8) throws -> Critic.Verdict { var s = Library.song(Starter.all[0]); s.key = Key(4, .minor); s.tempo = 150; s.sections[0].bars = bars; let was = s; try Changes.apply(ops, to: &s, Focus(section: s.sections[0].id)); return Critic.review(ops, from: was, to: s) }
+    @Test func sendsSlopBack() throws {
+        func arp(_ b: Int, _ a: String, _ c: String, _ d: String) -> String { (0..<8).map { k in "\(b):\(Notation.short(Double(k) / 2 + 1)) \(k % 2 == 0 ? a : k % 4 == 1 ? c : d) 0.5" }.joined(separator: ", ") }
+        let four = [("E4", "G4", "B4"), ("E4", "G4", "C5"), ("D4", "G4", "B4"), ("D4", "F#4", "A4")], guitar = (0..<8).map { arp($0 + 1, four[$0 % 4].0, four[$0 % 4].1, four[$0 % 4].2) }.joined(separator: ", ")
+        let v = try verdict([["op": "chords", "chords": "Em | C | G | D"], ["op": "add_track", "name": "Guitar", "sound": "Clean Electric"], ["op": "add_track", "name": "Drums", "sound": "Trap Kit"], ["op": "add_track", "name": "808", "sound": "808 Distorted"], ["op": "notes", "track": "Guitar", "notes": .string(guitar)], ["op": "drums", "track": "Drums", "lines": ["Kick": "X.....x...x.....", "Snare": "........X.......", "Closed hat": "x.x.x.x.x.x.x333"]], ["op": "notes", "track": "808", "notes": "1:1 E1 2, 2:1 C1 2, 3:1 G0 2, 4:1 D1 2, 5:1 E1 2, 6:1 C1 2, 7:1 G0 2, 8:1 D1 2"]])
+        for w in ["most used loop", "no hook", "never stops for breath", "copy and paste", "same bar 8 times", "too low to hear"] { #expect(v.serious.contains { $0.contains(w) }, "didn't notice: \(w)") }
+    }
+    @Test func letsAnIdeaThrough() throws {
+        let v = try verdict([["op": "chords", "chords": "Em9 | Em9 | Cmaj7 | Am9"], ["op": "add_track", "name": "Guitar", "sound": "Nylon Guitar"], ["op": "add_track", "name": "Drums", "sound": "Trap Kit"], ["op": "add_track", "name": "808", "sound": "808 Sub"],
+            ["op": "notes", "track": "Guitar", "notes": "1:1 E3 3 v60, 1:1.5 F#4 1 v85, 1:2.5 G4 1.5 v90, 1:4.5 B4 2 v75, 2:3 A4 0.5 v55, 2:3.5 G4 2 v80, 3:1 C3 3 v60, 3:2 E4 1.5 v88, 3:3.5 D4 0.5 v52, 4:1 A2 3 v62, 4:1.5 E4 1 v82, 4:2.5 C4 2.5 v70"], ["op": "drums", "track": "Drums", "lines": ["Kick": "X......... x.....|X..x............", "Snare": "........X.......", "Closed hat": "x.o.x.o.x...x.o."]], ["op": "drums", "track": "Drums", "bars": [4], "lines": ["Closed hat": "x.o.x.3.x.......", "Kick": "X.....x........."]], ["op": "notes", "track": "808", "notes": "1:1 E1 2.5 v90, 1:3.5 E1 1, 2:1 E1 0.75, 2:1.75 B1 1.5, 3:1 C2 2.5, 3:3.5 G1 1, 4:1 A1 1.5, 4:2.5 A1 1.5"]], bars: 4)
+        #expect(v.serious.isEmpty, "\(v.serious)")
+    }
+    @Test func leavesTheMusicianAlone() throws { #expect(try verdict([["op": "song", "tempo": 90]]).isClean); var s = beat(); let was = s; let ops: [JSON] = [["op": "edit_track", "track": "Keys", "volume": -3]]; try Changes.apply(ops, to: &s, Focus(section: s.sections[0].id)); #expect(Critic.review(ops, from: was, to: s).isClean) }
+    @Test func craftNotesNameRealSounds() {
+        #expect(Craft.find("sad guitar beat").contains("SAD GUITAR TRAP")); #expect(Craft.find("afro").contains("AFROBEATS")); #expect(Craft.find(nil).contains("Trap"))
+        for n in ["Nylon Guitar", "Steel Guitar", "Lo-fi Guitar", "Sine Lead", "Flute", "Vocal Chop", "Vinyl Noise", "Lo-fi Piano", "Felt Piano", "Suitcase EP", "Log Drum", "FM Bell", "Detuned Lead"] { #expect(Library.exists(n) && Craft.styles.contains { $0.text.contains(n) }, "\(n)") }
     }
 }
 

@@ -1,0 +1,73 @@
+import SwiftUI
+import AppKit
+import ComposrCore
+import ComposrEngine
+
+/// Your words, with how many syllables each line has and which lines rhyme. Claude can offer words and lines; you decide what goes in.
+struct LyricsPanel: View {
+    @Environment(AppModel.self) private var app
+    @State private var line = 0
+    var body: some View {
+        let a = app.assistant, chat = a.chat, words = app.song.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? lines[line].trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn == true
+        VStack(spacing: 0) {
+            HStack { Text("Lyrics").font(.headline); Spacer(); Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Add a heading") }.padding(.horizontal, 14).frame(height: 40)
+            LyricsText(text: words, line: $line) { t in app.edit("lyrics", label: "Edit Lyrics") { $0.lyrics = t.isEmpty ? nil : t } }.overlay(alignment: .topLeading) { if words.isEmpty { Text("Write your lyrics here.\n\nThe number beside a line is its syllables. Lines with the same color rhyme.").foregroundStyle(.tertiary).padding(.leading, 47).padding(.top, 8).padding(.trailing, 14).allowsHitTesting(false) } }
+            Divider()
+            if let o = a.words { offers(o) }
+            if chat.busy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Thinking…").foregroundStyle(.secondary); Spacer(); Button("Stop") { chat.cancel() }.controlSize(.small) }.padding(.horizontal, 14).padding(.vertical, 8) }
+            if ready {
+                HStack(spacing: 6) {
+                    ask("Rhymes", "Words that rhyme with the end of this line", now) { "Offer 8 to 12 words or short phrases that rhyme with the end of line \(line + 1) of my lyrics (\"\(now)\") and fit what the song is about. Mix clean and near rhymes, no obvious ones first. Use the lyrics tool with kind words." }
+                    ask("Next Line", "Ideas for what comes after this line", now) { "Offer 4 possible next lines after line \(line + 1) of my lyrics (\"\(now)\"). Match my voice, language and the syllable count nearby. Each should take the thought somewhere different. Use the lyrics tool with kind next." }
+                    ask("Rework", "Other ways to say this line", now) { "Offer 4 other ways to say line \(line + 1) of my lyrics (\"\(now)\"): same meaning, same rhyme, about the same syllables, more concrete and less expected. Use the lyrics tool with kind replace." }
+                    ask("Flow", "Does this line fit the beat?", now) { "Check how line \(line + 1) of my lyrics (\"\(now)\") sits on my beat: tempo, bars, syllables against the lines around it. If it's too full or too empty, offer 3 versions that sit better with the lyrics tool and kind replace. Say in one short sentence what was off." }
+                }.controlSize(.small).disabled(chat.busy).padding(.horizontal, 14).padding(.vertical, 10)
+                if let l = chat.lines.last, !l.mine, a.words != nil || chat.lines.count > 1 { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
+            } else { Text(Chat.claude == nil ? "Install Claude Code to get rhymes and line ideas here." : "Sign in to Claude to get rhymes and line ideas here.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+        }.onAppear { chat.checkSignIn() }
+    }
+    private func ask(_ t: String, _ help: String, _ now: String, _ q: @escaping () -> String) -> some View { Button { app.assistant.words = nil; app.assistant.chat.ask(q(), shown: "\(t): \(now)") } label: { Text(t).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(now.isEmpty || Lyrics.isHeading(now)).help(help) }
+    private func offers(_ o: Assistant.Words) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack { Text(["words": "Rhymes", "next": "Next line", "replace": "Instead of line \(o.line + 1)"][o.kind] ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Close", systemImage: "xmark") { app.assistant.words = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+            if o.kind == "words" { Wrap(spacing: 6) { ForEach(o.items, id: \.self) { w in Button(w) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(w, forType: .string); app.notice = "Copied \u{201C}\(w)\u{201D}." }.buttonStyle(.bordered).controlSize(.small).help("Copy") } } } else {
+                ForEach(o.items, id: \.self) { l in Button { use(l, o) } label: { HStack(alignment: .firstTextBaseline) { Text(l).multilineTextAlignment(.leading); Spacer(minLength: 6); Text("\(Lyrics.syllables(l))").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }.padding(.horizontal, 10).padding(.vertical, 6).background(.quinary, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }.buttonStyle(Plain()).help(o.kind == "next" ? "Put this under line \(o.line + 1)" : "Use this instead") }
+            }
+        }.padding(14).background(Look.panel)
+    }
+    private func use(_ l: String, _ o: Assistant.Words) { var x = (app.song.lyrics ?? "").components(separatedBy: "\n"); guard x.indices.contains(o.line) else { return }; if o.kind == "next" { x.insert(l, at: o.line + 1) } else { x[o.line] = l }; app.edit(label: "Use Line") { $0.lyrics = x.joined(separator: "\n") }; if o.kind == "next" { line = o.line + 1 }; app.assistant.words = nil }
+    private func heading(_ h: String) { let t = app.song.lyrics ?? ""; app.edit(label: "Add Heading") { $0.lyrics = t + (t.isEmpty ? "" : t.hasSuffix("\n\n") ? "" : t.hasSuffix("\n") ? "\n" : "\n\n") + "[\(h)]\n" } }
+}
+
+/// A plain text editor with a margin for syllables and rhymes.
+struct LyricsText: NSViewRepresentable {
+    var text: String, line: Binding<Int>, set: (String) -> Void
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: LyricsText; weak var margin: Margin?; init(_ p: LyricsText) { parent = p }
+        func textDidChange(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; parent.set(v.string); margin?.needsDisplay = true }
+        func textViewDidChangeSelection(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; let at = v.selectedRange().location, s = v.string as NSString, l = s.substring(to: min(at, s.length)).components(separatedBy: "\n").count - 1; if l != parent.line.wrappedValue { DispatchQueue.main.async { self.parent.line.wrappedValue = l } }; margin?.current = l; margin?.needsDisplay = true }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NSScrollView {
+        let s = NSScrollView(); s.hasVerticalScroller = true; s.scrollerStyle = .overlay; s.drawsBackground = false; let store = NSTextStorage(), lm = NSLayoutManager(), box = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)); store.addLayoutManager(lm); box.widthTracksTextView = true; lm.addTextContainer(box)
+        let v = NSTextView(frame: .zero, textContainer: box); v.isVerticallyResizable = true; v.isHorizontallyResizable = false; v.autoresizingMask = [.width]; v.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude); v.isRichText = false; v.allowsUndo = true; v.font = .systemFont(ofSize: 14); v.textColor = .labelColor; v.drawsBackground = false; v.textContainerInset = NSSize(width: 0, height: 8); v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false; v.delegate = context.coordinator
+        let p = NSMutableParagraphStyle(); p.lineSpacing = 4; v.defaultParagraphStyle = p; v.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor, .paragraphStyle: p]; v.string = text
+        s.documentView = v; let m = Margin(s, v); s.verticalRulerView = m; s.hasVerticalRuler = true; s.rulersVisible = true; context.coordinator.margin = m; return s
+    }
+    func updateNSView(_ s: NSScrollView, context: Context) { context.coordinator.parent = self; guard let v = s.documentView as? NSTextView else { return }; if v.string != text { let r = v.selectedRange(); v.string = text; v.setSelectedRange(NSRange(location: min(r.location, (text as NSString).length), length: 0)) }; context.coordinator.margin?.needsDisplay = true }
+    final class Margin: NSRulerView {
+        weak var text: NSTextView?; var current = 0
+        init(_ s: NSScrollView, _ t: NSTextView) { text = t; super.init(scrollView: s, orientation: .verticalRuler); clientView = t; ruleThickness = 42; clipsToBounds = true }
+        required init(coder: NSCoder) { fatalError() }
+        override var isFlipped: Bool { true }
+        override func draw(_ r: NSRect) { drawHashMarksAndLabels(in: r) }
+        override func drawHashMarksAndLabels(in r: NSRect) {
+            guard let v = text, let lm = v.layoutManager else { return }; let lines = v.string.components(separatedBy: "\n"), rhyme = Lyrics.rhymes(lines), y0 = convert(NSPoint.zero, from: v).y + v.textContainerInset.height; var at = 0
+            for (i, l) in lines.enumerated() {
+                let n = (l as NSString).length, end = (v.string as NSString).length, f = at < end ? lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: at), effectiveRange: nil) : lm.extraLineFragmentRect; at += n + 1; let y = y0 + f.minY; if y > bounds.maxY || y < -30 { continue }
+                let c = Lyrics.syllables(l); if c > 0 { let t = NSAttributedString(string: "\(c)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: i == current ? .semibold : .regular), .foregroundColor: i == current ? NSColor.labelColor : .tertiaryLabelColor]); t.draw(at: NSPoint(x: 24 - t.size().width, y: y + 2)) }
+                if let g = rhyme[i] { NSColor(Look.hue(g)).setFill(); NSBezierPath(roundedRect: NSRect(x: 30, y: y + 3, width: 4, height: 13), xRadius: 2, yRadius: 2).fill() }
+            }
+        }
+    }
+}

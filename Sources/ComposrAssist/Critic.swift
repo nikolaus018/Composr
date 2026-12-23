@@ -6,7 +6,7 @@ import ComposrEngine
 public enum Critic {
     public struct Verdict: Sendable { public var serious: [String] = [], minor: [String] = []; public var isClean: Bool { serious.isEmpty && minor.isEmpty } }
     /// Requests that write music, as opposed to mixing or arranging it.
-    static let creative: Set<String> = ["drums", "notes", "comp", "pattern", "chords"]
+    static let creative: Set<String> = ["drums", "notes", "chords"]
 
     /// Compares a song before and after some requests and judges the parts they wrote.
     public static func review(_ ops: [JSON], from old: Song, to new: Song) -> Verdict {
@@ -65,7 +65,7 @@ public enum Critic {
         for t in s.parts where t.kind == .drums && mine.contains(t.id) {
             let rows = (sec.parts[t.id]?.lanes ?? []).compactMap { l in s.rhythm(l.rhythm).map { (l, NoteEdit.repeated($0, to: cx.length)) } }; guard !rows.isEmpty else { continue }
             let sig = (0..<B).map { b in rows.map { _, r in r.hits.filter { $0.time >= Double(b) * bar - 0.03 && $0.time < Double(b + 1) * bar - 0.03 }.map { "\(Int(($0.time.truncatingRemainder(dividingBy: bar) * 8).rounded())).\($0.roll)" }.joined(separator: ",") }.joined(separator: "|") }, kinds = Set(sig).count
-            if B >= 4, kinds == 1 { v.serious.append("\(t.name) plays the same bar \(B) times. Change something small in bar 2 or 4 and do more at the end of the section: the drums op takes \"bars\", like {\"bars\": [\(B)]}.") } else if B >= 8, kinds == 2 { v.minor.append("\(t.name) only alternates two bars. Give bar 4 and bar \(B) something of their own.") }
+            if B >= 4, kinds == 1 { v.serious.append("\(t.name) plays the same bar \(B) times. Change something small in bar 2 or 4 and do more at the end of the pattern: the drums op takes \"bars\", like {\"bars\": [\(B)]}.") } else if B >= 8, kinds == 2 { v.minor.append("\(t.name) only alternates two bars. Give bar 4 and bar \(B) something of their own.") }
             for (l, r) in rows where [42, 44, 51, 70].contains(l.steps.first?.notes.first?.pitch ?? 0) {
                 let h = r.hits; if Double(h.count) >= Double(B) * bar * 1.9, Set(h.map { Int($0.velocity * 20) }).count == 1 { v.minor.append("The \(l.name.lowercased()) hits equally hard every time. Mix X, x and o.") }
                 let rolls = (0..<B).filter { b in h.filter { $0.roll > 1 && $0.time >= Double(b) * bar && $0.time < Double(b + 1) * bar }.count > 0 }.count; if B >= 4, rolls * 4 > B * 3 { v.minor.append("There's a \(l.name.lowercased()) roll in nearly every bar. They only surprise when they're rare.") }

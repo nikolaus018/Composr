@@ -55,7 +55,7 @@ public enum Notation {
             } else { rest = item.split(whereSeparator: \.isWhitespace).map(String.init); if rest.count > 1 { names = [rest.remove(at: 1)] } }
             guard let at = rest.first.flatMap({ beat($0, bar: bar) }) else { throw bad("the position isn't bar:beat, with beats from 1 to \(short(bar))") }
             guard !names.isEmpty else { throw bad("there's no pitch") }
-            guard at < length - 1e-6 else { throw bad("it starts after the section ends (\(short(length / bar)) bars)") }
+            guard at < length - 1e-6 else { throw bad("it starts after the pattern ends (\(short(length / bar)) bars)") }
             var len: Double?, vel = 0.8
             for r in rest.dropFirst() {
                 if r.lowercased().hasPrefix("v") { guard let v = Double(r.dropFirst()), v > 0, v <= 127 else { throw bad("strength goes from v1 to v100") }; vel = min(1, v / 100) } else if let l = Double(r), l > 0 { len = tidy(l) } else { throw bad("\"\(r)\" isn't a length in beats") }

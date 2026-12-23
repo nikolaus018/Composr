@@ -9,19 +9,17 @@ public enum Describe {
         var d: [String] = []; if f.swing > 50.2 { d.append("swing \(Notation.short(f.swing, 1))%") }; if abs(f.push) >= 1 { d.append("\(Notation.short(abs(f.push), 0)) ms \(f.push < 0 ? "early" : "late")") }; if f.human >= 1 { d.append("loose ±\(Notation.short(f.human, 0)) ms") }; if f.tighten < 0.99 { d.append("\(Int(f.tighten * 100))% tight") }
         return f.name + (d.isEmpty ? "" : " (\(d.joined(separator: ", ")))")
     }
-    static func seconds(_ s: Song) -> Double { s.arrangement.reduce(0) { a, u in a + (s.effective(u).map { s.length(of: $0) * 60 / ($0.tempo ?? s.tempo) } ?? 0) } }
 
     public static func overview(_ s: Song, _ f: Focus) -> String {
-        var o: [String] = [], at = 0, order: [String] = []
-        for u in s.arrangement { guard let e = s.effective(u) else { continue }; var x = "\(e.name) \(at + 1)–\(at + e.bars)"; let off = s.parts.filter { s.section(u.section)?.parts[$0.id]?.isEmpty == false && e.parts[$0.id]?.muted == true }.map(\.name); if !off.isEmpty { x += " (without \(off.joined(separator: ", ")))" }; if u.variation.transpose != 0 { x += " (\(u.variation.transpose > 0 ? "+" : "")\(u.variation.transpose) semitones)" }; order.append(x); at += e.bars }
-        o.append("Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(at) bars, \(time(seconds(s)))")
+        var o: [String] = []; let bar = s.barLength, order = s.placed.sorted { ($0.start, $0.use.row ?? 0) < ($1.start, $1.use.row ?? 0) }.map { p in "\(s.effective(p.use)?.name ?? "") \(Int(p.start / bar) + 1)–\(Int((p.end / bar).rounded(.up))) row \((p.use.row ?? 0) + 1)" + (p.use.muted == true ? " muted" : "") + (p.use.variation.transpose == 0 ? "" : " \(p.use.variation.transpose > 0 ? "+" : "")\(p.use.variation.transpose) semitones") }
+        o.append("Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.totalBeats / bar, 1)) bars, \(time(s.totalBeats * 60 / s.tempo))")
         var see: [String] = []
-        if let id = f.section, let p = s.section(id) { see.append("section \(f.use.map { s.title(Place(id, use: $0)) } ?? p.name)" + (f.onlyHere ? ", editing only this copy" : "")) }
+        if let id = f.section, let p = s.section(id) { see.append("pattern \(p.name)") }
         if let t = f.track.flatMap({ s.track($0) }) { see.append("track \(t.name)") }
         if !f.picked.isEmpty { see.append("selected notes: \(Notation.text(f.picked, bar: s.barLength, flats: s.key.prefersFlats))") }
-        see.append(f.playing ? f.looping ? "playing this section on repeat" : "playing the whole song" : "stopped"); o.append("The musician has open: " + see.joined(separator: "; "))
-        o.append("Order (bars): " + order.joined(separator: ", ")); o.append(""); o.append("Sections:")
-        for x in s.sections { let n = s.arrangement.filter { $0.section == x.id }.count, c = x.chords.isEmpty ? "no chords yet" : "chords " + Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats); o.append("- \(x.name): \(x.bars) bars, plays \(n)×, \(c)" + (x.tempo.map { ", \(Notation.short($0)) bpm" } ?? "")) }
+        see.append(f.playing ? f.looping ? "playing this pattern on repeat" : "playing the playlist" : "stopped"); o.append("The musician has open: " + see.joined(separator: "; "))
+        o.append("Playlist (bars): " + (order.isEmpty ? "empty" : order.joined(separator: ", "))); if let l = s.lyrics, !l.isEmpty { o.append("Lyrics: \(l.split(separator: "\n").count) lines, read them with the lyrics tool") }; o.append(""); o.append("Patterns:")
+        for x in s.sections { let n = s.arrangement.filter { $0.section == x.id }.count, c = x.chords.isEmpty ? "no chords yet" : "chords " + Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats); o.append("- \(x.name): \(x.bars) bars, in the playlist \(n)×, \(c)" + (x.tempo.map { ", \(Notation.short($0)) bpm" } ?? "")) }
         o.append(""); o.append(s.parts.isEmpty ? "No instruments yet. Buses and master:" : "Tracks:")
         for t in s.tracks { o.append("- " + track(t, s)) }
         if !s.notes.isEmpty { o.append(""); o.append("Notes: \(s.notes)") }
@@ -69,7 +67,7 @@ private extension Rhythm { func name(_ w: Int, _ n: String) -> String { n.paddin
 
 /// Everything there is to choose from.
 public enum Catalog {
-    public static let kinds = ["craft", "sounds", "patterns", "rhythms", "feels", "chords", "effects", "controls"]
+    public static let kinds = ["craft", "sounds", "feels", "effects", "controls"]
     public static func find(_ kind: String, _ q: String?, track: Track?, _ s: Song?) throws -> String {
         let words = (q ?? "").lowercased().split(separator: " ").map(String.init); func ok(_ t: String...) -> Bool { let all = t.joined(separator: " ").lowercased(); return words.allSatisfy { all.contains($0) } }
         func list(_ x: [String], _ what: String) -> String { return x.isEmpty ? "No \(what) match \"\(q ?? "")\"." : x.joined(separator: "\n") }
@@ -78,11 +76,7 @@ public enum Catalog {
         case "sounds":
             let hit = Library.presets.filter { ok($0.name, $0.category, $0.tags.joined(separator: " ")) }; if hit.isEmpty { return "No sounds match \"\(q ?? "")\". Categories: \(Library.categories.joined(separator: ", ")). Tags: \(Library.tags.joined(separator: ", "))." }
             return Library.categories.compactMap { c in let l = hit.filter { $0.category == c }; return l.isEmpty ? nil : "\(c): " + l.map { words.isEmpty || $0.tags.isEmpty ? $0.name : "\($0.name) (\($0.tags.joined(separator: " ")))" }.joined(separator: ", ") }.joined(separator: "\n")
-        case "patterns":
-            return list(PartIdea.Kind.allCases.compactMap { k in let l = PartIdea.of(k).filter { ok($0.name, k.rawValue, $0.tags.joined(separator: " ")) }; return l.isEmpty ? nil : "\(k.rawValue): " + l.map { i in k == .drums ? "\n  \(i.name) — " + i.make(chords: [], key: Key(0, .minor), center: 60).lanes.enumerated().map { n, x in "\(x.name) \(i.make(chords: [], key: Key(0, .minor), center: 60).rhythms[n].pattern)" }.joined(separator: " | ") : i.name }.joined(separator: k == .drums ? "" : ", ") }, "patterns")
-        case "rhythms": return list(RhythmLibrary.all.filter { ok($0.name, $0.category) }.map { "\($0.category) / \($0.name): \($0.pattern)" + (abs($0.grid - 0.25) > 0.01 ? " (steps \(Notation.gridName($0.grid)))" : "") }, "rhythms")
         case "feels": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "feels")
-        case "chords": let k = s?.key ?? Key(0, .minor); return list(ProgressionLibrary.all.filter { ok($0.name, $0.minor ? "minor" : "major") }.map { p in "\(p.name) (\(p.minor ? "minor" : "major")): " + Progression.format(ProgressionLibrary.chords(p, in: k, barLength: 4), barLength: 4, length: Double(p.degrees.split(separator: "|").count) * 4, flats: k.prefersFlats) } + (words.isEmpty ? ["In \(k.name): " + k.diatonicChords(sevenths: true).map { $0.symbol(flats: k.prefersFlats) }.joined(separator: ", ")] : []), "chord progressions")
         case "effects": return list(EffectKind.all.filter { ok($0.name, $0.category, $0.about) }.map { "\($0.name) — \($0.about)" + (words.isEmpty ? "" : ". Controls: " + $0.specs.map { "\($0.name) [\(Value.range($0)), normally \($0.text($0.def))]" }.joined(separator: "; ")) }, "effects")
         case "controls": guard let track, let s else { throw AssistError("Say which track's controls you want.") }; return Describe.controls(track, s)
         default: throw AssistError("\"kind\" is one of \(kinds.joined(separator: ", ")).")

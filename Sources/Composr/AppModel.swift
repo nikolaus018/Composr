@@ -13,9 +13,6 @@ enum PartTab: String, CaseIterable { case notes, automation
     var title: String { rawValue.capitalized } }
 /// Building a line in two steps: first which notes, then when.
 enum Build: Equatable { case notes, tap }
-/// What to add to a song, in a musician's words.
-enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "Chords", melody = "Melody", arp = "Arpeggio", pad = "Pad", voice = "Voice or instrument" }
-
 @MainActor @Observable final class AppModel {
     let engine = AudioEngine()
     // Document
@@ -43,6 +40,16 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     /// What the automation editor shows.
     var automating = "volume"
     func automate(_ target: String, _ track: ID) { if trackID != track { trackID = track }; screen = .song; automating = target; tab = .automation }
+    /// Steps or piano roll.
+    var pane = Pane.steps { didSet { if pane == .roll, isDrums, let t = lastTune.flatMap({ song.track($0) }) ?? song.parts.first(where: { $0.kind != .drums }) { trackID = t.id }; if pane != oldValue { tab = .notes } } }
+    @ObservationIgnored var lastTune: ID?
+    var browsing = UserDefaults.standard.object(forKey: "browsing") as? Bool ?? true { didSet { UserDefaults.standard.set(browsing, forKey: "browsing") } }
+    let browser = Browser()
+    @ObservationIgnored var ghostMemo: (parts: [Part], rhythms: [Rhythm], chords: [ChordEvent], length: Double, notes: [GridNote])?
+    /// Other channels' notes, faintly, behind the ones you're writing.
+    var ghosts = UserDefaults.standard.object(forKey: "ghosts") as? Bool ?? true { didSet { UserDefaults.standard.set(ghosts, forKey: "ghosts") } }
+    /// The lyrics are open.
+    var writing = false { didSet { if writing, !oldValue { assistant.open = false } } }
     /// Shows the notes of a recording instead of its takes.
     var tuning = false
     /// The inspector's tab.
@@ -54,7 +61,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var showChords = false
     var useID: ID?
     private var looseSection: ID?
-    var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; pasteAt = nil; build = nil; review = nil; releaseAll(); updateMIDITarget(); octave = homeOctave } } }
+    var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; pasteAt = nil; build = nil; review = nil; releaseAll(); updateMIDITarget(); octave = homeOctave; if let k = track?.kind, k == .instrument || k == .audio { lastTune = trackID } } } }
     /// Which line new notes go to, when a part has several.
     var laneID: ID?
     /// Notes selected in the grid.
@@ -107,7 +114,6 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     /// Counts live notes so views refresh while you play.
     var liveCount = 0
     // Panels
-    var browser = false
     var palette = false
     var exporting = false
     var versions = false
@@ -170,6 +176,8 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
             try st.save(song, h); adopt(st, song, h); fill?(); undoStack = []; fresh = named == nil ? self.song : nil
         } catch { notice = "Couldn't create the song: \(error.localizedDescription)" }
     }
+    /// This song was asked for, so it stays even if nothing is written in it.
+    func keepFresh() { fresh = nil }
     static func fileName(_ n: String) -> String { n.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") }
     /// Saves the open song before another takes its place. One that was only looked at is removed instead, so the folder doesn't fill up with "Untitled 27".
     func leave() {
@@ -190,7 +198,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; onlyHere = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
-        findRecents(); screen = .song; tab = .notes; showStart = false; loopSection = true; review = nil; build = nil; browser = false; keysOpen = false; choosing = false; inspecting = false; showChords = false
+        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; writing = false; lastTune = nil; loopSection = true; review = nil; build = nil; keysOpen = false; choosing = false; inspecting = false; showChords = false
         reload(jump: 0); Keys.letGo()
     }
     /// The song's name is its file's name, so both change together.
@@ -278,8 +286,11 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var context: SectionContext? { section.map { SectionContext(song: song, section: $0, transpose: use?.variation.transpose ?? 0) } }
     var editsHere: Bool { onlyHere && use != nil }
 
+    func loose(_ id: ID) { looseSection = id; if use?.section != id { useID = song.arrangement.first { $0.section == id }?.id } }
+    /// The editor that fits what's selected.
+    func showEditor() { screen = .song; pane = isDrums ? .steps : .roll }
+    func hearRow(_ r: RackState.Row) { guard !playing, r.kind == .steps else { return }; engine.audition(r.track, r.pitch, 0.9) }
     func select(use id: ID?) { useID = id; if let s = use?.section { looseSection = s }; picked = []; pasteAt = nil; clipID = nil; review = nil; if onlyHere && useCount < 2 { onlyHere = false }; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
-    func select(section id: ID) { looseSection = id; useID = song.arrangement.first { $0.section == id }?.id; picked = []; reload() }
 
     /// Changes one track's part: in the section itself, or only in the selected block.
     func editPart(_ track: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Part, inout Song) -> Void) {
@@ -329,10 +340,10 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     // MARK: Tracks, lines, sections
 
     func addTrack(_ kind: TrackKind, preset: String? = nil) {
-        let p = preset ?? (kind == .drums ? "Studio Kit" : "Grand Piano"), names: [TrackKind: String] = [.audio: "Audio", .bus: "Bus"]
+        let p = preset ?? (kind == .drums ? "808 Kit" : "Grand Piano"), names: [TrackKind: String] = [.audio: "Audio", .bus: "Bus"]
         var t = Track(name: names[kind] ?? p, kind: kind, color: song.tracks.count % 10, volume: kind == .bus ? 0 : -6)
-        if kind == .instrument || kind == .drums { t.sound = Sound(preset: p); t.effects = freshEffects(Library.preset(p)); t.sends = ["reverb": -20] }
-        if kind == .audio { t.sends = ["reverb": -18] }
+        if kind == .instrument || kind == .drums { t.sound = Sound(preset: p); t.effects = freshEffects(Library.preset(p)); t.sends = kind == .drums ? [:] : ["reverb": -26] }
+        if kind == .audio { t.sends = ["reverb": -24] }
         edit(label: "Add \(t.name)") { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
         trackID = t.id; tab = .notes; if kind == .bus { side = .effects }
     }
@@ -352,51 +363,6 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         trackID = t.id
     }
     func moveTrack(_ id: ID, by d: Int) { edit { s in guard let i = s.trackIndex(id) else { return }; let end = s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count, j = min(max(0, i + d), end - 1); guard j != i, i < end else { return }; let t = s.tracks.remove(at: i); s.tracks.insert(t, at: j) } }
-
-    func addSection(copying: Bool = false) {
-        var n = SongSection(name: nextName("Section A"), bars: section?.bars ?? 4, chords: section?.chords ?? [], color: song.sections.count)
-        if copying, let c = section { n = c; n.id = newID(); n.name = nextName(c.name); n.color = song.sections.count }
-        let u = SectionUse(section: n.id)
-        edit(label: "Add Section") { s in s.sections.append(n); s.arrangement.insert(u, at: (s.arrangement.firstIndex { $0.id == useID } ?? s.arrangement.count - 1) + 1) }
-        onlyHere = false; select(use: u.id)
-    }
-    /// Section A becomes B; Verse becomes Verse 2.
-    private func nextName(_ n: String) -> String {
-        let used = Set(song.sections.map(\.name))
-        if n.hasPrefix("Section "), n.count == 9 { for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" where !used.contains("Section \(c)") { return "Section \(c)" } }
-        var base = n; if let i = n.lastIndex(of: " "), Int(n[n.index(after: i)...]) != nil { base = String(n[..<i]) }
-        var k = 2; while used.contains("\(base) \(k)") { k += 1 }; return "\(base) \(k)"
-    }
-    func duplicateUse(_ id: ID? = nil) {
-        guard let id = id ?? useID, var u = song.arrangement.first(where: { $0.id == id }) else { return }
-        u.id = newID(); edit { s in s.arrangement.insert(u, at: s.arrangement.firstIndex { $0.id == id }! + 1) }; select(use: u.id)
-    }
-    func place(section id: ID) { let u = SectionUse(section: id); edit { $0.arrangement.append(u) }; select(use: u.id) }
-    func removeUse(_ id: ID) {
-        guard let i = song.arrangement.firstIndex(where: { $0.id == id }) else { return }
-        edit(label: "Remove Section") { $0.arrangement.remove(at: i) }
-        if useID == id { select(use: song.arrangement.indices.contains(i) ? song.arrangement[i].id : song.arrangement.last?.id) }
-    }
-    func deleteSection(_ id: ID) { guard song.sections.count > 1 else { return }; edit { s in s.sections.removeAll { $0.id == id }; s.arrangement.removeAll { $0.section == id } }; select(use: song.arrangement.first?.id); if useID == nil { looseSection = song.sections.first?.id; reload() } }
-    /// Moves or copies one track's part into another section.
-    func carry(_ track: ID, from a: SectionUse, to b: SectionUse, copy: Bool) {
-        guard a.section != b.section, let p = song.effective(a)?.parts[track], !p.isEmpty else { return }
-        edit { s in if let i = s.sectionIndex(b.section) { s.sections[i].parts[track] = p }; if let k = s.arrangement.firstIndex(where: { $0.id == b.id }) { s.arrangement[k].variation.parts[track] = nil }
-            if !copy, let i = s.sectionIndex(a.section) { s.sections[i].parts[track] = nil; for k in s.arrangement.indices where s.arrangement[k].section == a.section { s.arrangement[k].variation.parts[track] = nil } } }
-        select(use: b.id); trackID = track
-    }
-    func moveUse(_ id: ID, to i: Int) { edit { s in guard let a = s.arrangement.firstIndex(where: { $0.id == id }) else { return }; let u = s.arrangement.remove(at: a); s.arrangement.insert(u, at: min(max(0, i), s.arrangement.count)) } }
-    /// Turns a block with differences into a section of its own.
-    func makeSeparate(_ id: ID) {
-        guard let u = song.arrangement.first(where: { $0.id == id }), var s = song.effective(u) else { return }
-        s.id = newID(); if s.name == song.section(u.section)?.name { s.name += " B" }; s.color = song.sections.count
-        edit { d in d.sections.append(s); if let i = d.arrangement.firstIndex(where: { $0.id == id }) { var v = Variation(); v.transpose = u.variation.transpose; d.arrangement[i] = SectionUse(id: id, section: s.id, variation: v) } }
-        onlyHere = false; select(use: id)
-    }
-    /// Silences or restores a track in one block.
-    func toggle(_ track: ID, in use: ID) {
-        edit { s in guard let i = s.arrangement.firstIndex(where: { $0.id == use }), let base = s.section(s.arrangement[i].section)?.parts[track], var p = s.effective(s.arrangement[i])?.parts[track] else { return }; p.muted.toggle(); s.arrangement[i].variation.setPart(track, base: base, edited: p) }
-    }
 
     // MARK: Sounds and effects
 
@@ -421,15 +387,10 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         } else { engine.load(song, CompileOptions(scope: scope, loop: loopSection ? 0...max(0.25, sectionLength) : nil, slot: 0, jump: jump)) }
         updateMIDITarget()
     }
+    /// Pattern mode repeats the open pattern. Song mode plays the playlist.
     func toggleLoop() {
-        // Keep the music where it is when switching between the section and the whole song.
-        let b = engine.beat()
-        let start = useID.flatMap { song.startBeat(of: $0) } ?? 0
-        if loopSection { loopSection = false; reload(jump: start + max(0, min(b, sectionLength - 0.01))) } else {
-            var at = 0.0
-            if playing { for u in song.arrangement { let l = song.section(u.section).map(song.length) ?? 0; if b < at + l { useID = u.id; break }; at += l } } else { at = start }
-            loopSection = true; reload(jump: max(0, min(b - at, sectionLength - 0.01)))
-        }
+        let b = engine.beat(), start = useID.flatMap { song.startBeat(of: $0) } ?? 0
+        if loopSection { loopSection = false; reload(jump: playing ? start + max(0, min(b, sectionLength - 0.01)) : start) } else { loopSection = true; reload(jump: 0) }
     }
     func togglePlay() { playing ? stop() : play() }
     func play(from b: Double? = nil) { guard isOpen else { return }; engine.play(from: b); playing = true }
@@ -442,20 +403,17 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     /// Where the letter keys play best for this sound: a bass starts low, a flute high.
     var homeOctave: Int { guard track?.kind == .instrument, let s = track?.sound else { return 60 }; if s.sampler != nil { return s.sampler!.slices.isEmpty ? 60 : 36 }; return min(84, max(24, (Library.preset(s.preset).center + 3) / 12 * 12)) }
     func rewind() { seek(0) }
-    /// The previous key. Paused, it starts again from the top. Playing, it goes back to where this section starts, or to the one before if it only just started.
+    /// Every beat where something starts, for jumping around the song.
+    private var stops: [Double] { Array(Set([0] + song.placed.map(\.start))).sorted() }
+    /// The previous key. Paused, it plays from the top. Playing, it goes to where this part began, or to the one before if it only just started.
     func skipBack() {
-        guard isOpen, recording == nil, build == nil else { return }; let b = engine.beat(), uses = song.arrangement
-        if !playing { if !loopSection, let u = uses.first { select(use: u.id) }; play(from: 0); return }
-        if loopSection || uses.isEmpty { if b > 1 || uses.isEmpty { rewind(); return }; if let i = uses.firstIndex(where: { $0.id == useID }), i > 0 { select(use: uses[i - 1].id) }; rewind(); return }
-        let i = section(at: b), start = song.startBeat(of: uses[i].id) ?? 0, to = b - start > 1 || i == 0 ? i : i - 1
-        select(use: uses[to].id); seek(song.startBeat(of: uses[to].id) ?? 0)
+        guard isOpen, recording == nil, build == nil else { return }; let b = engine.beat()
+        if !playing { play(from: 0); return }; if loopSection { rewind(); return }; seek(stops.last { $0 < b - 1 } ?? 0)
     }
     func skipAhead() {
-        guard isOpen, recording == nil, build == nil else { return }; let uses = song.arrangement
-        guard let i = loopSection ? uses.firstIndex(where: { $0.id == useID }) : uses.isEmpty ? nil : section(at: engine.beat()), i + 1 < uses.count else { return }
-        select(use: uses[i + 1].id); seek(loopSection ? 0 : song.startBeat(of: uses[i + 1].id) ?? 0)
+        guard isOpen, recording == nil, build == nil else { return }
+        if loopSection { if let i = song.sections.firstIndex(where: { $0.id == sectionID }), song.sections.indices.contains(i + 1) { open(pattern: song.sections[i + 1].id) } } else { let b = engine.beat(); if let n = stops.first(where: { $0 > b + 0.05 }) { seek(n) } }
     }
-    private func section(at b: Double) -> Int { song.arrangement.lastIndex { (song.startBeat(of: $0.id) ?? 0) <= b + 0.01 } ?? 0 }
     /// Counts deliberate moves of the playhead, so views can show it while nothing plays.
     var moves = 0
     func seek(_ b: Double) { engine.seek(max(0, b)); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.moves += 1 } }
@@ -503,14 +461,10 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
             }
             clipID = part?.clips.first?.id
         } else {
-            // A take across the song belongs to the block it starts in, and moves with it.
-            var at = 0.0
-            for u in song.arrangement { let l = song.section(u.section).map(song.length) ?? 0
-                if r.startBeat < at + l - 0.001 {
-                    let start = r.startBeat - at, clip = AudioClip(name: t.name, start: start, length: r.passLength * tempo / 60, takes: [Take(name: "Take 1", file: id, offset: r.passes[0])], tempo: tempo, stretch: .voice)
-                    edit { s in s.files.append(file); if let i = s.arrangement.firstIndex(where: { $0.id == u.id }) { let base = s.section(u.section)?.parts[t.id]; var p = s.effective(s.arrangement[i])?.parts[t.id] ?? Part(); p.clips.append(clip); s.arrangement[i].variation.setPart(t.id, base: base, edited: p) } }
-                    useID = u.id; clipID = clip.id; break
-                }; at += l }
+            // A take across the song becomes a pattern of its own, in the playlist where it was sung.
+            let beats = r.passLength * tempo / 60; var x = SongSection(name: file.name, bars: max(1, Int((beats / song.barLength - 0.02).rounded(.up))), color: t.color), clip = AudioClip(name: t.name, start: 0, length: beats, takes: [Take(name: "Take 1", file: id, offset: r.passes[0])], tempo: tempo, stretch: .voice); clip.fadeOut = 0.02
+            x.parts[t.id] = Part(clips: [clip]); let u = SectionUse(section: x.id, at: r.startBeat, row: freeRow(r.startBeat, r.startBeat + Double(x.bars) * song.barLength, from: 1)); edit(label: "Record") { s in s.pin(); s.files.append(file); s.sections.append(x); s.arrangement.append(u) }
+            useID = u.id; looseSection = x.id; clipID = clip.id; reload(jump: r.startBeat); play(from: r.startBeat); return
         }
         reload(jump: 0); play(from: 0)
     }
@@ -555,7 +509,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
             if asSampler { sampler(f) } else {
                 if track?.kind != .audio { addTrack(.audio); editTrack { $0.name = name } }
                 let tempo = section?.tempo ?? song.tempo, c = AudioClip(name: name, start: 0, length: r.seconds * tempo / 60, takes: [Take(name: name, file: id, offset: 0)], tempo: tempo)
-                editPart { p, _ in p.clips.append(c) }; clipID = c.id
+                editPart { p, _ in p.clips.append(c) }; clipID = c.id; pane = .roll
             }
         } catch { notice = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)" }
     }
@@ -569,6 +523,16 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     func pickPad(_ pad: Int, _ name: String) { let p = NSOpenPanel(); p.allowedContentTypes = [.audio]; p.message = "Choose a sound for \(name)"; if p.runModal() == .OK, let u = p.url { usePad(u, pad, name) } }
+    /// Drops a sound file straight into the playlist: its own pattern, at its own length.
+    func placeAudio(_ url: URL, at: Double, row: Int) {
+        guard let folder = store?.audio else { return }
+        do {
+            let r = try AudioFiles.read(url), id = newID(), name = url.deletingPathExtension().lastPathComponent; try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")); engine.store.insert(id, r.channels)
+            let have = song.parts.first { $0.kind == .audio && $0.name == "Audio" }; var t = have ?? Track(name: "Audio", kind: .audio, color: song.tracks.count % 10, volume: -4); if have == nil { t.sends = [:] }; let beats = r.seconds * song.tempo / 60
+            var x = SongSection(name: name, bars: min(64, max(1, Int((beats / song.barLength - 0.02).rounded(.up)))), color: t.color); x.parts[t.id] = Part(clips: [AudioClip(name: name, start: 0, length: beats, takes: [Take(name: name, file: id, offset: 0)], tempo: song.tempo)]); let u = SectionUse(section: x.id, at: at, row: row)
+            edit(label: "Add \(name)") { s in s.pin(); s.files.append(AudioFile(id: id, name: name, seconds: r.seconds, channels: r.channels.count)); if have == nil { s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }; s.sections.append(x); s.arrangement.append(u) }; select(use: u.id); trackID = t.id
+        } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
+    }
     func importPanel(asSampler: Bool = false) { let p = NSOpenPanel(); p.allowedContentTypes = [.audio]; if p.runModal() == .OK, let u = p.url { importAudio(u, asSampler: asSampler) } }
     /// A playable instrument from a recording: pitched, or chopped at its hits.
     func sampler(_ f: AudioFile, chop: Bool = false, offset: Double = 0, length: Double? = nil) {
@@ -604,11 +568,11 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
 
 /// Which track MIDI notes go to, readable from the MIDI thread.
 final class MIDITarget: @unchecked Sendable {
-    private let lock = NSLock(); private var i: ID?, s = true, drums = false
+    private let lock = NSLock(); private var i: ID?, s = true, drums = false, fixed: Int?
     var id: ID? { lock.withLock { i } }
     var sounds: Bool { lock.withLock { s } }
-    func set(_ id: ID?, sounds: Bool, drums d: Bool) { lock.withLock { i = id; s = sounds; drums = d } }
+    func set(_ id: ID?, sounds: Bool, drums d: Bool, fixed f: Int?) { lock.withLock { i = id; s = sounds; drums = d; fixed = f } }
     /// Any keyboard can play drums: standard pad notes as they are, other keys folded onto the pads in order.
-    func pad(_ n: Int) -> Int { lock.withLock { drums } ? MIDITarget.pad(n) : n }
+    func pad(_ n: Int) -> Int { if let f = lock.withLock({ fixed }) { return f }; return lock.withLock { drums } ? MIDITarget.pad(n) : n }
     static func pad(_ n: Int) -> Int { DrumKit.slots.contains { $0.0 == n } ? n : DrumKit.slots[mod(n - 60, DrumKit.slots.count)].0 }
 }

@@ -27,7 +27,7 @@ public enum Changes {
         func need(_ k: String) throws -> String { guard let t = text(k) else { throw AssistError("It needs \"\(k)\".") }; return t }
         func number(_ k: String, _ r: ClosedRange<Double>) throws -> Double? { let j = o[k]; if j.isNull { return nil }; guard let n = j.number, r.contains(n) else { throw AssistError("\"\(k)\" has to be a number from \(Notation.short(r.lowerBound)) to \(Notation.short(r.upperBound)).") }; return n }
         func track(any: Bool = false) throws -> Track { try song.find(track: text("track"), focus, any: any) }
-        func place() throws -> Place { try song.find(section: text("section"), focus) }
+        func place() throws -> Place { try song.find(section: text("pattern"), focus) }
         mutating func edit(_ t: ID, _ f: (inout Track) throws -> Void) throws { guard let i = song.trackIndex(t) else { return }; try f(&song.tracks[i]) }
     }
     struct Op { var keys: [String]; var run: (inout Call) throws -> Void }
@@ -41,58 +41,51 @@ public enum Changes {
             if let n = try c.number("transpose", -12...12), n != 0 { c.song.transpose(Int(n)); did.append("everything moved \(Int(n)) semitones, now in \(c.song.key.name)") }
             guard !did.isEmpty else { throw AssistError("Give it a tempo, key, meter or transpose.") }; c.said = "Song: " + did.joined(separator: ", ")
         },
-        "chords": Op(keys: ["section", "chords", "repeat"]) { c in
+        "chords": Op(keys: ["pattern", "chords", "repeat"]) { c in
             let at = try c.place(), bar = c.song.barLength, t = c.o["chords"].text ?? ""
             guard let sec = c.song.seen(at), let p = Progression.parse(t, barLength: bar) else { throw AssistError("Can't read the chords \"\(t)\". Write one per bar like \"Am7 | F C/E | G\", with | between bars. Chord names look like Am7, Bbmaj9, F#m7b5, C/E.") }
             let len = c.song.length(of: sec); var ev = p
             let bars = Double(max(1, t.contains("|") ? t.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }.reversed().drop { $0.isEmpty }.count : t.split(separator: " ").count)) * bar
             if c.o["repeat"].bool != false, !p.isEmpty { var k = 1.0; while bars * k < len - 0.01 { ev += p.map { ChordEvent(beat: $0.beat + bars * k, chord: $0.chord) }; k += 1 } }
-            if bars > len + 0.01 { c.notes.append("the progression is \(Notation.short(bars / bar)) bars but the section has \(sec.bars), so the end was cut") }
+            if bars > len + 0.01 { c.notes.append("the progression is \(Notation.short(bars / bar)) bars but the pattern has \(sec.bars), so the end was cut") }
             ev = ev.filter { $0.beat < len - 0.01 }
             if let u = at.use, let i = c.song.arrangement.firstIndex(where: { $0.id == u }) { c.song.arrangement[i].variation.chords = ev } else if let i = c.song.sectionIndex(at.section) { c.song.sections[i].chords = ev }
             c.said = "\(c.song.title(at)) chords: \(Progression.format(ev, barLength: bar, length: len, flats: c.song.key.prefersFlats))"
         },
-        "add_section": Op(keys: ["name", "bars", "copy", "chords", "after", "place"]) { c in
-            let name = try c.need("name"); guard !c.song.sections.contains(where: { $0.name.lowercased() == name.lowercased() }) else { throw AssistError("There's already a section called \(name). To play it again, use the arrange op.") }
-            guard !name.contains("@") else { throw AssistError("Section names can't contain @.") }
+        "add_pattern": Op(keys: ["name", "bars", "copy", "chords", "bar", "row"]) { c in
+            let name = try c.need("name"); guard !c.song.sections.contains(where: { $0.name.lowercased() == name.lowercased() }) else { throw AssistError("There's already a pattern called \(name). To play it again, use the playlist op.") }
+            guard !name.contains("@") else { throw AssistError("Pattern names can't contain @.") }
             var n = Section(name: name, bars: 4, color: c.song.sections.count)
             if let q = c.text("copy") { let p = try c.song.find(section: q, c.focus); if let x = c.song.seen(p) { n = x; n.id = newID(); n.name = name; n.color = c.song.sections.count } }
             if let b = try c.number("bars", 1...64) { n.bars = Int(b); let len = c.song.length(of: n); n.chords = n.chords.filter { $0.beat < len - 0.01 } }
-            c.song.sections.append(n)
-            if c.o["place"].bool != false {
-                var at = c.song.arrangement.count
-                if let a = c.text("after") { let p = try c.song.find(section: a, c.focus); at = (p.use.flatMap { u in c.song.arrangement.firstIndex { $0.id == u } } ?? c.song.arrangement.lastIndex { $0.section == p.section } ?? at - 1) + 1 }
-                c.song.arrangement.insert(SectionUse(section: n.id), at: min(at, c.song.arrangement.count))
-            }
-            c.said = "New section \(name), \(n.bars) bars" + (c.text("copy").map { ", starting as a copy of \($0)" } ?? ", empty")
-            if c.text("chords") != nil { var d = c; d.o = ["section": .string(name), "chords": c.o["chords"]]; try Changes.all["chords"]!.run(&d); c.song = d.song; c.said += "; " + d.said; c.notes += d.notes }
+            c.song.pin(); c.song.sections.append(n)
+            if let b = try c.number("bar", 1...2000) { let at = (b - 1) * c.song.barLength; c.song.arrangement.append(SectionUse(section: n.id, at: at, row: max(0, Int(try c.number("row", 1...200) ?? 1) - 1))) }
+            c.said = "New pattern \(name), \(n.bars) bars" + (c.text("copy").map { ", starting as a copy of \($0)" } ?? ", empty")
+            if c.text("chords") != nil { var d = c; d.o = ["pattern": .string(name), "chords": c.o["chords"]]; try Changes.all["chords"]!.run(&d); c.song = d.song; c.said += "; " + d.said; c.notes += d.notes }
         },
-        "edit_section": Op(keys: ["section", "name", "bars", "tempo", "transpose"]) { c in
+        "edit_pattern": Op(keys: ["pattern", "name", "bars", "tempo", "transpose"]) { c in
             let at = try c.place(), old = c.song.title(at); guard let i = c.song.sectionIndex(at.section) else { return }; var did: [String] = []
             if let n = c.text("name") { if let u = at.use, let k = c.song.arrangement.firstIndex(where: { $0.id == u }) { c.song.arrangement[k].variation.name = n } else { c.song.sections[i].name = n }; did.append("called \(n)") }
             if let b = try c.number("bars", 1...64) { c.song.setBars(Int(b), section: at.section); did.append("\(Int(b)) bars") }
-            if !c.o["tempo"].isNull { let t = try c.number("tempo", 0...300) ?? 0; guard t == 0 || t >= 20 else { throw AssistError("A section's tempo is 20 to 300, or 0 for the song's own.") }; c.song.sections[i].tempo = t == 0 ? nil : t; did.append(t == 0 ? "the song's tempo" : "\(Notation.short(t)) bpm") }
+            if !c.o["tempo"].isNull { let t = try c.number("tempo", 0...300) ?? 0; guard t == 0 || t >= 20 else { throw AssistError("A pattern's tempo is 20 to 300, or 0 for the song's own.") }; c.song.sections[i].tempo = t == 0 ? nil : t; did.append(t == 0 ? "the song's tempo" : "\(Notation.short(t)) bpm") }
             if let n = try c.number("transpose", -24...24) { let us = c.song.arrangement.indices.filter { at.use == nil ? c.song.arrangement[$0].section == at.section : c.song.arrangement[$0].id == at.use }; for k in us { c.song.arrangement[k].variation.transpose = Int(n) }; did.append("raised \(Int(n)) semitones") }
             guard !did.isEmpty else { throw AssistError("Give it a name, bars, tempo or transpose.") }; c.said = "\(old): " + did.joined(separator: ", ")
         },
-        "delete_section": Op(keys: ["section"]) { c in
+        "delete_pattern": Op(keys: ["pattern"]) { c in
             let at = try c.place(), n = c.song.title(at)
-            if let u = at.use { guard c.song.arrangement.count > 1 else { throw AssistError("It's the only block in the song.") }; c.song.arrangement.removeAll { $0.id == u } } else { guard c.song.sections.count > 1 else { throw AssistError("It's the only section, so it can't go. Clear its parts instead.") }; c.song.sections.removeAll { $0.id == at.section }; c.song.arrangement.removeAll { $0.section == at.section } }
+            if let u = at.use { guard c.song.arrangement.count > 1 else { throw AssistError("It's the only block in the song.") }; c.song.arrangement.removeAll { $0.id == u } } else { guard c.song.sections.count > 1 else { throw AssistError("It's the only pattern, so it can't go. Clear its parts instead.") }; c.song.sections.removeAll { $0.id == at.section }; c.song.arrangement.removeAll { $0.section == at.section } }
             c.said = "Removed \(n)"
         },
-        "arrange": Op(keys: ["order"]) { c in
-            guard let list = c.o["order"].list?.compactMap(\.text), !list.isEmpty else { throw AssistError("\"order\" is a list of section names, like [\"Intro\", \"Verse\", \"Chorus\"].") }
-            var left = c.song.arrangement, out: [SectionUse] = []
-            for n in list {
-                let p = try c.song.find(section: n, c.focus)
-                // Blocks that were already there keep what's special about them.
-                if let k = left.firstIndex(where: { p.use != nil ? $0.id == p.use : $0.section == p.section && c.song.effective($0)?.name.lowercased() == n.lowercased() }) { out.append(left.remove(at: k)) } else if let u = p.use, var x = c.song.arrangement.first(where: { $0.id == u }) { x.id = newID(); out.append(x) } else { out.append(SectionUse(section: p.section)) }
+        "playlist": Op(keys: ["blocks", "add"]) { c in
+            guard let list = c.o["blocks"].list?.map({ $0.object ?? [:] }), !list.isEmpty else { throw AssistError("\"blocks\" is a list like [{\"pattern\": \"Pattern 1\", \"bar\": 1, \"bars\": 8, \"row\": 1}].") }
+            var out: [SectionUse] = []; let bar = c.song.barLength; for b in list {
+                if let x = b.keys.first(where: { !["pattern", "bar", "bars", "row", "transpose"].contains($0) }) { throw AssistError("A block doesn't take \"\(x)\". It takes pattern, bar, bars, row, transpose.") }
+                let p = try c.song.find(section: b["pattern"]?.text ?? { throw AssistError("Every block needs a \"pattern\".") }(), c.focus); guard let at = b["bar"]?.number, at >= 1, at <= 2000 else { throw AssistError("Every block needs the \"bar\" it starts in, counting from 1.") }
+                let n = b["bars"]?.number, full = c.song.section(p.section).map(c.song.length) ?? bar; if let n, n <= 0 || n > 500 { throw AssistError("\"bars\" is how long the block lasts.") }
+                var v = Variation(); v.transpose = Int(b["transpose"]?.number ?? 0); let span = n.map { $0 * bar }; out.append(SectionUse(section: p.section, variation: v, at: (at - 1) * bar, row: max(0, Int(b["row"]?.number ?? 1) - 1), span: span.flatMap { abs($0 - full) < 0.01 ? nil : $0 }))
             }
-            c.song.arrangement = out; c.said = "Song order: " + out.compactMap { c.song.effective($0)?.name }.joined(separator: ", ") + " (\(Notation.short(c.song.totalBeats / c.song.barLength)) bars)"
-        },
-        "build_song": Op(keys: ["section", "shape"]) { c in
-            let at = try c.place(), sh = c.text("shape") ?? "song"; guard let shape = Arranger.Shape(rawValue: sh) else { throw AssistError("Shapes: \(Arranger.Shape.allCases.map(\.rawValue).joined(separator: ", ")).") }
-            c.song = try Arranger.build(c.song, from: at.section, shape: shape); c.said = "Built a \(Notation.short(c.song.totalBeats / c.song.barLength))-bar song from one section: " + squeeze(c.song.arrangement.compactMap { c.song.effective($0)?.name })
+            if c.o["add"].bool == true { c.song.pin(); c.song.arrangement += out } else { c.song.arrangement = out }
+            c.said = "Playlist: " + c.song.placed.sorted { $0.start < $1.start }.map { "\(c.song.section($0.use.section)?.name ?? "") \(Int($0.start / bar) + 1)–\(Int(($0.end / bar).rounded(.up)))" }.joined(separator: ", ")
         },
         "add_track": Op(keys: ["name", "sound", "kind", "volume", "pan", "reverb", "echo", "color"]) { c in
             let kind = c.text("kind") ?? "sound"; guard ["sound", "audio", "bus"].contains(kind) else { throw AssistError("\"kind\" is sound (the default), audio for recordings, or bus for shared effects.") }
@@ -123,11 +116,11 @@ public enum Changes {
             c.said = "Copied \(n) to \(t.name)"
         },
         "delete_track": Op(keys: ["track"]) { c in let t = try c.song.find(track: c.need("track"), c.focus, any: true); guard t.kind != .master else { throw AssistError("The master can't be deleted.") }; c.song.remove(track: t.id); c.said = "Deleted \(t.name)" },
-        "drums": Op(keys: ["track", "section", "lines", "steps", "replace", "feel", "bars"]) { c in
+        "drums": Op(keys: ["track", "pattern", "lines", "steps", "replace", "feel", "bars"]) { c in
             let t = try c.track(), at = try c.place(), grid = try Notation.grid(c.text("steps")) ?? 0.25, bar = c.song.barLength
             guard t.kind == .drums else { throw AssistError("\(t.name) isn't a drum track. Drum tracks: \(c.song.parts.filter { $0.kind == .drums }.map(\.name).joined(separator: ", ")).") }
             guard let lines = c.o["lines"].object, !lines.isEmpty else { throw AssistError("\"lines\" maps drums to patterns, like {\"Kick\": \"X...x...\"}.") }
-            let len = c.song.context(at)?.length ?? bar, only = try c.o["bars"].list?.map { j -> Int in guard let b = j.number.map({ Int($0) }), b >= 1, Double(b - 1) * bar < len - 0.01 else { throw AssistError("\"bars\" are bar numbers inside the section, like [4, 8].") }; return b }
+            let len = c.song.context(at)?.length ?? bar, only = try c.o["bars"].list?.map { j -> Int in guard let b = j.number.map({ Int($0) }), b >= 1, Double(b - 1) * bar < len - 0.01 else { throw AssistError("\"bars\" are bar numbers inside the pattern, like [4, 8].") }; return b }
             var pads: Set<Int>?; if let s = t.sound, case .drums(let k) = Library.preset(s.preset).engine { pads = Set(k.pads.map(\.pitch)) }
             var notes: [String] = [], did: [String] = []
             var w = c.song
@@ -154,7 +147,7 @@ public enum Changes {
             }
             c.song = w; c.notes += notes + quiet(c.song, t, at); c.said = "\(t.name) in \(c.song.title(at)): " + did.joined(separator: " | ")
         },
-        "notes": Op(keys: ["track", "section", "notes", "mode", "from", "to"]) { c in
+        "notes": Op(keys: ["track", "pattern", "notes", "mode", "from", "to"]) { c in
             let t = try c.track(), at = try c.place(), bar = c.song.barLength; guard t.kind == .instrument else { throw AssistError("\(t.name) doesn't play notes\(t.kind == .drums ? ". Use the drums op" : "").") }
             guard let cx = c.song.context(at) else { return }; let mode = c.text("mode") ?? "replace"; guard ["replace", "add", "remove"].contains(mode) else { throw AssistError("\"mode\" is replace, add or remove.") }
             func edge(_ k: String, _ d: Double) throws -> Double { guard let v = c.text(k) else { return d }; guard let b = Notation.beat(v, bar: bar) else { throw AssistError("\"\(k)\" is a position like \"3:1\".") }; return b }
@@ -181,32 +174,7 @@ public enum Changes {
             }
             c.song = w; c.notes += warn + quiet(c.song, t, at); c.said = "\(t.name) in \(c.song.title(at)): \(count) note\(count == 1 ? "" : "s")"
         },
-        "comp": Op(keys: ["track", "section", "plays", "rhythm", "steps", "voicing", "arp", "octaves", "length", "center", "feel"]) { c in
-            let t = try c.track(), at = try c.place(); guard t.kind == .instrument else { throw AssistError("\(t.name) can't follow chords. It has to be an instrument.") }
-            guard c.song.seen(at)?.chords.isEmpty == false else { throw AssistError("\(c.song.title(at)) has no chords to follow. Set them first with the chords op.") }
-            let grid = try Notation.grid(c.text("steps")) ?? 0.25, pre = Library.preset(t.sound?.preset ?? ""), plays = c.text("plays") ?? "chords"; var center = pre.center, src: NoteSource
-            switch plays {
-            case "chords": let v = c.text("voicing") ?? "close"; guard let x = Voicing(rawValue: v) else { throw AssistError("Voicings: \(Voicing.allCases.map(\.rawValue).joined(separator: ", ")).") }; src = .chords(x)
-            case "arp": let a = c.text("arp") ?? "upDown"; guard let x = ArpStyle(rawValue: a) else { throw AssistError("Arp styles: \(ArpStyle.allCases.map(\.rawValue).joined(separator: ", ")).") }; src = .arp(x, octaves: Int(try c.number("octaves", 1...3) ?? 1))
-            case "root": src = .root; center = min(40, center)
-            default: throw AssistError("\"plays\" is chords, arp or root.")
-            }
-            if let m = c.text("center") { guard let p = Notation.pitch(m) else { throw AssistError("\"center\" is a pitch like C4.") }; center = p }
-            let r = try Notation.rhythm(c.need("rhythm"), name: t.name, grid: grid), style = try length(c.text("length")) ?? .legato
-            var w = c.song; try w.editPart(t.id, at) { p, s in s.rhythms.append(r); p.lanes = [Lane(id: p.lanes.first?.id ?? newID(), name: t.name, source: src, rhythm: r.id, articulation: Articulation(style), center: center)]; if let f = c.text("feel") { p.feel = try feel(f, s).id } }
-            c.song = w; c.notes += quiet(c.song, t, at); c.said = "\(t.name) in \(c.song.title(at)): \(plays) following the chords, \(r.pattern)"
-        },
-        "pattern": Op(keys: ["track", "section", "pattern"]) { c in
-            let t = try c.track(), at = try c.place(), q = try c.need("pattern"), pre = Library.preset(t.sound?.preset ?? "")
-            guard t.kind == .drums || t.kind == .instrument else { throw AssistError("\(t.name) can't play patterns.") }
-            let kinds: [PartIdea.Kind] = t.kind == .drums ? [.drums] : pre.category == "Bass" ? [.bass, .arp, .chords, .melody] : [.chords, .arp, .melody, .bass], list = kinds.flatMap { PartIdea.of($0) }
-            guard let i = match(q, list, { $0.name }).first else { throw AssistError("There's no pattern called \"\(q)\" for \(t.name). Some that fit: \(list.prefix(24).map(\.name).joined(separator: ", ")).") }
-            guard let sec = c.song.seen(at) else { return }; if i.kind != .drums, sec.chords.isEmpty { throw AssistError("\(c.song.title(at)) has no chords for this pattern to follow. Set them first with the chords op.") }
-            let (l, r) = i.make(chords: sec.chords, key: c.song.key, center: i.kind == .bass ? min(40, pre.center) : i.kind == .melody ? max(67, pre.center) : pre.center)
-            c.song.editPart(t.id, at) { p, s in s.rhythms += r; p.lanes = l; if let f = i.feel { p.feel = f } }
-            c.notes += quiet(c.song, t, at); c.said = "\(t.name) in \(c.song.title(at)) plays the pattern \(i.name)"
-        },
-        "feel": Op(keys: ["track", "section", "feel", "swing", "push", "tightness", "looseness"]) { c in
+        "feel": Op(keys: ["track", "pattern", "feel", "swing", "push", "tightness", "looseness"]) { c in
             let at = try c.place(), every = c.text("track")?.lowercased() == "all", list = every ? c.song.parts.filter { c.song.part($0.id, at)?.isEmpty == false } : [try c.track()]
             var f = try c.text("feel").map { try feel($0, c.song) } ?? c.song.feel(list.first.flatMap { c.song.part($0.id, at)?.feel }) ?? FeelLibrary.all[0], own = false
             if let v = try c.number("swing", 50...75) { f.swing = v; own = true }; if let v = try c.number("push", -40...40) { f.push = v; own = true }; if let v = try c.number("tightness", 0...100) { f.tighten = v / 100; own = true }; if let v = try c.number("looseness", 0...25) { f.human = v; f.humanVelocity = v / 120; own = true }
@@ -215,13 +183,13 @@ public enum Changes {
             for t in list { guard c.song.part(t.id, at)?.isEmpty == false else { throw AssistError("\(t.name) has nothing in \(c.song.title(at)) yet.") }; c.song.editPart(t.id, at) { p, _ in p.feel = f.id; p.push = 0 } }
             c.said = "\(every ? "Every part" : list[0].name) in \(c.song.title(at)): \(Describe.feel(f))"
         },
-        "strength": Op(keys: ["track", "section", "amount", "drum"]) { c in
+        "strength": Op(keys: ["track", "pattern", "amount", "drum"]) { c in
             let t = try c.track(), at = try c.place(); guard let k = try c.number("amount", 10...300) else { throw AssistError("\"amount\" is a percentage: 80 is softer, 120 is harder.") }
             let only = try c.text("drum").map { try Notation.drum($0, in: c.song.part(t.id, at)).pitch }
             c.song.editPart(t.id, at) { p, s in for i in p.lanes.indices where only == nil || p.lanes[i].steps.first?.notes.first?.pitch == only { if var r = s.rhythm(p.lanes[i].rhythm) { r.id = newID(); for h in r.hits.indices { r.hits[h].velocity = min(1, max(0.05, r.hits[h].velocity * k / 100)) }; s.rhythms.append(r); p.lanes[i].rhythm = r.id } } }
             c.said = "\(t.name) in \(c.song.title(at)) is played at \(Int(k))% of its strength"
         },
-        "move_notes": Op(keys: ["track", "section", "semitones", "beats"]) { c in
+        "move_notes": Op(keys: ["track", "pattern", "semitones", "beats"]) { c in
             let t = try c.track(), at = try c.place(); guard t.kind == .instrument, let cx = c.song.context(at) else { throw AssistError("\(t.name) doesn't play notes.") }
             let n = Int(try c.number("semitones", -48...48) ?? 0), b = try c.number("beats", -64...64) ?? 0; guard n != 0 || b != 0 else { throw AssistError("Say how far: semitones, beats, or both.") }
             var lost = 0
@@ -230,15 +198,15 @@ public enum Changes {
                 for i in p.lanes.indices { let (l, r) = NoteEdit.write(kept, to: p.lanes[i], in: cx, grid: g); p.lanes[i] = l; s.rhythms.append(r) } }
             if lost > 0 { c.notes.append("\(lost) note\(lost == 1 ? "" : "s") went past the edge and disappeared") }; c.said = "Moved \(t.name) in \(c.song.title(at))"
         },
-        "clear": Op(keys: ["track", "section"]) { c in let t = try c.track(), at = try c.place(); c.song.editPart(t.id, at) { p, _ in p = Part(feel: p.feel) }; c.said = "\(t.name) is empty in \(c.song.title(at))" },
+        "clear": Op(keys: ["track", "pattern"]) { c in let t = try c.track(), at = try c.place(); c.song.editPart(t.id, at) { p, _ in p = Part(feel: p.feel) }; c.said = "\(t.name) is empty in \(c.song.title(at))" },
         "copy_part": Op(keys: ["track", "from", "to", "to_track"]) { c in
             let t = try c.track(), a = try c.song.find(section: c.need("from"), c.focus), into = try c.text("to_track").map { try c.song.find(track: $0, c.focus) } ?? t
             guard into.kind == t.kind else { throw AssistError("\(t.name) and \(into.name) are different kinds of track.") }
-            guard let p = c.song.part(t.id, a), !p.isEmpty else { throw AssistError("\(t.name) has nothing in \(c.song.title(a)).") }; guard let to = c.o["to"].list?.compactMap(\.text), !to.isEmpty else { throw AssistError("\"to\" is a section, or a list of them.") }
+            guard let p = c.song.part(t.id, a), !p.isEmpty else { throw AssistError("\(t.name) has nothing in \(c.song.title(a)).") }; guard let to = c.o["to"].list?.compactMap(\.text), !to.isEmpty else { throw AssistError("\"to\" is a pattern, or a list of them.") }
             let ps = try to.map { try c.song.find(section: $0, c.focus) }; for b in ps { c.song.editPart(into.id, b) { q, _ in q = p } }
             c.said = "Copied \(t.name) from \(c.song.title(a)) to \(into.id == t.id ? "" : into.name + " in ")\(ps.map { c.song.title($0) }.joined(separator: ", "))"
         },
-        "mute_part": Op(keys: ["track", "section", "muted"]) { c in
+        "mute_part": Op(keys: ["track", "pattern", "muted"]) { c in
             let t = try c.track(), at = try c.place(), m = c.o["muted"].bool ?? true; guard c.song.part(t.id, at)?.isEmpty == false else { throw AssistError("\(t.name) has nothing in \(c.song.title(at)).") }
             c.song.editPart(t.id, at) { p, _ in p.muted = m }; c.said = "\(t.name) \(m ? "sits out" : "plays in") \(c.song.title(at))"
         },
@@ -263,11 +231,11 @@ public enum Changes {
             try c.edit(t.id) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else if x.kind == .master, let i = x.effects.firstIndex(where: { $0.type == "limiter" }), k.id != "limiter" { x.effects.insert(e, at: i) } else { x.effects.append(e) } }
             c.said = "\(t.name): \(k.name) \(had == nil ? "added" : "changed")" + (did.isEmpty ? "" : " (\(did.joined(separator: ", ")))")
         },
-        "automate": Op(keys: ["track", "section", "target", "points", "hold"]) { c in
+        "automate": Op(keys: ["track", "pattern", "target", "points", "hold"]) { c in
             let t = try c.track(any: true), at = try c.place(), bar = c.song.barLength, tg = try Controls.target(c.need("target"), t, c.song), text = c.o["points"].list?.compactMap(\.text).joined(separator: ",") ?? "", len = c.song.context(at)?.length ?? 0; var pts: [AutomationPoint] = []
             for item in text.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }).map({ $0.trimmingCharacters(in: .whitespaces) }) where !item.isEmpty {
                 let w = item.split(maxSplits: 1, whereSeparator: \.isWhitespace).map(String.init)
-                guard w.count == 2, let b = w[0].lowercased() == "end" ? len : Notation.beat(w[0], bar: bar), b <= len + 1e-6 else { throw AssistError("Can't read the point \"\(item)\". Write position and value, like \"1:1 -20, 3:1 0, end 0\", inside the section.") }
+                guard w.count == 2, let b = w[0].lowercased() == "end" ? len : Notation.beat(w[0], bar: bar), b <= len + 1e-6 else { throw AssistError("Can't read the point \"\(item)\". Write position and value, like \"1:1 -20, 3:1 0, end 0\", inside the pattern.") }
                 pts.append(AutomationPoint(b, try tg.read(.string(w[1])), hold: c.o["hold"].bool == true))
             }
             c.song.editPart(t.id, at) { p, _ in p.automation.removeAll { $0.target == tg.id }; if !pts.isEmpty { p.automation.append(AutomationLane(target: tg.id, points: pts.sorted { $0.beat < $1.beat })) } }
@@ -313,7 +281,7 @@ public enum Changes {
     private static func quiet(_ s: Song, _ t: Track, _ at: Place) -> [String] {
         if s.track(t.id)?.mute == true { return ["the track is muted"] }; if s.part(t.id, at)?.muted == true { return ["this part is muted here"] }
         if s.tracks.contains(where: \.solo), s.track(t.id)?.solo != true { return ["another track is soloed, so this one is silent"] }
-        return at.use == nil && !s.arrangement.contains { $0.section == at.section } ? ["this section isn't in the song's order yet"] : []
+        return at.use == nil && !s.arrangement.contains { $0.section == at.section } ? ["this pattern isn't in the playlist yet"] : []
     }
     static func squeeze(_ n: [String]) -> String { var o: [(String, Int)] = []; for x in n { if o.last?.0 == x { o[o.count - 1].1 += 1 } else { o.append((x, 1)) } }; return o.map { $0.1 > 1 ? "\($0.0) ×\($0.1)" : $0.0 }.joined(separator: ", ") }
 }

@@ -66,7 +66,7 @@ struct Loud: View {
     @State private var value: Double?
     @State private var busy = false
     var body: some View {
-        Button { busy = true; let s = app.song, st = app.engine.store, sc = PlayScope.section(app.sectionID ?? "", use: app.useID); Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption).lineLimit(1).minimumScaleFactor(0.8) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help("Measure how loud this section is. Streaming services play at about −14 LUFS.")
+        Button { busy = true; let s = app.song, st = app.engine.store, sc = PlayScope.section(app.sectionID ?? "", use: app.useID); Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption).lineLimit(1).minimumScaleFactor(0.8) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help("Measure how loud this pattern is. Streaming services play at about −14 LUFS.")
     }
 }
 
@@ -138,13 +138,11 @@ struct Palette: View {
         if words[0] == "key", let k = Key.parse(String(t.dropFirst(3))) { o.append(Action(title: "Set the Key to \(k.name)", group: "Song", icon: "music.note") { $0.edit { $0.key = k } }) }
         if t.contains("|") || t.split(separator: " ").count > 1, let c = Progression.parse(t, barLength: app.song.barLength), !c.isEmpty { o.append(Action(title: "Use the Chords \(t)", group: "Chords", icon: "pianokeys") { $0.setChords(c) }) }
         var all = Action.all(app)
-        all += app.song.tracks.map { t in Action(title: t.name, group: "Go to track", icon: "slider.vertical.3") { $0.trackID = t.id } }
-        all += app.song.arrangement.compactMap { u in app.song.effective(u).map { s in Action(title: s.name, group: "Go to block", icon: "rectangle") { $0.select(use: u.id); $0.screen = .song } } }
-        all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys") { $0.choose(p) } }
-        all += PartIdea.all.filter { app.ideaKinds.contains($0.kind) }.map { i in Action(title: i.name, group: "Pattern", icon: "square.grid.4x3.fill") { $0.use(i) } }
+        all += app.song.tracks.map { t in Action(title: t.name, group: "Go to channel", icon: "slider.vertical.3") { $0.trackID = t.id } }
+        all += app.song.sections.map { s in Action(title: s.name, group: "Go to pattern", icon: "rectangle") { $0.open(pattern: s.id); $0.screen = .song } }
+        all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys") { $0.addSound(p) } }
         all += app.song.feels.map { f in Action(title: f.name, group: "Feel", icon: "waveform.path") { $0.editPart { p, _ in p.feel = f.id } } }
         all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.side = .effects } }
-        all += ProgressionLibrary.all.map { p in Action(title: p.name, group: "Progression", icon: "text.badge.plus") { a in a.setChords(ProgressionLibrary.chords(p, in: a.song.key, barLength: a.song.barLength).filter { $0.beat < a.sectionLength }) } }
         func score(_ a: Action) -> Int? {
             let n = a.title.lowercased(), g = a.group.lowercased(); guard words.allSatisfy({ n.contains($0) || g.contains($0) }) else { return nil }
             return n == low ? 0 : n.hasPrefix(low) ? 1 : n.split(separator: " ").contains { $0.hasPrefix(words[0]) } ? 2 : n.contains(low) ? 3 : 4
@@ -170,10 +168,10 @@ struct ExportView: View {
         VStack(spacing: 0) {
             Form {
                 SwiftUI.Section {
-                    Picker("Export", selection: $what) { Text("Whole Song").tag(What.song); Text("This Section").tag(What.section); Text("Separate Tracks").tag(What.stems); Text("MIDI File").tag(What.midi) }.onChange(of: what) { done = nil }
+                    Picker("Export", selection: $what) { Text("Whole Song").tag(What.song); Text("This Pattern").tag(What.section); Text("Separate Channels").tag(What.stems); Text("MIDI File").tag(What.midi) }.onChange(of: what) { done = nil }
                     if what != .midi { Picker("Format", selection: $o.format) { ForEach(AudioFiles.Format.allCases, id: \.self) { Text($0.title).tag($0) } } }
                     if what == .song || what == .section { Picker("Loudness", selection: $loud) { ForEach(Loudest.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
-                } footer: { if what == .stems { Text("One file per track, all starting together, without the master effects.") } else if what == .midi { Text("Every part exactly as it plays.") } }
+                } footer: { if what == .stems { Text("One file per channel, all starting together, without the master effects.") } else if what == .midi { Text("Every part exactly as it plays.") } }
                 if busy || done != nil || failed != nil { SwiftUI.Section { if busy { ProgressView(value: progress) }; if let d = done { LabeledContent { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) } } label: { Label(d.0, systemImage: "checkmark.circle.fill").foregroundStyle(.green, .primary) } }; if let f = failed { Label(f, systemImage: "exclamationmark.triangle.fill") } } }
             }.formStyle(.grouped).scrollDisabled(true)
             HStack { Spacer(); Button(done == nil ? "Cancel" : "Done") { if busy { cancel.on = true } else { app.exporting = false } }.keyboardShortcut(.cancelAction); Button("Export…") { go() }.disabled(busy).keyboardShortcut(.defaultAction) }.padding(16)

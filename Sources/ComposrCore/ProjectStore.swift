@@ -65,20 +65,22 @@ public enum MIDIFile {
             return Array("MTrk".utf8) + be(b.count, 4) + b
         }
         func text(_ k: UInt8, _ s: String) -> [UInt8] { let u = Array(s.utf8.prefix(127)); return [0xFF, k, UInt8(u.count)] + u }
-        var meta: [(Int, [UInt8])] = [(0, [0xFF, 0x58, 4, UInt8(song.meterTop), UInt8(log2(Double(song.meterBottom))), 24, 8])], at = 0.0
+        var meta: [(Int, [UInt8])] = [(0, [0xFF, 0x58, 4, UInt8(song.meterTop), UInt8(log2(Double(song.meterBottom))), 24, 8])]
         var tracks: [ID: [(Int, [UInt8])]] = [:]
-        for u in song.arrangement {
-            guard let s = song.effective(u) else { continue }
-            meta += [(Int(at * Double(ppq)), [0xFF, 0x51, 3] + be(Int(60_000_000 / (s.tempo ?? song.tempo)), 3)), (Int(at * Double(ppq)), text(6, s.name))]
-            let cx = SectionContext(song: song, section: s, transpose: u.variation.transpose)
-            for (id, p) in s.parts {
-                let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
-                for n in Resolver.resolve(p, in: cx, rhythms: song.rhythms, feels: song.feels) {
-                    let a = Int(((at + n.start) * Double(ppq)).rounded()), b = max(a + 1, Int(((at + n.end) * Double(ppq)).rounded()))
-                    tracks[id, default: []] += [(a, [0x90 | ch, UInt8(n.pitch), UInt8(max(1, min(127, n.velocity * 127)))]), (b, [0x80 | ch, UInt8(n.pitch), 0])]
+        for p in song.placed where p.use.muted != true {
+            guard let s = song.effective(p.use), p.natural > 0 else { continue }
+            for k in stride(from: 0, to: p.length - 0.001, by: p.natural) {
+                let at = p.start + k, limit = p.length - k < p.natural - 0.001 ? p.length - k : .infinity
+                meta += [(Int(at * Double(ppq)), [0xFF, 0x51, 3] + be(Int(60_000_000 / (s.tempo ?? song.tempo)), 3)), (Int(at * Double(ppq)), text(6, s.name))]
+                let cx = SectionContext(song: song, section: s, transpose: p.use.variation.transpose)
+                for (id, part) in s.parts {
+                    let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
+                    for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) where n.start < limit - 0.001 {
+                        let a = Int(((at + n.start) * Double(ppq)).rounded()), b = max(a + 1, Int(((at + min(n.end, limit)) * Double(ppq)).rounded()))
+                        tracks[id, default: []] += [(a, [0x90 | ch, UInt8(n.pitch), UInt8(max(1, min(127, n.velocity * 127)))]), (b, [0x80 | ch, UInt8(n.pitch), 0])]
+                    }
                 }
             }
-            at += song.length(of: s)
         }
         let list = song.tracks.filter { tracks[$0.id] != nil }
         var out = Array("MThd".utf8) + be(6, 4) + be(1, 2) + be(list.count + 1, 2) + be(ppq, 2) + chunk(meta)

@@ -2,16 +2,16 @@ import SwiftUI
 import ComposrCore
 import ComposrEngine
 
-/// The one part you're working on. A single row of controls, then the part itself.
+/// Under the playlist: the pattern's steps, or one channel's notes.
 struct Editor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        if let t = app.track {
-            VStack(spacing: 0) {
-                Group { if app.build != nil { BuildBar() } else if app.review != nil { ReviewBar() } else { PartBar(track: t) } }.frame(height: 44)
-                if app.tab == .automation || !app.isPlayable && t.kind != .audio { AutomationEditor(track: t) } else if t.kind == .audio { AudioEditor() } else if t.kind == .drums { DrumEditor() } else { NoteGrid().padding(.horizontal, 14).padding(.bottom, 14) }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.panel).overlay { if app.recording != nil { CountIn() } }
-        }
+        VStack(spacing: 0) {
+            Group { if app.build != nil { BuildBar() } else if app.review != nil { ReviewBar() } else { EditorBar() } }.frame(height: 42)
+            if app.tab == .automation, let t = app.track { AutomationEditor(track: t) } else if app.pane == .steps { RackView() } else if let t = app.track, t.kind == .audio { AudioEditor() } else if let t = app.track, t.kind == .instrument { NoteGrid().padding(.horizontal, 14).padding(.bottom, 12) } else {
+                VStack(spacing: 12) { Text("Nothing to write notes for yet").font(.title3.weight(.semibold)); Text("Pick a sound from the browser, or record something.").foregroundStyle(.secondary); HStack { Button("Show Sounds") { app.browsing = true; app.browser.kind = .sounds }.buttonStyle(.borderedProminent); Button("Add a Recording") { app.addTrack(.audio); app.editTrack { $0.name = "Voice" } } } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.panel).overlay { if app.recording != nil { CountIn() } }
     }
 }
 /// The count-in, big enough to see while your hands are on the keys.
@@ -24,31 +24,58 @@ struct CountIn: View {
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
-struct PartBar: View {
+struct EditorBar: View {
     @Environment(AppModel.self) private var app
-    var track: Track
     var body: some View {
         @Bindable var app = app
-        let has = app.part?.lanes.isEmpty == false
-        HStack(spacing: 18) {
-            if app.isPlayable {
-                Button { app.choosing.toggle() } label: { HStack(spacing: 5) { Text(track.sound?.sampler != nil ? track.name : track.sound?.preset ?? track.name).font(.title3.weight(.semibold)); Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Change the sound").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) }
-            } else { Text(track.name).font(.title3.weight(.semibold)) }
-            Spacer(minLength: 8)
-            if app.recording != nil { Text(app.openEnded ? "Play as long as you like" : "It repeats until you stop").foregroundStyle(.secondary); Button { app.togglePlay() } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)") } else if app.tab == .automation { Button("Done") { app.tab = .notes } } else if track.kind == .instrument, !app.picked.isEmpty { SelectionBar() } else if track.kind == .audio {
-                if let clips = app.part?.clips, let c = clips.first(where: { $0.id == app.clipID }) ?? clips.first {
-                    if clips.count > 1 { Picker("Recording", selection: Binding(get: { c.id }, set: { app.clipID = $0 })) { ForEach(clips) { x in Text("\(x.name), Bar \(Int(x.start / app.song.barLength) + 1)").tag(x.id) } }.labelsHidden().fixedSize() }
-                    if app.tuning { Toggle("Correct Pitch", isOn: Binding(get: { c.tuning.on }, set: { v in app.editPart { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { p.clips[i].tuning.on = v; if v, p.clips[i].stretch == .off { p.clips[i].stretch = .voice } } } })).toggleStyle(.switch).controlSize(.small) }
-                    Picker("View", selection: $app.tuning) { Text(c.takes.count > 1 ? "Takes" : "Recording").tag(false); Text("Tuning").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                    Menu("More", systemImage: "ellipsis.circle") { Button("Import Audio…") { app.importPanel() }; Button("Automation") { app.tab = .automation }; Button("Recording Settings…") { app.side = .part; app.inspecting = true } }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
-                }
-            } else if app.isPlayable {
-                PatternMenu()
-                if has, !app.isDrums {  Menu(app.lengthName) { Picker("Length", selection: Binding(get: { app.lane?.articulation.style == .cut ? .legato : app.lane?.articulation.style ?? .legato }, set: { app.setLength($0) })) { Text("Connected").tag(Articulation.Style.legato); Text("Short").tag(Articulation.Style.short); Text("Ring On").tag(Articulation.Style.ring); Text("As Played").tag(Articulation.Style.played) }.pickerStyle(.inline).labelsHidden() }.help("How long every note lasts") }
-                if has {  Menu(app.song.feel(app.part?.feel)?.name ?? "Feel") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Use for Every Part Here") { app.shareFeel() }; Button("Adjust…") { app.side = .part; app.inspecting = true } }.help("Swing and timing") }
-                MoreMenu()
+        HStack(spacing: 14) {
+            Picker("Editor", selection: $app.pane) { Text("Steps").tag(AppModel.Pane.steps); Text(app.pane == .roll && app.track?.kind == .audio ? "Recording" : "Piano Roll").tag(AppModel.Pane.roll) }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Steps (⌘1) or piano roll (⌘2)")
+            if app.recording != nil { Spacer(); Text(app.openEnded ? "Play as long as you like" : app.loopSection ? "It repeats until you stop" : "Recording over the song").foregroundStyle(.secondary); Button { app.togglePlay() } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)")
+            } else if app.tab == .automation { Text(app.track?.name ?? "").fontWeight(.semibold); Spacer(); Button("Done") { app.tab = .notes } } else if app.pane == .steps { StepsBar() } else { RollBar() }
+        }.menuStyle(.button).buttonStyle(.borderless).lineLimit(1).padding(.horizontal, 14)
+    }
+}
+struct StepsBar: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        Menu("\(app.section?.bars ?? 1) Bar\(app.section?.bars == 1 ? "" : "s")") { ForEach([1, 2, 3, 4, 6, 8, 12, 16], id: \.self) { n in Button("\(n) Bar\(n == 1 ? "" : "s")") { app.setBars(n) } }; Divider(); Button("Double, Repeating What's There") { app.doubleSection() } }.fixedSize().help("How long this pattern is")
+        Menu(["0.25": "1/16 Steps", "0.125": "1/32 Steps", "0.5": "1/8 Steps"][String(grid)] ?? "Triplets") { Picker("Steps", selection: Binding(get: { grid }, set: { g in app.setGrid(g) })) { Text("1/8 Steps").tag(0.5); Text("1/16 Steps").tag(0.25); Text("1/32 Steps").tag(0.125); Text("Triplets").tag(1.0 / 3) }.pickerStyle(.inline).labelsHidden() }.fixedSize().help("How finely the steps divide the bar")
+        HStack(spacing: 6) { Text("Swing").foregroundStyle(.secondary); Slider(value: Binding(get: { app.swing }, set: { app.setSwing($0) }), in: 50...70).controlSize(.mini).frame(width: 80).labelsHidden().accessibilityLabel("Swing"); Text(app.swing < 50.5 ? "Off" : "\(Int(app.swing.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 32, alignment: .leading) }.help("Moves every second step later, for the whole pattern")
+        Spacer(minLength: 0)
+        Menu("More", systemImage: "ellipsis.circle") { Button("Keep What I Just Played") { app.keepRecent() }; Button("Change a Control Over Time") { app.tab = .automation }.disabled(app.track == nil); Divider(); Button("Clear Pattern", role: .destructive) { app.clearPattern() } }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+    }
+    private var grid: Double { app.section?.parts.values.flatMap(\.lanes).filter { $0.follow == .off && $0.steps.count == 1 }.compactMap { app.song.rhythm($0.rhythm)?.grid }.first ?? 0.25 }
+}
+struct RollBar: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        @Bindable var app = app
+        let tunes = app.song.parts.filter { $0.kind != .drums }, has = app.part?.lanes.isEmpty == false
+        if let t = app.track, t.kind != .drums {
+            Menu(t.name) { ForEach(tunes) { x in Button { app.trackID = x.id } label: { if x.id == t.id { Label(x.name, systemImage: "checkmark") } else { Text(x.name) } } } }.fontWeight(.semibold).fixedSize().help("Which channel you're writing for")
+            if t.kind == .instrument { Button { app.choosing.toggle() } label: { HStack(spacing: 4) { Text(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "").foregroundStyle(Color.primary); Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary) } }.help("Change the sound (⌘B)").popover(isPresented: $app.choosing, arrowEdge: .bottom) { SoundList().frame(width: 280, height: 440) } }
+        }
+        Spacer(minLength: 4)
+        if app.track?.kind == .audio { AudioBar() } else if app.track?.kind == .instrument {
+            if !app.picked.isEmpty { SelectionBar() } else {
+                Menu("Snap: \(snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "Off")") { Picker("Snap", selection: $app.snap) { ForEach(snaps, id: \.1) { Text($0.0).tag($0.1) } }.pickerStyle(.inline).labelsHidden() }.fixedSize().help("What notes snap to. Hold ⌘ to ignore it.")
+                if has { Menu(app.song.feel(app.part?.feel)?.name ?? "Feel") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Use for Every Channel") { app.shareFeel() }; Button("Adjust…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.fixedSize().help("Swing and timing") }
             }
-        }.menuStyle(.button).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16)
+            MoreMenu()
+        }
+    }
+    private var snaps: [(String, Double)] { [("Beat", 1), ("1/8", 0.5), ("1/16", 0.25), ("1/32", 0.125), ("Triplets", 1.0 / 3), ("Off", 1.0 / 96)] }
+}
+struct AudioBar: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        @Bindable var app = app
+        if let clips = app.part?.clips, let c = clips.first(where: { $0.id == app.clipID }) ?? clips.first {
+            if clips.count > 1 { Picker("Recording", selection: Binding(get: { c.id }, set: { app.clipID = $0 })) { ForEach(clips) { x in Text("\(x.name), Bar \(Int(x.start / app.song.barLength) + 1)").tag(x.id) } }.labelsHidden().fixedSize() }
+            if app.tuning { Toggle("Correct Pitch", isOn: Binding(get: { c.tuning.on }, set: { v in app.editPart { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { p.clips[i].tuning.on = v; if v, p.clips[i].stretch == .off { p.clips[i].stretch = .voice } } } })).toggleStyle(.switch).controlSize(.small) }
+            Picker("View", selection: $app.tuning) { Text(c.takes.count > 1 ? "Takes" : "Sound").tag(false); Text("Tuning").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
+        Menu("More", systemImage: "ellipsis.circle") { Button("Import Audio…") { app.importPanel() }; Button("Change a Control Over Time") { app.tab = .automation }; Button("Recording Settings…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
     }
 }
 /// What you can do with the selected notes, always in the same place.
@@ -65,39 +92,30 @@ struct SelectionBar: View {
         }.labelStyle(.iconOnly)
     }
 }
-struct PatternMenu: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        HStack(spacing: 2) {
-            Button("Previous Pattern", systemImage: "chevron.left") { app.stepIdea(-1) }.labelStyle(.iconOnly).help("Previous pattern")
-            Menu(app.idea?.name ?? "Pattern") { ForEach(app.ideaKinds, id: \.self) { k in if app.ideaKinds.count > 1 { Menu(["chords": "Chords", "arp": "Arpeggios", "melody": "Melodies"][k.rawValue] ?? "") { list(k) } } else { list(k) } } }.fixedSize().help("Ready-made patterns that fit your song")
-            Button("Next Pattern", systemImage: "chevron.right") { app.stepIdea(1) }.labelStyle(.iconOnly).help("Next pattern")
-        }
-    }
-    private func list(_ k: PartIdea.Kind) -> some View { ForEach(PartIdea.of(k)) { i in Button(i.name) { app.use(i) } } }
-}
 /// Everything that isn't needed every minute.
 struct MoreMenu: View {
     @Environment(AppModel.self) private var app
+    @State private var chords = false
     var body: some View {
-        let has = app.part?.lanes.isEmpty == false, bar = app.song.barLength
+        let has = app.part?.lanes.isEmpty == false
         Menu("More", systemImage: "ellipsis.circle") {
-            if app.isDrums {
-                Picker("Pattern Length", selection: Binding(get: { app.drumLength }, set: { app.setDrumLength($0) })) { ForEach([1.0, 2, 4, 8].filter { $0 * bar <= app.sectionLength + 0.01 }, id: \.self) { Text("\(Int($0)) Bar\($0 > 1 ? "s" : "")").tag($0 * bar) } }
-                Picker("Steps", selection: Binding(get: { app.rhythm?.grid ?? 0.25 }, set: { g in app.editPart { p, s in for i in p.lanes.indices { if var r = s.rhythm(p.lanes[i].rhythm) { r.id = newID(); r.grid = g; s.rhythms.append(r); p.lanes[i].rhythm = r.id } } } })) { Text("Normal").tag(0.25); Text("Fine").tag(0.125); Text("Triplets").tag(1.0 / 3) }
-            } else {
-                Button("Play Notes, Then Tap Rhythm") { app.beginBuild() }; Button("Tap a New Rhythm") { app.beginTap() }.disabled(!has)
-                Menu("Swap Rhythm") { ForEach(RhythmLibrary.categories.filter { !["Kick", "Snare", "Hats"].contains($0) }, id: \.self) { c in Menu(c) { ForEach(RhythmLibrary.all.filter { $0.category == c }) { r in Button(r.name) { app.swapRhythm(r.make()) } } } } }.disabled(!has)
-                Divider()
-                if (app.part?.lanes.count ?? 0) > 1 { Picker("Work On", selection: Bindable(app).laneID) { Text("Both Hands").tag(ID?.none); ForEach(app.part?.lanes ?? []) { Text($0.name).tag(ID?.some($0.id)) } } }
-                if app.lane?.source == .written { Picker("When Chords Change", selection: Binding(get: { app.lane?.follow ?? .line }, set: { f in app.editPart { p, _ in for i in p.lanes.indices { p.lanes[i].follow = f } } })) { Text("Move Notes to Fit").tag(Follow.line); Text("Move as Little as Possible").tag(Follow.smooth); Text("Leave Notes Alone").tag(Follow.off) } }
-                Button("Get Chords from This Part") { app.readChords() }.disabled(!has)
-                Toggle("Show Only Notes in \(app.song.key.name.capitalized)", isOn: Bindable(app).onlyKeyNotes)
-                Picker("Snap To", selection: Bindable(app).snap) { Text("Beats").tag(1.0); Text("1/8 Notes").tag(0.5); Text("1/16 Notes").tag(0.25); Text("1/32 Notes").tag(0.125); Text("Triplets").tag(1.0 / 3); Text("Off").tag(1.0 / 96) }
-            }
-            Divider(); Button("Keep What I Just Played") { app.keepRecent() }; Button("Automation") { app.tab = .automation }; Button("Sound and Effects…") { app.side = .sound; app.inspecting = true }
-            Divider(); Button("Clear", role: .destructive) { if app.isDrums { app.editPart { p, _ in p.lanes = [] } } else { app.setNotes([]) } }.disabled(!has)
-        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+            Menu("Note Lengths: \(app.lengthName)") { Picker("Length", selection: Binding(get: { app.lane?.articulation.style == .cut ? .legato : app.lane?.articulation.style ?? .legato }, set: { app.setLength($0) })) { Text("Connected").tag(Articulation.Style.legato); Text("Short").tag(Articulation.Style.short); Text("Ring On").tag(Articulation.Style.ring); Text("As Played").tag(Articulation.Style.played) }.pickerStyle(.inline).labelsHidden() }.disabled(!has)
+            Button("Play Notes, Then Tap Rhythm") { app.beginBuild() }; Button("Tap a New Rhythm") { app.beginTap() }.disabled(!has); Button("Keep What I Just Played") { app.keepRecent() }; Divider()
+            Toggle("Only Notes in \(app.song.key.name.capitalized)", isOn: Bindable(app).onlyKeyNotes); Toggle("Show Other Channels Faintly", isOn: Bindable(app).ghosts); Divider()
+            Button("Chords…") { chords = true }; Button("Read Chords from This Channel") { app.readChords() }.disabled(!has)
+            if (app.part?.lanes.count ?? 0) > 1 { Picker("Work On", selection: Bindable(app).laneID) { Text("Both Hands").tag(ID?.none); ForEach(app.part?.lanes ?? []) { Text($0.name).tag(ID?.some($0.id)) } } }
+            Divider(); Button("Change a Control Over Time") { app.tab = .automation }; Button("Sound and Effects…") { app.side = .sound; app.inspecting = true; app.assistant.open = false }; Divider(); Button("Clear", role: .destructive) { app.setNotes([]) }.disabled(!has)
+        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().popover(isPresented: $chords, arrowEdge: .bottom) { ChordField() }
+    }
+}
+/// The pattern's chords, typed. They light up the matching rows in the piano roll.
+struct ChordField: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Chords in \(app.section?.name ?? "")").font(.headline); Text("One per bar, or use | between bars to fit several. Their notes light up in the piano roll.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Field(prompt: "Am7 | F C/E | G", value: app.section?.chords.isEmpty == false ? Progression.format(app.section?.chords ?? [], barLength: app.song.barLength, length: app.sectionLength, flats: app.song.key.prefersFlats) : "", width: 360, big: true) { t in guard let c = Progression.parse(t, barLength: app.song.barLength) else { return false }; app.setChords(c.filter { $0.beat < app.sectionLength - 0.01 }); return true }
+        }.padding(16).frame(width: 392)
     }
 }
 
@@ -134,12 +152,12 @@ struct BuildBar: View {
         }.padding(.horizontal, 16).frame(maxHeight: .infinity).background(.tint.opacity(0.1))
     }
 }
-/// Time across, pitch up. Lengths take care of themselves.
-/// Beat inside the open section, or nil while the song is elsewhere.
+/// Beat inside the open pattern, or nil while the song is elsewhere.
 @MainActor func local(_ app: AppModel) -> Double? {
     let b = app.engine.beat(); if app.loopSection { return b < 0 ? nil : b }
-    guard let u = app.useID, let s = app.song.startBeat(of: u), b >= s, b < s + app.sectionLength else { return nil }
-    return b - s
+    // In song mode the pattern may be playing anywhere in the playlist, or not at all.
+    guard let p = app.song.placed.first(where: { $0.use.section == app.sectionID && b >= $0.start && b < $0.end }), p.natural > 0 else { return nil }
+    return (b - p.start).truncatingRemainder(dividingBy: p.natural)
 }
 struct SectionPlayhead: View {
     @Environment(AppModel.self) private var app

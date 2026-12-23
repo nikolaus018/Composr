@@ -9,7 +9,7 @@ extension AppModel {
 
     var isDrums: Bool { track?.kind == .drums }
     var isPlayable: Bool { track?.kind == .instrument || track?.kind == .drums }
-    func updateMIDITarget() { midiTarget.set(isPlayable ? trackID : nil, sounds: build != .tap, drums: isDrums) }
+    func updateMIDITarget() { midiTarget.set(isPlayable ? trackID : nil, sounds: build != .tap, drums: isDrums, fixed: isDrums && track?.sound?.sampler != nil ? 60 : nil) }
 
     func midi(_ m: MIDIMessage) {
         switch m.kind {
@@ -38,7 +38,7 @@ extension AppModel {
     func down(_ raw: Int, _ velocity: Double, host: UInt64 = HostTime.now, sounded: Bool = false) {
         guard let t = track, isPlayable, held[raw] == nil else { return }
         if trackMuted { notice = "\(t.name) is muted, so you won't hear it." }
-        let pitch = isDrums ? MIDITarget.pad(raw) : raw
+        let pitch = isDrums ? (track?.sound?.sampler != nil ? 60 : MIDITarget.pad(raw)) : raw
         var pitches = [pitch]
         if build == .tap { pitches = nextTap(); for p in pitches { engine.noteOn(t.id, p, velocity, host: host) } } else if !sounded { engine.noteOn(t.id, pitch, velocity, host: host) }
         held[raw] = (host, velocity, pitches, playing ? engine.beat(at: host) : -1)
@@ -244,6 +244,14 @@ extension AppModel {
     }
     /// The notes with the lengths you see. Editing starts from these, so touching one note never changes another.
     var solidNotes: [GridNote] { let n = gridNotes, s = spans(n); return n.map { var x = $0; if x.length == nil { x.length = s[NoteKey(x)]?.length }; return x } }
+    /// Notes of the other channels in this pattern.
+    var ghostNotes: [GridNote] {
+        guard let x = section, let cx = context else { return [] }
+        // Worked out again only when the other channels change, never while you drag a note in this one.
+        let others = song.parts.filter { $0.kind == .instrument && $0.id != trackID && !$0.mute }.compactMap { x.parts[$0.id] }, used = Set(others.flatMap { $0.lanes.map(\.rhythm) }), rs = song.rhythms.filter { used.contains($0.id) }
+        if let m = ghostMemo, m.parts == others, m.rhythms == rs, m.chords == cx.chords, m.length == cx.length { return m.notes }
+        let n = others.flatMap { Resolver.resolve($0, in: cx, rhythms: rs, feels: []).map { GridNote(lane: "", time: $0.start, pitch: $0.pitch, length: $0.length) } }; ghostMemo = (others, rs, cx.chords, cx.length, n); return n
+    }
     var pickedNotes: [GridNote] { gridNotes.filter { picked.contains(NoteKey($0)) } }
     /// Replaces the part's notes with an edited set.
     func setNotes(_ notes: [GridNote], select: [GridNote]? = nil, key: String? = nil) {
@@ -292,7 +300,7 @@ extension AppModel {
         let p = pickedNotes; guard let a = p.map(\.time).min(), let b = p.map(\.time).max() else { return }
         let span = max(1, ((b - a) + 0.25).rounded(.up)), bar = song.barLength, step = span <= 1 ? 1 : span <= 2 ? 2 : (span / bar).rounded(.up) * bar
         let new = p.map { var n = $0; n.time += step; return n }.filter { $0.time < sectionLength - 0.01 }
-        guard !new.isEmpty else { notice = "There's no room after these notes. Make the section longer first."; return }
+        guard !new.isEmpty else { notice = "There's no room after these notes. Make the pattern longer first."; return }
         let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new)
     }
     func hear(_ pitches: [Int], _ v: Double = 0.75) { guard !playing || pitches.count == 1, let t = trackID else { return }; for p in pitches { engine.audition(t, p, v, seconds: 0.35) } }
@@ -300,7 +308,7 @@ extension AppModel {
     // MARK: Drum patterns
 
     /// How long the drum pattern is before it repeats.
-    var drumLength: Double { min(sectionLength, part?.lanes.compactMap { song.rhythm($0.rhythm)?.length }.max() ?? song.barLength) }
+    var drumLength: Double { sectionLength }
     func setDrumLength(_ n: Double) { editPart { p, s in for i in p.lanes.indices { if let r = s.rhythm(p.lanes[i].rhythm) { var q = NoteEdit.repeated(r, to: n); q.id = newID(); s.rhythms.append(q); p.lanes[i].rhythm = q.id } } } }
     /// Changes one drum's hits over the whole visible pattern.
     func editDrum(_ lane: ID, _ key: String? = nil, _ f: @escaping (inout Rhythm) -> Void) {
@@ -312,44 +320,6 @@ extension AppModel {
         }
     }
 
-    // MARK: Adding parts
-
-    func add(_ a: Add) {
-        adding = false
-        if a == .voice { addTrack(.audio); editTrack { $0.name = "Voice" }; return }
-        let sound: [Add: String] = [.drums: "Studio Kit", .bass: "Finger Bass", .chords: "Grand Piano", .melody: "Electric Piano", .arp: "Analog Pluck", .pad: "Warm Analog Pad"]
-        let kind: [Add: PartIdea.Kind] = [.drums: .drums, .bass: .bass, .chords: .chords, .melody: .melody, .arp: .arp, .pad: .chords]
-        addTrack(a == .drums ? .drums : .instrument, preset: sound[a])
-        if let i = PartIdea.of(kind[a]!).first(where: { $0.name == [.drums: "Pop", .bass: "With the kick", .chords: "Two a bar", .melody: "Simple hook", .arp: "Up and down", .pad: "Held, wide"][a]! }) { use(i) }
-        if !playing { play(from: 0) }
-    }
-    func use(_ i: PartIdea) {
-        guard let t = track else { return }
-        if i.kind != .drums { needChords() }
-        let center = i.kind == .bass ? min(40, Library.preset(t.sound?.preset ?? "").center) : i.kind == .melody ? max(67, Library.preset(t.sound?.preset ?? "").center) : Library.preset(t.sound?.preset ?? "").center
-        let (l, r) = i.make(chords: section?.chords ?? [], key: song.key, center: center), id = part?.lanes.first?.id
-        editPart { p, s in
-            s.rhythms += r; p.lanes = l; if let id, p.lanes.count == 1 { p.lanes[0].id = id }
-            p.feel = i.feel ?? (i.kind == .drums ? "straight" : p.feel ?? self.drumFeel(s) ?? "straight")
-        }
-        laneID = nil; picked = []; tab = .notes
-    }
-    /// New parts lean the same way as the drums.
-    private func drumFeel(_ s: Song) -> ID? { s.tracks.first { $0.kind == .drums }.flatMap { t in section?.parts[t.id]?.feel } }
-    private func needChords() {
-        guard let s = section, s.chords.isEmpty else { return }
-        let i = ProgressionLibrary.all.first { $0.name == (song.key.scale.isMinorish ? "Minor pop" : "Four chords") }!
-        setChords(ProgressionLibrary.chords(i, in: song.key, barLength: song.barLength).filter { $0.beat < sectionLength - 0.01 })
-        notice = "Added some chords to play over. Click one to change it."
-    }
-    var ideaKinds: [PartIdea.Kind] { guard let t = track else { return [] }; if t.kind == .drums { return [.drums] }; return Library.preset(t.sound?.preset ?? "").category == "Bass" ? [.bass] : [.chords, .arp, .melody] }
-    var idea: PartIdea? {
-        guard let l = part?.lanes, let f = l.first else { return nil }
-        if isDrums { return PartIdea.of(.drums).first { i in let m = i.make(chords: [], key: song.key, center: 36); return m.lanes.count == l.count && zip(m.rhythms, l).allSatisfy { r, x in song.rhythm(x.rhythm)?.pattern == r.pattern } } }
-        guard l.count == 1, let r = song.rhythm(f.rhythm) else { return nil }
-        return ideaKinds.flatMap { PartIdea.of($0) }.first { i in i.name == f.name && i.make(chords: [], key: song.key, center: 60).rhythms.first.map { $0.hits == r.hits && $0.length == r.length } == true }
-    }
-    func stepIdea(_ d: Int) { let l = ideaKinds.flatMap { PartIdea.of($0) }; guard !l.isEmpty else { return }; let i = idea.flatMap { x in l.firstIndex(of: x) }; use(l[mod((i ?? (d > 0 ? -1 : 0)) + d, l.count)]) }
     func stepSound(_ d: Int) {
         guard let t = track, let n = t.sound?.preset else { return }
         let c = t.kind == .drums ? "Drums" : Library.preset(n).category, l = Library.presets.filter { $0.category == c }; guard let i = l.firstIndex(where: { $0.name == n }) else { return }
@@ -361,11 +331,6 @@ extension AppModel {
     // MARK: Whole-song helpers
 
     var lengthName: String { switch lane?.articulation.style { case .short: "Short"; case .ring: "Ring On"; case .played: "As Played"; default: "Connected" } }
-    /// Arranges the open section into a full song. Everything it leaves out stays in the add menu.
-    func buildSong(_ shape: Arranger.Shape) {
-        guard let id = sectionID, recording == nil, build == nil else { return }
-        do { let s = try Arranger.build(song, from: id, shape: shape); edit(label: "Build a Whole Song") { $0 = s }; onlyHere = false; if let u = song.arrangement.first { useID = u.id }; if loopSection { loopSection = false }; reload(jump: 0); notice = "Built \(Int(song.totalBeats / song.barLength)) bars. Drag blocks around, or click a part and leave it out." } catch { notice = error.localizedDescription }
-    }
     /// Sets every fader from how loud each track really is.
     func balance() {
         guard isOpen, !balancing else { return }; balancing = true; let s = song, st = engine.store
@@ -391,16 +356,6 @@ extension AppModel {
         guard var p = part, let cx = context else { return }
         p.muted = false; let r = Resolver.resolve(p, in: cx, rhythms: song.rhythms, feels: song.feels)
         changePicked { n in let now = r.isEmpty ? 0.5 : n.length ?? r.filter { $0.lane == n.lane && $0.pitch == n.pitch + cx.transpose }.min { abs($0.raw - n.time) < abs($1.raw - n.time) }?.length ?? 0.5; n.length = min(self.sectionLength, max(0.0625, now * k)) }
-    }
-    func swapRhythm(_ r: Rhythm) {
-        typed = []; guard let cx = context, let l = lane else { return }
-        let notes = gridNotes.filter { $0.lane == l.id }; var groups: [[GridNote]] = []
-        for n in notes { if let g = groups.last, n.time - g[0].time < 0.07 { groups[groups.count - 1].append(n) } else { groups.append([n]) } }
-        guard !groups.isEmpty else { return }
-        let full = NoteEdit.repeated(r, to: cx.length)
-        // Each new hit takes the notes that were sounding there, so the harmony stays put while the rhythm changes.
-        let new = full.hits.flatMap { h -> [GridNote] in let g = groups.last { $0[0].time <= h.time + 0.05 } ?? groups[0]; return g.map { GridNote(lane: l.id, time: h.time, pitch: $0.pitch, velocity: h.velocity) } }
-        setNotes(gridNotes.filter { $0.lane != l.id } + new)
     }
     func readChords() {
         guard let s = section else { return }

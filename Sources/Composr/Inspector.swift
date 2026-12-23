@@ -16,7 +16,7 @@ struct SoundList: View {
                 }
             }
         }.listStyle(.inset).safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { TextField("Search Sounds", text: $query).textFieldStyle(.roundedBorder).controlSize(.large).padding(10); Divider() }.background(.bar) }.onAppear(perform: reveal).onChange(of: app.trackID, reveal)
-            .overlay { if !app.isPlayable { ContentUnavailableView("No Sounds", systemImage: "music.note", description: Text("Select an instrument or drum track to choose its sound.")) } else if !query.isEmpty, found.isEmpty { ContentUnavailableView.search(text: query) } }
+            .overlay { if !app.isPlayable { ContentUnavailableView("No Sounds", systemImage: "music.note", description: Text("Select an instrument or drum channel to choose its sound.")) } else if !query.isEmpty, found.isEmpty { ContentUnavailableView.search(text: query) } }
     }
     private func reveal() { if let p = app.track?.sound?.preset, !app.isDrums { open = [Library.preset(p).category] } }
     private func icon(_ c: String) -> String { ["Keys": "pianokeys", "Organs": "pianokeys.inverse", "Mallets": "bell", "Guitars": "guitars", "Bass": "waveform.path", "Strings": "music.quarternote.3", "Brass": "horn", "Winds": "wind", "Voices": "person.3", "Pads": "cloud", "Leads": "bolt", "Plucks": "sparkles", "World": "globe", "Textures": "water.waves"][c] ?? "music.note" }
@@ -32,7 +32,7 @@ struct Inspector: View {
         if let t = app.track {
             let sides: [Side] = app.screen == .mix || t.kind == .bus || t.kind == .master ? [.sound, .effects] : Side.allCases, side = sides.contains(app.side) ? app.side : sides[0]
             VStack(spacing: 0) {
-                Picker("Inspector", selection: Binding(get: { side }, set: { app.side = $0 })) { ForEach(sides, id: \.self) { Text($0 == .sound && !app.isPlayable ? "Track" : $0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 2)
+                Picker("Inspector", selection: Binding(get: { side }, set: { app.side = $0 })) { ForEach(sides, id: \.self) { Text($0 == .sound && !app.isPlayable ? "Channel" : $0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 2)
                 Form {
                     switch side {
                     case .part: if t.kind == .audio { ClipSettings() } else { PartSettings() }
@@ -41,7 +41,7 @@ struct Inspector: View {
                     }
                 }.formStyle(.grouped)
             }
-        } else { ContentUnavailableView("No Selection", systemImage: "slider.horizontal.3", description: Text("Select a track to see its settings.")) }
+        } else { ContentUnavailableView("No Selection", systemImage: "slider.horizontal.3", description: Text("Select a channel to see its settings.")) }
     }
 }
 /// One engine parameter as a standard form row.
@@ -74,10 +74,10 @@ struct PartSettings: View {
                     Slide(name: "Swing", value: f.swing, range: 50...75, reset: 50, text: f.swing <= 50.2 ? "Straight" : String(format: "%.0f%%", f.swing)) { v in app.changeFeel("swing") { $0.swing = v < 50.4 ? 50 : v } }
                     Slide(name: "Timing", value: p.push + f.push, range: -40...40, reset: 0, text: abs(p.push + f.push) < 0.5 ? "On the beat" : String(format: "%.0f ms %@", abs(p.push + f.push), p.push + f.push < 0 ? "early" : "late")) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
                     Slide(name: "Looseness", value: f.human, range: 0...25, reset: 0, text: f.human < 0.5 ? "None" : String(format: "±%.0f ms", f.human)) { v in app.changeFeel("human") { $0.human = v; $0.humanVelocity = v / 120 } }
-                    Button("Apply to All Parts in Section") { app.shareFeel() }
+                    Button("Use for Every Channel") { app.shareFeel() }
                 }
             }
-        } else { SwiftUI.Section { Text("This part is empty.").foregroundStyle(.secondary) } }
+        } else { SwiftUI.Section { Text("This channel is empty in this pattern.").foregroundStyle(.secondary) } }
     }
 }
 struct SelectedNotes: View {
@@ -99,7 +99,7 @@ struct TrackSettings: View {
     @Environment(AppModel.self) private var app
     var track: Track
     var body: some View {
-        SwiftUI.Section("Track") {
+        SwiftUI.Section("Channel") {
             if track.kind != .master { TextField("Name", text: Binding(get: { track.name }, set: { n in app.editTrack(track.id, "name") { $0.name = n } })) }
             Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : dB(track.volume), over: (track.id, "volume")) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
             Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int(abs(track.pan) * 100)) \(track.pan < 0 ? "Left" : "Right")", over: (track.id, "pan")) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }

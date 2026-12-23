@@ -48,12 +48,12 @@ extension Song {
         guard let q, !q.isEmpty else {
             if let s = f.section, section(s) != nil { return Place(s, use: f.onlyHere ? f.use : nil) }
             if let s = sections.first { return Place(s.id) }
-            throw AssistError("This song has no sections.")
+            throw AssistError("This song has no patterns.")
         }
         let bits = q.split(separator: "@", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }, name = bits.first ?? q
         let played = arrangement.map { ($0, effective($0)?.name ?? "") }
         if bits.count == 2 {
-            guard let n = Int(bits[1]), n >= 1 else { throw AssistError("After @ comes a number: \"\(name)@2\" is the second time \(name) plays.") }
+            guard let n = Int(bits[1]), n >= 1 else { throw AssistError("After @ comes a number.") }
             let hits = match(name, played) { $0.1 }
             guard hits.indices.contains(n - 1) else { throw AssistError("\(name) plays \(hits.count) time\(hits.count == 1 ? "" : "s"), so there's no \"\(q)\".") }
             return Place(hits[n - 1].0.section, use: hits[n - 1].0.id)
@@ -63,7 +63,7 @@ extension Song {
         if let exact = hit.first(where: { $0.name.lowercased() == name.lowercased() }) ?? (hit.count == 1 ? hit[0] : nil) { return Place(exact.id) }
         // A block can have a name of its own, like an Intro made from the Verse.
         let own = match(name, played) { $0.1 }; if own.count == 1 { return Place(own[0].0.section, use: own[0].0.id) }
-        throw AssistError("\(hit.count + own.count > 1 ? "\"\(q)\" could be several sections" : "There's no section called \"\(q)\""). Sections: \(sections.map(\.name).joined(separator: ", ")).")
+        throw AssistError("\(hit.count + own.count > 1 ? "\"\(q)\" could be several patterns" : "There's no pattern called \"\(q)\""). Patterns: \(sections.map(\.name).joined(separator: ", ")).")
     }
     public func title(_ p: Place) -> String {
         let n = seen(p)?.name ?? "?"; guard let u = p.use else { return n }
@@ -71,52 +71,16 @@ extension Song {
     }
 }
 
-/// Turns one good loop into a whole song by deciding who plays when.
-public enum Arranger {
+/// Sets every fader from how loud each part really is.
+public enum Balancer {
     enum Role { case drums, bass, chords, lead, pad, voice, other }
     static func role(_ t: Track, _ p: Part?) -> Role {
         if t.kind == .drums { return .drums }; if t.kind == .audio { return .voice }
-        let c = Library.preset(t.sound?.preset ?? "").category
-        if c == "Bass" { return .bass }; if ["Pads", "Voices", "Textures", "Strings"].contains(c) { return .pad }
-        guard let l = p?.lanes.first else { return .other }
-        switch l.source { case .chords: return .chords; case .arp: return .lead; case .root: return .bass; case .written: return l.steps.filter { $0.notes.count > 2 }.count * 2 > l.steps.count ? .chords : .lead }
+        let c = Library.preset(t.sound?.preset ?? "").category; if c == "Bass" { return .bass }; if ["Pads", "Voices", "Textures", "Strings"].contains(c) { return .pad }
+        guard let l = p?.lanes.first else { return .other }; if case .written = l.source {} else { return .chords }; return l.steps.filter { $0.notes.count > 2 }.count * 2 > l.steps.count ? .chords : .lead
     }
-    public enum Shape: String, CaseIterable, Sendable { case song, short, dance
-        public var title: String { switch self { case .song: "Verses and Choruses"; case .short: "Short Beat"; case .dance: "Build-Ups and Drops" } } }
-    /// Every block plays the same section with some parts resting, so changing the loop still changes the whole song.
-    public static func build(_ song: Song, from id: ID, shape: Shape = .song) throws -> Song {
-        guard let base = song.section(id) else { throw AssistError("That section is gone.") }
-        let playing = song.parts.filter { base.parts[$0.id]?.isEmpty == false }; guard playing.count > 1 else { throw AssistError("A whole song needs at least two parts to bring in and out. Add another one first.") }
-        let roles = Dictionary(uniqueKeysWithValues: playing.map { ($0.id, role($0, base.parts[$0.id])) }), have = Set(roles.values)
-        // How many times the loop runs so a block lasts about eight bars.
-        let n = max(1, Int((8 / Double(base.bars)).rounded(.down)))
-        let quiet: Set<Role> = !have.isDisjoint(with: [.chords, .pad]) ? [.chords, .pad, .other] : !have.isDisjoint(with: [.lead, .voice]) ? [.lead, .voice, .other] : [.drums]
-        // A verse without any harmony sounds empty, so a pad stands in for missing chords.
-        let verse: Set<Role> = Set([.drums, .bass, .chords, .voice, .other]).union(have.contains(.chords) || !have.contains(.pad) ? [] : [.pad]), all: Set<Role> = [.drums, .bass, .chords, .lead, .pad, .voice, .other]
-        let half = max(1, n / 2), plan: [(String, Int, Set<Role>)]
-        switch shape {
-        case .song: plan = [("Intro", half, quiet), ("Verse", n, verse), ("Chorus", n, all), ("Verse", n, verse), ("Chorus", n, all), ("Break", half, quiet.union([.lead])), ("Chorus", n, all), ("Outro", half, quiet)]
-        case .short: plan = [("Intro", half, quiet), ("Main", n, all), ("Break", half, verse.subtracting([.drums])), ("Main", n, all), ("Outro", half, quiet)]
-        case .dance: plan = [("Intro", n, [.drums]), ("Groove", n, [.drums, .bass]), ("Build", half, quiet.union([.lead])), ("Drop", n * 2, all), ("Break", n, quiet), ("Build", half, quiet.union([.lead])), ("Drop", n * 2, all), ("Outro", n, [.drums, .bass])]
-        }
-        var s = song; s.arrangement = []
-        for (name, times, on) in plan {
-            // A block nobody plays in would be silence; let everything play instead.
-            let on = roles.values.contains { on.contains($0) } ? on : all
-            for _ in 0..<times {
-                var v = Variation(); if name != base.name { v.name = name }
-                for t in playing where !on.contains(roles[t.id]!) { var p = base.parts[t.id]!; p.muted = true; v.setPart(t.id, base: base.parts[t.id], edited: p) }
-                s.arrangement.append(SectionUse(section: id, variation: v))
-            }
-        }
-        return s
-    }
-}
-
-/// Sets every fader from how loud each part really is.
-public enum Balancer {
     static func target(_ t: Track, _ p: Part?) -> Double {
-        switch Arranger.role(t, p) { case .drums: -17; case .bass: -19; case .voice: -18; case .lead: -21; case .chords, .other: -22.5; case .pad: -26 }
+        switch role(t, p) { case .drums: -17; case .bass: -19; case .voice: -18; case .lead: -21; case .chords, .other: -22.5; case .pad: -26 }
     }
     /// New volumes in decibels. Renders the busiest section, so call it off the main thread.
     public static func levels(_ song: Song, store: AudioStore) -> [ID: Double] {

@@ -17,7 +17,22 @@ Each line: the choice, then why.
 - **Letters always play notes, and nothing else is ever on a letter.** One rule is easier to trust than modes; shortcuts use ⌘.
 - **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
 
+## The workflow (rebuilt 2026-12-23)
+- **Patterns, a step rack, a piano roll and a free playlist.** The user wanted FL Studio's way of working, made easier. The song view with fixed sections and ready-made parts is gone.
+- **Nothing premade in the interface.** No styles, patterns, progressions or auto-arranging. A song starts with four empty drum rows. The old starters remain only as test material.
+- **One window.** Browser, playlist and editor sit together instead of floating, so there's nothing to arrange.
+- **A pattern is still a `Section`, a block is still a `SectionUse`** in the code, with a place, a row and a length. Older songs open unchanged and sound the same.
+- **Blocks without a place follow each other,** as before. Moving one writes every place down first.
+- **Rack rows show the whole pattern.** What you see is what plays, with no hidden shorter loops.
+- **A sample is a row of steps** until you choose to play it on the keys.
+- **The lyrics helper offers and never writes.** Syllables and rhymes are counted by ear-like rules, so they work without a dictionary, in more than one language.
+
 ## Working with AI
+- **You and the AI have exactly the same features.** The user's rule. Every command in the app names its counterpart for the AI, and a test fails when one is missing.
+- **The Claude window inside the app is the main way in.** Outside assistants use the same tools and come second.
+- **A critic reads what assistants write before anyone hears it.** Instructions alone weren't enough: the first beats were arpeggios on the most used chords there are. It never judges the musician's own playing, and lets a beat through after two rewrites.
+- **No tool writes music by itself.** Automatic chords and stock patterns were the easy way out, so assistants took it.
+- **Style notes describe habits, not loops.** Otherwise every trap beat would be the same trap beat.
 - **Assistants use the same edits as the interface, over a private socket.** Screen control is slow, breaks easily and takes the Mac away from you. No network port, so no permission dialogs.
 - **The helper only opens Composr when a tool is used.** Assistants start their helpers with every session, and that mustn't open an app.
 - **Few tools, one `change` with many ops.** Related edits become one undo step, and either all happen or none.

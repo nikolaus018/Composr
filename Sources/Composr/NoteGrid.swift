@@ -11,8 +11,8 @@ struct NoteGrid: View {
         GridSurface(app: app, state: GridState(
             notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.song.key, chords: app.context?.chords ?? [],
             length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
-            sounding: Set(app.sounding.keys), playing: app.playing, busy: app.build != nil || app.recording != nil, mark: app.pasteAt,
-            place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.idea?.id ?? "")\(app.recording == nil)", home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves))
+            sounding: Set(app.sounding.keys), playing: app.playing, busy: app.build != nil || app.recording != nil, mark: app.pasteAt, ghosts: app.ghosts ? app.ghostNotes : [],
+            place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.recording == nil)", home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves))
             .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil, app.build == nil { empty.padding(.leading, KeyNames.width) } }
             .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
     }
@@ -24,7 +24,7 @@ struct NoteGrid: View {
     private var empty: some View {
         VStack(spacing: 14) {
             Text("Play something").font(.title2.weight(.semibold))
-            HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Use a Pattern") { app.stepIdea(1); if !app.playing { app.play(from: 0) } } }.controlSize(.large)
+            HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Show Keyboard") { app.keysOpen = true } }.controlSize(.large)
             Text("or double-click in the grid to place notes").font(.callout).foregroundStyle(.secondary)
         }.padding(26).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
@@ -35,6 +35,8 @@ struct Span: Equatable { var start: Double, length: Double }
 struct GridState: Equatable {
     var notes: [GridNote] = [], spans: [NoteKey: Span] = [:], rows: [Int] = [], live: [GridNote] = [], picked: Set<NoteKey> = [], key = Key(0, .major), chords: [ChordEvent] = []
     var length = 16.0, bar = 4.0, snap = 0.25, hue = 0, lane: ID?, sounding: Set<Int> = [], playing = false, busy = false, mark: Double?
+    /// What the other channels play, for writing around them.
+    var ghosts: [GridNote] = []
     /// Changes when a different set of notes is shown, so the view can bring them into sight.
     var place = "", home = 60, moves = 0
 }
@@ -47,15 +49,16 @@ struct GridSurface: NSViewRepresentable {
 
 /// Key names on the left, the notes in a scroll view beside them.
 final class GridHost: NSView {
-    let canvas: NoteCanvas, scroll = GridScroll(), names: KeyNames
-    private var size = NSSize.zero, settled = false
+    let canvas: NoteCanvas, scroll = GridScroll(), names: KeyNames, strengths: StrengthLane
+    /// `mid` is the row in the middle, remembered while you scroll. During a resize the view's own numbers can't be trusted.
+    private var size = NSSize.zero, settled = false, mid: CGFloat?, inside = false, laying = false
     init(app: AppModel) {
-        canvas = NoteCanvas(app: app); names = KeyNames(canvas: canvas); super.init(frame: .zero)
+        canvas = NoteCanvas(app: app); names = KeyNames(canvas: canvas); strengths = StrengthLane(canvas); super.init(frame: .zero)
         scroll.documentView = canvas; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         scroll.usesPredominantAxisScrolling = true; scroll.horizontalScrollElasticity = .automatic; scroll.verticalScrollElasticity = .allowed; scroll.automaticallyAdjustsContentInsets = false
-        scroll.canvas = canvas; canvas.names = names; names.scroll = scroll; addSubview(scroll); addSubview(names); app.grid = canvas
+        scroll.canvas = canvas; canvas.names = names; names.scroll = scroll; addSubview(scroll); addSubview(names); addSubview(strengths); app.grid = canvas
         scroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.names.needsDisplay = true } }
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.names.needsDisplay = true; self.strengths.needsDisplay = true; if self.settled, !self.laying { self.remember() } } }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
@@ -63,18 +66,46 @@ final class GridHost: NSView {
         let old = canvas.state; guard s != old else { return }
         canvas.app?.grid = canvas; canvas.state = s
         if s.length != old.length || s.rows != old.rows { canvas.resize() }
-        if s.place != old.place { canvas.center() }
-        canvas.needsDisplay = true; names.needsDisplay = true; canvas.runHead()
+        if s.place != old.place { canvas.center(); remember() }
+        canvas.needsDisplay = true; names.needsDisplay = true; strengths.needsDisplay = true; canvas.runHead()
     }
+    private func remember() { let v = scroll.contentView.bounds; guard v.height > 20 else { return }; mid = v.midY / canvas.rowH; inside = canvas.notesInView }
     override func layout() {
-        super.layout(); let w = KeyNames.width; names.frame = NSRect(x: 0, y: 0, width: w, height: bounds.height); scroll.frame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: bounds.height)
+        laying = true; defer { laying = false; if settled { remember() } }
+        super.layout(); let w = KeyNames.width, lane = bounds.height > 190 ? StrengthLane.height : 0, h = bounds.height - lane; names.frame = NSRect(x: 0, y: 0, width: w, height: h); scroll.frame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: h); strengths.frame = NSRect(x: 0, y: h, width: bounds.width, height: lane); strengths.isHidden = lane == 0
         guard bounds.width > w + 20, bounds.height > 20, size != bounds.size else { return }
-        // Whatever is in the middle stays in the middle when the space changes.
-        let mid = settled ? (canvas.visibleRect.midY / canvas.rowH) : nil, all = canvas.notesInView; size = bounds.size; canvas.resize()
-        // Notes that were all in sight stay in sight, for example when the keyboard slides in.
-        if let mid { canvas.scrollTo(y: mid * canvas.rowH - bounds.height / 2); if all, !canvas.notesInView { canvas.centerRows() } } else { settled = true; canvas.center() }
+        // Whatever is in the middle stays in the middle when the space changes, and notes that were all in sight stay in sight.
+        size = bounds.size; canvas.resize()
+        if settled, let mid { canvas.scrollTo(y: mid * canvas.rowH - scroll.contentView.bounds.height / 2); if inside, !canvas.notesInView { canvas.centerRows() } } else { settled = true; canvas.center() }
         names.needsDisplay = true
     }
+}
+/// How hard each note is played. Drag across to draw.
+final class StrengthLane: NSView {
+    static let height: CGFloat = 54
+    unowned let canvas: NoteCanvas; private var base: [GridNote] = [], serial = 0, last: CGPoint?
+    init(_ c: NoteCanvas) { canvas = c; super.init(frame: .zero); clipsToBounds = true; toolTip = "Strength. Drag to change." }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    private var shift: CGFloat { KeyNames.width - (canvas.enclosingScrollView?.contentView.bounds.minX ?? 0) }
+    private func x(_ n: GridNote) -> CGFloat { (canvas.state.spans[NoteKey(n)]?.start ?? n.time) * canvas.beatW + shift }
+    override func scrollWheel(with e: NSEvent) { canvas.enclosingScrollView?.scrollWheel(with: e) }
+    override func draw(_ r: NSRect) {
+        NSColor.windowBackgroundColor.withAlphaComponent(0.6).setFill(); bounds.fill(); NSColor.separatorColor.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill(using: .sourceOver)
+        let s = canvas.state, tint = canvas.tint, h = bounds.height - 8; NSGraphicsContext.saveGraphicsState(); NSRect(x: KeyNames.width, y: 0, width: bounds.width, height: bounds.height).clip()
+        for n in s.notes { let p = x(n), on = s.picked.contains(NoteKey(n)), t = h * n.velocity; guard p > KeyNames.width - 8, p < bounds.width + 8 else { continue }; (on ? NSColor.controlAccentColor : tint).withAlphaComponent(on || s.picked.isEmpty ? 0.95 : 0.4).setFill(); NSRect(x: p, y: bounds.height - t - 2, width: 3, height: t).fill(using: .sourceOver); NSBezierPath(ovalIn: NSRect(x: p - 2, y: bounds.height - t - 5, width: 7, height: 7)).fill() }
+        NSGraphicsContext.restoreGraphicsState(); NSAttributedString(string: "Strength", attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor]).draw(at: NSPoint(x: 6, y: 6))
+    }
+    override func mouseDown(with e: NSEvent) { guard let a = canvas.app, !canvas.state.busy else { return }; a.surface = canvas; base = a.solidNotes; serial += 1; last = nil; mouseDragged(with: e) }
+    override func mouseDragged(with e: NSEvent) {
+        guard let a = canvas.app, !base.isEmpty else { return }; let p = convert(e.locationInWindow, from: nil), v = min(1, max(0.05, (bounds.height - 4 - p.y) / (bounds.height - 8))), q = last ?? p, lo = min(p.x, q.x) - 6, hi = max(p.x, q.x) + 6; last = p
+        let under = base.indices.filter { let c = x(base[$0]); return c >= lo && c <= hi }; guard !under.isEmpty else { return }; let chosen = under.filter { a.picked.contains(NoteKey(base[$0])) }
+        for i in chosen.isEmpty ? under : chosen { let c = x(base[i]), k = abs(p.x - q.x) < 1 ? 1 : min(1, max(0, (c - q.x) / (p.x - q.x))), from = min(1, max(0.05, (bounds.height - 4 - q.y) / (bounds.height - 8))); base[i].velocity = from + (v - from) * k }
+        a.setNotes(base, key: "gridstrength\(serial)")
+    }
+    override func mouseUp(with e: NSEvent) { base = []; last = nil }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityLabel() -> String? { "Note strengths" }
 }
 final class GridScroll: NSScrollView {
     weak var canvas: NoteCanvas?
@@ -159,7 +190,7 @@ final class NoteCanvas: NSView {
         scrollTo(x: 0, y: (CGFloat(mid) + 0.5) * rowH - view.height / 2)
     }
     private var noteRows: ClosedRange<CGFloat>? { let r = state.notes.compactMap { n in state.rows.firstIndex(of: n.pitch) }; return r.min().map { CGFloat($0) * rowH ... CGFloat(r.max()! + 1) * rowH } }
-    var notesInView: Bool { guard let r = noteRows else { return false }; let v = visibleRect; return r.lowerBound >= v.minY - 1 && r.upperBound <= v.maxY + 1 }
+    var notesInView: Bool { guard let r = noteRows else { return false }; let v = enclosingScrollView?.contentView.bounds ?? visibleRect; return r.lowerBound >= v.minY - 1 && r.upperBound <= v.maxY + 1 }
     func centerRows() { if let r = noteRows { scrollTo(y: (r.lowerBound + r.upperBound) / 2 - view.height / 2) } }
     /// Zooms around a point, which stays under the fingers.
     func zoom(_ kx: CGFloat, _ ky: CGFloat, at p: CGPoint) {
@@ -223,7 +254,7 @@ final class NoteCanvas: NSView {
     private func tap() { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
 
     override func mouseDown(with e: NSEvent) {
-        window?.makeFirstResponder(self); guard let app, !state.busy, !app.swallows(start: true) else { act = .ignore; return }
+        window?.makeFirstResponder(self); app?.surface = self; guard let app, !state.busy, !app.swallows(start: true) else { act = .ignore; return }
         from = convert(e.locationInWindow, from: nil); now = from; pointer = from; clicks = e.clickCount; serial += 1; step = ""; base = app.solidNotes; baseSpans = app.spans(base); hit = find(from)
         let more = !e.modifierFlags.intersection([.shift, .command]).isEmpty
         if let h = hit {
@@ -344,6 +375,7 @@ final class NoteCanvas: NSView {
         while k <= last { let x = Double(k) * fine, bar = abs((x / s.bar) - (x / s.bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= s.length { ink.withAlphaComponent(bar ? 0.3 : one ? 0.13 : 0.055).setFill(); NSRect(x: x * beatW, y: dirty.minY, width: bar ? 1.5 : 1, height: dirty.height).fill(using: .sourceOver) }; k += 1 }
         if let m = s.mark, !s.busy, s.picked.isEmpty { NSColor.controlAccentColor.withAlphaComponent(0.8).setFill(); NSRect(x: m * beatW - 0.5, y: dirty.minY, width: 1.5, height: dirty.height).fill(using: .sourceOver) }
 
+        ink.withAlphaComponent(0.11).setFill(); for n in s.ghosts { if let i = s.rows.firstIndex(of: n.pitch) { NSBezierPath(roundedRect: NSRect(x: n.time * beatW, y: CGFloat(i) * rowH + 2, width: max(4, (n.length ?? 0.25) * beatW - 1.5), height: rowH - 4.5), xRadius: 4, yRadius: 4).fill() } }
         let over = drags ? nil : pointer.flatMap { find($0) }, overKey = over.map { NoteKey($0.note) }
         for n in s.notes {
             guard let r = rect(n), r.intersects(dirty) else { continue }
