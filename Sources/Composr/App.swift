@@ -47,8 +47,8 @@ struct Menus: Commands {
         CommandGroup(replacing: .saveItem) { Button("Save Version") { app.saveNamed() }.keyboardShortcut("s").disabled(!app.isOpen); Button("Rename…") { app.renaming = true }.disabled(!app.isOpen); Button("Duplicate") { app.duplicateSong() }.disabled(!app.isOpen); Button("Show in Finder") { if let u = app.store?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }.disabled(!app.isOpen); Divider(); Button("Import Audio…") { app.importPanel() }.keyboardShortcut("i").disabled(!app.isOpen); Button("Export…") { app.exporting = true }.keyboardShortcut("e").disabled(!app.isOpen) }
         CommandGroup(replacing: .undoRedo) { Button("Undo") { app.undo() }.keyboardShortcut("z").disabled(!app.canUndo); Button("Redo") { app.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.canRedo) }
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { text(#selector(NSText.cut(_:))) { app.cutPicked() } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { app.copyPicked() } }.keyboardShortcut("c")
-            Button("Paste") { text(#selector(NSText.paste(_:))) { app.pasteNotes() } }.keyboardShortcut("v"); Button("Delete") { text(#selector(NSText.delete(_:))) { app.deletePicked() } }; Button("Select All") { text(#selector(NSText.selectAll(_:))) { app.pickAll() } }.keyboardShortcut("a")
+            Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.copyOut() == true { _ = app.surface?.dropSelection() } else { app.cutPicked() } } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut("c")
+            Button("Paste") { text(#selector(NSText.paste(_:))) { if app.surface?.pasteIn() != true { app.pasteNotes() } } }.keyboardShortcut("v"); Button("Delete") { text(#selector(NSText.delete(_:))) { if app.surface?.dropSelection() != true { app.deletePicked() } } }; Button("Select All") { text(#selector(NSText.selectAll(_:))) { if app.surface?.pickEverything() != true { app.pickAll() } } }.keyboardShortcut("a")
         }
         CommandMenu("Song") {
             Button("Find Anything…") { app.palette = true }.keyboardShortcut("k"); Divider()
@@ -56,7 +56,7 @@ struct Menus: Commands {
             Button("New Section with the Same Parts") { app.addSection(copying: true) }; Button(app.picked.isEmpty ? "Repeat Section" : "Repeat Notes") { app.picked.isEmpty ? app.duplicateUse() : app.duplicatePicked() }.keyboardShortcut("d"); Button("Double Section Length") { app.doubleSection() }
         }
         CommandMenu("Track") { ForEach(Add.allCases, id: \.self) { a in Button("Add \(a.rawValue)") { app.add(a) } }; Divider(); Button("Choose a Sound") { app.choosing.toggle() }.keyboardShortcut("b"); Button("Next Pattern") { app.stepIdea(1) }.keyboardShortcut("]"); Button("Previous Pattern") { app.stepIdea(-1) }.keyboardShortcut("["); Divider(); Button("Duplicate") { if let t = app.trackID { app.duplicateTrack(t) } }; Button("Delete") { if let t = app.trackID { app.deleteTrack(t) } } }
-        CommandGroup(before: .sidebar) { Button("Song") { app.screen = .song }.keyboardShortcut("1"); Button("Mixer") { app.screen = .mix }.keyboardShortcut("2"); Button("Versions") { app.versions = true }.keyboardShortcut("3"); Button(app.keysOpen ? "Hide Keyboard" : "Show Keyboard") { app.keysOpen.toggle() }.keyboardShortcut("k", modifiers: [.command, .shift]); Button(app.showChords ? "Hide Empty Chord Row" : "Show Chord Row") { app.showChords.toggle() }; Button("Zoom In") { app.grid?.zoomStep(1.4) }.keyboardShortcut("="); Button("Zoom Out") { app.grid?.zoomStep(1 / 1.4) }.keyboardShortcut("-"); Button("Zoom to Fit") { app.grid?.zoomToFit() }.keyboardShortcut("0"); Button(app.inspecting ? "Hide Settings" : "Show Settings") { app.inspecting.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]); Divider() }
+        CommandGroup(before: .sidebar) { Button("Song") { app.screen = .song }.keyboardShortcut("1"); Button("Mixer") { app.screen = .mix }.keyboardShortcut("2"); Button("Versions") { app.versions = true }.keyboardShortcut("3"); Button(app.keysOpen ? "Hide Keyboard" : "Show Keyboard") { app.keysOpen.toggle() }.keyboardShortcut("k", modifiers: [.command, .shift]); Button(app.showChords ? "Hide Empty Chord Row" : "Show Chord Row") { app.showChords.toggle() }; Button("Zoom In") { app.surface?.zoomStep(1.4) }.keyboardShortcut("="); Button("Zoom Out") { app.surface?.zoomStep(1 / 1.4) }.keyboardShortcut("-"); Button("Zoom to Fit") { app.surface?.zoomToFit() }.keyboardShortcut("0"); Button(app.inspecting ? "Hide Settings" : "Show Settings") { app.inspecting.toggle() }.keyboardShortcut("i", modifiers: [.command, .option]); Divider() }
     }
     /// Edit commands belong to a text field while one is being typed in, and to the notes otherwise.
     private func text(_ a: Selector, else f: () -> Void) { if NSApp.keyWindow?.firstResponder is NSTextView { NSApp.sendAction(a, to: nil, from: nil) } else { f() } }
@@ -90,7 +90,7 @@ struct Menus: Commands {
     private static func clicked(_ w: NSWindow) -> Bool { NSApp.currentEvent.map { ($0.type == .leftMouseDown || $0.type == .keyDown) && w.firstResponder is NSTextView } ?? false }
     private static func handle(_ e: NSEvent, _ a: AppModel) -> Bool {
         let host = HostTime.host(e.timestamp), k = e.keyCode
-        if e.type == .keyUp { if k == 51 || k == 117 { a.grid?.endErase() }; if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
+        if e.type == .keyUp { if k == 51 || k == 117 { a.surface?.endErase() }; if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
         let typing = e.window?.firstResponder is NSTextView
         if typing || a.palette || a.exporting || a.versions || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true { return false }
         let shift = e.modifierFlags.contains(.shift), opt = e.modifierFlags.contains(.option)
@@ -109,15 +109,21 @@ struct Menus: Commands {
         if [123, 124, 125, 126].contains(k) { return arrow(k, a, shift, opt) }
         return false
     }
-    private static func escape(_ a: AppModel) { if a.build == .tap { a.cancelTap() } else if a.build != nil { a.build = nil } else if a.recording != nil { a.stop() } else if !a.picked.isEmpty { a.picked = [] } else if a.review != nil { a.review = nil } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
+    private static func escape(_ a: AppModel) { if a.build == .tap { a.cancelTap() } else if a.build != nil { a.build = nil } else if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.review != nil { a.review = nil } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
     /// Home row first: kick, snare, clap, hats. The row above holds the extras.
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
     private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }
     static func padLabel(_ pitch: Int) -> String { DrumKit.slots.firstIndex { $0.0 == pitch }.flatMap { i in let o = homeRow + upperRow; return o.indices.contains(i) ? labels[o[i]] : nil } ?? "" }
-    private static func remove(_ a: AppModel, again: Bool) { if !again { eraser = a.picked.isEmpty }; if !a.picked.isEmpty { if !again { a.deletePicked() } } else if a.track?.kind == .instrument, a.screen == .song { if eraser { _ = a.grid?.beginErase() } } else if again {} else if let c = a.clipID { a.editPart { p, _ in p.clips.removeAll { $0.id == c } }; a.clipID = nil } }
+    /// Delete takes the selection. With nothing selected it takes what's under the pointer, and sweeps while held.
+    private static func remove(_ a: AppModel, again: Bool) {
+        guard a.screen == .song else { return }
+        if !again { eraser = false; if a.tab == .notes, !a.picked.isEmpty { a.deletePicked(); return }; if a.surface?.dropSelection() == true { return }; eraser = true }
+        if eraser { _ = a.surface?.beginErase() }
+    }
     private static func arrow(_ k: UInt16, _ a: AppModel, _ shift: Bool, _ opt: Bool) -> Bool {
         let dx = k == 123 ? -1 : k == 124 ? 1 : 0, dy = k == 126 ? 1 : k == 125 ? -1 : 0
-        if !a.picked.isEmpty {
+        if a.tab != .notes || a.picked.isEmpty, a.screen == .song, a.surface?.nudge(dx, dy, fine: opt) == true { return true }
+        if a.tab == .notes, !a.picked.isEmpty {
             let key = a.song.key, step = opt ? 1.0 / 96 : a.snap
             a.changePicked("nudge") { n in if dx != 0 { n.time += Double(dx) * (shift ? a.song.barLength : step) }; if dy != 0 { n.pitch = shift ? n.pitch + dy * 12 : opt || !a.onlyKeyNotes ? n.pitch + dy : key.moveInScale(n.pitch, by: dy) } }
             if dy != 0, a.picked.count == 1, let p = a.pickedNotes.first?.pitch { a.hear([p]) }

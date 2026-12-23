@@ -117,7 +117,70 @@ import ComposrEngine
         let b = g.beatW, x = at(4, p2); g.zoom(2.5, 1, at: x); let y = g.visibleRect.origin; check(g.beatW > b * 2, "pinch zooms in", "\(g.beatW)"); check(abs((4 * g.beatW - y.x) - x.x) < 2 || y.x == 0, "around the fingers"); g.zoomToFit(); check(abs(g.beatW - b) < 0.5, "and fits again")
         if let m = g.menu(for: ev(.rightMouseDown, at(3.5, p2))) { check(m.items.first?.title == "Delete" && a.picked.count == 1, "a two-finger click offers Delete first"); m.items.first.map { _ = $0.target?.perform($0.action) }; check(a.gridNotes.isEmpty, "and it deletes") } else { check(false, "the grid has a menu") }
         if a.song.arrangement.count > 1 { a.select(use: a.song.arrangement[0].id); a.skipAhead(); check(a.useID == a.song.arrangement[1].id, "next goes to the next section"); a.play(from: 0); await wait(0.1); a.skipBack(); check(a.useID == a.song.arrangement[0].id && a.playing, "previous goes back one while playing"); await wait(0.9); a.stop(); await wait(0.1); let was = a.engine.beat(); a.skipBack(); await wait(0.15); check(a.playing && a.engine.beat() < 0.6, "previous while paused starts from the top", String(format: "from %.2f to %.2f", was, a.engine.beat())); a.stop() }
+        await others(a)
         let u = a.store!.url; a.saveNow(); if u.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: u) }; print(failures == 0 ? "all passed" : "\(failures) failed"); fflush(stdout); exit(0)
+    }
+
+    /// The same for drums, automation, takes and tuning.
+    static func others(_ a: AppModel) async {
+        var n = 1000
+        func ev(_ g: NSView, _ t: NSEvent.EventType, _ p: CGPoint, _ clicks: Int, _ m: NSEvent.ModifierFlags) -> NSEvent { n += 1; return NSEvent.mouseEvent(with: t, location: g.convert(p, to: nil), modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: g.window!.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: 1)! }
+        func click(_ g: NSView, _ p: CGPoint, _ m: NSEvent.ModifierFlags = [], clicks: Int = 1) async { g.mouseDown(with: ev(g, .leftMouseDown, p, clicks, m)); g.mouseUp(with: ev(g, .leftMouseUp, p, clicks, m)); await wait(0.06) }
+        func double(_ g: NSView, _ p: CGPoint) async { await click(g, p); await click(g, p, clicks: 2) }
+        func drag(_ g: NSView, _ p: CGPoint, _ q: CGPoint, _ m: NSEvent.ModifierFlags = [], clicks: Int = 1, steps: Int = 10) async { g.mouseDown(with: ev(g, .leftMouseDown, p, clicks, m)); for i in 1...steps { let t = CGFloat(i) / CGFloat(steps); g.mouseDragged(with: ev(g, .leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t), 1, m)) }; g.mouseUp(with: ev(g, .leftMouseUp, q, 1, m)); await wait(0.06) }
+        func shows(_ g: NSView, _ what: String) { guard let v = g.enclosingScrollView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { check(false, what); return }; v.cacheDisplay(in: v.bounds, to: r); var k = 0; for x in stride(from: 4, to: r.pixelsWide, by: 9) { for y in stride(from: 4, to: r.pixelsHigh, by: 9) { if (r.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.saturationComponent ?? 0) > 0.3 { k += 1 } } }; check(k > 8, what, "\(k) coloured spots") }
+
+        // Drums
+        a.tab = .notes; a.addTrack(.drums); await wait(0.2); a.addDrum(36, "Kick"); a.addDrum(42, "Closed hat"); await wait(0.4)
+        if let g = a.surface as? DrumCanvas {
+            func at(_ r: Int, _ k: Double, _ up: CGFloat = 0.5) -> CGPoint { CGPoint(x: (k + 0.5) * 0.25 * g.beatW, y: (CGFloat(r) + 0) * (g.s.height + DrumEditor.gap) + g.s.height * up) }
+            func steps(_ r: Int) -> [Int] { g.s.rows[r].rhythm.hits.map { Int(($0.time * 4).rounded()) } }
+            await click(g, at(0, 0)); check(steps(0) == [0], "drums: a click adds a hit"); await drag(g, at(1, 0), at(1, 7), steps: 3); check(steps(1) == Array(0...7), "drums: a quick stroke skips nothing", "\(steps(1))"); shows(g, "drums: hits are drawn")
+            await drag(g, at(0, 0), at(0, 4)); check(steps(0) == [4], "drums: drag moves a hit", "\(steps(0))"); await drag(g, at(0, 4), at(0, 10), [.option]); check(steps(0) == [4, 10], "drums: Option-drag copies it", "\(steps(0))")
+            let v = g.s.rows[0].rhythm.hits[0].velocity; await drag(g, at(0, 4, 0.8), at(0, 4, 0.3)); check(steps(0) == [4, 10] && g.s.rows[0].rhythm.hits[0].velocity > v, "drums: drag up is stronger", String(format: "%.2f to %.2f", v, g.s.rows[0].rhythm.hits[0].velocity))
+            g.mouseDown(with: ev(g, .leftMouseDown, at(0, 4, 0.9), 1, [])); g.mouseDragged(with: ev(g, .leftMouseDragged, CGPoint(x: at(0, 4).x + 6, y: at(0, 4, 0.9).y + 2), 1, [])); g.mouseUp(with: ev(g, .leftMouseUp, at(0, 4, 0.9), 1, [])); await wait(0.06); check(steps(0) == [10] && steps(1).count == 8, "drums: a wobbly click takes only that hit", "\(steps(0))")
+            g.mouseMoved(with: ev(g, .mouseMoved, at(1, 3), 0, [])); _ = g.beginErase(); g.mouseMoved(with: ev(g, .mouseMoved, at(1, 4), 0, [])); g.endErase(); await wait(0.06); check(steps(1) == [0, 1, 2, 5, 6, 7], "drums: hold Delete and sweep", "\(steps(1))"); a.undo(); await wait(0.06); check(steps(1).count == 8, "drums: one sweep is one undo")
+        } else { check(false, "the drum grid is on screen") }
+
+        // Automation
+        a.tab = .automation; await wait(0.4)
+        if let g = a.surface as? CurveCanvas {
+            func at(_ b: Double, _ v: Double) -> CGPoint { CGPoint(x: b * g.beatW, y: 9 + (1 - v) * (g.bounds.height - 18)) }
+            func pts() -> [String] { g.s.points.map { String(format: "%g:%.2f", $0.beat, $0.value) } }
+            await click(g, at(2, 0.5)); check(pts().isEmpty, "automation: a click on nothing adds nothing"); await double(g, at(2, 0.5)); await double(g, at(6, 0.8)); check(pts() == ["2:0.50", "6:0.80"], "automation: double-click adds", "\(pts())"); shows(g, "automation: the line is drawn")
+            await click(g, at(2, 0.5)); check(pts().count == 2 && g.picked == [0], "automation: a click selects, and deletes nothing"); await drag(g, at(2, 0.5), at(3, 0.3)); check(pts() == ["3:0.30", "6:0.80"], "automation: drag a point", "\(pts())")
+            let mid = AutomationLane(target: "", points: g.s.points).value(at: 4.5)!; await drag(g, at(4.5, mid), at(4.5, mid + 0.1)); check(pts() == ["3:0.40", "6:0.90"], "automation: drag the line, both ends follow", "\(pts())")
+            await drag(g, at(8, 0.05), at(1, 0.98)); check(g.picked.count == 2, "automation: a box selects"); check(g.dropSelection() && g.s.points.isEmpty, "automation: Delete clears the selection"); a.undo(); await wait(0.06); check(pts().count == 2, "automation: and it comes back")
+            await click(g, at(9, 0.1)); g.mouseDown(with: ev(g, .leftMouseDown, at(8, 0.2), 2, [])); for i in 1...60 { let t = Double(i) / 60; g.mouseDragged(with: ev(g, .leftMouseDragged, at(8 + 6 * t, 0.2 + 0.6 * sin(t * .pi)), 1, [])) }; g.mouseUp(with: ev(g, .leftMouseUp, at(14, 0.2), 1, [])); await wait(0.06)
+            let c = AutomationLane(target: "", points: g.s.points), off = stride(from: 8.3, to: 13.7, by: 0.2).map { abs(c.value(at: $0)! - (0.2 + 0.6 * sin(($0 - 8) / 6 * .pi))) }.max()!; check(off < 0.04 && g.s.points.count < 26, "automation: a drawn curve is kept, simply", String(format: "%d points, %.3f off", g.s.points.count, off))
+            await double(g, at(3, 0.4)); check(!g.s.points.contains { $0.beat == 3 }, "automation: double-click deletes a point")
+        } else { check(false, "automation is on screen") }
+        a.tab = .notes
+
+        // Takes: two notes sung into one file, used as two takes.
+        a.addTrack(.audio); var ph = 0.0; let vox = (0..<(48000 * 12)).map { i -> Float in let t = Double(i) / 48000, f = t - t.rounded(.down); ph += 440 * pow(2, ((Int(t) % 2 == 0 ? 60.3 : 64.3) - 69) / 12) / 48000 * 2 * .pi; return Float((sin(ph) + 0.4 * sin(2 * ph)) * 0.3 * min(1, f * 14) * max(0, min(1, (0.9 - f) * 14))) }
+        let wav = AppModel.home.appendingPathComponent("hands.wav"); try? AudioFiles.write([vox], to: wav); a.importAudio(wav); a.editPart { p, _ in p.clips[0].start = 1; p.clips[0].length = 8 }; await wait(0.8)
+        if let g = a.surface as? ClipCanvas, let c0 = a.part?.clips.first {
+            func x(_ b: Double) -> CGFloat { b * g.beatW }; func c() -> AudioClip { a.part!.clips[0] }; let y: CGFloat = 80
+            shows(g, "takes: the sound is drawn"); await drag(g, CGPoint(x: x(4), y: 10), CGPoint(x: x(6), y: 10)); check(c().start == 3 && c().length == 8, "takes: drag the bar to move", "\(c().start)"); a.undo()
+            await wait(0.06); await drag(g, CGPoint(x: x(1) + 3, y: 10), CGPoint(x: x(3) + 3, y: 10)); check(c().start == 3 && c().length == 6 && abs(c().takes[0].offset - 2 * 60 / c0.tempo) < 0.001, "takes: trim the start, the sound stays put", String(format: "%.2f", c().takes[0].offset)); a.undo()
+            await wait(0.06); await drag(g, CGPoint(x: x(9) - 3, y: 10), CGPoint(x: x(7) - 3, y: 10)); check(c().length == 6, "takes: trim the end"); a.undo()
+            await wait(0.06); await drag(g, CGPoint(x: x(3), y: y + 40), CGPoint(x: x(5), y: y + 40)); check(g.range == 2...4, "takes: drag across selects a stretch", "\(String(describing: g.range))"); check(g.dropSelection() && a.part?.clips.count == 2 && a.part?.clips.map(\.start) == [1, 5], "takes: Delete cuts it out", "\(a.part?.clips.map(\.start) ?? [])"); a.undo()
+            await wait(0.06); g.mouseMoved(with: ev(g, .mouseMoved, CGPoint(x: x(1) + 20, y: 40), 0, [])); await drag(g, CGPoint(x: x(1) + 11, y: 36), CGPoint(x: x(2) + 11, y: 36)); check(abs(c().fadeIn - 60 / c0.tempo) < 0.05, "takes: drag the corner to fade in", String(format: "%.2f s", c().fadeIn)); a.undo()
+            a.editPart { p, _ in var q = p.clips[0]; q.takes = [Take(name: "Take 1", file: q.takes[0].file, offset: 0), Take(name: "Take 2", file: q.takes[0].file, offset: 1)]; q.comp = [CompSpan(start: 0, take: q.takes[0].id)]; p.clips[0] = q }; await wait(0.2)
+            let h = (g.view.height - 27) / 2; await drag(g, CGPoint(x: x(4), y: 27 + h * 1.5), CGPoint(x: x(6), y: 27 + h * 1.5)); check(c().comp.map(\.start) == [0, 3, 5], "takes: drag across a take to use it there", "\(c().comp.map(\.start))")
+            await drag(g, CGPoint(x: x(4), y: 27 + h * 0.5), CGPoint(x: x(3), y: 27 + h * 0.5)); check(c().comp.map(\.start) == [0, 2, 5], "takes: drag the join between takes", "\(c().comp.map(\.start))")
+            _ = g.dropSelection(); check(a.part?.clips.count == 1, "takes: Delete never drops a recording you didn't select")
+        } else { check(false, "the takes are on screen") }
+
+        // Tuning
+        a.tuning = true; await wait(1.6)
+        if let g = a.surface as? TuneCanvas, g.s.notes.count > 3 {
+            func mid(_ i: Int) -> CGPoint { let n = g.s.notes[i], k = g.s.clip.tempo / 60, hi = (g.s.notes.map(\.pitch) + g.s.goals).max()!, _ = hi; for y in stride(from: CGFloat(2), to: g.bounds.height, by: 3) { let p = CGPoint(x: (g.s.clip.start + (n.start + n.end) / 2 * k) * g.beatW, y: y); if g.find(p) == i { return CGPoint(x: p.x, y: y + 6) } }; return .zero }
+            shows(g, "tuning: the notes are drawn"); let was = g.s.goals[1], p = mid(1), rh = max(18, g.view.height / 12); await drag(g, p, CGPoint(x: p.x, y: p.y - rh * 2)); await wait(0.1); check(abs(g.s.goals[1] - (was + 2).rounded()) < 1.01 && g.s.goals[1] == g.s.goals[1].rounded() && a.part?.clips[0].tuning.on == true, "tuning: drag a note up", String(format: "%.1f to %.1f", was, g.s.goals[1]))
+            await double(g, mid(1)); await wait(0.1); check(a.part?.clips[0].tuning.edits.isEmpty == true, "tuning: double-click puts it back")
+        } else { check(false, "the sung notes are on screen") }
+        a.tuning = false; try? FileManager.default.removeItem(at: wav)
     }
 
     /// Photographs every screen, in light and dark.

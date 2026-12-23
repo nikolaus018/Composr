@@ -1,0 +1,255 @@
+import SwiftUI
+import AppKit
+import ComposrCore
+import ComposrEngine
+
+/// A recording: its takes on the timeline, or the notes that were sung. Everything finer is in the inspector.
+struct AudioEditor: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first, hue = app.track?.color ?? 0
+        if app.recording == .audio { LiveTape() } else if let c = clip {
+            VStack(alignment: .leading, spacing: 8) {
+                if app.tuning { TuningView(clip: c, hue: hue) } else {
+                    Timeline(app: app, state: ClipState(clips: clips, main: c.id, seconds: Dictionary(app.song.files.map { ($0.id, $0.seconds) }) { a, _ in a }, length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing, place: "\(app.trackID ?? "")\(app.sectionID ?? "")"), make: { ClipCanvas(app: $0) }) { $0.show($1) }
+                        .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+                Text(hint(c)).font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 2)
+            }.padding(.horizontal, 16).padding(.bottom, 12)
+        } else {
+            VStack(spacing: 14) {
+                Text("Record your voice or an instrument").font(.title2.weight(.semibold))
+                HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Import Audio…") { app.importPanel() } }.controlSize(.large)
+                Text(app.loopSection ? "The section repeats while you record. Each time round is a take, and you keep the best parts." : "Recording starts where the playhead is.").font(.callout).foregroundStyle(.secondary)
+            }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    private func hint(_ c: AudioClip) -> String {
+        app.tuning ? "Drag a note up or down. Double-click puts it back." : c.takes.count > 1 ? "Click or drag across a take to use it there. Drag the bar on top to move the recording, its ends to trim." : "Drag the bar on top to move it, its ends to trim. Drag across the sound and press Delete to cut a piece out."
+    }
+}
+/// The last few seconds of what the microphone hears, while it records.
+struct LiveTape: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        Canvas { c, s in
+            let t = app.liveTape, w: CGFloat = 4, n = Int(s.width / w), group = 4, all = t.count / group, from = max(0, all - n)
+            for i in from..<max(from, all) { let m = CGFloat(t[i * group..<(i + 1) * group].max() ?? 0), h = max(2, min(1, pow(m, 0.6) * 1.15) * (s.height - 30)); c.fill(Path(roundedRect: CGRect(x: CGFloat(i - from) * w, y: (s.height - h) / 2, width: w - 1.5, height: h), cornerRadius: 1.2), with: .color(m > 0.98 ? .orange : .red)) }
+        }.background(Look.well, in: RoundedRectangle(cornerRadius: 7)).overlay(alignment: .bottomLeading) { if app.liveTape.suffix(300).max() ?? 0 > 0.98 { Label("Too loud. Turn the input down a little.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange).padding(10) } }
+            .padding(.horizontal, 16).padding(.bottom, 14).accessibilityLabel("Recording")
+    }
+}
+
+struct ClipState: Equatable { var clips: [AudioClip] = [], main: ID?, seconds: [ID: Double] = [:], length = 16.0, bar = 4.0, snap = 0.25, hue = 0, playing = false, place = "" }
+
+final class ClipCanvas: TimeCanvas {
+    private(set) var s = ClipState()
+    /// Beats from the clip's start, picked by dragging across a single recording.
+    private(set) var range: ClosedRange<Double>?
+    /// The whole recording is selected, by its bar.
+    private(set) var whole = false
+    enum Zone: Equatable { case none, bar, left, right, fadeIn, fadeOut, join(Int), take(Int) }
+    private var zone = Zone.none, id: ID = "", base: [AudioClip] = [], sweep: (take: ID, a: Double, b: Double)?, says: String?
+    private let strip: CGFloat = 22, top: CGFloat = 27, gap: CGFloat = 6
+    private static var peaks: [ID: [Float]] = [:]; private var loading = Set<ID>()
+    func show(_ n: ClipState) { if n.place != s.place { range = nil; whole = false }; if n.main != s.main { range = nil }; s = n; length = n.length; bar = n.bar; snap = n.snap; tint = NSColor(Look.hue(n.hue)); playing = n.playing; for c in n.clips { for t in c.takes { load(t.file) } } }
+    private var main: AudioClip? { s.clips.first { $0.id == s.main } }
+    private func rowH(_ h: CGFloat) -> CGFloat { let n = CGFloat(main?.takes.count ?? 1); return n == 1 ? max(70, h - top - 4) : max(48, min(110, (h - top) / n - gap)) }
+    override func tall(_ h: CGFloat) -> CGFloat { let n = CGFloat(main?.takes.count ?? 1); return n == 1 ? h : top + n * (rowH(h) + gap) }
+    private func row(_ i: Int) -> (y: CGFloat, h: CGFloat) { let h = rowH(view.height); return (top + CGFloat(i) * (h + gap), h) }
+    private func spb(_ c: AudioClip) -> Double { 60 / c.tempo }
+    private func fadeX(_ c: AudioClip) -> (CGFloat, CGFloat) { let a = c.start * beatW, b = (c.start + c.length) * beatW; return (a + max(11, c.fadeIn / spb(c) * beatW), b - max(11, c.fadeOut / spb(c) * beatW)) }
+
+    func find(_ p: CGPoint) -> (AudioClip, Zone)? {
+        let b = p.x / beatW, e = 6 / beatW, near = s.clips.filter { b >= $0.start - e && b <= $0.start + $0.length + e }; guard let c = near.first(where: { $0.id == s.main }) ?? near.last else { return nil }
+        let l = abs(b - c.start) * beatW, r = abs(b - c.start - c.length) * beatW, wide = c.length * beatW > 26
+        if p.y <= top - 2 { return (c, wide && l < 9 ? .left : r < 9 ? .right : .bar) }
+        guard c.id == s.main else { return (c, .take(0)) }
+        let f = fadeX(c), y = row(0).y + 9; if wide { if hypot(p.x - f.0, p.y - y) < 11 { return (c, .fadeIn) }; if hypot(p.x - f.1, p.y - y) < 11 { return (c, .fadeOut) } }
+        for i in 1..<max(1, c.comp.count) where i < c.comp.count && abs((c.start + c.comp[i].start) * beatW - p.x) < 7 { return (c, .join(i)) }
+        if wide, l < 7 { return (c, .left) }; if r < 7 { return (c, .right) }
+        let i = Int((p.y - top) / (row(0).h + gap)); return (c, c.takes.indices.contains(i) && b >= c.start && b <= c.start + c.length ? .take(i) : .none)
+    }
+    override func cursor(at p: CGPoint) -> NSCursor { switch find(p)?.1 { case .left, .right, .join, .fadeIn, .fadeOut: return .resizeLeftRight; case .bar: return NSEvent.modifierFlags.contains(.option) ? .dragCopy : .openHand; case .take: return main?.takes.count == 1 ? .iBeam : .pointingHand; default: return .arrow } }
+    private func rel(_ p: CGPoint, _ c: AudioClip, _ f: NSEvent.ModifierFlags) -> Double { min(c.length, max(0, snapped(p.x / beatW, f) - c.start)) }
+    override func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        base = s.clips; sweep = nil; says = nil; whole = false; guard let (c, z) = find(p) else { zone = .none; range = nil; app?.clipID = nil; return }
+        id = c.id; zone = z; if c.id != s.main { app?.clipID = c.id; s.main = c.id; if case .take = z { zone = .none } } else if app?.clipID != c.id { app?.clipID = c.id }
+        if z == .bar { whole = true }; range = nil
+    }
+    private func commit(_ c: [AudioClip]) { s.clips = c; app?.editPart(nil, key) { p, _ in p.clips = c } }
+    private func change(_ f: (inout AudioClip) -> Void) { commit(base.map { var c = $0; if c.id == id { f(&c) }; return c }) }
+    override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        guard let c = base.first(where: { $0.id == id }) else { return }; let d = (p.x - from.x) / beatW, sec = s.seconds
+        switch zone {
+        case .none: break
+        case .bar:
+            let copy = f.contains(.option), to = max(0, min(length - 0.1, snapped(c.start + d, f))); (copy ? NSCursor.dragCopy : .closedHand).set()
+            onStep("\(to)\(copy)") { if copy { var n = c; n.id = copyID; n.start = to; commit(base + [n]) } else { change { $0.start = to } } }; says = place(to)
+        case .left: let to = snapped(c.start + d, f); onStep("\(to)") { change { $0.trimStart(by: to - c.start) } }; says = place(s.clips.first { $0.id == id }?.start ?? to)
+        case .right: let to = snapped(c.start + c.length + d, f); onStep("\(to)") { change { $0.trimEnd(to: min(length, to) - c.start, seconds: sec) } }; says = place((s.clips.first { $0.id == id }).map { $0.start + $0.length } ?? to)
+        case .fadeIn: let v = max(0.002, min(c.length * spb(c) * 0.9, c.fadeIn + d * spb(c))); change { $0.fadeIn = v }; says = String(format: "Fade in %.2f s", v)
+        case .fadeOut: let v = max(0.002, min(c.length * spb(c) * 0.9, c.fadeOut - d * spb(c))); change { $0.fadeOut = v }; says = String(format: "Fade out %.2f s", v)
+        case .join(let i): let to = snapped(c.start + c.comp[i].start + d, f) - c.start; onStep("\(to)") { change { $0.moveJoin(i, to: to) } }
+        case .take(let i):
+            let a = rel(from, c, f), b = rel(p, c, f)
+            if c.takes.count == 1 { range = min(a, b)...max(a, b) } else { sweep = (c.takes[i].id, min(a, b), max(a, b)) }; onStep("\(b)") {}
+        }
+    }
+    private lazy var copyID = newID()
+    private func place(_ b: Double) -> String { let n = Int(b / bar), r = b - Double(n) * bar; return "\(n + 1).\(String(format: "%g", ((r + 1) * 100).rounded() / 100))" }
+    override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        if case .take(let i) = zone, let c = base.first(where: { $0.id == id }), c.takes.count > 1 {
+            if let q = sweep, q.b - q.a > 0.05 { change { $0.choose(take: q.take, from: q.a, to: q.b) } } else if !moved { let b = p.x / beatW - c.start; if let r = c.compRegions.first(where: { b >= $0.start && b < $0.end }), r.take.id != c.takes[i].id { haptic(); change { $0.choose(take: c.takes[i].id, from: r.start, to: r.end) } } }
+        }
+        if let r = range, r.upperBound - r.lowerBound < 0.05 { range = nil }
+        copyID = newID(); sweep = nil; says = nil; zone = .none; base = []
+    }
+    /// A selected stretch is cut out; a recording selected by its bar goes entirely. A take is never deleted by accident.
+    override func dropSelection() -> Bool {
+        serial += 1; guard let c = main else { return false }
+        if let r = range { let q = c.cutting(r.lowerBound, r.upperBound); range = nil; haptic(.levelChange); app?.clipID = q.first?.id; commit(s.clips.flatMap { $0.id == c.id ? q : [$0] }); return true }
+        if whole { whole = false; haptic(.levelChange); app?.clipID = nil; commit(s.clips.filter { $0.id != c.id }) }; return true
+    }
+    override func beginErase() -> Bool { false }
+    override func letGo() -> Bool { guard range != nil || whole else { return false }; range = nil; whole = false; needsDisplay = true; return true }
+    override func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { guard whole, dx != 0, let c = main else { return false }; id = c.id; base = s.clips; let to = max(0, min(length - 0.1, c.start + Double(dx) * (fine ? 1.0 / 96 : snap))); s.clips = s.clips.map { var q = $0; if q.id == c.id { q.start = to }; return q }; let k = s.clips; app?.editPart(nil, "clipnudge") { p, _ in p.clips = k }; needsDisplay = true; return true }
+    override func copyOut() -> Bool { true }
+    override func pickEverything() -> Bool { guard let c = main, c.takes.count == 1 else { whole = true; needsDisplay = true; return true }; range = 0...c.length; needsDisplay = true; return true }
+    override func fill(_ m: NSMenu, at p: CGPoint) {
+        guard let (c, z) = find(p) else { m.add("Import Audio…") { [weak self] in self?.app?.importPanel() }; return }; if app?.clipID != c.id { app?.clipID = c.id; s.main = c.id }; id = c.id; let b = rel(p, c, [])
+        func edit(_ t: String, on: Bool = true, _ g: @escaping (inout AudioClip) -> Void) { m.add(t, on: on) { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change(g) } }
+        if case .take(let i) = z, c.takes.count > 1 { let t = c.takes[i]; edit("Use All of \(t.name)") { $0.comp = [CompSpan(start: 0, take: t.id)] }; edit("Delete \(t.name)") { $0.removeTake(t.id) }; m.line() }
+        if range != nil { m.add("Cut This Out") { [weak self] in _ = self?.dropSelection() } }
+        m.add("Split Here", on: b > 0.05 && b < c.length - 0.05) { [weak self] in guard let self else { return }; self.serial += 1; var q = c.cutting(b, b); q[0].fadeOut = 0.002; q[1].fadeIn = 0.002; self.commit(self.s.clips.flatMap { $0.id == c.id ? q : [$0] }) }
+        m.add("Repeat", on: c.start + c.length < length - 0.1) { [weak self] in guard let self else { return }; self.serial += 1; var n = c; n.id = newID(); n.start += (c.length / self.snap - 0.01).rounded(.up) * self.snap; self.commit(self.s.clips + [n]) }
+        edit("Remove Fades", on: c.fadeIn > 0.03 || c.fadeOut > 0.03) { $0.fadeIn = 0.005; $0.fadeOut = 0.01 }; m.line()
+        m.add("Recording Settings…") { [weak self] in self?.app?.side = .part; self?.app?.inspecting = true }; m.add("Delete Recording") { [weak self] in self?.range = nil; self?.whole = true; _ = self?.dropSelection() }
+    }
+
+    private func load(_ f: ID) {
+        guard Self.peaks[f] == nil, !loading.contains(f), let st = app?.engine.store else { return }; loading.insert(f)
+        Task { let p = await Task.detached { () -> [Float] in let c = st.channels(f) ?? [[]]; return stride(from: 0, to: c[0].count, by: 128).map { i in var m: Float = 0; for ch in c.prefix(2) { for k in i..<min(ch.count, i + 128) { m = max(m, abs(ch[k])) } }; return m } }.value; Self.peaks[f] = p; loading.remove(f); needsDisplay = true }
+    }
+    private func wave(_ c: AudioClip, _ t: Take, _ a: Double, _ b: Double, _ y: CGFloat, _ h: CGFloat, _ dirty: NSRect, _ color: NSColor) {
+        guard let p = Self.peaks[t.file], !p.isEmpty else { return }; let x0 = max(dirty.minX.rounded(.down), (c.start + a) * beatW), x1 = min(dirty.maxX, (c.start + b) * beatW), g = Float(pow(10, c.gain / 20)), k = spb(c) / Double(beatW) * engineRate / 128, o = t.offset * engineRate / 128, mid = y + h / 2; guard x1 > x0 else { return }
+        color.setFill(); var x = x0; let path = NSBezierPath()
+        while x < x1 { let i = (Double(x) - c.start * Double(beatW)) * k + o, u = max(0, Int(i)), w = min(p.count - 1, Int(i + k)); if u <= w { var m: Float = 0; for j in u...w { m = max(m, p[j]) }; let q = max(0.5, CGFloat(min(1, m * g)) * (h / 2 - 3)); path.appendRect(NSRect(x: x, y: mid - q, width: 1, height: q * 2)) }; x += 1 }
+        path.fill()
+    }
+    override func draw(_ r: NSRect) {
+        grid(r); let ink = NSColor.labelColor
+        for c in s.clips.filter({ $0.id != s.main }) + s.clips.filter({ $0.id == s.main }) {
+            let on = c.id == s.main, x = c.start * beatW, w = c.length * beatW, full = NSRect(x: x, y: 0, width: w, height: strip); guard NSRect(x: x - 10, y: 0, width: w + 20, height: bounds.height).intersects(r) else { continue }
+            let b = NSBezierPath(roundedRect: full.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5); (on && whole ? NSColor.controlAccentColor : tint.withAlphaComponent(on ? 0.85 : 0.35)).setFill(); b.fill()
+            NSGraphicsContext.saveGraphicsState(); b.addClip(); NSAttributedString(string: c.name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white]).draw(at: NSPoint(x: max(x, min(visibleRect.minX, x + w - 60)) + 9, y: 4)); NSColor.white.withAlphaComponent(0.7).setFill(); if w > 26 { NSRect(x: x + 3, y: 6, width: 2, height: strip - 12).fill(); NSRect(x: x + w - 5, y: 6, width: 2, height: strip - 12).fill() }; NSGraphicsContext.restoreGraphicsState()
+            let rows = on ? Array(c.takes.enumerated()) : [(0, c.takes[0])].filter { _ in main == nil || main!.takes.count == 1 }.map { ($0.0, $0.1) }.enumerated().map { (offset: $0.element.0, element: $0.element.1) }
+            for (i, t) in rows {
+                let (y, h) = row(i), q = NSRect(x: x, y: y, width: w, height: h); tint.withAlphaComponent(on ? 0.08 : 0.04).setFill(); NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill()
+                if !on || c.takes.count == 1 { wave(c, t, 0, c.length, y, h, r, tint.withAlphaComponent(on ? 1 : 0.4)); continue }
+                wave(c, t, 0, c.length, y, h, r, ink.withAlphaComponent(0.22))
+                for g in c.compRegions where g.take.id == t.id { let u = NSRect(x: (c.start + g.start) * beatW, y: y, width: (g.end - g.start) * beatW, height: h); tint.withAlphaComponent(0.22).setFill(); u.fill(using: .sourceOver); wave(c, t, g.start, g.end, y, h, r, tint); tint.setStroke(); let o = NSBezierPath(roundedRect: u.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4); o.lineWidth = 1.5; o.stroke() }
+                if let z = sweep, z.take == t.id { box(NSRect(x: (c.start + z.a) * beatW, y: y, width: (z.b - z.a) * beatW, height: h)) }
+                let n = NSAttributedString(string: t.name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: ink.withAlphaComponent(0.85)]), z = n.size(), nx = min(max(x, visibleRect.minX) + 7, x + w - z.width - 8); NSColor.textBackgroundColor.withAlphaComponent(0.75).setFill(); NSBezierPath(roundedRect: NSRect(x: nx - 4, y: y + 3, width: z.width + 8, height: z.height + 2), xRadius: 4, yRadius: 4).fill(); n.draw(at: NSPoint(x: nx, y: y + 4))
+            }
+            guard on else { continue }
+            let (y0, h0) = row(0), f = fadeX(c), yb = c.takes.count == 1 ? y0 + h0 : row(c.takes.count - 1).y + h0
+            // Fades: what's above the line is turned down.
+            for (a, z, real) in [(x, f.0, c.fadeIn), (x + w, f.1, c.fadeOut)] { if real > 0.03 { let p = NSBezierPath(); p.move(to: CGPoint(x: a, y: yb)); p.line(to: CGPoint(x: z, y: y0)); p.line(to: CGPoint(x: a, y: y0)); p.close(); NSColor.textBackgroundColor.withAlphaComponent(0.6).setFill(); p.fill(); let l = NSBezierPath(); l.move(to: CGPoint(x: a, y: yb)); l.line(to: CGPoint(x: z, y: y0)); ink.withAlphaComponent(0.6).setStroke(); l.stroke() }
+                if w > 26, pointer.map({ abs($0.x - z) < 60 && $0.y < y0 + h0 }) == true || real > 0.03 { let k = NSBezierPath(ovalIn: NSRect(x: z - 5, y: y0 + 4, width: 10, height: 10)); NSColor.white.setFill(); k.fill(); NSColor.black.withAlphaComponent(0.35).setStroke(); k.stroke() } }
+            if let g = range, c.takes.count == 1 { box(NSRect(x: (c.start + g.lowerBound) * beatW, y: y0, width: (g.upperBound - g.lowerBound) * beatW, height: h0)) }
+        }
+        if let t = says, let p = pointer { bubble(t, at: CGPoint(x: p.x, y: max(p.y, 40))) }
+    }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? { "Recording, \(main?.takes.count ?? 0) take\(main?.takes.count == 1 ? "" : "s")" }
+}
+
+// MARK: Tuning
+
+struct TuningView: View {
+    @Environment(AppModel.self) private var app
+    var clip: AudioClip, hue: Int
+    @State private var pitch: [Float] = []
+    @State private var notes: [SungNote] = []
+    @State private var ready = false
+    var body: some View {
+        Timeline(app: app, state: TuneState(clip: clip, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.song.key, length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing), make: { TuneCanvas(app: $0) }) { $0.show($1) }
+            .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
+            .task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)") { let s = app.engine.store, c = clip; let t = await Task.detached { s.pitch(c) }.value; if Task.isCancelled { return }; pitch = t.midi; notes = VoiceAnalysis.notes(t); ready = true }
+    }
+    private func goal(_ n: SungNote) -> Double {
+        if let e = clip.tuning.edits.first(where: { abs($0.time - n.start) < 0.05 }) { return e.pitch }
+        if !clip.tuning.on { return n.pitch }
+        let b = clip.start + (n.start + n.end) / 2 * clip.tempo / 60
+        return n.pitch + (Tuner.target(n.pitch, clip.tuning.target, app.song.key, app.context?.chord(at: b)) - n.pitch) * clip.tuning.strength
+    }
+}
+struct TuneState: Equatable { var clip = AudioClip(name: "", start: 0, length: 1, takes: [], tempo: 120), notes: [SungNote] = [], goals: [Double] = [], midi: [Float] = [], ready = false, key = Key(0, .major), length = 16.0, bar = 4.0, snap = 0.25, hue = 0, playing = false }
+
+final class TuneCanvas: TimeCanvas {
+    private(set) var s = TuneState(); private(set) var picked = Set<Double>()
+    private var grab: Int?, start: [Double: Double] = [:], area: NSRect?, kept = Set<Double>(), wasPicked = false, moves = 0.0
+    func show(_ n: TuneState) { if n.clip.id != s.clip.id { picked = [] }; let first = s.notes.isEmpty && !n.notes.isEmpty; s = n; length = n.length; bar = n.bar; snap = n.snap; tint = NSColor(Look.hue(n.hue)); playing = n.playing; if first { DispatchQueue.main.async { [weak self] in self?.settle() } } }
+    private var span: (lo: Double, hi: Double) { let p = s.notes.map(\.pitch) + s.goals, lo = ((p.min() ?? 55) - 3).rounded(.down), hi = ((p.max() ?? 67) + 4).rounded(.up); return hi - lo < 12 ? (lo, lo + 12) : (lo, hi) }
+    private var rowH: CGFloat { max(18, view.height / CGFloat(span.hi - span.lo)) }
+    override func tall(_ h: CGFloat) -> CGFloat { max(h, CGFloat(span.hi - span.lo) * max(18, h / CGFloat(span.hi - span.lo))) }
+    private func y(_ m: Double) -> CGFloat { CGFloat(span.hi - m) * rowH - rowH / 2 }
+    private func x(_ sec: Double) -> CGFloat { (s.clip.start + sec * s.clip.tempo / 60) * beatW }
+    private func settle() { guard let a = s.goals.min(), let b = s.goals.max() else { return }; resize(); scrollTo(y: y((a + b) / 2) - view.height / 2) }
+    private func rect(_ i: Int) -> NSRect { let n = s.notes[i], h = rowH * 0.74; return NSRect(x: x(n.start), y: y(s.goals[i]) - h / 2, width: max(8, x(n.end) - x(n.start) - 1), height: h) }
+    func find(_ p: CGPoint) -> Int? { s.notes.indices.filter { rect($0).insetBy(dx: -4, dy: -5).contains(p) }.min { abs(rect($0).midX - p.x) < abs(rect($1).midX - p.x) } }
+    override func cursor(at p: CGPoint) -> NSCursor { find(p) != nil ? .resizeUpDown : .arrow }
+    override func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        let more = f.contains(.shift) || f.contains(.command); area = nil; grab = find(p)
+        if let i = grab { let k = s.notes[i].start; wasPicked = picked.contains(k); if more { picked.formSymmetricDifference([k]) } else if !wasPicked { picked = [k] }; start = [:]; for j in s.notes.indices where picked.contains(s.notes[j].start) || j == i { start[s.notes[j].start] = s.goals[j] } } else { if !more { picked = [] }; kept = picked }
+    }
+    override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        guard let i = grab else { let r = NSRect(x: min(from.x, p.x), y: min(from.y, p.y), width: max(1, abs(p.x - from.x)), height: max(1, abs(p.y - from.y))); area = r; let n = kept.union(s.notes.indices.filter { rect($0).intersects(r) }.map { s.notes[$0].start }); if n.count > picked.count { haptic() }; picked = n; return }
+        NSCursor.resizeUpDown.set(); let free = f.contains(.command), g = start[s.notes[i].start] ?? 60, raw = g + Double(from.y - p.y) / Double(rowH), to = free ? raw : raw.rounded(), d = to - g
+        onStep(free ? "\(raw)" : "\(to)") { set(start.mapValues { free ? $0 + d : ($0 + d).rounded() }) }
+    }
+    /// Pins notes to a pitch, or with nil lets them follow the settings again.
+    private func set(_ v: [Double: Double?], _ k: String? = nil) {
+        let id = s.clip.id; for i in s.notes.indices { if let q = v[s.notes[i].start], let g = q { s.goals[i] = g } }
+        app?.editPart(nil, k ?? key) { p, _ in guard let c = p.clips.firstIndex(where: { $0.id == id }) else { return }; if v.values.contains(where: { $0 != nil }), !p.clips[c].tuning.on { p.clips[c].tuning.on = true; if p.clips[c].stretch == .off { p.clips[c].stretch = .voice } }
+            for (t, g) in v { p.clips[c].tuning.edits.removeAll { abs($0.time - t) < 0.05 }; if let g { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: g)) } } }
+    }
+    private func put(back k: Set<Double>) { serial += 1; haptic(.levelChange); set(Dictionary(uniqueKeysWithValues: k.map { ($0, Double?.none) })) }
+    private func edited(_ i: Int) -> Bool { s.clip.tuning.edits.contains { abs($0.time - s.notes[i].start) < 0.05 } }
+    override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { if let i = grab, !moved { if clicks % 2 == 0 { put(back: [s.notes[i].start]) } else if wasPicked, !f.contains(.shift), !f.contains(.command) { picked = [s.notes[i].start] } }; grab = nil; area = nil }
+    override func dropSelection() -> Bool { if !picked.isEmpty { put(back: picked) }; return true }
+    override func beginErase() -> Bool { false }
+    override func letGo() -> Bool { guard !picked.isEmpty else { return false }; picked = []; needsDisplay = true; return true }
+    override func pickEverything() -> Bool { picked = Set(s.notes.map(\.start)); needsDisplay = true; return true }
+    override func copyOut() -> Bool { true }
+    override func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { guard !picked.isEmpty, dy != 0 else { return !picked.isEmpty }; var v: [Double: Double?] = [:]; for i in s.notes.indices where picked.contains(s.notes[i].start) { v[s.notes[i].start] = fine ? s.goals[i] + Double(dy) * 0.1 : (s.goals[i] + Double(dy)).rounded() }; set(v, "tunenudge"); needsDisplay = true; return true }
+    override func fill(_ m: NSMenu, at p: CGPoint) {
+        if let i = find(p) {
+            if !picked.contains(s.notes[i].start) { picked = [s.notes[i].start] }; let k = s.notes.indices.filter { picked.contains(s.notes[$0].start) }
+            func each(_ t: String, _ g: @escaping (Int) -> Double?) { m.add(t) { [weak self] in guard let self else { return }; self.serial += 1; self.set(Dictionary(uniqueKeysWithValues: k.map { (self.s.notes[$0].start, g($0)) })) } }
+            m.add("Put Back", on: k.contains(where: edited)) { [weak self] in _ = self?.dropSelection() }; each("Leave as Sung") { [s] in s.notes[$0].pitch }; m.line(); each("Up an Octave") { [s] in s.goals[$0] + 12 }; each("Down an Octave") { [s] in s.goals[$0] - 12 }; m.line()
+        }
+        m.add("Select All", on: !s.notes.isEmpty) { [weak self] in _ = self?.pickEverything() }
+    }
+    override func draw(_ r: NSRect) {
+        let ink = NSColor.labelColor; let (lo, hi) = span
+        for m in Int(lo)...Int(hi) { let q = NSRect(x: r.minX, y: y(Double(m)) - rowH / 2, width: r.width, height: rowH - 1); ink.withAlphaComponent(mod(m - s.key.tonic, 12) == 0 ? 0.09 : s.key.contains(m) ? 0.045 : 0.01).setFill(); q.fill(using: .sourceOver) }
+        grid(r)
+        let hot = held ? grab : pointer.flatMap { find($0) }
+        for i in s.notes.indices { let q = rect(i), on = picked.contains(s.notes[i].start); guard q.intersects(r) else { continue }; let b = NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5); (edited(i) ? NSColor.controlAccentColor : tint).withAlphaComponent(s.clip.tuning.on || on ? 0.7 : 0.35).setFill(); b.fill(); if on || hot == i { b.lineWidth = on ? 2 : 1.5; ink.withAlphaComponent(on ? 1 : 0.6).setStroke(); b.stroke() } }
+        let hop = Double(PitchTrack.hop) / engineRate, p = NSBezierPath(), i0 = max(0, Int(((Double(r.minX) / Double(beatW)) - s.clip.start) * 60 / s.clip.tempo / hop) - 1); var pen = false
+        for i in i0..<max(i0, s.midi.count) { let X = x(Double(i) * hop); if X > r.maxX + 4 { break }; let m = s.midi[i]; if m > 0 { let q = CGPoint(x: X, y: y(Double(m))); pen ? p.line(to: q) : p.move(to: q); pen = true } else { pen = false } }
+        p.lineWidth = 1.5; ink.withAlphaComponent(0.85).setStroke(); p.stroke()
+        // Note names stay at the left edge while you scroll.
+        let v = visibleRect; NSColor.textBackgroundColor.withAlphaComponent(0.85).setFill(); NSRect(x: v.minX, y: v.minY, width: 34, height: v.height).fill(using: .sourceOver)
+        for m in Int(lo)...Int(hi) { let t = NSAttributedString(string: Pitch.name(m, flats: s.key.prefersFlats), attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: mod(m - s.key.tonic, 12) == 0 ? .bold : .medium), .foregroundColor: mod(m - s.key.tonic, 12) == 0 ? NSColor.controlAccentColor : ink.withAlphaComponent(s.key.contains(m) ? 0.8 : 0.4)]); t.draw(at: NSPoint(x: v.minX + 17 - t.size().width / 2, y: y(Double(m)) - t.size().height / 2)) }
+        if let a = area { box(a) }
+        if let i = hot, s.goals.indices.contains(i) { let g = s.goals[i], c = Int(((g - g.rounded()) * 100).rounded()); bubble(Pitch.name(Int(g.rounded()), flats: s.key.prefersFlats) + (c == 0 ? "" : String(format: " %+d cents", c)), at: CGPoint(x: rect(i).midX, y: rect(i).minY + 8)) }
+        if !s.ready { note("Finding the notes…") } else if s.notes.isEmpty { note("No clear single pitch here. Tuning works on one voice or instrument at a time.") }
+    }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? { "Sung notes, \(s.notes.count)" }
+}

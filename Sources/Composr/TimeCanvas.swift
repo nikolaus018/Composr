@@ -1,0 +1,172 @@
+import SwiftUI
+import AppKit
+import ComposrCore
+import ComposrEngine
+
+/// Whatever is being edited at the bottom of the window, as the keyboard and menus see it.
+@MainActor protocol EditSurface: AnyObject {
+    func zoomStep(_ k: CGFloat); func zoomToFit()
+    /// Deletes what's selected here. False when nothing is.
+    func dropSelection() -> Bool
+    /// Deletes what's under the pointer, and keeps doing so until `endErase`.
+    func beginErase() -> Bool; func endErase()
+    func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool
+    func copyOut() -> Bool; func pasteIn() -> Bool; func pickEverything() -> Bool
+    func letGo() -> Bool
+}
+extension EditSurface {
+    func dropSelection() -> Bool { false }; func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { false }
+    func copyOut() -> Bool { false }; func pasteIn() -> Bool { false }; func pickEverything() -> Bool { false }; func letGo() -> Bool { false }
+}
+extension NoteCanvas: EditSurface {}
+
+final class ActionItem: NSMenuItem {
+    let f: () -> Void
+    init(_ t: String, on: Bool = true, check: Bool = false, _ f: @escaping () -> Void) { self.f = f; super.init(title: t, action: #selector(go), keyEquivalent: ""); target = self; isEnabled = on; state = check ? .on : .off }
+    required init(coder: NSCoder) { fatalError() }
+    @objc func go() { f() }
+}
+extension NSMenu {
+    func add(_ t: String, on: Bool = true, check: Bool = false, _ f: @escaping () -> Void) { autoenablesItems = false; addItem(ActionItem(t, on: on, check: check, f)) }
+    func sub(_ t: String, _ fill: (NSMenu) -> Void) { let m = NSMenu(); fill(m); let i = NSMenuItem(title: t, action: nil, keyEquivalent: ""); i.submenu = m; addItem(i) }
+    func line() { addItem(.separator()) }
+}
+
+/// A timeline you edit by hand. It zooms around the fingers, scrolls at the edges, follows the music, and tells a click from a drag.
+class TimeCanvas: NSView, EditSurface {
+    weak var app: AppModel?
+    var length = 16.0, bar = 4.0, snap = 0.25, tint = NSColor.controlAccentColor, playing = false, locked = false
+    private(set) var beatW: CGFloat = 20
+    private var zoomX: CGFloat?
+    fileprivate(set) var lastScroll = 0.0
+    private let head = CALayer(); private var link: CADisplayLink?, timer: Timer?, spot = CGPoint.zero
+    private(set) var pointer: CGPoint?, from = CGPoint.zero, clicks = 1, held = false, moved = false
+    var serial = 0
+    private var erasing = false
+
+    init(app: AppModel) {
+        self.app = app; super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 100)); wantsLayer = true; clipsToBounds = true; layerContentsRedrawPolicy = .onSetNeedsDisplay
+        head.isHidden = true; head.zPosition = 10; head.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]; layer?.addSublayer(head)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    var view: NSSize { enclosingScrollView?.contentView.bounds.size ?? bounds.size }
+
+    // What each editor fills in
+    func tall(_ h: CGFloat) -> CGFloat { h }
+    func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {}
+    func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {}
+    func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {}
+    func cursor(at p: CGPoint) -> NSCursor { .arrow }
+    func erase(at p: CGPoint) {}
+    func fill(_ m: NSMenu, at p: CGPoint) {}
+    func dropSelection() -> Bool { false }
+    func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { false }
+    func copyOut() -> Bool { false }
+    func pasteIn() -> Bool { false }
+    func pickEverything() -> Bool { false }
+    func letGo() -> Bool { false }
+    var headBeat: Double? { app.flatMap { local($0) } }
+
+    func snapped(_ b: Double, _ f: NSEvent.ModifierFlags) -> Double { let s = f.contains(.command) ? 1.0 / 96 : snap; return (b / s).rounded() * s }
+    var key: String { "grid-\(ObjectIdentifier(self).hashValue)-\(serial)" }
+
+    // MARK: Size
+    private var fit: CGFloat { view.width / max(0.25, length) }
+    func resize() { beatW = min(960, max(fit, zoomX ?? 0)); setFrameSize(NSSize(width: max(view.width, length * beatW), height: max(view.height, tall(view.height)))); needsDisplay = true }
+    func scrollTo(x: CGFloat? = nil, y: CGFloat? = nil) {
+        guard let c = enclosingScrollView?.contentView else { return }; var o = c.bounds.origin
+        if let x { o.x = min(max(0, x), max(0, frame.width - view.width)) }; if let y { o.y = min(max(0, y), max(0, frame.height - view.height)) }
+        c.setBoundsOrigin(o); enclosingScrollView?.reflectScrolledClipView(c)
+    }
+    func zoom(_ k: CGFloat, at p: CGPoint) { let dx = p.x - visibleRect.minX, b = p.x / beatW; zoomX = min(960, max(fit, beatW * k)); resize(); scrollTo(x: b * beatW - dx) }
+    func zoomStep(_ k: CGFloat) { let v = visibleRect; zoom(k, at: pointer.flatMap { v.contains($0) ? $0 : nil } ?? CGPoint(x: v.midX, y: v.midY)) }
+    func zoomToFit() { zoomX = nil; resize(); scrollTo(x: 0) }
+    override func magnify(with e: NSEvent) { let k = 1 + e.magnification; if k > 0.1 { zoom(k, at: convert(e.locationInWindow, from: nil)) } }
+    override func smartMagnify(with e: NSEvent) { if beatW > fit * 1.05 { zoomToFit() } else { zoom(max(2, view.width / (bar * 2) / beatW), at: convert(e.locationInWindow, from: nil)) } }
+
+    // MARK: Pointer
+    override func updateTrackingAreas() { super.updateTrackingAreas(); for a in trackingAreas { removeTrackingArea(a) }; addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+    override func mouseMoved(with e: NSEvent) { point(convert(e.locationInWindow, from: nil)) }
+    override func mouseExited(with e: NSEvent) { pointer = nil; NSCursor.arrow.set(); needsDisplay = true }
+    override func cursorUpdate(with e: NSEvent) { (locked ? .arrow : cursor(at: convert(e.locationInWindow, from: nil))).set() }
+    func pointerMoved() { if pointer != nil, let w = window { point(convert(w.mouseLocationOutsideOfEventStream, from: nil)) } }
+    private func point(_ p: CGPoint) { pointer = p; (locked ? .arrow : cursor(at: p)).set(); if erasing { erase(at: p) }; needsDisplay = true }
+    override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self); guard let app, !locked, !app.swallows(start: true) else { held = false; return }
+        from = convert(e.locationInWindow, from: nil); pointer = from; clicks = e.clickCount; held = true; moved = false; serial += 1; app.surface = self; press(from, e.modifierFlags); needsDisplay = true
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard held else { return }; spot = e.locationInWindow; carry(e.modifierFlags)
+        if timer == nil { let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.creep() } }; RunLoop.main.add(t, forMode: .common); timer = t }
+    }
+    private func carry(_ f: NSEvent.ModifierFlags) { let p = convert(spot, from: nil); pointer = p; if !moved { guard hypot(p.x - from.x, p.y - from.y) > 4 else { return }; moved = true }; pull(p, f); needsDisplay = true }
+    private func creep() {
+        guard held, moved else { return }; let v = visibleRect, p = convert(spot, from: nil), dx = p.x < v.minX + 8 ? p.x - v.minX - 8 : p.x > v.maxX - 8 ? p.x - v.maxX + 8 : 0, dy = p.y < v.minY ? p.y - v.minY : p.y > v.maxY ? p.y - v.maxY : 0
+        guard dx != 0 || dy != 0 else { return }; scrollTo(x: v.minX + max(-9, min(9, dx * 0.15)), y: v.minY + max(-6, min(6, dy * 0.12))); if visibleRect.origin != v.origin { carry(NSEvent.modifierFlags) }
+    }
+    override func mouseUp(with e: NSEvent) { timer?.invalidate(); timer = nil; guard held else { return }; let p = convert(e.locationInWindow, from: nil); release(p, e.modifierFlags); held = false; moved = false; needsDisplay = true; cursor(at: p).set() }
+    override func menu(for e: NSEvent) -> NSMenu? { guard !locked else { return nil }; window?.makeFirstResponder(self); app?.surface = self; let p = convert(e.locationInWindow, from: nil), m = NSMenu(); m.autoenablesItems = false; pointer = p; fill(m, at: p); needsDisplay = true; return m.items.isEmpty ? nil : m }
+    func beginErase() -> Bool { guard !locked, let p = pointer, visibleRect.contains(p) else { return false }; if !erasing { erasing = true; serial += 1 }; erase(at: p); return true }
+    func endErase() { erasing = false }
+    private var step = ""
+    /// Runs `f` only when a drag has reached a new position, with a click you can feel.
+    func onStep(_ s: String, first: Bool = false, _ f: () -> Void) { let k = "\(serial) \(s)"; guard k != step else { return }; if step.hasPrefix("\(serial) ") { haptic() }; step = k; f() }
+
+    // MARK: Drawing helpers
+    func grid(_ dirty: NSRect, from y0: CGFloat = 0, to y1: CGFloat? = nil) {
+        let ink = NSColor.labelColor, h = (y1 ?? bounds.height) - y0, fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 13 ? bar : bar * 4); var k = Int((dirty.minX / beatW / fine).rounded(.down)); let last = Int(min(dirty.maxX / beatW, length) / fine) + 1
+        while k <= last { let x = Double(k) * fine, b = abs(x / bar - (x / bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= length { ink.withAlphaComponent(b ? 0.24 : one ? 0.1 : 0.045).setFill(); NSRect(x: x * beatW, y: y0, width: b ? 1.5 : 1, height: h).fill(using: .sourceOver) }; k += 1 }
+    }
+    /// A small label that stays inside what you can see.
+    func bubble(_ s: String, at p: CGPoint) {
+        let t = NSAttributedString(string: s, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.labelColor]), z = t.size(), v = visibleRect
+        var r = NSRect(x: p.x - z.width / 2 - 6, y: p.y - z.height - 18, width: z.width + 12, height: z.height + 5); if r.minY < v.minY + 2 { r.origin.y = p.y + 14 }; r.origin.x = min(v.maxX - r.width - 3, max(v.minX + 3, r.minX))
+        let b = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6); NSColor.windowBackgroundColor.setFill(); b.fill(); NSColor.separatorColor.setStroke(); b.stroke(); t.draw(at: NSPoint(x: r.minX + 6, y: r.minY + 2.5))
+    }
+    func box(_ r: NSRect) { NSColor.controlAccentColor.withAlphaComponent(0.15).setFill(); r.fill(using: .sourceOver); NSColor.controlAccentColor.withAlphaComponent(0.7).setStroke(); NSBezierPath(rect: r.insetBy(dx: 0.5, dy: 0.5)).stroke() }
+    func note(_ s: String) { let t = NSAttributedString(string: s, attributes: [.font: NSFont.preferredFont(forTextStyle: .callout), .foregroundColor: NSColor.secondaryLabelColor]), z = t.size(), v = visibleRect; t.draw(at: NSPoint(x: v.midX - z.width / 2, y: v.midY - z.height / 2)) }
+
+    // MARK: Playhead
+    func runHead() { if playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; head.isHidden = true } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { link?.invalidate(); link = nil; timer?.invalidate(); timer = nil; if app?.surface === self { app?.surface = nil } } else { app?.surface = self; runHead() } }
+    @objc private func tick() {
+        guard let b = headBeat, b >= 0, b <= length else { head.isHidden = true; return }
+        let x = b * beatW, v = visibleRect; effectiveAppearance.performAsCurrentDrawingAppearance { head.backgroundColor = NSColor.labelColor.cgColor }
+        head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: v.minY, width: 1.5, height: v.height)
+        if frame.width > view.width + 2, !held, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
+    }
+}
+
+final class TimeScroll: NSScrollView {
+    weak var canvas: TimeCanvas?
+    override func scrollWheel(with e: NSEvent) {
+        guard let c = canvas else { return }; c.lastScroll = e.timestamp
+        if e.modifierFlags.contains(.option), !e.hasPreciseScrollingDeltas { c.zoom(exp(e.scrollingDeltaY * 0.08), at: c.convert(e.locationInWindow, from: nil)); return }
+        // Vertical scrolling belongs to whatever is around this when everything already fits.
+        if c.frame.height <= contentView.bounds.height + 1, abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX) { nextResponder?.scrollWheel(with: e); return }
+        super.scrollWheel(with: e); c.pointerMoved()
+    }
+    override func magnify(with e: NSEvent) { canvas?.magnify(with: e) }
+    override func smartMagnify(with e: NSEvent) { canvas?.smartMagnify(with: e) }
+}
+final class TimeHost<V: TimeCanvas>: NSView {
+    let canvas: V, scroll = TimeScroll(); private var size = NSSize.zero
+    init(_ c: V) {
+        canvas = c; super.init(frame: .zero); scroll.documentView = c; scroll.canvas = c; scroll.drawsBackground = false; scroll.hasHorizontalScroller = true; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.usesPredominantAxisScrolling = true; addSubview(scroll)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.canvas.needsDisplay = true } }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func layout() { super.layout(); scroll.frame = bounds; if size != bounds.size { size = bounds.size; canvas.resize() } }
+}
+/// Shows a canvas in SwiftUI. The canvas draws ahead while you drag, so every update puts it back in step with the song.
+struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
+    var app: AppModel, state: S, make: (AppModel) -> V, show: (V, S) -> Void
+    func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); apply(h.canvas); return h }
+    func updateNSView(_ h: TimeHost<V>, context: Context) { apply(h.canvas) }
+    private func apply(_ v: V) { let l = v.length; show(v, state); if v.length != l || v.view.height > 0 && v.tall(v.view.height) != v.frame.height { v.resize() }; v.needsDisplay = true; v.runHead() }
+}

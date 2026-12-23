@@ -53,7 +53,9 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     /// New notes are as long as the last one you shaped.
     @ObservationIgnored var newLength = 1.0
     var clipboard: [GridNote] = []
-    @ObservationIgnored weak var grid: NoteCanvas?
+    @ObservationIgnored weak var grid: NoteCanvas? { didSet { surface = grid } }
+    /// The editor that keys and menus act on.
+    @ObservationIgnored weak var surface: EditSurface?
     /// Snap, in beats.
     var snap = 0.25
     var onlyKeyNotes = UserDefaults.standard.object(forKey: "onlyKeyNotes") as? Bool ?? true { didSet { UserDefaults.standard.set(onlyKeyNotes, forKey: "onlyKeyNotes") } }
