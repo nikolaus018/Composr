@@ -105,3 +105,8 @@ public enum Exporter {
         }
     }
 }
+
+extension Exporter {
+    /// Builds wavetables and drum hits ahead of first use, so nothing stalls later.
+    public static func warmUp() { _ = Wavetable.all; for k in Presets.kits { _ = KitCache.shared.get(k) } }
+}

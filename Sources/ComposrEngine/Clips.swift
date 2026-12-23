@@ -189,7 +189,7 @@ public enum Tuner {
         }
         return out
     }
-    static func target(_ p: Double, _ t: PitchCorrection.Target, _ key: Key, _ chord: Chord?) -> Double {
+    public static func target(_ p: Double, _ t: PitchCorrection.Target, _ key: Key, _ chord: Chord?) -> Double {
         let pcs: Set<Int>
         switch t { case .chromatic: return p.rounded(); case .key: pcs = Set(key.scale.steps.map { mod($0 + key.tonic, 12) }); case .chords: pcs = chord.map { Set($0.pitchClasses) } ?? Set(key.scale.steps.map { mod($0 + key.tonic, 12) }) }
         return (Int(p) - 7...Int(p) + 8).filter { pcs.contains(mod($0, 12)) }.map(Double.init).min { abs($0 - p) < abs($1 - p) } ?? p.rounded()

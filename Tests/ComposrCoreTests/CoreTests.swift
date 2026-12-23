@@ -179,6 +179,10 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(back.count == 6)
         for p in played { #expect(back.contains { $0.pitch == p.pitch && near($0.start, p.start) }, "\(p.pitch)") }
     }
+    @Test func repeatsCompact() {
+        let r = Rhythm(name: "r", pattern: "x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.")!; #expect(Capture.compact(r, bar: 4).pattern == "x..x ..x. x..x ..x."); #expect(Capture.compact(r, bar: 4).length == 4)
+        var q = r; q.toggle(step: 1); #expect(Capture.compact(q, bar: 4).length == 16); #expect(Capture.isTriplet([0, 0.34, 0.66, 1.01, 1.32])); #expect(!Capture.isTriplet([0, 0.26, 0.5, 0.77, 1]))
+    }
     @Test func handsSeparate() { let p = [36, 43, 40, 72, 76, 79, 74].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }; let h = Capture.hands(p)!; #expect(h.low.count == 3 && h.high.count == 4); #expect(Capture.hands([60, 62, 64].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }) == nil) }
 }
 

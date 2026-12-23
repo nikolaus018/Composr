@@ -60,3 +60,27 @@ public enum Capture {
         return low.count > 1 && high.count > 1 ? (low, high) : nil
     }
 }
+
+extension Capture {
+    /// Shortens a rhythm that merely repeats: four identical bars become one.
+    public static func compact(_ r: Rhythm, bar: Double) -> Rhythm {
+        for n in [1.0, 2, 4] {
+            let len = bar * n
+            guard len < r.length - 0.01, (r.length / len).truncatingRemainder(dividingBy: 1) < 0.01 else { continue }
+            let per = Int((len / r.grid).rounded())
+            var passes: [Int: Set<Int>] = [:]
+            for h in r.hits { let s = Int((h.time / r.grid).rounded()); passes[s / per, default: []].insert(s % per) }
+            let count = Int((r.length / len).rounded())
+            guard passes.count == count, Set(passes.values).count == 1 else { continue }
+            var o = r; o.length = len; o.hits = r.hits.filter { Int(($0.time / r.grid).rounded()) < per }
+            return o
+        }
+        return r
+    }
+    /// Whether playing falls more naturally on a triplet grid.
+    public static func isTriplet(_ times: [Double]) -> Bool {
+        guard times.count >= 4 else { return false }
+        func err(_ g: Double) -> Double { times.reduce(0) { $0 + abs($1 - ($1 / g).rounded() * g) / g } / Double(times.count) }
+        return err(1.0 / 3) < err(0.25) * 0.6
+    }
+}

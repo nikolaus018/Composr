@@ -74,6 +74,7 @@ public final class AudioEngine: @unchecked Sendable {
         }
     }
     public func apply(_ s: AudioSettings) { let hadInput = inp != nil; settings = s; openOutput(); if hadInput { closeInput(); _ = openInput() } }
+    public func retrim(_ ms: Double) { settings.trim = ms }
     private func resolve(_ uid: String?, input: Bool) -> AudioDeviceID? { uid.flatMap { u in Devices.all().first { $0.uid == u && (input ? $0.inputs : $0.outputs) > 0 }?.id } ?? Devices.defaultID(input: input) }
     private func openOutput() {
         out?.stop(); out = nil
