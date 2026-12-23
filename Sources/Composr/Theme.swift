@@ -107,7 +107,7 @@ struct Slide: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack { Text(name).label(); Spacer(); Text(text).readout() }
             GeometryReader { g in
-                let w = g.size.width, x = (value - range.lowerBound) / (range.upperBound - range.lowerBound), z = (max(range.lowerBound, min(range.upperBound, reset)) - range.lowerBound) / (range.upperBound - range.lowerBound)
+                let w = g.size.width, two = range.lowerBound < 0 && range.upperBound > 0, x = (value - range.lowerBound) / (range.upperBound - range.lowerBound), z = two ? -range.lowerBound / (range.upperBound - range.lowerBound) : 0.0
                 ZStack(alignment: .leading) {
                     Capsule().fill(Look.well).frame(height: 5)
                     Capsule().fill(tint).frame(width: max(2, abs(x - z) * w), height: 5).offset(x: min(x, z) * w)

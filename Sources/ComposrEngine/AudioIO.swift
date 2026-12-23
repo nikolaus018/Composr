@@ -69,6 +69,8 @@ final class OutputUnit: @unchecked Sendable {
     let unit: AudioUnit, renderer: Renderer, device: AudioDeviceID
     private let extra: UInt64      // device latency in host ticks
     let scratchL = allocate(8192), scratchR = allocate(8192)
+    /// For automated checks: everything runs and meters, but nothing reaches the speakers.
+    private let silent = ProcessInfo.processInfo.environment["COMPOSR_SILENT"] != nil
     init(_ dev: AudioDeviceID, renderer: Renderer, buffer: Int) throws {
         device = dev; self.renderer = renderer
         let rate = Devices.get(dev, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(48000)) ?? 48000
@@ -88,6 +90,7 @@ final class OutputUnit: @unchecked Sendable {
             let r = b.count > 1 ? b[1].mData!.assumingMemoryBound(to: Float.self) : me.scratchR
             let out = ts.pointee.mFlags.contains(.hostTimeValid) ? ts.pointee.mHostTime + me.extra : now
             me.renderer.render(l, r, frames, now: now, out: out)
+            if me.silent { for i in 0..<frames { l[i] = 0; r[i] = 0 } }
             let used = Float(HostTime.seconds(Int64(mach_absolute_time() - now)) / (Double(frames) / engineRate))
             me.renderer.load.value = max(used, me.renderer.load.value * 0.995)
             if used > 1 { me.renderer.overloads.add(1, ordering: .relaxed) }

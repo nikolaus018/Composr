@@ -113,7 +113,7 @@ enum Entry: Equatable { case none, notes, tap }
         var name = s.name == "Empty" ? "Untitled" : s.name, n = 2
         while FileManager.default.fileExists(atPath: AppModel.home.appendingPathComponent(name + ".composr").path) { name = "\(s.name == "Empty" ? "Untitled" : s.name) \(n)"; n += 1 }
         do {
-            let st = try ProjectStore(url: AppModel.home.appendingPathComponent(name + ".composr")), song = s.song(named: name)
+            let st = try ProjectStore(url: AppModel.home.appendingPathComponent(name + ".composr")), song = Library.song(s, named: name)
             var h = History(); try h.commit(song, message: "Started")
             try st.save(song, h); adopt(st, song, h)
         } catch { notice = "Couldn't create the song: \(error.localizedDescription)" }
@@ -432,7 +432,7 @@ enum Entry: Equatable { case none, notes, tap }
         let was = entry; entry = .none; updateMIDITarget()
         guard was == .tap else { return }
         silenced = nil; engine.metronome(metronome || recording != nil)
-        let taps = Array(recent.dropFirst(min(tapStart, recent.count))).filter { $0.tap && $0.beat >= 0 }, bar = song.barLength, len = sectionLength
+        let taps = Array(recent.dropFirst(min(tapStart, recent.count))).filter { $0.tap && $0.beat >= 0 }.sorted { $0.on < $1.on }, bar = song.barLength, len = sectionLength
         guard !taps.isEmpty else { reload(); return }
         // The last pass that was properly tapped wins; a stray tap after it doesn't.
         var passes: [[Played]] = [[]]
@@ -441,8 +441,7 @@ enum Entry: Equatable { case none, notes, tap }
         let tempo = section?.tempo ?? song.tempo, notes = pick.map { PlayedNote(pitch: 0, start: $0.beat, length: (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * tempo / 60, velocity: $0.velocity) }
         var r = Capture.rhythm(taps: notes, name: "Tapped", length: len); if Capture.isTriplet(notes.map(\.start)) { r.grid = 1.0 / 3 }
         r = Capture.compact(r, bar: bar)
-        // Tapped only the first bar or two? Then that is the rhythm.
-        if let last = r.hits.last?.time { for n in [1.0, 2] where bar * n < r.length && last < bar * n - 0.05 { r.length = bar * n; break } }
+        r = Capture.crop(r, bar: bar)
         editPart { p, s in s.rhythms.append(r); if let i = p.lanes.firstIndex(where: { $0.id == lane?.id }) { p.lanes[i].rhythm = r.id; p.lanes[i].tweaks = [:] } }
         reload()
     }
@@ -474,6 +473,7 @@ enum Entry: Equatable { case none, notes, tap }
     }
     private func keep(_ got: [Played]) {
         guard !got.isEmpty, let t = track else { reload(); return }
+        let got = got.sorted { $0.on < $1.on }   // they arrive in the order keys were let go
         let k = (section?.tempo ?? song.tempo) / 60; var offset = 0.0
         if !loopSection, let u = useID { offset = song.startBeat(of: u) ?? 0 }
         let len = sectionLength; var notes = got.map { PlayedNote(pitch: $0.pitch, start: $0.beat - offset, length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k), velocity: $0.velocity) }
@@ -560,7 +560,7 @@ enum Entry: Equatable { case none, notes, tap }
     /// A playable instrument from a recording: pitched, or chopped at its hits.
     func sampler(_ f: AudioFile, chop: Bool = false, offset: Double = 0, length: Double? = nil) {
         var sl: [Double] = []
-        if chop, let c = engine.store.channels(f.id) { sl = VoiceAnalysis.onsets(c[0]).filter { $0 >= offset - 0.01 && $0 < offset + (length ?? .infinity) }; if sl.count < 2 { let n = 8.0, l = length ?? f.seconds; sl = (0..<8).map { offset + Double($0) * l / n } }; sl = Array(sl.prefix(64)) }
+        if chop, let c = engine.store.channels(f.id) { sl = VoiceAnalysis.slices(c[0], from: offset, length: length ?? f.seconds) }
         let t = Track(name: f.name, kind: .instrument, color: song.tracks.count % 10, sound: Sound(preset: "Your audio", sampler: SamplerSource(file: f.id, slices: sl)), volume: -6)
         edit { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
         trackID = t.id

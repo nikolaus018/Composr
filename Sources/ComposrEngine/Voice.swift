@@ -77,6 +77,13 @@ public enum VoiceAnalysis {
         for v in x { var r = v; for k in 0..<4 { let o = f[k].tick(r); e[k] += Double(o.lp * o.lp); r = o.hp }; e[4] += Double(r * r) }
         return e.map { 10 * log10($0 / Double(max(1, x.count)) + 1e-12) }
     }
+    /// Where to cut a stretch of audio for playing on keys: at its hits, or in eight equal pieces if it has none.
+    public static func slices(_ x: [Float], from: Double, length: Double) -> [Double] {
+        var s = onsets(x).filter { $0 >= from - 0.01 && $0 < from + length - 0.03 }
+        if s.count < 2 { return (0..<8).map { from + Double($0) * length / 8 } }
+        if s[0] - from > 0.03 { s.insert(from, at: 0) }   // sound already under way at the start
+        return Array(s.prefix(64))
+    }
     /// Attack times in seconds.
     public static func onsets(_ x: [Float], sensitivity: Double = 0.5) -> [Double] {
         let hop = 128, n = x.count / hop

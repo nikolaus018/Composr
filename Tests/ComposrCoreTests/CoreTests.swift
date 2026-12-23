@@ -183,6 +183,9 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         let r = Rhythm(name: "r", pattern: "x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.")!; #expect(Capture.compact(r, bar: 4).pattern == "x..x ..x. x..x ..x."); #expect(Capture.compact(r, bar: 4).length == 4)
         var q = r; q.toggle(step: 1); #expect(Capture.compact(q, bar: 4).length == 16); #expect(Capture.isTriplet([0, 0.34, 0.66, 1.01, 1.32])); #expect(!Capture.isTriplet([0, 0.26, 0.5, 0.77, 1]))
     }
+    @Test func waitingABarStillGivesOneBar() {
+        let r = Rhythm(name: "r", length: 16, hits: [Hit(3.98), Hit(4.75), Hit(7)]), c = Capture.crop(r, bar: 4); #expect(c.length == 4); #expect(c.hits[0].time == 0); #expect(near(c.hits[1].time, 0.75)); #expect(Capture.crop(Rhythm(name: "r", length: 16, hits: [Hit(0), Hit(12)]), bar: 4).length == 16)
+    }
     @Test func handsSeparate() { let p = [36, 43, 40, 72, 76, 79, 74].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }; let h = Capture.hands(p)!; #expect(h.low.count == 3 && h.high.count == 4); #expect(Capture.hands([60, 62, 64].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }) == nil) }
 }
 

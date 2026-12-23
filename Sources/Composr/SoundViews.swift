@@ -85,7 +85,7 @@ struct SamplerCard: View {
         let secs = app.song.files.first { $0.id == source.file }?.seconds ?? 1
         VStack(alignment: .leading, spacing: 8) {
             HStack { Text(source.slices.isEmpty ? "Whole recording, played at pitch" : "\(source.slices.count) slices, on keys from C2").heading(); Spacer()
-                Picks(items: [(false, "Pitched"), (true, "Sliced")], value: !source.slices.isEmpty, tint: tint) { sl in app.editTrack { t in if sl { let c = app.engine.store.channels(source.file)?[0] ?? []; var o = VoiceAnalysis.onsets(c); if o.count < 2 { o = (0..<8).map { Double($0) * secs / 8 } }; t.sound?.sampler?.slices = Array(o.prefix(64)) } else { t.sound?.sampler?.slices = [] } } }
+                Picks(items: [(false, "Pitched"), (true, "Sliced")], value: !source.slices.isEmpty, tint: tint) { sl in app.editTrack { t in if sl { let c = app.engine.store.channels(source.file)?[0] ?? []; t.sound?.sampler?.slices = VoiceAnalysis.slices(c, from: 0, length: secs) } else { t.sound?.sampler?.slices = [] } } }
                 if source.slices.isEmpty { Stepper(value: Binding(get: { source.root }, set: { v in app.editTrack(nil, "root") { $0.sound?.sampler?.root = v } }), in: 12...108) { Text("Original pitch \(Pitch.name(source.root))").readout() }.fixedSize(); Button("Detect pitch") { let t = VoiceAnalysis.track(app.engine.store.channels(source.file)?[0] ?? []).midi.filter { $0 > 0 }.sorted(); if t.count > 10 { let m = Int(t[t.count / 2].rounded()); app.editTrack { $0.sound?.sampler?.root = m } } else { app.notice = "No clear pitch found." } }.buttonStyle(Soft(compact: true)) } }
             GeometryReader { g in ZStack(alignment: .topLeading) { Waveform(peaks: peaks, tint: tint); ForEach(source.slices, id: \.self) { s in Look.text.opacity(0.7).frame(width: 1).offset(x: s / secs * g.size.width) } }.contentShape(Rectangle()).onTapGesture { p in if let t = app.trackID, let i = source.slices.lastIndex(where: { $0 <= p.x / g.size.width * secs }) { app.engine.audition(t, 36 + i, seconds: 1) } } }.frame(height: 64).well()
         }.card().task(id: source.file) { let c = app.engine.store.channels(source.file)?[0] ?? []; peaks = stride(from: 0, to: c.count, by: 256).map { i in c[i..<min(c.count, i + 256)].reduce(0) { max($0, abs($1)) } } }
@@ -114,7 +114,7 @@ struct EffectsEditor: View {
                 ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectCard(track: track, slot: e, index: i) }
                 AddEffect(track: track).frame(width: 130)
             }.padding(.horizontal, 14).padding(.bottom, 14)
-        }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).defaultScrollAnchor(.topLeading, for: .alignment)
     }
 }
 struct AddEffect: View {

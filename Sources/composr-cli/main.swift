@@ -47,7 +47,7 @@ case "starters":
     lines.withUnsafeMutableBufferPointer { b in
         nonisolated(unsafe) let o = b
         DispatchQueue.concurrentPerform(iterations: list.count) { i in
-            let t0 = Date(), s = list[i].song(), x = Exporter.render(s, store: AudioStore()), el = Date().timeIntervalSince(t0), secs = Double(x[0].count) / engineRate, m = Exporter.measure(x)
+            let t0 = Date(), s = Library.song(list[i]), x = Exporter.render(s, store: AudioStore()), el = Date().timeIntervalSince(t0), secs = Double(x[0].count) / engineRate, m = Exporter.measure(x)
             try? AudioFiles.write(x, to: dir.appendingPathComponent(s.name + ".wav"), format: .wav24)
             o[i] = s.name.padding(toLength: 16, withPad: " ", startingAt: 0) + String(format: "%6.1f s  %6.1f LUFS  peak %5.1f dB  %5.1f× real time", secs, m.integrated, m.peak, secs / el)
         }
@@ -60,7 +60,7 @@ case "mix":
     lines.withUnsafeMutableBufferPointer { b in
         nonisolated(unsafe) let o = b
         DispatchQueue.concurrentPerform(iterations: list.count) { i in
-            let s = list[i].song(), sc = PlayScope.section(s.sections[1].id, use: nil), st = AudioStore(), full = Exporter.render(s, store: st, scope: sc, tail: 0)
+            let s = Library.song(list[i]), sc = PlayScope.section(s.sections[1].id, use: nil), st = AudioStore(), full = Exporter.render(s, store: st, scope: sc, tail: 0)
             var line = list[i].name + String(format: "  mix %.1f LUFS", Exporter.measure(full).integrated)
             let bands = VoiceAnalysis.bands(full[0]); line += String(format: "  <120 %.0f  <500 %.0f  <2k %.0f  <8k %.0f  >8k %.0f\n", bands[0], bands[1], bands[2], bands[3], bands[4])
             for t in s.tracks where t.sound != nil { line += "    " + t.name.padding(toLength: 18, withPad: " ", startingAt: 0) + String(format: "%6.1f\n", Exporter.measure(Exporter.render(s, store: st, scope: sc, stem: t.id, tail: 0)).integrated) }
@@ -88,7 +88,7 @@ case "balance":
     out.withUnsafeMutableBufferPointer { b in
         nonisolated(unsafe) let o = b
         DispatchQueue.concurrentPerform(iterations: list.count) { i in
-            let s = list[i].song(), sc = PlayScope.section(s.sections[1].id, use: nil), st = AudioStore()
+            let s = Library.song(list[i]), sc = PlayScope.section(s.sections[1].id, use: nil), st = AudioStore()
             for t in s.tracks where t.sound != nil {
                 let m = Exporter.measure(Exporter.render(s, store: st, scope: sc, stem: t.id, tail: 0)).integrated
                 o[i] += "        \"\(list[i].name)/\(t.name)\": \(String(format: "%.1f", max(-40, min(9, t.volume + role(t) - m)))),\n"

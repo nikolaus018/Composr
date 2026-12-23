@@ -77,6 +77,16 @@ extension Capture {
         }
         return r
     }
+    /// Tapped just one or two bars of a longer section, wherever they were? Then those bars are the rhythm.
+    public static func crop(_ r: Rhythm, bar: Double) -> Rhythm {
+        guard let a = r.hits.first?.time, let b = r.hits.last?.time else { return r }
+        let first = ((a + r.grid / 2) / bar).rounded(.down) * bar
+        for n in [1.0, 2] where bar * n < r.length - 0.01 && b < first + bar * n - r.grid / 2 {
+            var o = r; o.length = bar * n; o.hits = r.hits.map { var h = $0; h.time = max(0, h.time - first); return h }
+            return o
+        }
+        return r
+    }
     /// Whether playing falls more naturally on a triplet grid.
     public static func isTriplet(_ times: [Double]) -> Bool {
         guard times.count >= 4 else { return false }

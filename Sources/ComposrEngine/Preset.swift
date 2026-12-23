@@ -86,4 +86,12 @@ public enum Library {
     }
 }
 
+extension Library {
+    /// A starting point as a playable song, with each sound's own effects in place.
+    public static func song(_ s: Starter, named n: String? = nil) -> Song {
+        var o = s.song(named: n)
+        for i in o.tracks.indices { if let p = o.tracks[i].sound?.preset { o.tracks[i].effects = preset(p).effects.map { EffectSlot($0.type, $0.params) } + o.tracks[i].effects } }
+        return o
+    }
+}
 extension Library { public static func trim(_ n: String) -> Double { Trims.db[n] ?? 0 } }

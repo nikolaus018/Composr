@@ -19,7 +19,7 @@ struct RootView: View {
                         if app.browser { SoundBrowser().frame(width: 330).transition(.move(edge: .trailing)) }
                     }
                     if app.keysOpen || app.entry == .notes { PianoKeys().frame(height: 104) }
-                }.disabled(app.showStart).animation(.easeOut(duration: 0.16), value: app.browser).animation(.easeOut(duration: 0.16), value: app.keysOpen)
+                }.ignoresSafeArea(.container, edges: .top).disabled(app.showStart).animation(.easeOut(duration: 0.16), value: app.browser).animation(.easeOut(duration: 0.16), value: app.keysOpen)
             }
             if app.showStart { StartView() }
             if app.palette { Palette() }
@@ -45,7 +45,7 @@ struct TopBar: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.song.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Text(app.history.head == "main" ? "Main version" : app.history.head).font(.system(size: 10.5)).foregroundStyle(Look.dim).lineLimit(1)
-            }.frame(minWidth: 90, maxWidth: 150, alignment: .leading)
+            }.frame(minWidth: 70, maxWidth: 130, alignment: .leading)
             Picks(items: Screen.allCases.map { ($0, $0.title) }, value: app.screen) { app.screen = $0 }
             Spacer(minLength: 4)
             HStack(spacing: 6) {
@@ -61,7 +61,7 @@ struct TopBar: View {
                 TempoField(); KeyMenu(); MeterMenu()
                 Button { app.undo() } label: { Image(systemName: "arrow.uturn.backward") }.buttonStyle(Soft()).disabled(!app.canUndo).help("Undo").accessibilityLabel("Undo")
                 Button { app.palette = true } label: { Image(systemName: "magnifyingglass") }.buttonStyle(Soft()).help("Find anything (⌘K)").accessibilityLabel("Find anything")
-                Button { app.browser.toggle() } label: { Text("Sounds") }.buttonStyle(Soft(on: app.browser)).help("Browse sounds (B)")
+                Button { app.browser.toggle() } label: { Text("Sounds") }.buttonStyle(Soft(on: app.browser)).fixedSize().help("Browse sounds (B)")
                 MasterMeter()
             }
         }.padding(.horizontal, 12).frame(height: 52).background(Look.panel).overlay(alignment: .bottom) { Look.line.frame(height: 1) }
@@ -82,7 +82,7 @@ struct TempoField: View {
     var body: some View {
         HStack(spacing: 3) {
             Field(value: String(format: app.song.tempo == app.song.tempo.rounded() ? "%.0f" : "%.1f", app.song.tempo), width: 48) { t in guard let v = Double(t.replacingOccurrences(of: ",", with: ".")), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }
-            Button("bpm") { let n = Date(); taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]; if taps.count >= 4 { let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0]); app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) } } }.buttonStyle(Plain()).font(.system(size: 11)).foregroundStyle(Look.dim).help("Click four times in time to set the tempo")
+            Button("bpm") { let n = Date(); taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]; if taps.count >= 4 { let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0]); app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) } } }.buttonStyle(Plain()).font(.system(size: 11)).foregroundStyle(Look.dim).fixedSize().help("Click four times in time to set the tempo")
         }.accessibilityLabel("Tempo")
     }
 }

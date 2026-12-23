@@ -108,7 +108,7 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
 
 @Suite(.serialized) struct RealTimeTests {
     @Test func audioThreadNeverAllocates() {
-        let songs = ["Trap", "House", "Rock", "Cinematic", "Neo-soul", "Jazz trio", "Lo-fi", "Drum & bass"].map { n in Starter.all.first { $0.name == n }!.song() }
+        let songs = ["Trap", "House", "Rock", "Cinematic", "Neo-soul", "Jazz trio", "Lo-fi", "Drum & bass"].map { n in Library.song(Starter.all.first { $0.name == n }!) }
         let slot = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "malloc_logger")!.assumingMemoryBound(to: Logger?.self)
         let l = allocate(512), r = allocate(512)
         for s in songs {
@@ -217,7 +217,7 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
     }
     @Test func exportHitsLoudnessTarget() throws {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent(newID() + ".wav"); defer { try? FileManager.default.removeItem(at: u) }
-        var o = ExportOptions(); o.loudness = -14; let st = Starter.all.first { $0.name == "House" }!.song(), m = try Exporter.export(st, store: AudioStore(), to: u, o); #expect(abs(m.integrated + 14) < 0.5, "\(m)"); #expect(m.peak <= -0.99)
+        var o = ExportOptions(); o.loudness = -14; let st = Library.song(Starter.all.first { $0.name == "House" }!), m = try Exporter.export(st, store: AudioStore(), to: u, o); #expect(abs(m.integrated + 14) < 0.5, "\(m)"); #expect(m.peak <= -0.99)
         let back = try AudioFiles.read(u); #expect(back.channels.count == 2); #expect(abs(Exporter.measure(back.channels).integrated + 14) < 0.5)
     }
     @Test func allFormatsWrite() throws { let x = (0..<48000).map { sin(Float($0) * 0.05) * 0.5 }; for f in AudioFiles.Format.allCases { let u = FileManager.default.temporaryDirectory.appendingPathComponent(newID() + "." + f.ext); defer { try? FileManager.default.removeItem(at: u) }; try AudioFiles.write([x, x], to: u, format: f); let r = try AudioFiles.read(u); #expect(abs(r.seconds - 1) < 0.1, "\(f)"); #expect(abs(r.channels[0].map(abs).max()! - 0.5) < 0.03, "\(f)") } }

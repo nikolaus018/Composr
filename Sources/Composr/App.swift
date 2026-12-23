@@ -8,7 +8,7 @@ import ComposrEngine
     @State private var app = AppModel()
     var body: some Scene {
         Window("Composr", id: "main") {
-            RootView().environment(app).preferredColorScheme(.dark).tint(Look.now).frame(minWidth: 1080, minHeight: 680).onAppear { Keys.install(app) }.onOpenURL { app.open($0) }
+            RootView().environment(app).preferredColorScheme(.dark).tint(Look.now).frame(minWidth: 1080, minHeight: 680).onAppear { Keys.install(app); if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { Task { await SelfTest.run(app) } } }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1380, height: 880).windowStyle(.hiddenTitleBar).commands { Menus(app: app) }
         Settings { SettingsView().environment(app).preferredColorScheme(.dark) }
     }

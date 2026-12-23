@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds once, then runs the suites side by side. The allocation tests watch the heap, so they get their own process.
 cd "$(dirname "$0")/.."
+export COMPOSR_TESTING=1
 F=(-c release --scratch-path .build-test -Xswiftc -enable-testing)
 swift build --build-tests $F 2>&1 | grep -E "error:" && exit 1
 T=$(mktemp -d); i=0

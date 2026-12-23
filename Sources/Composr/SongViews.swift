@@ -29,7 +29,7 @@ struct ArrangeView: View {
                             Rectangle().fill(Look.now).frame(width: 1.5).offset(x: 182 + b * unit)
                         }.allowsHitTesting(false)
                     }.padding(.bottom, 20)
-                }
+                }.defaultScrollAnchor(.topLeading, for: .alignment)
             }
         }
     }
@@ -51,8 +51,8 @@ struct MixView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView(.horizontal) { HStack(alignment: .top, spacing: 4) { ForEach(app.song.tracks.filter { $0.kind != .master }) { ChannelStrip(track: $0) }; if let m = app.song.master { ChannelStrip(track: m) }; Button { app.addTrack(.bus) } label: { Label("Bus", systemImage: "plus") }.buttonStyle(Soft()).padding(.top, 8) }.padding(12) }.frame(maxHeight: .infinity)
-            if let t = app.track { VStack(alignment: .leading, spacing: 8) { HStack { RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4, height: 18); Text("\(t.name) effects").heading(); if t.kind == .master { Text("The last stop before your speakers. The limiter sets how loud the song is.").label() } }.padding(.horizontal, 14).padding(.top, 10); EffectsEditor(track: t) }.frame(height: 300).background(Look.panel.opacity(0.75)).overlay(alignment: .top) { Look.line.frame(height: 1) } }
+            ScrollView([.horizontal, .vertical]) { HStack(alignment: .top, spacing: 4) { ForEach(app.song.tracks.filter { $0.kind != .master }) { ChannelStrip(track: $0) }; if let m = app.song.master { ChannelStrip(track: m) }; Button { app.addTrack(.bus) } label: { Label("Bus", systemImage: "plus") }.buttonStyle(Soft()).padding(.top, 8) }.padding(12) }.defaultScrollAnchor(.topLeading, for: .alignment).frame(maxHeight: .infinity)
+            if let t = app.track { VStack(alignment: .leading, spacing: 8) { HStack { RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4, height: 18); Text("\(t.name) effects").heading(); if t.kind == .master { Text("The last stop before your speakers. The limiter sets how loud the song is.").label() } }.padding(.horizontal, 14).padding(.top, 10); EffectsEditor(track: t) }.frame(height: 250).background(Look.panel.opacity(0.75)).overlay(alignment: .top) { Look.line.frame(height: 1) } }
         }
     }
 }
@@ -62,10 +62,10 @@ struct ChannelStrip: View {
     var body: some View {
         let on = app.trackID == track.id, tint = track.kind == .master ? Look.now : Look.hue(track.color)
         VStack(spacing: 8) {
-            VStack(spacing: 3) { ForEach(track.effects) { e in Button { app.editTrack(track.id) { t in if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() } } } label: { Text(EffectKind.find(e.type)?.name ?? "").font(.system(size: 10.5, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity).frame(height: 18).background(e.bypass ? Look.well : Look.raised, in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(e.bypass ? Look.faint : Look.text) }.buttonStyle(Plain()).help(e.bypass ? "Turn on" : "Turn off") } }.frame(minHeight: 84, alignment: .top)
+            VStack(spacing: 3) { ForEach(track.effects) { e in Button { app.editTrack(track.id) { t in if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() } } } label: { Text(EffectKind.find(e.type)?.name ?? "").font(.system(size: 10.5, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity).frame(height: 18).background(e.bypass ? Look.well : Look.raised, in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(e.bypass ? Look.faint : Look.text) }.buttonStyle(Plain()).help(e.bypass ? "Turn on" : "Turn off") } }.frame(minHeight: 62, alignment: .top)
             if track.kind != .master { HStack(spacing: 2) { ForEach(app.song.buses.filter { $0.id != track.id }.prefix(2)) { b in let db = track.sends[b.id] ?? -60; Knob(name: b.name, value: (db + 60) / 66, reset: 0, text: db <= -59 ? "Off" : String(format: "%.0f", db), tint: Look.hue(b.color), size: 28) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.01 ? nil : n * 66 - 60 } }.frame(width: 46) } }.frame(height: 46) } else { Loud().frame(height: 46) }
             Knob(name: "Pan", value: (track.pan + 1) / 2, reset: 0.5, text: abs(track.pan) < 0.02 ? "Centre" : "\(Int(abs(track.pan) * 100))\(track.pan < 0 ? "L" : "R")", tint: tint, size: 30, bipolar: true) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v - 0.5) < 0.02 ? 0 : v * 2 - 1 } }
-            HStack(spacing: 6) { Fader(db: track.volume, tint: tint) { v in app.editTrack(track.id, "vol") { $0.volume = v } }; Meter(strip: app.engine.currentPlan()?.strip(track.id)).frame(width: 13) }.frame(minHeight: 130)
+            HStack(spacing: 6) { Fader(db: track.volume, tint: tint) { v in app.editTrack(track.id, "vol") { $0.volume = v } }; Meter(strip: app.engine.currentPlan()?.strip(track.id)).frame(width: 13) }.frame(height: 138)
             Text(track.volume <= -59.5 ? "−∞" : String(format: "%+.1f", track.volume)).readout()
             if track.kind != .master { HStack(spacing: 3) { Button("M") { app.editTrack(track.id) { $0.mute.toggle() } }.buttonStyle(Soft(on: track.mute, tint: Look.hues[4], compact: true)).accessibilityLabel("Mute \(track.name)"); Button("S") { app.editTrack(track.id) { $0.solo.toggle() } }.buttonStyle(Soft(on: track.solo, tint: Look.hues[5], compact: true)).accessibilityLabel("Solo \(track.name)") } } else { Color.clear.frame(height: 22) }
             Text(track.name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 4).background(tint.opacity(on ? 0.9 : 0.25), in: RoundedRectangle(cornerRadius: 5)).foregroundStyle(on ? Color.black.opacity(0.85) : Look.text)
