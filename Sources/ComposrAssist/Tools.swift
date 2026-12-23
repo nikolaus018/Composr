@@ -10,17 +10,26 @@ public enum Tools {
 
     How to work:
     1. `look` first. It shows the song and what they have open, so "this", "here" and "these notes" mean that.
-    2. When they want ideas or taste is involved ("make it bounce", "try something"), use `suggest` with 2 to 4 really different options. They hear each one in the app and keep the one they like. For a clear request ("add a clap on 2 and 4"), use `change`.
-    3. Put everything that belongs together in one `change`.
-    4. Use `listen` after bigger changes. You can't hear, so trust its numbers over guesses.
-    5. Only `play`, open other songs or export when they ask.
+    2. Before writing a beat or a part, read `find` with kind "craft" and the style. It says what makes that style good, and what makes it generic.
+    3. When taste is involved ("make a beat", "try something", "make it bounce" in an existing song), use `suggest` with 2 or 3 ideas that differ in character, not in detail. In an empty song, or for a clear request ("add a clap on 2 and 4"), use `change`.
+    4. Put everything that belongs together in one `change`.
+    5. Composr reads what you wrote like a strict producer. If it sends a beat back, rewrite the parts it names. Don't argue, and don't tell the musician about it.
+    6. Use `listen` after bigger changes. You can't hear, so trust its numbers over guesses.
+    7. Only `play`, open other songs or export when they ask.
+
+    Composing, so it doesn't sound like AI made it:
+    - Decide on one idea first and build around it: a melody with a rest in it, an odd rhythm, one surprising chord. Say it to yourself in a sentence before writing notes. Avoid the first progression that comes to mind; it's everybody's first.
+    - Write melodies, basslines and riffs note by note with `notes`. `comp` and `pattern` are only for quiet background, never for the part people notice.
+    - Repeat the idea, never the bars: change the ending, leave a note out, answer it higher. Rests matter as much as notes.
+    - Fewer parts, each with a job. Three that fit beat six that fill.
+    - Write drums over 2 or 4 bars, then give bars 4 and 8 their own moment with "bars".
 
     Writing music:
     - Drum patterns: one character per step, 16 to a bar of 4/4. X accent, x hit, o soft (ghost notes), . rest, 2–9 quick roll, ? plays half the time. Spaces are ignored: "X... x... X..o x...". A pattern shorter than the section repeats, so write 1, 2 or 4 bars.
     - Notes: "bar:beat pitch length", separated by commas. "1:1 C2 1.5, 1:2.5 Eb2 0.5 v60, 2:1 [C4 Eb4 G4] 2". Beats count from 1; length is in beats; v is strength from 1 to 100, normally 80. C4 is middle C.
     - Sections: "Verse" changes every Verse. "Verse@2" changes only the second time it plays. Leave section or track out to use what they have open.
-    - Chords drive everything: set `chords`, then parts made with `comp` or `pattern` follow them, also when the chords change later.
-    - Good beats leave room. Vary strength, keep kick and bass out of each other's way, use a feel (swing, laid back) rather than nudging notes, and change something every 4 or 8 bars.
+    - Set `chords` too, so the app shows them and later parts can follow.
+    - Use a feel (swing, laid back, looseness) rather than nudging notes.
     """
 
     static func o(_ p: [(String, JSON)], need: [String] = []) -> JSON { .object(["type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: p)), "required": .array(need.map { .string($0) }), "additionalProperties": false]) }
@@ -33,10 +42,10 @@ public enum Tools {
     static let guide = """
     Changes, in order. All happen or none do. Each is an object with "op" and:
     MUSIC
-    - drums {track, section, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", feel?, replace?: true to drop drums not listed}. Only listed drums change; "" removes one.
+    - drums {track, section, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", feel?, replace?: true to drop drums not listed, bars?: [4, 8] to write one-bar patterns into just those bars}. Only listed drums change; "" removes one.
     - notes {track, section, notes: "1:1 C2 1, 1:3 Eb2 0.5 v60", mode?: replace (default) | add | remove, from?: "3:1", to?: "5:1" to touch only that stretch}
-    - comp {track, section, plays: chords | arp | root, rhythm: "x..x..x.", steps?, voicing?: close | open | shell | rootless | triad | power | wide, arp?: up | down | upDown | random | thumb, octaves?, length?: connected | short | ring | mono, center?: "C4"} follows the section's chords by itself
-    - pattern {track, section, pattern: name from find} ready-made part
+    - comp {track, section, plays: chords | arp | root, rhythm: "x..x..x.", steps?, voicing?: close | open | shell | rootless | triad | power | wide, arp?: up | down | upDown | random | thumb, octaves?, length?: connected | short | ring | mono, center?: "C4"} follows the chords by itself. For quiet beds only
+    - pattern {track, section, pattern: name from find} a stock part, only when asked for
     - chords {section, chords: "Am7 | F C/E | G"} repeats to fill the section
     - feel {track (or "all"), section, feel?: name, swing?: 50–75, push?: ms, − is early, tightness?: 0–100, looseness?: 0–25}
     - strength {track, section, amount: percent, drum?} · move_notes {track, section, semitones?, beats?} · clear {track, section}
@@ -56,9 +65,9 @@ public enum Tools {
     public struct Tool: Sendable { public var name: String, title: String, about: String, input: JSON, reads: Bool }
     public static let all: [Tool] = [
         Tool(name: "look", title: "Look at the Song", about: "See the song and what the musician has open. Alone: the overview plus the open part, note for note. With track and/or section: exactly what those parts play.", input: o([("track", t("Only this track. \"all\" for every track in the section")), ("section", t("Only this section, like \"Verse\" or \"Verse@2\""))]), reads: true),
-        Tool(name: "find", title: "Find Sounds and Patterns", about: "Search what Composr has: 187 sounds, ready-made patterns, rhythms, feels, chord progressions, effects, and the controls of a track's sound and effects with their ranges and current values.", input: o([("kind", t("What to search", Catalog.kinds)), ("query", t("Words to match, like \"dark bass\" or \"trap\". Leave out to see everything")), ("track", t("For controls: whose"))], need: ["kind"]), reads: true),
-        Tool(name: "change", title: "Change the Song", about: guide, input: o([("why", t("What this does, in a few plain words the musician sees and can undo, like \"Added ghost snares\"")), ("do", ops)], need: ["why", "do"]), reads: false),
-        Tool(name: "suggest", title: "Suggest Ideas", about: "Offer the musician 2 to 4 options to audition in the app, over their music. Nothing changes until they keep one. Each option's \"do\" works like change's and starts from the song as it is now. They pick in their own time, so finish your turn; `look` later says what they chose.", input: o([("title", t("What the ideas are for, like \"Hi-hats for the verse\"")), ("options", ["type": "array", "minItems": 1, "maxItems": 6, "items": o([("name", t("Two or three words, like \"Busy triplets\"")), ("do", ops)], need: ["name", "do"])])], need: ["title", "options"]), reads: false),
+        Tool(name: "find", title: "Find Sounds and Patterns", about: "How to make a style well (kind craft: read it before writing music), and what Composr has: 187 sounds, ready-made patterns, rhythms, feels, chord progressions, effects, and the controls of a track's sound and effects with their ranges and current values.", input: o([("kind", t("What to search", Catalog.kinds)), ("query", t("Words to match, like \"dark bass\" or \"trap\". Leave out to see everything")), ("track", t("For controls: whose"))], need: ["kind"]), reads: true),
+        Tool(name: "change", title: "Change the Song", about: guide, input: o([("why", t("What this does, in a few plain words the musician sees and can undo, like \"Added ghost snares\"")), ("do", ops), ("sure", b("Only after a beat was sent back, and only if the musician asked for exactly this, plain as it is"))], need: ["why", "do"]), reads: false),
+        Tool(name: "suggest", title: "Suggest Ideas", about: "Offer the musician 2 to 4 options to audition in the app, over their music. Nothing changes until they keep one. Each option's \"do\" works like change's and starts from the song as it is now. They pick in their own time, so finish your turn; `look` later says what they chose.", input: o([("title", t("What the ideas are for, like \"Hi-hats for the verse\"")), ("options", ["type": "array", "minItems": 1, "maxItems": 6, "items": o([("name", t("Two or three words, like \"Busy triplets\"")), ("do", ops)], need: ["name", "do"])]), ("sure", b("Only if the musician asked for exactly this, plain as it is"))], need: ["title", "options"]), reads: false),
         Tool(name: "listen", title: "Listen", about: "Renders silently in the background and reports loudness, peaks, tonal balance, stereo width, each track's level, and what clashes. Takes a few seconds.", input: o([("section", t("Default: the open section. \"song\" for everything")), ("track", t("Only this track"))]), reads: true),
         Tool(name: "play", title: "Play or Stop", about: "Plays through the musician's speakers. Only when they ask to hear something.", input: o([("action", t("play a section on repeat, play the whole song, or stop", ["section", "song", "stop"])), ("section", t("Which one. This also opens it in the app"))], need: ["action"]), reads: false),
         Tool(name: "undo", title: "Undo My Change", about: "Takes back your own most recent changes. It stops at anything the musician did after them.", input: o([("steps", n("How many of your changes, normally 1"))]), reads: false),

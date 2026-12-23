@@ -69,11 +69,12 @@ private extension Rhythm { func name(_ w: Int, _ n: String) -> String { n.paddin
 
 /// Everything there is to choose from.
 public enum Catalog {
-    public static let kinds = ["sounds", "patterns", "rhythms", "feels", "chords", "effects", "controls"]
+    public static let kinds = ["craft", "sounds", "patterns", "rhythms", "feels", "chords", "effects", "controls"]
     public static func find(_ kind: String, _ q: String?, track: Track?, _ s: Song?) throws -> String {
         let words = (q ?? "").lowercased().split(separator: " ").map(String.init); func ok(_ t: String...) -> Bool { let all = t.joined(separator: " ").lowercased(); return words.allSatisfy { all.contains($0) } }
         func list(_ x: [String], _ what: String) -> String { return x.isEmpty ? "No \(what) match \"\(q ?? "")\"." : x.joined(separator: "\n") }
         switch kind {
+        case "craft": return Craft.find(q)
         case "sounds":
             let hit = Library.presets.filter { ok($0.name, $0.category, $0.tags.joined(separator: " ")) }; if hit.isEmpty { return "No sounds match \"\(q ?? "")\". Categories: \(Library.categories.joined(separator: ", ")). Tags: \(Library.tags.joined(separator: ", "))." }
             return Library.categories.compactMap { c in let l = hit.filter { $0.category == c }; return l.isEmpty ? nil : "\(c): " + l.map { words.isEmpty || $0.tags.isEmpty ? $0.name : "\($0.name) (\($0.tags.joined(separator: " ")))" }.joined(separator: ", ") }.joined(separator: "\n")
@@ -113,6 +114,7 @@ public enum Ear {
         var tips: [String] = []
         if only == nil, let m = got.first {
             if m.loud.peak > -0.2 { tips.append("The mix touches the ceiling. Lower the loudest tracks or the limiter's Loudness.") }; if m.loud.integrated < -22 { tips.append("The mix is quiet. Most beats sit around −14 to −9 LUFS.") } else if m.loud.integrated > -7 { tips.append("The mix is very loud and probably squashed.") }
+            if m.width < 0.03, tracks.count > 2 { tips.append("Everything sits in the middle. Pan parts apart, widen one of them, or give it more echo.") }
             let low = m.bands[0], mud = m.bands[1], mid = m.bands[2]; if mud > low + 4, mud > mid + 6 { tips.append("Low mids are heavy, which sounds muddy. Cut 200–400 Hz on pads or keys, or thin their voicing.") }; if m.bands[3] < max(low, mud) - 26 { tips.append("There's little above 2 kHz, so it may sound dull.") }
             let subs = tracks.filter { $0.loud.integrated > -60 && $0.bands[0] > $0.bands.max()! - 3 && $0.bands[0] > (tracks.map { $0.bands[0] }.max() ?? 0) - 8 }; let low3 = list.filter { t in subs.contains { $0.name == t.name } }, ducked = low3.contains { t in t.effects.contains { e in !e.bypass && low3.contains { $0.id == e.sidechain } } }
             if subs.count > 1, !ducked { tips.append("\(subs.map(\.name).joined(separator: " and ")) share the lowest range. Keep their notes apart in time, or duck one to the other with a Compressor (duck_to).") }

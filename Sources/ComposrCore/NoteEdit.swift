@@ -141,3 +141,13 @@ public enum Listen {
         return b
     }
 }
+
+extension NoteEdit {
+    /// The same rhythm written out, or cut, to a length.
+    public static func repeated(_ r: Rhythm, to n: Double) -> Rhythm {
+        guard abs(r.length - n) > 0.001, r.length > 0.01 else { return r }
+        var o = r, k = 0.0; o.hits = []; o.length = n
+        while k * r.length < n - 0.001 { o.hits += r.hits.map { var h = $0; h.time += k * r.length; return h }.filter { $0.time < n - 0.001 }; k += 1 }
+        return o
+    }
+}

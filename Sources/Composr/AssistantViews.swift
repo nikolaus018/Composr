@@ -30,38 +30,65 @@ struct SaveWarning: View {
     var body: some View { HStack(spacing: 12) { Label("Your song can't be saved. \(why)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow).lineLimit(2); Spacer(); Button("Try Again") { app.retrySave() } }.padding(.horizontal, 16).padding(.vertical, 8).background(.yellow.opacity(0.15)) }
 }
 
-/// Ask for something, and see what has been done.
+/// Claude beside the song: the conversation, with every change in the place it happened, and a box to type in at the bottom.
 struct AssistantPanel: View {
     @Environment(AppModel.self) private var app
     @State private var text = ""
     @FocusState private var focus: Bool
+    private enum Item: Identifiable { case line(Chat.Line), done(Assistant.Entry); var id: UUID { switch self { case .line(let l): l.id; case .done(let e): e.id } }; var at: Date { switch self { case .line(let l): l.at; case .done(let e): e.at } } }
     var body: some View {
-        let a = app.assistant, chat = a.chat, can = Chat.claude != nil && chat.signedIn == true
-        VStack(alignment: .leading, spacing: 0) {
-            if can {
-                if chat.lines.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("What should Claude help with?").font(.headline)
-                        ForEach(Tools.prompts, id: \.name) { p in Button { chat.ask(p.text) } label: { Label(p.title, systemImage: ["finish_beat": "square.stack.3d.up", "drums_for_this": "circle.grid.2x2", "fix_mix": "slider.vertical.3", "variation": "shuffle"][p.name] ?? "sparkles").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered).controlSize(.large).disabled(chat.busy) }
-                    }.padding(16)
-                } else {
-                    ScrollView { VStack(alignment: .leading, spacing: 10) { ForEach(chat.lines) { l in Text(l.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.horizontal, l.mine ? 10 : 0).padding(.vertical, l.mine ? 6 : 0).background(l.mine ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 10)).frame(maxWidth: .infinity, alignment: l.mine ? .trailing : .leading) } }.padding(16) }.defaultScrollAnchor(.bottom).frame(maxHeight: 260)
+        let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn == true
+        VStack(spacing: 0) {
+            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { ideas(chat) } else { setup(chat) }; Spacer(minLength: 0) } else {
+                ScrollViewReader { sv in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(items) { i in switch i { case .line(let l): bubble(l); case .done(let e): done(e, last: e.id == a.log.last?.id) } }
+                            if chat.busy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(chat.doing).foregroundStyle(.secondary) } }
+                            Color.clear.frame(height: 1).id("end")
+                        }.padding(16)
+                    }.defaultScrollAnchor(.bottom).onChange(of: items.count) { withAnimation { sv.scrollTo("end") } }.onChange(of: chat.doing) { sv.scrollTo("end") }
                 }
-                if chat.busy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(chat.doing).foregroundStyle(.secondary); Spacer(); Button("Stop") { chat.cancel() }.controlSize(.small) }.padding(.horizontal, 16).padding(.bottom, 10) }
-                TextField("Ask for anything, like \u{201C}make the hats bounce\u{201D}", text: $text, axis: .vertical).lineLimit(1...4).textFieldStyle(.roundedBorder).focused($focus).onSubmit { let t = text; text = ""; chat.ask(t) }.disabled(chat.busy || !app.isOpen).padding(.horizontal, 16).padding(.bottom, 14)
-            } else if Chat.claude != nil, chat.signedIn == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(30) } else if Chat.claude != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Ask Claude from Here").font(.headline); Text("Claude Code is on this Mac but not signed in. Sign in once to ask for things right in this panel.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true); Button("Sign In…") { chat.signIn() }.buttonStyle(.borderedProminent)
-                    Text("Already use the Claude app? Connect it instead, and ask for changes from there.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 6); SettingsLink { Text("Connect…") }
-                }.padding(16)
-            } else {
-                VStack(alignment: .leading, spacing: 8) { Text("Work with an AI").font(.headline); Text("Connect Claude or another assistant, then ask it for beats, ideas or a better mix. It works in this song while you keep playing.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true); SettingsLink { Text("Connect…") } }.padding(16)
+                if !ready { Divider(); setup(chat) }
             }
-            if !a.log.isEmpty {
-                Divider(); HStack { Text("Done in This Song").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); if let s = app.undoStack.last, s.by != nil { Button("Undo Last") { app.undo() }.controlSize(.small).help(s.label ?? "") } }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
-                ScrollView { VStack(spacing: 0) { ForEach(a.log.reversed()) { e in Button { a.show(e) } label: { HStack(alignment: .firstTextBaseline) { VStack(alignment: .leading, spacing: 1) { Text(e.what).lineLimit(2).multilineTextAlignment(.leading); Text("\(e.by), \(e.at.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary) }; Spacer(minLength: 0) }.padding(.horizontal, 16).padding(.vertical, 5).contentShape(Rectangle()) }.buttonStyle(.plain).help("Show where") } }.padding(.bottom, 8) }.frame(maxHeight: 170)
+            if ready { input(chat) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { chat.checkSignIn(); focus = ready }
+    }
+    private func input(_ chat: Chat) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Ask Claude", text: $text, axis: .vertical).lineLimit(1...6).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
+                if chat.busy { Button("Stop", systemImage: "stop.circle.fill") { chat.cancel() }.help("Stop") } else { Button("Send", systemImage: "arrow.up.circle.fill", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).help("Send (Return)") }
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.title2).environment(\.font, .body).padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 7).background(Look.well, in: RoundedRectangle(cornerRadius: 16)).overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Look.line) }.padding(12)
+        }
+    }
+    private func send() { let t = text; guard !app.assistant.chat.busy, !t.trimmingCharacters(in: .whitespaces).isEmpty else { return }; text = ""; app.assistant.chat.ask(t) }
+    @ViewBuilder private func bubble(_ l: Chat.Line) -> some View {
+        if l.mine { Text(l.text).textSelection(.enabled).padding(.horizontal, 12).padding(.vertical, 7).background(.quaternary, in: RoundedRectangle(cornerRadius: 14)).frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 36) } else { Text(l.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+    /// One change, where it happened in the conversation. Click it to see the part.
+    private func done(_ e: Assistant.Entry, last: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Button { app.assistant.show(e) } label: { Label { Text(e.here ? e.what : "\(e.what), from \(e.by)").multilineTextAlignment(.leading) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Show where")
+            Spacer(minLength: 0)
+            if last, let s = app.undoStack.last, s.by != nil { Button("Undo") { app.undo() }.buttonStyle(.borderless).help("Take this back") }
+        }.font(.callout).foregroundStyle(.secondary)
+    }
+    private func ideas(_ chat: Chat) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What should Claude help with?").font(.headline)
+            ForEach(Tools.prompts, id: \.name) { p in Button { chat.ask(p.text, shown: p.title) } label: { Label(p.title, systemImage: ["finish_beat": "square.stack.3d.up", "drums_for_this": "circle.grid.2x2", "fix_mix": "slider.vertical.3", "variation": "shuffle"][p.name] ?? "sparkles").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered).controlSize(.large) }
+            Text("Or type anything below, like \u{201C}a sad guitar beat, slow drums, lots of space\u{201D}.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.padding(16).disabled(!app.isOpen)
+    }
+    @ViewBuilder private func setup(_ chat: Chat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if Chat.claude == nil { Text("Work with an AI").font(.headline); Text("Connect Claude or another assistant, then ask it for beats, ideas or a better mix. It works in this song while you keep playing."); SettingsLink { Text("Connect…") } } else if chat.signedIn == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity) } else {
+                Text("Ask Claude from Here").font(.headline); Text("Claude Code is on this Mac but not signed in. Sign in once to ask for things right here."); Button("Sign In…") { chat.signIn() }.buttonStyle(.borderedProminent)
+                Text("Already use the Claude app? Connect it instead, and ask for changes from there.").padding(.top, 6); SettingsLink { Text("Connect…") }
             }
-        }.frame(width: 360).onAppear { focus = true; chat.checkSignIn() }
+        }.foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(16)
     }
 }
 

@@ -15,7 +15,7 @@ struct RootView: View {
                     if let o = app.assistant.offer { OfferBar(offer: o); Divider() }
                     if app.screen == .mix { MixView() } else { WorkView() }
                     if app.keysOpen, app.screen == .song, app.isPlayable { Divider(); KeyStrip().transition(.move(edge: .bottom)) }
-                }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk).inspector(isPresented: $app.inspecting) { Inspector().inspectorColumnWidth(min: 250, ideal: 280, max: 340) }.toolbar { MainToolbar() }
+                }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk).inspector(isPresented: Binding(get: { app.inspecting || app.assistant.open }, set: { if !$0 { app.inspecting = false; app.assistant.open = false } })) { Group { if app.assistant.open { AssistantPanel() } else { Inspector() } }.inspectorColumnWidth(min: 270, ideal: 310, max: 420) }.toolbar { MainToolbar() }
                     .navigationTitle(app.song.name).navigationSubtitle(app.history.head == "main" ? "" : app.history.head)
             } else { StartView().navigationTitle("Composr") }
         }
@@ -52,9 +52,9 @@ struct MainToolbar: ToolbarContent {
             Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.song.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); Text(app.song.key.name).foregroundStyle(.secondary) }.padding(.horizontal, 6) }.help("Tempo, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("Assistant", systemImage: "sparkles") { app.assistant.open.toggle() }.symbolEffect(.pulse, isActive: app.assistant.working != nil || app.assistant.chat.busy).help("Ask Claude for help, and see what it did (⌘J)").popover(isPresented: Bindable(app.assistant).open, arrowEdge: .bottom) { AssistantPanel() }
+            Toggle("Claude", systemImage: "sparkles", isOn: Bindable(app.assistant).open).symbolEffect(.pulse, isActive: app.assistant.working != nil || app.assistant.chat.busy).help("Ask Claude for help, and see what it did (⌘J)")
             Toggle("Mixer", systemImage: "slider.vertical.3", isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })).help(app.screen == .mix ? "Back to the song (⌘1)" : "Mixer (⌘2)")
-            Toggle("Settings", systemImage: "sidebar.trailing", isOn: Bindable(app).inspecting).help("Fine-tune the selected part (⌥⌘I)")
+            Toggle("Settings", systemImage: "sidebar.trailing", isOn: Binding(get: { app.inspecting && !app.assistant.open }, set: { app.inspecting = $0; app.assistant.open = false })).help("Fine-tune the selected part (⌥⌘I)")
             Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)")
         }
     }

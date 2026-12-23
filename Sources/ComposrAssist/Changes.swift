@@ -99,7 +99,7 @@ public enum Changes {
             var t: Track
             if kind == "sound" {
                 let p = try sound(c.need("sound")); t = Track(name: c.text("name") ?? p.name, kind: p.isDrums ? .drums : .instrument, color: c.song.parts.count % 10, sound: Sound(preset: p.name), volume: -6)
-                t.effects = p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass) }; if c.song.track("reverb") != nil, p.category != "Bass" { t.sends["reverb"] = -20 }
+                t.effects = p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass) }; if c.song.track("reverb") != nil, p.category != "Bass" { t.sends["reverb"] = p.isDrums ? -34 : -24 }
             } else { t = Track(name: c.text("name") ?? (kind == "bus" ? "Bus" : "Audio"), kind: kind == "bus" ? .bus : .audio, color: c.song.parts.count % 10, volume: kind == "bus" ? 0 : -6) }
             if c.song.tracks.contains(where: { $0.name.lowercased() == t.name.lowercased() }) { let b = t.name; var k = 2; while c.song.tracks.contains(where: { $0.name.lowercased() == "\(b) \(k)".lowercased() }) { k += 1 }; t.name = "\(b) \(k)"; c.notes.append("\(b) was taken, so it's called \(t.name)") }
             c.song.tracks.insert(t, at: c.song.insertion); _ = try mix(&c, t.id); let n = c.song.track(t.id)!
@@ -123,10 +123,11 @@ public enum Changes {
             c.said = "Copied \(n) to \(t.name)"
         },
         "delete_track": Op(keys: ["track"]) { c in let t = try c.song.find(track: c.need("track"), c.focus, any: true); guard t.kind != .master else { throw AssistError("The master can't be deleted.") }; c.song.remove(track: t.id); c.said = "Deleted \(t.name)" },
-        "drums": Op(keys: ["track", "section", "lines", "steps", "replace", "feel"]) { c in
+        "drums": Op(keys: ["track", "section", "lines", "steps", "replace", "feel", "bars"]) { c in
             let t = try c.track(), at = try c.place(), grid = try Notation.grid(c.text("steps")) ?? 0.25, bar = c.song.barLength
             guard t.kind == .drums else { throw AssistError("\(t.name) isn't a drum track. Drum tracks: \(c.song.parts.filter { $0.kind == .drums }.map(\.name).joined(separator: ", ")).") }
             guard let lines = c.o["lines"].object, !lines.isEmpty else { throw AssistError("\"lines\" maps drums to patterns, like {\"Kick\": \"X...x...\"}.") }
+            let len = c.song.context(at)?.length ?? bar, only = try c.o["bars"].list?.map { j -> Int in guard let b = j.number.map({ Int($0) }), b >= 1, Double(b - 1) * bar < len - 0.01 else { throw AssistError("\"bars\" are bar numbers inside the section, like [4, 8].") }; return b }
             var pads: Set<Int>?; if let s = t.sound, case .drums(let k) = Library.preset(s.preset).engine { pads = Set(k.pads.map(\.pitch)) }
             var notes: [String] = [], did: [String] = []
             var w = c.song
@@ -134,6 +135,14 @@ public enum Changes {
                 if c.o["replace"].bool == true { p.lanes = [] }
                 for (n, j) in lines.sorted(by: { order($0.key, p) < order($1.key, p) }) {
                     let d = try Notation.drum(n, in: p), i = p.lanes.firstIndex { $0.steps.first?.notes.first?.pitch == d.pitch }
+                    if let only {
+                        // Just these bars; the rest of the pattern is written out around them.
+                        let new = try j.text.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }.map { try Notation.rhythm($0, name: d.name, grid: grid) }; if let new, new.length > bar + 0.001 { throw AssistError("\(d.name) has \(new.stepCount) steps. With \"bars\", write one bar.") }
+                        if let pads, !pads.contains(d.pitch) { throw AssistError("\(t.sound?.preset ?? "This kit") has no \(d.name).") }
+                        var r = i.flatMap { s.rhythm(p.lanes[$0].rhythm) }.map { NoteEdit.repeated($0, to: len) } ?? Rhythm(name: d.name, length: len, grid: grid); r.id = newID(); if let new, new.grid < r.grid { r.grid = new.grid }
+                        for b in only { let a = Double(b - 1) * bar; r.hits.removeAll { $0.time >= a - 0.03 && $0.time < a + bar - 0.03 }; r.hits += (new.map { NoteEdit.repeated($0, to: bar).hits } ?? []).map { var h = $0; h.time += a; return h } }; r.hits.sort { $0.time < $1.time }; s.rhythms.append(r)
+                        if let i { p.lanes[i].rhythm = r.id } else { p.lanes.append(Lane(name: d.name, steps: [NoteStep([d.pitch])], rhythm: r.id, articulation: Articulation(.ring), follow: .off)) }; did.append("\(d.name) in bar \(only.map(String.init).joined(separator: ", ")) \(new?.pattern ?? "rests")"); continue
+                    }
                     guard let text = j.text, !text.trimmingCharacters(in: .whitespaces).isEmpty else { if let i { p.lanes.remove(at: i); did.append("\(d.name) removed") }; continue }
                     if let pads, !pads.contains(d.pitch) { throw AssistError("\(t.sound?.preset ?? "This kit") has no \(d.name).") }
                     let r = try Notation.rhythm(text, name: d.name, grid: grid); s.rhythms.append(r)

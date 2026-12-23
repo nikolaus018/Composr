@@ -7,7 +7,7 @@ import ComposrAssist
 
 /// AI assistants working in the open song. They never touch the screen: requests arrive over a private socket, become ordinary undoable edits, and wait while hands are busy.
 @MainActor @Observable final class Assistant {
-    struct Entry: Identifiable { let id = UUID(); var by: String, what: String, at = Date(), place: Place? = nil, track: ID? = nil }
+    struct Entry: Identifiable { let id = UUID(); var by: String, what: String, at = Date(), place: Place? = nil, track: ID? = nil, here = false }
     /// Ideas on offer. The song keeps playing while you flip between them.
     struct Offer: Identifiable { let id = UUID(); var title: String, by: String, options: [(name: String, what: [JSON])], choice: Int?, base: Song, levels: [ID: Double]? }
     var on = UserDefaults.standard.object(forKey: "assistant") as? Bool ?? true { didSet { UserDefaults.standard.set(on, forKey: "assistant"); on ? start() : stop() } }
@@ -20,11 +20,13 @@ import ComposrAssist
     private(set) var working: String?
     /// Parts that just changed, as "track|section", so the song can show where.
     private(set) var glow: Set<String> = []
-    var open = false
+    var open = false { didSet { if open, !oldValue { chat.checkSignIn() } } }
     let chat = Chat()
     @ObservationIgnored private var server: Wire.Server?
     @ObservationIgnored private var outcome: String?
     @ObservationIgnored private var guarded = false
+    /// How often in a row a beat was sent back. After twice it goes through, so nobody argues forever.
+    @ObservationIgnored private var sentBack = 0
     @ObservationIgnored private var glowing: Task<Void, Never>?
     private var app: AppModel { AppModel.shared! }
 
@@ -58,6 +60,11 @@ import ComposrAssist
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
+    /// Reasons to rewrite, or nil when it's good enough to be heard.
+    private func sendBack(_ v: Critic.Verdict, _ ops: [JSON]) -> String? {
+        let wrote = ops.filter { ["drums", "notes", "comp", "pattern"].contains($0["op"].text ?? "") }.count; guard v.serious.count >= (wrote >= 3 ? 1 : 2), sentBack < 2 else { sentBack = 0; return nil }
+        sentBack += 1; return (v.serious + v.minor).map { "- " + $0 }.joined(separator: "\n") + "\nRewrite the parts named here and send everything again."
+    }
     private func levels(_ ops: [JSON]) async throws -> [ID: Double]? {
         guard Changes.needsLevels(ops) else { return nil }; let st = app.engine.store; var s = app.song
         // The mix is measured as it will be once the other changes are in.
@@ -79,14 +86,16 @@ import ComposrAssist
         case "change":
             try need(); let ops = a["do"].list ?? [], why = String((a["why"].text ?? "Changed the song").prefix(90)); let v = try await levels(ops); try await quiet(); try need()
             var s = app.song; let said = try Changes.apply(ops, to: &s, focus, volumes: v); guard s != app.song else { return "Nothing changed: the song was already like that.\n" + said.map { "- " + $0 }.joined(separator: "\n") }
+            let v2 = Critic.review(ops, from: app.song, to: s); if a["sure"].bool != true, let no = sendBack(v2, ops) { throw AssistError("Nothing was changed yet, because it would sound generic:\n" + no) }
             guardFirst(who); let old = app.song; app.review = nil; app.edit(label: why, by: who) { $0 = s }; app.picked = app.picked.intersection(app.gridNotes.map(NoteKey.init)); note(who, why, old, s)
-            return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n")
+            let rest = v2.serious + v2.minor; return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n") + (rest.isEmpty ? "" : "\nWorth improving now, before you answer:\n" + rest.map { "- " + $0 }.joined(separator: "\n"))
         case "suggest":
             try need(); guard let list = a["options"].list, !list.isEmpty, list.count <= 6 else { throw AssistError("Give 2 to 4 options, each with a name and a list called \"do\".") }
             var opts: [(name: String, what: [JSON])] = [], v: [ID: Double]?
             for (i, x) in list.enumerated() {
                 let n = String((x["name"].text ?? "Idea \(i + 1)").prefix(28)), ops = x["do"].list ?? []; if v == nil { v = try await levels(ops) }
-                var s = app.song; do { try Changes.apply(ops, to: &s, focus, volumes: v) } catch let e as AssistError { throw AssistError("Option \"\(n)\": \(e.message) Nothing was offered.") }; guard s != app.song else { throw AssistError("Option \"\(n)\" wouldn't change anything.") }; opts.append((n, ops))
+                var s = app.song; do { try Changes.apply(ops, to: &s, focus, volumes: v) } catch let e as AssistError { throw AssistError("Option \"\(n)\": \(e.message) Nothing was offered.") }; guard s != app.song else { throw AssistError("Option \"\(n)\" wouldn't change anything.") }
+                if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s), ops) { throw AssistError("Nothing was offered yet, because \"\(n)\" would sound generic:\n\(no)") }; opts.append((n, ops))
             }
             try await quiet(); if let q = offer { q.choice == nil ? (offer = nil) : keep() }
             offer = Offer(title: String((a["title"].text ?? "Ideas").prefix(60)), by: who, options: opts, choice: nil, base: app.song, levels: v); outcome = nil
@@ -149,7 +158,7 @@ import ComposrAssist
     /// The song as it was before an assistant first touched it is always one click away in Versions.
     private func guardFirst(_ who: String) { guard !guarded else { return }; guarded = true; if !app.history.isClean(app.song) { app.saveVersion("Before \(who)") } }
     private func note(_ who: String, _ what: String, _ a: Song, _ b: Song) {
-        let hit = changed(a, b); log.append(Entry(by: who, what: what, place: hit.first.map { Place($0.section) }, track: hit.first?.track)); if log.count > 60 { log.removeFirst() }; light(hit)
+        let hit = changed(a, b); log.append(Entry(by: who, what: what, place: hit.first.map { Place($0.section) }, track: hit.first?.track, here: chat.busy)); if log.count > 60 { log.removeFirst() }; light(hit)
     }
     private func light(_ hit: [(track: ID, section: ID)]) { glow = Set(hit.map { "\($0.track)|\($0.section)" }); glowing?.cancel(); glowing = Task { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { glow = [] } } }
     /// Which parts sound different, in the order they're shown.
@@ -157,7 +166,7 @@ import ComposrAssist
         func show(_ s: Song, _ t: ID, _ x: SongSection) -> String { guard let p = x.parts[t] else { return "" }; return p.lanes.map { l in "\(l.source)\(l.steps)\(l.muted)\(l.articulation)\(l.center)" + (s.rhythm(l.rhythm).map { "\($0.hits)\($0.length)" } ?? "") }.joined() + "\(s.feel(p.feel).map { "\($0.swing)\($0.push)\($0.human)\($0.tighten)" } ?? "")\(p.muted)\(p.automation)" }
         return b.sections.flatMap { x in b.parts.compactMap { t in show(b, t.id, x) != (a.section(x.id).map { show(a, t.id, $0) } ?? "") ? (t.id, x.id) : nil } }
     }
-    func show(_ e: Entry) { app.screen = .song; if let p = e.place, app.sectionID != p.section { app.select(section: p.section) }; if let t = e.track, app.song.track(t) != nil { app.trackID = t }; open = false }
+    func show(_ e: Entry) { app.screen = .song; if let p = e.place, app.sectionID != p.section { app.select(section: p.section) }; if let t = e.track, app.song.track(t) != nil { app.trackID = t } }
 
     // MARK: Trying ideas
 
@@ -180,7 +189,7 @@ extension String { func ifEmpty(_ o: String) -> String { isEmpty ? o : self } }
 
 /// Asking Claude from inside Composr. It uses the Claude Code already on this Mac, with nothing but Composr's own tools.
 @MainActor @Observable final class Chat {
-    struct Line: Identifiable { let id = UUID(); var mine: Bool, text: String }
+    struct Line: Identifiable { let id = UUID(); var mine: Bool, text: String, at = Date() }
     private(set) var lines: [Line] = []
     private(set) var busy = false
     private(set) var doing = ""
@@ -204,14 +213,15 @@ extension String { func ifEmpty(_ o: String) -> String { isEmpty ? o : self } }
     func reset() { cancel(); lines = []; session = nil }
     func cancel() { process?.terminate(); process = nil; busy = false; doing = "" }
 
-    func ask(_ q: String) {
+    /// `shown` is what appears in the conversation when a button asked instead of the keyboard.
+    func ask(_ q: String, shown: String? = nil) {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines); guard !q.isEmpty, !busy, let exe = Chat.claude else { return }
-        lines.append(Line(mine: true, text: q)); busy = true; doing = "Thinking…"
+        lines.append(Line(mine: true, text: shown ?? q)); busy = true; doing = "Thinking…"
         var env = Chat.clean; env["PATH"] = exe.deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin"
         var server: [String: JSON] = ["command": .string(Chat.helper.path)]; if let s = env["COMPOSR_SOCKET"] { server["env"] = ["COMPOSR_SOCKET": .string(s)] }
         let p = Process(), out = Pipe(), err = Pipe(); p.executableURL = exe; p.environment = env; p.currentDirectoryURL = FileManager.default.temporaryDirectory; p.standardInput = FileHandle.nullDevice; p.standardOutput = out; p.standardError = err
         p.arguments = ["-p", q, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--mcp-config", String(decoding: JSON.object(["mcpServers": ["composr": .object(server)]]).data, as: UTF8.self), "--tools", "", "--allowedTools", "mcp__composr",
-                       "--append-system-prompt", "You are talking to a musician inside Composr, in a small panel beside their song. Answer in one to three short plain sentences, without markdown, code or op names. Always look at the song first. Prefer the suggest tool whenever taste is involved."] + (session.map { ["--resume", $0] } ?? [])
+                       "--append-system-prompt", "You are talking to a musician inside Composr, in a narrow panel beside their song. Put your effort into the music and keep the talking to one or two short plain sentences: what they'll hear and what stands out. No markdown, lists, code, op names, chord spellings, apologies or explanations of your process. Always look at the song first."] + (session.map { ["--resume", $0] } ?? [])
         let box = LineBox { l in Task { @MainActor in AppModel.shared?.assistant.chat.got(l, p) } }
         out.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { box.add(d) } }
         p.terminationHandler = { p in let e = String(decoding: err.fileHandleForReading.readDataToEndOfFile().suffix(300), as: UTF8.self); Task { @MainActor in try? await Task.sleep(for: .milliseconds(200)); AppModel.shared?.assistant.chat.ended(p, e) } }
