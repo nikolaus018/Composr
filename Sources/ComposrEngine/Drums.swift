@@ -306,10 +306,10 @@ final class DrumInstrument: Instrument, @unchecked Sendable {
     }
     struct Voice { var pos = 0.0, pad = 0, slot = 0, vel: Float = 0, env: Float = 1, rel: Float = 1, lowL: Float = 0, lowR: Float = 0, count = 0, many = false }
     private let vs: UnsafeMutablePointer<Voice>
-    private let keep: KitCache.Rendered
+    private let keep: KitCache.Rendered, own: [Int: AudioData]
     private let dataL, dataR: UnsafeMutablePointer<Buf?>, lens: UnsafeMutablePointer<Int>, slotOf, chokeOf, turn, layersOf, turnsOf: UnsafeMutablePointer<Int>
-    init(_ kit: DrumKit) {
-        keep = KitCache.shared.get(kit)
+    init(_ kit: DrumKit, own mine: [Int: AudioData] = [:]) {
+        keep = KitCache.shared.get(kit); own = mine
         vs = .allocate(capacity: 32); vs.initialize(repeating: Voice(), count: 32)
         dataL = .allocate(capacity: 2304); dataL.initialize(repeating: nil, count: 2304); dataR = .allocate(capacity: 2304); dataR.initialize(repeating: nil, count: 2304); layersOf = .allocate(capacity: 128); layersOf.initialize(repeating: 1, count: 128); turnsOf = .allocate(capacity: 768); turnsOf.initialize(repeating: 1, count: 768)
         lens = .allocate(capacity: 2304); lens.initialize(repeating: 0, count: 2304)
@@ -317,7 +317,7 @@ final class DrumInstrument: Instrument, @unchecked Sendable {
         turn = .allocate(capacity: 128); turn.initialize(repeating: 0, count: 128)
         for (i, p) in kit.pads.enumerated() {
             slotOf[p.pitch] = i; chokeOf[p.pitch] = p.hit.choke
-            let ls = keep.layers[p.pitch]!; layersOf[p.pitch] = min(6, ls.count)
+            let ls = own[p.pitch].map { [[$0]] } ?? keep.layers[p.pitch]!; layersOf[p.pitch] = min(6, ls.count)
             for (k, vs) in ls.prefix(6).enumerated() { turnsOf[p.pitch * 6 + k] = max(1, vs.count); for (v, d) in vs.prefix(3).enumerated() { let i = p.pitch * 18 + k * 3 + v; dataL[i] = d.l; dataR[i] = d.r; lens[i] = d.count } }
         }
         super.init(specs: DrumInstrument.specs(kit), voices: 32)

@@ -49,11 +49,12 @@ func stableHash(_ s: String) -> UInt64 { s.utf8.reduce(0xcbf29ce484222325) { ($0
 
 extension Feel {
     /// Where a raw time ends up. `seed` picks the humanising offset.
-    public func time(_ raw: Double, tempo: Double, seed: UInt64) -> Double {
-        let gridded = (raw / grid).rounded() * grid
-        var t = raw + (gridded - raw) * tighten
+    /// `step` is the rhythm's own grid. `exact` notes were put where they are on purpose and are only swung and pushed.
+    public func time(_ raw: Double, tempo: Double, seed: UInt64, step: Double? = nil, exact: Bool = false) -> Double {
+        let g = tightenGrid(step), gridded = (raw / g).rounded() * g
+        var t = exact ? raw : raw + (gridded - raw) * tighten
         // Swing bends time inside each pair, so notes between grid lines move proportionally.
-        if swing != 50, swingGrid > 0 {
+        if swing != 50, swingGrid > 0, swings(step) {
             let pair = swingGrid * 2
             // Played timing just ahead of a pair belongs to that pair's downbeat, not the previous off-beat.
             let base = ((t + 1e-9) / pair).rounded(.down) * pair
@@ -67,6 +68,17 @@ extension Feel {
             ms += (hashUnit(seed, 1) + hashUnit(seed, 2) - 1) * human
         }
         return t + ms / 1000 * tempo / 60
+    }
+    /// Triplets already have their own lilt; bending them again would smear it.
+    private func swings(_ step: Double?) -> Bool {
+        guard let step, step > 0.01 else { return true }
+        let k = max(step, swingGrid) / min(step, swingGrid); return abs(k - k.rounded()) < 0.001
+    }
+    /// What timing is tightened to: the feel's grid, unless the rhythm is written in steps that don't fit it, like triplets or 1/32 notes.
+    public func tightenGrid(_ step: Double?) -> Double {
+        guard let step, step > 0.01 else { return grid }
+        let k = step / grid
+        return k > 0.99 && abs(k - k.rounded()) < 0.001 ? grid : step
     }
     public func velocity(_ v: Double, raw: Double, seed: UInt64) -> Double {
         var v = v
@@ -128,9 +140,9 @@ public enum Resolver {
         var pending: [Pending] = []
         var counter = 0, lastKey = -1
         for o in occ {
-            let grid = (o.raw / feel.grid).rounded() * feel.grid
+            let fg = feel.tightenGrid(rhythm.grid), grid = (o.raw / fg).rounded() * fg
             // Chords are looked up at the intended time, so a pushed downbeat still gets the new chord.
-            let nominal = abs(grid - o.raw) < feel.grid * 0.5 ? grid : o.raw
+            let nominal = o.hit.exact != true && abs(grid - o.raw) < fg * 0.5 ? grid : o.raw
             let ci = cx.chordIndex(at: min(nominal, cx.length - 1e-3))
             let restartKey: Int
             switch lane.restart {
@@ -185,7 +197,7 @@ public enum Resolver {
             let tw = lane.tweaks[o.ordinal]
             if tw?.muted == true { continue }
             if let a = tw?.articulation { art = a }
-            let t = feel.time(o.raw, tempo: cx.tempo, seed: seed) + (tw?.shift ?? 0)
+            let t = feel.time(o.raw, tempo: cx.tempo, seed: seed, step: rhythm.grid, exact: o.hit.exact == true) + (tw?.shift ?? 0)
             let v = tw?.velocity ?? feel.velocity(o.hit.velocity * accent, raw: o.raw, seed: seed)
             pending.append(Pending(o: o, time: max(0, t), pitches: notes, step: stepIndex, art: art, velocity: v * lane.velocity, tweak: tw, chordIndex: ci))
         }

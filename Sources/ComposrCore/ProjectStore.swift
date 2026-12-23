@@ -35,7 +35,11 @@ public final class ProjectStore: @unchecked Sendable {
     public func saveLater(_ song: Song, _ history: History, done: @escaping @Sendable (Error?) -> Void) {
         queue.async { do { try self.write(song, history); done(nil) } catch { done(error) } }
     }
+    /// Waits for saves under way and refuses later ones, before the song's folder is removed.
+    public func finish() { queue.sync { closed = true } }
+    private var closed = false
     private func write(_ song: Song, _ history: History) throws {
+        if closed { return }
         // Snapshots go first, so the index never points at something missing.
         for (h, d) in history.objects where !written.contains(h) {
             try ((d as NSData).compressed(using: .zlib) as Data).write(to: objects.appendingPathComponent(h), options: .atomic); written.insert(h)

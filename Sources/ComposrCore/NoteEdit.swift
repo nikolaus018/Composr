@@ -12,7 +12,9 @@ public struct GridNote: Hashable, Sendable {
     public var length: Double?
     /// How long the key was held, for "as played".
     public var held: Double?
-    public init(lane: ID, time: Double, pitch: Int, velocity: Double = 0.8, length: Double? = nil, held: Double? = nil) { self.lane = lane; self.time = time; self.pitch = pitch; self.velocity = velocity; self.length = length; self.held = held }
+    /// Put exactly here on purpose, so tightening leaves it alone.
+    public var exact: Bool
+    public init(lane: ID, time: Double, pitch: Int, velocity: Double = 0.8, length: Double? = nil, held: Double? = nil, exact: Bool = false) { self.lane = lane; self.time = time; self.pitch = pitch; self.velocity = velocity; self.length = length; self.held = held; self.exact = exact }
 }
 public struct NoteKey: Hashable, Sendable {
     public var lane: ID, at: Int, pitch: Int
@@ -30,10 +32,29 @@ public enum NoteEdit {
             let occ = Dictionary(uniqueKeysWithValues: Resolver.occurrences(r, length: cx.length).map { ($0.ordinal, $0.hit) })
             for n in Resolver.resolve(l, rhythm: r, feel: Feel(name: "", tighten: 0), in: c) {
                 let chosen = lane.source == .written && !lane.steps.isEmpty ? lane.steps[n.step % lane.steps.count].notes.first { $0.length != nil }?.length : nil
-                out.append(GridNote(lane: lane.id, time: n.start, pitch: n.pitch, velocity: min(1, n.velocity / max(0.05, lane.velocity)), length: lane.tweaks[n.ordinal]?.length ?? (chosen != nil ? n.length : nil), held: occ[n.ordinal]?.length))
+                out.append(GridNote(lane: lane.id, time: n.start, pitch: n.pitch, velocity: min(1, n.velocity / max(0.05, lane.velocity)), length: lane.tweaks[n.ordinal]?.length ?? (chosen != nil ? n.length : nil), held: occ[n.ordinal]?.length, exact: occ[n.ordinal]?.exact == true))
             }
         }
         return out.sorted { ($0.time, $0.pitch) < ($1.time, $1.pitch) }
+    }
+
+    /// Where each note sits and how long it lasts, tightened but without swing and drift, so a picture of it stays readable.
+    public static func spans(_ notes: [GridNote], _ part: Part, in cx: SectionContext, rhythms: [Rhythm], feels: [Feel]) -> [NoteKey: (start: Double, length: Double)] {
+        var p = part, c = cx; c.transpose = 0; p.muted = false; p.push = 0
+        for i in p.lanes.indices { p.lanes[i].muted = false }
+        var f = feels.first { $0.id == p.feel } ?? Feel(name: ""); f.swing = 50; f.push = 0; f.human = 0; f.groove = []; f.accents = []; p.feel = f.id
+        var left = Dictionary(grouping: Resolver.resolve(p, in: c, rhythms: rhythms, feels: [f])) { "\($0.lane)|\($0.pitch)" }, o: [NoteKey: (start: Double, length: Double)] = [:]
+        for n in notes {
+            let k = "\(n.lane)|\(n.pitch)"
+            guard let i = left[k]?.indices.min(by: { abs(left[k]![$0].start - n.time) < abs(left[k]![$1].start - n.time) }) else { continue }
+            let x = left[k]!.remove(at: i); o[NoteKey(n)] = (x.start, x.length)
+        }
+        return o
+    }
+    /// The notes with the lengths they really have, so changing one never changes another.
+    public static func solid(_ part: Part, in cx: SectionContext, rhythms: [Rhythm], feels: [Feel]) -> [GridNote] {
+        let n = notes(part, in: cx, rhythms: rhythms), s = spans(n, part, in: cx, rhythms: rhythms, feels: feels)
+        return n.map { var x = $0; if x.length == nil { x.length = s[NoteKey(x)]?.length }; return x }
     }
 
     /// Puts edited notes back into a lane, as one step per moment and one rhythm the length of the section.
@@ -48,7 +69,7 @@ public enum NoteEdit {
             let top = max(0.02, g.map(\.velocity).max()!), nominal = (t / 0.25).rounded() * 0.25
             var s = NoteStep([], over: cx.chord(at: min(nominal, cx.length - 0.01)))
             s.notes = g.sorted { $0.pitch < $1.pitch }.map { StepNote($0.pitch, offset: max(0, $0.time - t), velocity: $0.velocity / top, length: $0.length) }
-            steps.append(s); hits.append(Hit(t, velocity: top, length: g.compactMap(\.held).max()))
+            steps.append(s); hits.append(Hit(t, velocity: top, length: g.compactMap(\.held).max(), exact: g[0].exact ? true : nil))
         }
         l.source = .written; l.steps = steps; l.restart = .flow; l.tweaks = [:]
         let r = Rhythm(name: name ?? lane.name, length: cx.length, grid: grid, hits: hits)

@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
 /// One channel strip per track, the full height of the window.
 struct MixView: View {
@@ -33,7 +34,7 @@ struct ChannelStrip: View {
                 HStack(spacing: 6) {
                     Toggle("Mute", systemImage: "speaker.slash.fill", isOn: Binding(get: { track.mute }, set: { v in app.editTrack(track.id) { $0.mute = v } })).tint(track.mute ? .red : .secondary); Toggle("Solo", systemImage: "headphones", isOn: Binding(get: { track.solo }, set: { v in app.editTrack(track.id) { $0.solo = v } })).tint(track.solo ? .yellow : .secondary)
                 }.toggleStyle(.button).labelStyle(.iconOnly).controlSize(.small)
-            } else { Loud() }
+            } else { Button(app.balancing ? "Balancing…" : "Balance") { app.balance() }.font(.caption).buttonStyle(.bordered).controlSize(.small).disabled(app.balancing).help("Sets every track's volume from how loud it really is. A good place to start."); Loud() }
             HStack(spacing: 5) { Circle().fill(tint).frame(width: 8, height: 8); Text(track.name).font(.callout.weight(.medium)).lineLimit(1) }.frame(maxWidth: .infinity)
         }.padding(.horizontal, 12).padding(.vertical, 14).frame(width: 118).background(on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
             .contextMenu { if track.kind != .master { if !app.song.buses.isEmpty { Picker("Output", selection: Binding(get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })) { Text("Master").tag(""); ForEach(app.song.buses.filter { $0.id != track.id }) { Text($0.name).tag($0.id) } } }; Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Delete", role: .destructive) { app.deleteTrack(track.id) } }; Divider(); Button("New Effects Bus") { app.addTrack(.bus) } }
@@ -208,6 +209,9 @@ struct ExportView: View {
 }
 
 struct SettingsView: View {
+    var body: some View { TabView { Tab("Audio", systemImage: "speaker.wave.2") { AudioSettingsView() }; Tab("AI", systemImage: "sparkles") { AssistantSettings() } }.frame(width: 540, height: 620) }
+}
+struct AudioSettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var devices: [AudioDevice] = []
     @State private var result = ""
@@ -230,7 +234,7 @@ struct SettingsView: View {
                 if !app.controllers.isEmpty { ForEach(app.controllers.sorted { $0.key < $1.key }, id: \.key) { c in LabeledContent("Knob or Button \(c.key)", value: c.value.hasPrefix("macro.") ? "Control \((Int(c.value.dropFirst(6)) ?? 0) + 1)" : c.value.capitalized) }; Button("Forget These") { app.controllers = [:]; UserDefaults.standard.removeObject(forKey: "controllers") } }
                 Button("Use a Pad or Button for Play…") { app.learn = "play" }; Button("Use a Pad or Button for Record…") { app.learn = "record" }
             }
-        }.formStyle(.grouped).frame(width: 520, height: 620).onAppear { devices = Devices.all(); app.engine.onDevicesChanged = { Task { @MainActor in devices = Devices.all() } } }
+        }.formStyle(.grouped).onAppear { devices = Devices.all(); app.engine.onDevicesChanged = { Task { @MainActor in devices = Devices.all() } } }
     }
     private func bind<T>(_ k: WritableKeyPath<AudioSettings, T>) -> Binding<T> { Binding(get: { app.audio[keyPath: k] }, set: { var a = app.audio; a[keyPath: k] = $0; save(a) }) }
     private func save(_ a: AudioSettings) { let reopen = a.output != app.audio.output || a.input != app.audio.input || a.buffer != app.audio.buffer; app.audio = a; UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: "audio"); if reopen { app.engine.apply(a) } }

@@ -95,17 +95,3 @@ struct ClipWave: View {
     }
     private var key: String { "\(clip.takes.count)\(clip.comp)\(clip.length)\(take ?? "")\(clip.takes.first?.offset ?? 0)\(clip.takes.last?.offset ?? 0)" }
 }
-
-struct CompareBar: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        HStack(spacing: 12) {
-            Text("Comparing").label()
-            Picks(items: [(false, "Now"), (true, app.compare?.name.prefix(40).description ?? "")], value: app.hearingOther) { if $0 != app.hearingOther { app.flip() } }
-            Text("Press C to switch while it plays").label()
-            Spacer()
-            Button("Use the Other Version") { app.adoptCompared() }.buttonStyle(Soft()); Button("Done") { app.endCompare() }.buttonStyle(Soft())
-        }.padding(.horizontal, 14).padding(.vertical, 8).background(.bar)
-    }
-}
-

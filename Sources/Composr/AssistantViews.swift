@@ -1,0 +1,132 @@
+import AppKit
+import SwiftUI
+import ComposrCore
+import ComposrEngine
+import ComposrAssist
+
+/// Ideas from an assistant: try each over the music, keep one or none.
+struct OfferBar: View {
+    @Environment(AppModel.self) private var app
+    var offer: Assistant.Offer
+    var body: some View {
+        let a = app.assistant, pick = Binding<Int?>(get: { offer.choice }, set: { a.tryOut($0) })
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles").foregroundStyle(.tint).font(.title3)
+            VStack(alignment: .leading, spacing: 1) { Text(offer.title).font(.headline).lineLimit(1); Text("From \(offer.by). Click one to hear it.").font(.caption).foregroundStyle(.secondary).lineLimit(1) }.layoutPriority(1)
+            Spacer(minLength: 8)
+            ViewThatFits(in: .horizontal) {
+                Picker("Ideas", selection: pick) { Text("As It Was").tag(Int?.none); ForEach(offer.options.indices, id: \.self) { Text(offer.options[$0].name).tag(Int?.some($0)) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Picker("Ideas", selection: pick) { Text("As It Was").tag(Int?.none); ForEach(offer.options.indices, id: \.self) { Text(offer.options[$0].name).tag(Int?.some($0)) } }.pickerStyle(.menu).labelsHidden().fixedSize()
+            }
+            Button("Discard") { a.dismiss() }.help("Leave the song as it was")
+            Button("Keep") { a.keep() }.buttonStyle(.borderedProminent).disabled(offer.choice == nil).help("Keep the idea you're hearing. Undo still takes it back.")
+        }.padding(.horizontal, 16).padding(.vertical, 8).background(.bar).accessibilityElement(children: .contain).accessibilityLabel("Ideas from \(offer.by)")
+    }
+}
+/// Something that needs attention and mustn't disappear by itself.
+struct SaveWarning: View {
+    @Environment(AppModel.self) private var app
+    var why: String
+    var body: some View { HStack(spacing: 12) { Label("Your song can't be saved. \(why)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow).lineLimit(2); Spacer(); Button("Try Again") { app.retrySave() } }.padding(.horizontal, 16).padding(.vertical, 8).background(.yellow.opacity(0.15)) }
+}
+
+/// Ask for something, and see what has been done.
+struct AssistantPanel: View {
+    @Environment(AppModel.self) private var app
+    @State private var text = ""
+    @FocusState private var focus: Bool
+    var body: some View {
+        let a = app.assistant, chat = a.chat, can = Chat.claude != nil && chat.signedIn == true
+        VStack(alignment: .leading, spacing: 0) {
+            if can {
+                if chat.lines.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("What should Claude help with?").font(.headline)
+                        ForEach(Tools.prompts, id: \.name) { p in Button { chat.ask(p.text) } label: { Label(p.title, systemImage: ["finish_beat": "square.stack.3d.up", "drums_for_this": "circle.grid.2x2", "fix_mix": "slider.vertical.3", "variation": "shuffle"][p.name] ?? "sparkles").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered).controlSize(.large).disabled(chat.busy) }
+                    }.padding(16)
+                } else {
+                    ScrollView { VStack(alignment: .leading, spacing: 10) { ForEach(chat.lines) { l in Text(l.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.horizontal, l.mine ? 10 : 0).padding(.vertical, l.mine ? 6 : 0).background(l.mine ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 10)).frame(maxWidth: .infinity, alignment: l.mine ? .trailing : .leading) } }.padding(16) }.defaultScrollAnchor(.bottom).frame(maxHeight: 260)
+                }
+                if chat.busy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(chat.doing).foregroundStyle(.secondary); Spacer(); Button("Stop") { chat.cancel() }.controlSize(.small) }.padding(.horizontal, 16).padding(.bottom, 10) }
+                TextField("Ask for anything, like \u{201C}make the hats bounce\u{201D}", text: $text, axis: .vertical).lineLimit(1...4).textFieldStyle(.roundedBorder).focused($focus).onSubmit { let t = text; text = ""; chat.ask(t) }.disabled(chat.busy || !app.isOpen).padding(.horizontal, 16).padding(.bottom, 14)
+            } else if Chat.claude != nil, chat.signedIn == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(30) } else if Chat.claude != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Ask Claude from Here").font(.headline); Text("Claude Code is on this Mac but not signed in. Sign in once to ask for things right in this panel.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true); Button("Sign In…") { chat.signIn() }.buttonStyle(.borderedProminent)
+                    Text("Already use the Claude app? Connect it instead, and ask for changes from there.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 6); SettingsLink { Text("Connect…") }
+                }.padding(16)
+            } else {
+                VStack(alignment: .leading, spacing: 8) { Text("Work with an AI").font(.headline); Text("Connect Claude or another assistant, then ask it for beats, ideas or a better mix. It works in this song while you keep playing.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true); SettingsLink { Text("Connect…") } }.padding(16)
+            }
+            if !a.log.isEmpty {
+                Divider(); HStack { Text("Done in This Song").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); if let s = app.undoStack.last, s.by != nil { Button("Undo Last") { app.undo() }.controlSize(.small).help(s.label ?? "") } }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+                ScrollView { VStack(spacing: 0) { ForEach(a.log.reversed()) { e in Button { a.show(e) } label: { HStack(alignment: .firstTextBaseline) { VStack(alignment: .leading, spacing: 1) { Text(e.what).lineLimit(2).multilineTextAlignment(.leading); Text("\(e.by), \(e.at.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary) }; Spacer(minLength: 0) }.padding(.horizontal, 16).padding(.vertical, 5).contentShape(Rectangle()) }.buttonStyle(.plain).help("Show where") } }.padding(.bottom, 8) }.frame(maxHeight: 170)
+            }
+        }.frame(width: 360).onAppear { focus = true; chat.checkSignIn() }
+    }
+}
+
+/// Which assistants on this Mac can reach Composr.
+@MainActor @Observable final class Connections {
+    enum State: Equatable { case missing, off, on, stale, busy }
+    struct Kind: Identifiable { var id: String, name: String, about: String }
+    static let kinds = [Kind(id: "code", name: "Claude Code", about: "In the terminal, your editor, and the Code tab of the Claude app"), Kind(id: "desktop", name: "Claude", about: "Chats in the Claude app. Restart it after connecting."), Kind(id: "cursor", name: "Cursor", about: "Restart it after connecting")]
+    private(set) var state: [String: State] = [:]
+    var problem: String?
+    private static let home = FileManager.default.homeDirectoryForCurrentUser
+    private static func file(_ k: String) -> URL? { switch k { case "code": home.appendingPathComponent(".claude.json"); case "desktop": home.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json"); case "cursor": home.appendingPathComponent(".cursor/mcp.json"); default: nil } }
+    /// Only reads the one entry that's ours.
+    func refresh() {
+        for k in Self.kinds { guard let f = Self.file(k.id) else { continue }; let there = k.id == "code" ? Chat.claude != nil : FileManager.default.fileExists(atPath: f.deletingLastPathComponent().path)
+            let p = (try? Data(contentsOf: f)).flatMap { JSON.parse($0) }?["mcpServers"]["composr"]["command"].text; state[k.id] = !there ? .missing : p == nil ? .off : p == Chat.helper.path ? .on : .stale }
+    }
+    func connect(_ k: String, _ on: Bool) {
+        problem = nil; state[k] = .busy; let helper = Chat.helper.path
+        if k == "code" {
+            guard let exe = Chat.claude else { refresh(); return }
+            // Claude Code keeps its own settings, so it makes the change itself.
+            Task { let e = await Task.detached { () -> String? in
+                func run(_ a: [String]) -> (Int32, String) { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = a; p.standardOutput = o; p.standardError = o; p.standardInput = FileHandle.nullDevice; p.currentDirectoryURL = Self.home; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") }; do { try p.run() } catch { return (1, error.localizedDescription) }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return (p.terminationStatus, String(decoding: d, as: UTF8.self)) }
+                _ = run(["mcp", "remove", "--scope", "user", "composr"]); guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
+            }.value; problem = e; refresh() }
+            return
+        }
+        guard let f = Self.file(k) else { return }
+        do {
+            var j: [String: JSON] = [:]
+            if let d = try? Data(contentsOf: f), !d.isEmpty { guard let o = JSON.parse(d)?.object else { throw AssistError("\(f.lastPathComponent) has a mistake in it, so it was left alone. Fix it, or add Composr by hand with Copy Setup.") }; j = o; try d.write(to: f.appendingPathExtension("before-composr"), options: .atomic) }
+            var s = j["mcpServers"]?.object ?? [:]; s["composr"] = on ? .object(["command": .string(helper)]) : nil; j["mcpServers"] = .object(s)
+            let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; try e.encode(JSON.object(j)).write(to: f, options: .atomic)
+        } catch { problem = error.localizedDescription }
+        refresh()
+    }
+    static var setup: String { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]; return (try? e.encode(JSON.object(["mcpServers": ["composr": ["command": .string(Chat.helper.path)]]]))).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+}
+struct AssistantSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var c = Connections()
+    @State private var copied = false
+    var body: some View {
+        let a = app.assistant
+        Form {
+            SwiftUI.Section { Toggle("Let AI Assistants Help", isOn: Binding(get: { a.on }, set: { a.on = $0 })); if a.busyElsewhere { Label("Another copy of Composr is open, and assistants are talking to that one.", systemImage: "info.circle").foregroundStyle(.secondary) } } footer: { Text("Assistants on this Mac can read and change the open song while you work. They can't see your screen or move your pointer. Every change can be undone, and nothing changes while you're recording.") }
+            SwiftUI.Section {
+                ForEach(Connections.kinds) { k in let s = c.state[k.id] ?? .off
+                    if s != .missing { LabeledContent { switch s { case .busy: ProgressView().controlSize(.small); case .on: HStack { Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green, .primary); Button("Disconnect") { c.connect(k.id, false) } }; case .stale: Button("Connect Again") { c.connect(k.id, true) }; default: Button("Connect") { c.connect(k.id, true) } } } label: { Text(k.name); Text(k.about) } } }
+                LabeledContent { Button(copied ? "Copied" : "Copy Setup") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Connections.setup, forType: .string); copied = true } } label: { Text("Another App"); Text("Paste this into the MCP settings of any app that supports it") }
+                if let p = c.problem { Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow) }
+            } header: { Text("Connect") }.disabled(!a.on)
+        }.formStyle(.grouped).onAppear { c.refresh() }
+    }
+}
+
+/// Everything you can do with your hands, on one page.
+struct HelpView: View {
+    private let groups: [(String, [(String, String)])] = [
+        ("Play and Record", [("Space", "Play or stop"), ("Return", "Go to the beginning"), ("⌘R", "Record on the selected track"), ("⇧⌘R", "Keep what you just played, even if you weren't recording"), ("⌘L", "Repeat this section, or play the whole song"), ("Letters", "Play the selected track. On drums, the middle row is the kit"), ("Z and X", "Octave down and up"), ("⌘T", "Tap a new rhythm for the notes that are there")]),
+        ("Notes", [("Click", "Select a note"), ("Double-click", "Add a note, or delete one. Keep holding and drag to set its length"), ("Drag", "Move a note, or pull either end"), ("⌥ while dragging", "Copy"), ("⌘ while dragging", "Ignore the grid"), ("Delete", "Remove what's selected, or what's under the pointer"), ("Arrow keys", "Move selected notes. ⇧ moves by an octave or a bar"), ("⌘D", "Repeat the selected notes"), ("Pinch", "Zoom. Double-tap with two fingers to zoom in and out again")]),
+        ("Beats", [("Click a box", "Add or remove a hit. Drag to paint a row"), ("Drag a hit", "Sideways to move it, up and down for strength"), ("Two-finger click", "Rolls, chance and more"), ("Drop a sound on a drum", "Use your own sample for it")]),
+        ("Song", [("Click a bar number", "Play from there"), ("Drag a section", "By its name to move it, by its end to change its length"), ("Double-click a name", "Rename a section or track"), ("Two-finger click a slider", "Make it change over time")]),
+        ("Everything Else", [("⌘K", "Find any command, sound or pattern. Also: tempo 96, key F minor, Am | F | C | G"), ("⌘J", "Ask Claude for help"), ("⌘B", "Choose a sound"), ("⌘[ and ⌘]", "Previous and next pattern"), ("⌘1, ⌘2, ⌘3", "Song, mixer, versions"), ("⌥⌘I", "Settings for the selected track"), ("⌘S", "Save a version you can come back to. The song itself is always saved")]),
+    ]
+    var body: some View { Form { ForEach(groups, id: \.0) { g in SwiftUI.Section(g.0) { ForEach(g.1, id: \.0) { r in LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) } } } } }.formStyle(.grouped).frame(width: 560).frame(minHeight: 420, idealHeight: 640) }
+}

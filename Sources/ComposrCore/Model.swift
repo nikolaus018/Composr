@@ -96,8 +96,10 @@ public struct Hit: Codable, Hashable, Sendable {
     public var chance: Double
     /// Number of even retriggers inside one grid step.
     public var roll: Int
-    public init(_ time: Double, velocity: Double = 0.8, length: Double? = nil, chance: Double = 1, roll: Int = 1) {
-        self.time = time; self.velocity = velocity; self.length = length; self.chance = chance; self.roll = roll
+    /// Placed by hand at exactly this spot, so the feel doesn't tighten it. Missing in songs from before this existed.
+    public var exact: Bool?
+    public init(_ time: Double, velocity: Double = 0.8, length: Double? = nil, chance: Double = 1, roll: Int = 1, exact: Bool? = nil) {
+        self.time = time; self.velocity = velocity; self.length = length; self.chance = chance; self.roll = roll; self.exact = exact
     }
 }
 
@@ -371,8 +373,10 @@ public struct Sound: Codable, Hashable, Sendable {
     public var macros: [Int: Double]
     /// Set when the track plays the user's own audio.
     public var sampler: SamplerSource?
-    public init(preset: String, params: [String: Double] = [:], macros: [Int: Double] = [:], sampler: SamplerSource? = nil) {
-        self.preset = preset; self.params = params; self.macros = macros; self.sampler = sampler
+    /// The user's own recordings in place of some of a kit's drums, by pad.
+    public var pads: [Int: ID]?
+    public init(preset: String, params: [String: Double] = [:], macros: [Int: Double] = [:], sampler: SamplerSource? = nil, pads: [Int: ID]? = nil) {
+        self.preset = preset; self.params = params; self.macros = macros; self.sampler = sampler; self.pads = pads
     }
 }
 
@@ -459,6 +463,16 @@ public struct Song: Codable, Hashable, Sendable {
     }
     /// The section as it sounds in a particular use, with that use's differences applied.
     public func effective(_ use: SectionUse) -> Section? { section(use.section).map { use.variation.apply(to: $0) } }
+
+    /// Forgets rhythms and one-off feels nothing uses any more, so a song doesn't fill up with leftovers.
+    public mutating func prune() {
+        var r = Set<ID>(), f = Set<ID>()
+        for s in sections { for p in s.parts.values { for l in p.lanes { r.insert(l.rhythm) }; if let x = p.feel { f.insert(x) } } }
+        for u in arrangement { for p in u.variation.parts.values { for l in p.lanes.values { if let x = l.rhythm { r.insert(x) } }; for l in p.added { r.insert(l.rhythm) }; if let x = p.feel { f.insert(x) } } }
+        if rhythms.contains(where: { !r.contains($0.id) }) { rhythms.removeAll { !r.contains($0.id) } }
+        let own = Set(FeelLibrary.all.map(\.id) + ["straight12"])
+        if feels.contains(where: { !own.contains($0.id) && !f.contains($0.id) }) { feels.removeAll { !own.contains($0.id) && !f.contains($0.id) } }
+    }
 
     /// How many lanes, across sections and their variations, play this rhythm.
     public func usage(ofRhythm id: ID) -> Int {

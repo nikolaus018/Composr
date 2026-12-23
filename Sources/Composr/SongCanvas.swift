@@ -1,8 +1,9 @@
 import SwiftUI
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
-private let headW: CGFloat = 190
+private let headW: CGFloat = 216
 
 /// The whole song: sections across, tracks down, chords along the top.
 struct SongCanvas: View {
@@ -89,6 +90,7 @@ struct SongCanvas: View {
     private var addSection: some View {
         Menu {
             Button("New Section with the Same Parts") { app.addSection(copying: true) }; Button("New Empty Section") { app.addSection() }
+            Menu("Build a Whole Song from \(app.sectionID.flatMap { app.song.section($0)?.name } ?? "This")") { ForEach(Arranger.Shape.allCases, id: \.self) { s in Button(s.title) { app.buildSong(s) } } }
             Divider(); ForEach(app.song.sections) { s in Button("\(s.name) Again") { app.place(section: s.id) } }
         } label: { Label("Add a Section", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("Add a section").accessibilityLabel("Add a section")
     }
@@ -172,6 +174,7 @@ struct SectionHead: View {
         Divider()
         Button("Repeat") { app.duplicateUse(use.id) }; Button("Move Earlier") { move(-1) }; Button("Move Later") { move(1) }; Button("Remove from the Song") { app.removeUse(use.id) }
         Divider()
+        Menu("Build a Whole Song from This") { ForEach(Arranger.Shape.allCases, id: \.self) { s in Button(s.title) { app.select(use: use.id); app.buildSong(s) } } }
         Menu("Raise or Lower This One") { ForEach([-5, -3, -2, -1, 0, 1, 2, 3, 5], id: \.self) { n in Button(n == 0 ? "As Written" : String(format: "%+d semitones", n)) { app.edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == use.id }) { s.arrangement[i].variation.transpose = n } } } } }
         Menu("Tempo Here") { Button("Same as the Song") { tempo(nil) }; ForEach([-20, -10, -5, 5, 10, 20], id: \.self) { d in Button(String(format: "%.0f bpm (%+d)", app.song.tempo + Double(d), d)) { tempo(app.song.tempo + Double(d)) } }; Button("Half Time") { tempo(app.song.tempo / 2) } }
         if !use.variation.isEmpty { Button("Undo This One's Own Changes") { app.edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == use.id }) { s.arrangement[i].variation = Variation() } } } }
@@ -182,17 +185,23 @@ struct SectionHead: View {
 struct TrackHead: View {
     @Environment(AppModel.self) private var app
     var track: Track
-    @State private var hover = false
     @State private var lift: CGFloat?
     @State private var naming = false
     var body: some View {
         let on = app.trackID == track.id, tint = Look.hue(track.color)
         HStack(spacing: 9) {
             Image(systemName: icon).font(.body).foregroundStyle(track.mute ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint)).frame(width: 20)
-            Text(track.name).font(.body.weight(on ? .medium : .regular)).lineLimit(1).foregroundStyle(track.mute ? .secondary : .primary); Spacer(minLength: 0)
-            if hover || track.mute { Button(track.mute ? "Unmute" : "Mute", systemImage: track.mute ? "speaker.slash.fill" : "speaker.wave.2") { app.editTrack(track.id) { $0.mute.toggle() } }.labelStyle(BigIcon()).buttonStyle(.borderless).foregroundStyle(track.mute ? .red : .secondary).help(track.mute ? "Unmute" : "Mute") }
-            if hover || track.solo { Button("Solo", systemImage: "headphones") { app.editTrack(track.id) { $0.solo.toggle() } }.labelStyle(BigIcon()).buttonStyle(.borderless).foregroundStyle(track.solo ? .yellow : .secondary).help("Hear only this") }
-        }.padding(.leading, 14).padding(.trailing, 10).frame(height: 46).background(on ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear)).contentShape(Rectangle()).onHover { hover = $0 }
+            // Always there and always in the same place, so a click never lands on something that just appeared.
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.name).font(.body.weight(on ? .medium : .regular)).lineLimit(1).foregroundStyle(track.mute ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
+                Slider(value: Binding(get: { Fader.pos(track.volume) }, set: { v in app.editTrack(track.id, "vol", label: "Change Volume") { $0.volume = Fader.db(v) } }), in: 0...1).controlSize(.mini).labelsHidden().tint(track.mute ? .secondary : tint).help("Volume: \(track.volume <= -59.5 ? "off" : dB(track.volume))").accessibilityLabel("\(track.name) volume").accessibilityValue(dB(track.volume))
+                    .contextMenu { Button("Set to 0 dB") { app.editTrack(track.id, label: "Change Volume") { $0.volume = 0 } }; Button("Change Over Time…") { app.automate("volume", track.id) }; Button("Balance All Levels") { app.balance() } }
+            }
+            HStack(spacing: 0) {
+                Button(track.mute ? "Unmute" : "Mute", systemImage: "speaker.slash.fill") { app.editTrack(track.id, label: track.mute ? "Unmute" : "Mute") { $0.mute.toggle() } }.labelStyle(BigIcon()).buttonStyle(.borderless).foregroundStyle(track.mute ? AnyShapeStyle(.red) : AnyShapeStyle(.tertiary)).help(track.mute ? "Unmute" : "Mute")
+                Button("Solo", systemImage: "headphones") { app.editTrack(track.id, label: "Solo") { $0.solo.toggle() } }.labelStyle(BigIcon()).buttonStyle(.borderless).foregroundStyle(track.solo ? AnyShapeStyle(.yellow) : AnyShapeStyle(.tertiary)).help(track.solo ? "Hear everything again" : "Hear only this")
+            }
+        }.padding(.leading, 14).padding(.trailing, 6).frame(height: 46).background(on ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear)).contentShape(Rectangle())
             .onTapGesture(count: 2) { app.trackID = track.id; naming = true }.simultaneousGesture(TapGesture().onEnded { if app.trackID != track.id { app.trackID = track.id } })
             .popover(isPresented: $naming, arrowEdge: .bottom) { VStack(alignment: .leading, spacing: 8) { Text("Name").font(.headline); Field(value: track.name, width: 200, big: true) { n in guard !n.isEmpty else { return false }; app.editTrack(track.id) { $0.name = n }; naming = false; return true } }.padding(14) }
             .offset(y: lift ?? 0).zIndex(lift == nil ? 0 : 1).opacity(lift == nil ? 1 : 0.85)
@@ -216,9 +225,10 @@ struct Cell: View {
         ZStack(alignment: .topTrailing) {
             RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(empty ? 0.02 : on ? 0.09 : 0.045))
             if let p, !empty { PartPreview(part: p, track: track, context: SectionContext(song: app.song, section: section, transpose: use.variation.transpose), song: app.song, tint: tint, dim: off || track.mute) }
+            if app.assistant.glow.contains("\(track.id)|\(use.section)") { RoundedRectangle(cornerRadius: 6).fill(.tint.opacity(0.16)); Image(systemName: "sparkles").font(.caption).foregroundStyle(.tint).padding(5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
             if on, app.recording == .audio { Waveform(peaks: app.liveTape, tint: Look.rec).padding(.vertical, 5) }
             if !empty, hover && on || off { Button { app.toggle(track.id, in: use.id) } label: { Image(systemName: off ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 10)).frame(width: 16, height: 12) }.buttonStyle(Tiny(on: off, tint: Look.rec)).padding(4).help(off ? "Bring \(track.name) back in \(section.name)" : "Leave \(track.name) out of this \(section.name)").accessibilityLabel(off ? "Bring back" : "Leave out") }
-        }.clipShape(RoundedRectangle(cornerRadius: 6)).overlay { if on { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 1.5) } }.contentShape(Rectangle()).onHover { hover = $0 }
+        }.animation(.easeOut(duration: 0.6), value: app.assistant.glow).clipShape(RoundedRectangle(cornerRadius: 6)).overlay { if on { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 1.5) } }.contentShape(Rectangle()).onHover { hover = $0 }
             .onTapGesture { if !here { app.select(use: use.id) }; app.trackID = track.id }
             .contextMenu {
                 if !empty { Button(off ? "Bring back here" : "Leave out here") { app.toggle(track.id, in: use.id) }; Menu("Copy to") { ForEach(app.song.sections.filter { $0.id != use.section }) { s in Button(s.name) { app.edit { d in if let i = d.sectionIndex(s.id) { d.sections[i].parts[track.id] = p } } } } }; Button("Clear") { app.select(use: use.id); app.editPart(track.id) { q, _ in q.lanes = []; q.clips = []; q.automation = [] } } } else if let src = app.song.sections.first(where: { $0.id != use.section && $0.parts[track.id]?.isEmpty == false }) { Button("Copy from \(src.name)") { app.select(use: use.id); app.editPart(track.id) { q, _ in q = src.parts[track.id]! } } }

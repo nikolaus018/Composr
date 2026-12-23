@@ -4,6 +4,7 @@ import Observation
 import UniformTypeIdentifiers
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
 typealias SongSection = ComposrCore.Section
 
@@ -22,13 +23,20 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var history = History()
     var store: ProjectStore?
     var isOpen: Bool { store != nil }
-    private var undoStack: [Song] = []
-    private var redoStack: [Song] = []
+    /// The song before a change, what the change was, and which assistant made it, if one did.
+    struct Step { var song: Song, label: String?, by: String? }
+    private(set) var undoStack: [Step] = []
+    private var redoStack: [Step] = []
     private var lastKey: String?
     private var lastEdit = Date.distantPast
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
+    var undoName: String { undoStack.last?.label.map { "Undo \($0)" } ?? "Undo" }
+    var redoName: String { redoStack.last?.label.map { "Redo \($0)" } ?? "Redo" }
+    /// Shown until a save works again: losing work quietly is the worst thing an app like this can do.
     private(set) var saveError: String?
+    /// The song as it was created. If it's left like that, its file goes again.
+    @ObservationIgnored private var fresh: Song?
     // Selection
     var screen = Screen.song { didSet { if screen == .song, track?.kind == .bus || track?.kind == .master { trackID = song.tracks.first { $0.kind != .bus && $0.kind != .master }?.id } } }
     var tab = PartTab.notes
@@ -46,7 +54,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     var showChords = false
     var useID: ID?
     private var looseSection: ID?
-    var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; pasteAt = nil; build = nil; review = nil; releaseAll(); updateMIDITarget() } } }
+    var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; pasteAt = nil; build = nil; review = nil; releaseAll(); updateMIDITarget(); octave = homeOctave } } }
     /// Which line new notes go to, when a part has several.
     var laneID: ID?
     /// Notes selected in the grid.
@@ -116,6 +124,8 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
 
     private var ticker: Timer?
     let midiTarget = MIDITarget()
+    /// What AI assistants do here.
+    let assistant = Assistant()
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "audio"), let a = try? JSONDecoder().decode(AudioSettings.self, from: d) { audio = a }
@@ -129,7 +139,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
             Task { @MainActor in AppModel.shared?.midi(m) }
         }
         AppModel.shared = self
-        engine.start(audio)
+        engine.start(audio); assistant.start()
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { _ in Task { @MainActor in AppModel.shared?.tick() } }
         findRecents(); DispatchQueue.global(qos: .utility).async { _ = Library.presets.count; Exporter.warmUp() }
     }
@@ -149,23 +159,34 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         func date(_ u: URL) -> Date { ((try? FileManager.default.attributesOfItem(atPath: u.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? .distantPast }
         return u.filter { $0.pathExtension == ProjectStore.fileExtension }.map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
-    func create(_ s: Starter) {
+    func create(_ s: Starter, named: String? = nil, _ fill: (() -> Void)? = nil) {
+        leave()
         try? FileManager.default.createDirectory(at: AppModel.home, withIntermediateDirectories: true)
-        var name = s.name == "Empty" ? "Untitled" : s.name, n = 2
-        while FileManager.default.fileExists(atPath: AppModel.home.appendingPathComponent(name + ".composr").path) { name = "\(s.name == "Empty" ? "Untitled" : s.name) \(n)"; n += 1 }
+        let base = named.map(AppModel.fileName).flatMap { $0.isEmpty ? nil : $0 } ?? (s.name == "Empty" ? "Untitled" : s.name); var name = base, n = 2
+        while FileManager.default.fileExists(atPath: AppModel.home.appendingPathComponent(name + ".composr").path) { name = "\(base) \(n)"; n += 1 }
         do {
             let st = try ProjectStore(url: AppModel.home.appendingPathComponent(name + ".composr")), song = Library.song(s, named: name)
             var h = History(); try h.commit(song, message: "Started")
-            try st.save(song, h); adopt(st, song, h)
+            try st.save(song, h); adopt(st, song, h); fill?(); undoStack = []; fresh = named == nil ? self.song : nil
         } catch { notice = "Couldn't create the song: \(error.localizedDescription)" }
     }
+    static func fileName(_ n: String) -> String { n.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") }
+    /// Saves the open song before another takes its place. One that was only looked at is removed instead, so the folder doesn't fill up with "Untitled 27".
+    func leave() {
+        guard let st = store else { return }
+        if recording != nil || build != nil { stop() }
+        let untouched = fresh.map { $0 == song } == true && history.commits.count <= 1 && ((try? FileManager.default.contentsOfDirectory(atPath: st.audio.path))?.isEmpty ?? true)
+        fresh = nil; guard untouched else { saveNow(); return }
+        stopQuietly(); saveTask?.cancel(); st.finish(); store = nil; try? FileManager.default.removeItem(at: st.url)
+    }
     func open(_ url: URL) {
-        saveNow()
+        if url.standardizedFileURL == store?.url.standardizedFileURL { showStart = false; return }
+        leave()
         do { let st = try ProjectStore(url: url), (s, h) = try st.load(); adopt(st, s, h) } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
-        stop(); saveNow()
-        store = st; history = h; song = s; engine.store.reset(folder: st.audio)
+        stop()
+        store = st; fresh = nil; assistant.songChanged(); history = h; song = s; engine.store.reset(folder: st.audio)
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; onlyHere = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
@@ -174,11 +195,11 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     }
     /// The song's name is its file's name, so both change together.
     func rename(_ to: String) {
-        let n = to.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-"); guard let old = store?.url, !n.isEmpty, n != song.name else { return }
+        let n = AppModel.fileName(to); guard let old = store?.url, !n.isEmpty, n != song.name else { return }
         let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
         guard !FileManager.default.fileExists(atPath: new.path) else { notice = "There's already a song called \(n)."; return }
         saveNow()
-        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; edit { $0.name = n }; saveNow(); findRecents() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
+        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; edit(label: "Rename") { $0.name = n }; saveNow(); findRecents() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
     }
     func duplicateSong() {
         guard let old = store?.url else { return }; saveNow()
@@ -187,6 +208,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         do { try FileManager.default.copyItem(at: old, to: new); open(new); edit { $0.name = n } } catch { notice = "Couldn't duplicate the song: \(error.localizedDescription)" }
     }
     var renaming = false
+    var balancing = false
     /// The click that closes a popover should do only that.
     @ObservationIgnored private var swallowing = false
     @ObservationIgnored var popoverClosed = 0.0
@@ -208,27 +230,37 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         saveTask = Task { [weak self] in try? await Task.sleep(for: .seconds(0.8)); if Task.isCancelled { return }; self?.save() }
     }
     func save() { store?.saveLater(song, history) { e in Task { @MainActor in AppModel.shared?.saveError = e?.localizedDescription } } }
+    /// Tries again after a failed save, for example once there's room on the disk.
+    func retrySave() { saveNow(); if saveError == nil { notice = "Saved." } }
     func saveNow() { saveTask?.cancel(); do { try store?.save(song, history); saveError = nil } catch { saveError = error.localizedDescription } }
 
     // MARK: Editing
 
     /// Every change to the song goes through here. Repeats of the same `key` in quick succession undo as one.
-    func edit(_ key: String? = nil, _ f: (inout Song) -> Void) {
-        var s = song; f(&s)
+    func edit(_ key: String? = nil, label: String? = nil, by: String? = nil, _ f: (inout Song) -> Void) {
+        var s = song; f(&s); s.prune()
         guard s != song else { return }
-        if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && key?.hasPrefix("grid") != true && key?.hasPrefix("erase") != true { undoStack.append(song); if undoStack.count > 300 { undoStack.removeFirst() } }
+        // A drag, a sweep and trying out ideas are one step each, however long they take.
+        let whole = ["grid", "erase", "offer"].contains { key?.hasPrefix($0) == true }
+        if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && !whole { undoStack.append(Step(song: song, label: label, by: by)); if undoStack.count > 300 { undoStack.removeFirst() } } else if let label, !undoStack.isEmpty { undoStack[undoStack.count - 1].label = label }
         lastKey = key; lastEdit = Date(); redoStack = []
-        song = s; hearingOther = false
-        reload(); saveSoon()
+        song = s; hearingOther = false; if key != "offer" { assistant.edited() }
+        settle(); reload(); saveSoon()
     }
-    func undo() { guard let s = undoStack.popLast() else { return }; redoStack.append(song); restore(s) }
-    func redo() { guard let s = redoStack.popLast() else { return }; undoStack.append(song); restore(s) }
+    func undo() { guard let s = undoStack.popLast() else { return }; redoStack.append(Step(song: song, label: s.label, by: s.by)); restore(s.song) }
+    func redo() { guard let s = redoStack.popLast() else { return }; undoStack.append(Step(song: song, label: s.label, by: s.by)); restore(s.song) }
+    /// Forgets the newest undo step after its change was taken back another way.
+    func dropStep() { _ = undoStack.popLast(); lastKey = nil }
     private func restore(_ s: Song) {
-        song = s; lastKey = nil; hearingOther = false
-        if let u = useID, !s.arrangement.contains(where: { $0.id == u }) { useID = s.arrangement.first?.id }
-        if let t = trackID, s.track(t) == nil { trackID = s.tracks.first?.id }
-        if let l = laneID, part?.lanes.contains(where: { $0.id == l }) != true { laneID = nil }; picked = []; review = nil
-        reload(); saveSoon()
+        song = s; lastKey = nil; hearingOther = false; assistant.edited()
+        picked = []; review = nil; settle(); reload(); saveSoon()
+    }
+    /// Keeps the selection pointing at things that exist.
+    private func settle() {
+        if let u = useID, !song.arrangement.contains(where: { $0.id == u }) { useID = song.arrangement.first { $0.section == looseSection }?.id ?? song.arrangement.first?.id; if let x = use { looseSection = x.section } }
+        if trackID == nil || trackID.map({ song.track($0) == nil }) == true { trackID = song.parts.first?.id }
+        if let l = laneID, part?.lanes.contains(where: { $0.id == l }) != true { laneID = nil }
+        if useCount < 2, onlyHere { onlyHere = false }
     }
 
     var use: SectionUse? { song.arrangement.first { $0.id == useID } }
@@ -248,9 +280,9 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     func select(section id: ID) { looseSection = id; useID = song.arrangement.first { $0.section == id }?.id; picked = []; reload() }
 
     /// Changes one track's part: in the section itself, or only in the selected block.
-    func editPart(_ track: ID? = nil, _ key: String? = nil, _ f: (inout Part, inout Song) -> Void) {
+    func editPart(_ track: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Part, inout Song) -> Void) {
         guard let t = track ?? trackID, let sid = sectionID else { return }
-        edit(key) { s in
+        edit(key, label: label) { s in
             guard let si = s.sectionIndex(sid) else { return }
             if editsHere, let ui = s.arrangement.firstIndex(where: { $0.id == useID }) {
                 let base = s.sections[si].parts[t]
@@ -289,7 +321,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
             if editsHere, let i = s.arrangement.firstIndex(where: { $0.id == useID }) { s.arrangement[i].variation.chords = c == s.section(s.arrangement[i].section)?.chords ? nil : c } else if let id = sectionID, let i = s.sectionIndex(id) { s.sections[i].chords = c }
         }
     }
-    func editTrack(_ id: ID? = nil, _ key: String? = nil, _ f: (inout Track) -> Void) { guard let id = id ?? trackID else { return }; edit(key) { s in if let i = s.trackIndex(id) { f(&s.tracks[i]) } } }
+    func editTrack(_ id: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Track) -> Void) { guard let id = id ?? trackID else { return }; edit(key, label: label) { s in if let i = s.trackIndex(id) { f(&s.tracks[i]) } } }
     func resetUse(_ track: ID) { edit { s in if let i = s.arrangement.firstIndex(where: { $0.id == useID }) { s.arrangement[i].variation.parts[track] = nil } } }
 
     // MARK: Tracks, lines, sections
@@ -299,7 +331,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         var t = Track(name: names[kind] ?? p, kind: kind, color: song.tracks.count % 10, volume: kind == .bus ? 0 : -6)
         if kind == .instrument || kind == .drums { t.sound = Sound(preset: p); t.effects = freshEffects(Library.preset(p)); t.sends = ["reverb": -20] }
         if kind == .audio { t.sends = ["reverb": -18] }
-        edit { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
+        edit(label: "Add \(t.name)") { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
         trackID = t.id; tab = .notes; if kind == .bus { side = .effects }
     }
     func freshEffects(_ p: Preset) -> [EffectSlot] { p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) } }
@@ -309,14 +341,12 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     }
     func deleteTrack(_ id: ID) {
         guard let t = song.track(id), t.kind != .master else { return }
-        edit { s in s.tracks.removeAll { $0.id == id }; for i in s.sections.indices { s.sections[i].parts[id] = nil }; for i in s.arrangement.indices { s.arrangement[i].variation.parts[id] = nil }
-            for i in s.tracks.indices { s.tracks[i].sends[id] = nil; if s.tracks[i].output == id { s.tracks[i].output = nil }; for k in s.tracks[i].effects.indices where s.tracks[i].effects[k].sidechain == id { s.tracks[i].effects[k].sidechain = nil } } }
-        if trackID == id { trackID = song.tracks.first?.id }
+        edit(label: "Delete \(t.name)") { $0.remove(track: id) }
     }
     func duplicateTrack(_ id: ID) {
         guard var t = song.track(id) else { return }
         t.id = newID(); t.name += " 2"
-        edit { s in s.tracks.insert(t, at: s.trackIndex(id)! + 1); for i in s.sections.indices { s.sections[i].parts[t.id] = s.sections[i].parts[id] }; for i in s.arrangement.indices { s.arrangement[i].variation.parts[t.id] = s.arrangement[i].variation.parts[id] } }
+        edit(label: "Duplicate Track") { s in s.tracks.insert(t, at: s.trackIndex(id)! + 1); for i in s.sections.indices { s.sections[i].parts[t.id] = s.sections[i].parts[id] }; for i in s.arrangement.indices { s.arrangement[i].variation.parts[t.id] = s.arrangement[i].variation.parts[id] } }
         trackID = t.id
     }
     func moveTrack(_ id: ID, by d: Int) { edit { s in guard let i = s.trackIndex(id) else { return }; let end = s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count, j = min(max(0, i + d), end - 1); guard j != i, i < end else { return }; let t = s.tracks.remove(at: i); s.tracks.insert(t, at: j) } }
@@ -325,7 +355,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         var n = SongSection(name: nextName("Section A"), bars: section?.bars ?? 4, chords: section?.chords ?? [], color: song.sections.count)
         if copying, let c = section { n = c; n.id = newID(); n.name = nextName(c.name); n.color = song.sections.count }
         let u = SectionUse(section: n.id)
-        edit { s in s.sections.append(n); s.arrangement.insert(u, at: (s.arrangement.firstIndex { $0.id == useID } ?? s.arrangement.count - 1) + 1) }
+        edit(label: "Add Section") { s in s.sections.append(n); s.arrangement.insert(u, at: (s.arrangement.firstIndex { $0.id == useID } ?? s.arrangement.count - 1) + 1) }
         onlyHere = false; select(use: u.id)
     }
     /// Section A becomes B; Verse becomes Verse 2.
@@ -342,7 +372,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
     func place(section id: ID) { let u = SectionUse(section: id); edit { $0.arrangement.append(u) }; select(use: u.id) }
     func removeUse(_ id: ID) {
         guard let i = song.arrangement.firstIndex(where: { $0.id == id }) else { return }
-        edit { $0.arrangement.remove(at: i) }
+        edit(label: "Remove Section") { $0.arrangement.remove(at: i) }
         if useID == id { select(use: song.arrangement.indices.contains(i) ? song.arrangement[i].id : song.arrangement.last?.id) }
     }
     func deleteSection(_ id: ID) { guard song.sections.count > 1 else { return }; edit { s in s.sections.removeAll { $0.id == id }; s.arrangement.removeAll { $0.section == id } }; select(use: song.arrangement.first?.id); if useID == nil { looseSection = song.sections.first?.id; reload() } }
@@ -372,13 +402,7 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         guard let t = track, t.kind == .instrument || t.kind == .drums, p.isDrums == (t.kind == .drums) else {
             addTrack(p.isDrums ? .drums : .instrument, preset: p.name); return
         }
-        editTrack(nil, "sound") { t in
-            // Effects that came with the old sound go; ones the user added stay.
-            let old = t.sound.map { Library.preset($0.preset) }.map { $0.effects.map(\.type) } ?? []
-            var kept = t.effects; for o in old { if let i = kept.firstIndex(where: { $0.type == o && $0.sidechain == nil }) { kept.remove(at: i) } }
-            if let s = t.sound, t.name == s.preset || t.name == "Grand Piano" { t.name = p.name }
-            t.sound = Sound(preset: p.name); t.effects = freshEffects(p) + kept
-        }
+        editTrack(nil, "sound", label: "Change Sound") { $0.take(p) }; octave = homeOctave
         if audition, !playing { let id = trackID!; let notes = p.isDrums ? [36] : [p.center, p.center + 4, p.center + 7]; Task { engine.flush(); for (i, n) in notes.enumerated() { engine.audition(id, n, seconds: p.isDrums ? 0.4 : 1.1 - Double(i) * 0.1); if p.isDrums { try? await Task.sleep(for: .milliseconds(180)); engine.audition(id, 38) } } } }
     }
     func setMacro(_ i: Int, _ v: Double) { editTrack(nil, "macro\(i)") { $0.sound?.macros[i] = v } }
@@ -413,6 +437,8 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         if build == .tap { finishTap(); return }
         engine.stop(); playing = false
     }
+    /// Where the letter keys play best for this sound: a bass starts low, a flute high.
+    var homeOctave: Int { guard track?.kind == .instrument, let s = track?.sound else { return 60 }; if s.sampler != nil { return s.sampler!.slices.isEmpty ? 60 : 36 }; return min(84, max(24, (Library.preset(s.preset).center + 3) / 12 * 12)) }
     func rewind() { seek(0) }
     /// The previous key. Paused, it starts again from the top. Playing, it goes back to where this section starts, or to the one before if it only just started.
     func skipBack() {
@@ -531,6 +557,16 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
             }
         } catch { notice = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)" }
     }
+    /// Puts a sound file on one drum.
+    func usePad(_ url: URL, _ pad: Int, _ name: String) {
+        guard let folder = store?.audio, track?.kind == .drums else { return }
+        do {
+            let r = try AudioFiles.read(url), id = newID(), cut = r.channels.map { Array($0.prefix(Int(12 * engineRate))) }; try AudioFiles.write(cut, to: folder.appendingPathComponent(id + ".wav")); engine.store.insert(id, cut)
+            edit(label: "Use Own \(name)") { s in s.files.append(AudioFile(id: id, name: url.deletingPathExtension().lastPathComponent, seconds: Double(cut[0].count) / engineRate, channels: cut.count)); if let i = s.trackIndex(trackID ?? "") { var p = s.tracks[i].sound?.pads ?? [:]; p[pad] = id; s.tracks[i].sound?.pads = p } }
+            if !playing, let t = trackID { engine.flush(); engine.audition(t, pad, 0.9) }
+        } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
+    }
+    func pickPad(_ pad: Int, _ name: String) { let p = NSOpenPanel(); p.allowedContentTypes = [.audio]; p.message = "Choose a sound for \(name)"; if p.runModal() == .OK, let u = p.url { usePad(u, pad, name) } }
     func importPanel(asSampler: Bool = false) { let p = NSOpenPanel(); p.allowedContentTypes = [.audio]; if p.runModal() == .OK, let u = p.url { importAudio(u, asSampler: asSampler) } }
     /// A playable instrument from a recording: pitched, or chopped at its hits.
     func sampler(_ f: AudioFile, chop: Bool = false, offset: Double = 0, length: Double? = nil) {
@@ -555,11 +591,11 @@ enum Add: String, CaseIterable { case drums = "Drums", bass = "Bass", chords = "
         let c = SongDiff.changes(from: old, to: song); return c.isEmpty ? "No changes" : c.prefix(2).map { $0.detail.isEmpty ? $0.what : "\($0.what): \($0.detail)" }.joined(separator: ", ") + (c.count > 2 ? " +\(c.count - 2) more" : "")
     }
     func branch(_ name: String) { if !history.isClean(song) { saveVersion() }; if !history.branch(name) { notice = "There's already an alternate called \(name)." }; saveSoon() }
-    func switchTo(branch: String) { if !history.isClean(song) { saveVersion() }; do { let s = try history.checkout(branch); undoStack.append(song); restore(s) } catch { notice = "Couldn't open that alternate." } }
+    func switchTo(branch: String) { if !history.isClean(song) { saveVersion() }; do { let s = try history.checkout(branch); undoStack.append(Step(song: song, label: "Switch", by: nil)); restore(s) } catch { notice = "Couldn't open that alternate." } }
     func startCompare(_ c: Commit) { do { compare = (c.id, c.message, try history.song(at: c.id)); hearingOther = true; reload() } catch { notice = "Couldn't open that version." } }
     func endCompare() { compare = nil; hearingOther = false; reload() }
     func flip() { guard compare != nil else { return }; hearingOther.toggle(); reload() }
-    func adoptCompared() { guard let c = compare else { return }; if !history.isClean(song) { saveVersion() }; let s = c.song; compare = nil; edit { $0 = s }; if useID == nil { useID = song.arrangement.first?.id } }
+    func adoptCompared() { guard let c = compare else { return }; if !history.isClean(song) { saveVersion() }; let s = c.song; compare = nil; edit(label: "Go Back to Version") { $0 = s }; if useID == nil { useID = song.arrangement.first?.id } }
     func bring(_ c: SongChange) { guard let o = compare?.song else { return }; edit { s in
         if let t = c.track { s = SongDiff.take(track: t, from: o, into: s) } else if let x = c.section { s = SongDiff.take(section: x, from: o, into: s) } else { switch c.what { case "Tempo": s.tempo = o.tempo; case "Key": s.key = o.key; case "Meter": s.meterTop = o.meterTop; s.meterBottom = o.meterBottom; case "Arrangement": s.arrangement = o.arrangement.filter { u in s.section(u.section) != nil }; default: break } } } }
 }

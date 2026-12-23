@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import ComposrCore
 import ComposrEngine
+import UniformTypeIdentifiers
 
 /// The beat: a row per drum, a box per step.
 struct DrumEditor: View {
@@ -33,16 +34,17 @@ struct DrumEditor: View {
 struct DrumName: View {
     @Environment(AppModel.self) private var app
     var lane: Lane, height: CGFloat
-    @State private var hover = false
+    @State private var over = false
     var body: some View {
-        let pad = lane.steps.first?.notes.first?.pitch ?? 36
+        let pad = lane.steps.first?.notes.first?.pitch ?? 36, own = app.track?.sound?.pads?[pad]
         HStack(spacing: 6) {
-            Text(lane.name).lineLimit(1).foregroundStyle(lane.muted ? .secondary : .primary); Spacer(minLength: 0)
+            Text(lane.name).lineLimit(1).foregroundStyle(lane.muted ? .secondary : .primary); if own != nil { Image(systemName: "waveform").font(.caption).foregroundStyle(.tint).help("Plays your own sound") }; Spacer(minLength: 0)
             if app.keysOpen || app.recording != nil { Text(Keys.padLabel(pad)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
-            if hover || lane.muted { Button(lane.muted ? "Unmute" : "Mute", systemImage: lane.muted ? "speaker.slash.fill" : "speaker.wave.2") { app.editLane(lane.id) { $0.muted.toggle() } }.labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small).foregroundStyle(lane.muted ? .red : .secondary).help(lane.muted ? "Unmute" : "Mute") }
-        }.frame(height: height).contentShape(Rectangle()).onHover { hover = $0 }.onTapGesture { app.laneID = lane.id; app.engine.audition(app.trackID ?? "", pad, 0.9) }.help("Click to hear it")
+            Button(lane.muted ? "Unmute" : "Mute", systemImage: "speaker.slash.fill") { app.editLane(lane.id) { $0.muted.toggle() } }.labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small).foregroundStyle(lane.muted ? AnyShapeStyle(.red) : AnyShapeStyle(.tertiary)).help(lane.muted ? "Unmute" : "Mute")
+        }.frame(height: height).contentShape(Rectangle()).background { if over { RoundedRectangle(cornerRadius: 6).fill(.tint.opacity(0.2)) } }.onDrop(of: [.fileURL], isTargeted: $over) { items in guard let i = items.first else { return false }; _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in app.usePad(u, pad, lane.name) } } }; return true }.onTapGesture { app.laneID = lane.id; app.engine.audition(app.trackID ?? "", pad, 0.9) }.help("Click to hear it. Drop a sound file here to use it instead.")
             .contextMenu {
                 Button("Remove \(lane.name)") { app.editPart { p, _ in p.lanes.removeAll { $0.id == lane.id } } }; Button("Clear") { app.editDrum(lane.id) { $0.hits = [] } }; Button(lane.muted ? "Unmute" : "Mute") { app.editLane(lane.id) { $0.muted.toggle() } }; Divider()
+                Button("Use Your Own Sound…") { app.pickPad(pad, lane.name) }; if own != nil { Button("Back to the Kit's Sound") { app.editTrack(label: "Use Kit Sound") { $0.sound?.pads?[pad] = nil } } }; Divider()
                 Menu("Change To") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { app.editLane(lane.id) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } }
                 Menu("Fill Every") { ForEach([(1, "Beat"), (2, "1/8 Note"), (4, "1/16 Note")], id: \.0) { n in Button(n.1) { app.editDrum(lane.id) { r in r.hits = stride(from: 0.0, to: r.length - 0.01, by: 1 / Double(n.0)).map { t in r.hits.first { abs($0.time - t) < 0.05 } ?? Hit(t, velocity: abs(t - t.rounded()) < 0.01 ? 0.85 : 0.6) } } } } }
                 Menu("Ready-Made Rhythm") { ForEach(["Kick", "Snare", "Hats", "Pulse", "Syncopated"], id: \.self) { c in Menu(c) { ForEach(RhythmLibrary.all.filter { $0.category == c }) { q in Button(q.name) { app.editDrum(lane.id) { x in let m = NoteEdit.repeated(q.make(), to: x.length); x.hits = m.hits; x.grid = m.grid } } } } } }

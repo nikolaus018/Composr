@@ -160,11 +160,15 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
     }
     @Test func pitchedSoundsAreInTune() {
         let skip: Set = ["Singing Bowl", "Church Bell", "Gamelan"], pick = Library.presets.filter { !$0.isDrums && !skip.contains($0.name) && ["Keys", "Guitars", "Strings", "Winds", "Brass", "Voices", "Leads"].contains($0.category) }
-        for p in pick { for n in [p.center - 5, p.center + 7] where n < 84 {   // the detector reads up to about C6
-            let x = Exporter.render(song(Rhythm(name: "r", pattern: "x---------------")!, preset: p.name, pitch: n, tempo: 60, art: Articulation(.legato)), store: AudioStore(), tail: 0)[0]
-            let f = VoiceAnalysis.track(x).midi.dropFirst(80).prefix(300).filter { $0 > 0 }.sorted(); guard f.count > 60 else { continue }
-            var c = (f[f.count / 2] - Float(n)) * 100; c -= (c / 1200).rounded() * 1200; #expect(abs(c) < 20, "\(p.name) at \(n): \(c) cents")
-        } }
+        let jobs = pick.flatMap { p in [p.center - 5, p.center + 7].filter { $0 < 84 }.map { (p, $0) } }   // the detector reads up to about C6
+        let off = UnsafeMutablePointer<Float?>.allocate(capacity: jobs.count); off.initialize(repeating: nil, count: jobs.count); nonisolated(unsafe) let o = off
+        DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+            let (p, n) = jobs[i], x = Exporter.render(song(Rhythm(name: "r", pattern: "x---------------")!, preset: p.name, pitch: n, tempo: 60, art: Articulation(.legato)), store: AudioStore(), tail: 0)[0]
+            let f = VoiceAnalysis.track(x).midi.dropFirst(80).prefix(300).filter { $0 > 0 }.sorted(); guard f.count > 60 else { return }
+            var c = (f[f.count / 2] - Float(n)) * 100; c -= (c / 1200).rounded() * 1200; o[i] = c
+        }
+        for (i, j) in jobs.enumerated() { if let c = off[i] { #expect(abs(c) < 20, "\(j.0.name) at \(j.1): \(c) cents") } }
+        #expect((0..<jobs.count).filter { off[$0] != nil }.count > jobs.count / 2)
     }
     @Test func startersUseRealSounds() {
         for st in Starter.all { for t in st.song().tracks { if let s = t.sound { #expect(Library.exists(s.preset), "\(st.name): \(s.preset)") }; for e in t.effects { #expect(EffectKind.find(e.type) != nil) } } }
@@ -269,6 +273,12 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
         let s = AudioStore(); s.insert("a", [[Float](repeating: 0.5, count: 96000)]); s.insert("b", [[Float](repeating: 0.5, count: 96000)])
         var c = AudioClip(name: "c", start: 0, length: 4, takes: [Take(id: "a", name: "", file: "a", offset: 0), Take(id: "b", name: "", file: "b", offset: 0)], tempo: 120); c.choose(take: "a", from: 1, to: 2)
         let x = s.flatten(c)[0]; #expect(x.count == 96000); #expect(x.allSatisfy { $0 > 0.49 && $0 < 0.72 })
+    }
+    @Test func ownSampleReplacesOneDrum() {
+        let st = AudioStore(); st.insert("mine", [[Float](repeating: 0, count: 4800) + (0..<24000).map { sin(Float($0) * 0.2) * 0.1 }])
+        var s = song(Rhythm(name: "r", pattern: "x...............")!, pitch: 36); let kit = Exporter.render(s, store: st, tail: 0)[0]; s.tracks[0].sound?.pads = [36: "mine"]; let own = Exporter.render(s, store: st, tail: 0)[0]
+        #expect(kit != own); #expect(own[..<2000].map(abs).max()! > 0.2, "leading silence is skipped and quiet files are raised")
+        s.sections[0].parts["t"]!.lanes[0].steps = [NoteStep([38])]; let other = Exporter.render(s, store: st, tail: 0)[0]; s.tracks[0].sound?.pads = nil; #expect(other == Exporter.render(s, store: st, tail: 0)[0])
     }
     @Test func samplerPlaysSlices() {
         let s = AudioStore(); var x = [Float](repeating: 0, count: 48000); for i in 0..<24000 { x[i] = 0.2; x[i + 24000] = 0.6 }; s.insert("f", [x]); let r = Rhythm(name: "r", pattern: "x...............")!

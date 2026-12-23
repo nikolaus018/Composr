@@ -73,11 +73,11 @@ public final class Compiler: @unchecked Sendable {
             var ins: Instrument?
             if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums {
                 let kind: String
-                if let sm = s.sampler { kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)" } else { if case .samples(let ids) = p.engine { kind = "rec:\(ids)" } else { kind = p.isDrums ? "kit:\(p.name)" : p.engineName } }
+                if let sm = s.sampler { kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)" } else { if case .samples(let ids) = p.engine { kind = "rec:\(ids)" } else { kind = p.isDrums ? "kit:\(p.name)" + (s.pads ?? [:]).sorted { $0.key < $1.key }.map { ":\($0.key)=\($0.value)" }.joined() : p.engineName } }
                 live.insert(key)
                 if instruments[key]?.kind != kind {
                     let node: Instrument
-                    if let sm = s.sampler { node = store.data(sm.file).map { SamplerInstrument($0, root: sm.root, slices: sm.slices) } ?? p.make(wait: o.wait) } else { node = p.make(wait: o.wait) }
+                    if let sm = s.sampler { node = store.data(sm.file).map { SamplerInstrument($0, root: sm.root, slices: sm.slices) } ?? p.make(wait: o.wait) } else if case .drums(let k) = p.engine, let own = s.pads, !own.isEmpty { node = DrumInstrument(k, own: own.compactMapValues { store.hit($0) }) } else { node = p.make(wait: o.wait) }
                     instruments[key] = Held(kind: kind, node: node)
                 }
                 ins = instruments[key]!.node
@@ -113,6 +113,15 @@ public final class Compiler: @unchecked Sendable {
                     func pt(_ b: Double, _ v: Double, _ c: Double, _ h: Bool) -> AutoPoint { AutoPoint(at: tempo.sample(b), value: Float(v), curve: Float(c), hold: h) }
                     points[a.target, default: []] += [pt(pl.start, ps[0].value, 0, false)] + ps.map { pt(min(end - 0.001, pl.start + $0.beat), $0.value, $0.curve, $0.hold) } + [pt(end - 0.0005, ps.last!.value, 0, true)]
                 }
+            }
+            // Where a control isn't automated, its own setting counts again. Otherwise an intro's fade would hold for the rest of the song.
+            for target in points.keys.sorted() {
+                guard let still = Compiler.setting(target, t, preset) else { continue }
+                for pl in places where pl.section.parts[t.id]?.automation.contains(where: { $0.target == target && !$0.points.isEmpty }) != true {
+                    let a = tempo.sample(pl.start), b = tempo.sample(pl.start + song.length(of: pl.section) - 0.0005)
+                    points[target]! += [AutoPoint(at: a, value: still, curve: 0, hold: true), AutoPoint(at: b, value: still, curve: 0, hold: true)]
+                }
+                points[target]!.sort { $0.at < $1.at }
             }
             notes.sort { $0.start < $1.start }; regions.sort { $0.start < $1.start }
 
@@ -168,6 +177,19 @@ public final class Compiler: @unchecked Sendable {
         return Plan(tracks: out, tempo: tempo, bar: song.barLength, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump)
     }
 
+    /// What a control is set to when nothing automates it, from 0 to 1 like automation itself.
+    static func setting(_ target: String, _ t: Track, _ preset: Preset?) -> Float? {
+        let q = target.split(separator: ".", maxSplits: 2).map(String.init)
+        switch q[0] {
+        case "volume": return Float((t.volume + 60) / 72)
+        case "pan": return Float((t.pan + 1) / 2)
+        case "send" where q.count > 1: return Float(((t.sends[q[1]] ?? -60) + 60) / 66)
+        case "macro" where q.count > 1: guard let p = preset, let s = t.sound, let m = Int(q[1]), m < p.macros.count else { return nil }; return s.macros[m].map { Float($0) } ?? p.macroDefault(m, s)
+        case "inst" where q.count > 1: let id = q.dropFirst().joined(separator: "."); guard let p = preset, let s = t.sound, let k = p.specs.first(where: { $0.id == id }) else { return nil }; return k.normalized(p.resolve(s)[id] ?? k.def)
+        case "fx" where q.count > 2: guard let e = t.effects.first(where: { $0.id == q[1] }), let k = EffectKind.find(e.type)?.specs.first(where: { $0.id == q[2] }) else { return nil }; return k.normalized(Float(e.params[q[2]] ?? Double(k.def)))
+        default: return nil
+        }
+    }
     /// Sources first, then buses in feeding order, master last. Tracks that key a compressor come before the track they duck.
     static func sorted(_ song: Song) -> [Track] {
         var out: [Track] = [], state: [ID: Int] = [:]

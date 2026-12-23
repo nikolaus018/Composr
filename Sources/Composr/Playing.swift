@@ -1,6 +1,7 @@
 import AppKit
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
 // Everything about getting music in: keys, recording, tapping, editing notes, and ready-made parts.
 extension AppModel {
@@ -238,12 +239,8 @@ extension AppModel {
     var gridNotes: [GridNote] { guard let p = part, let cx = context else { return [] }; return NoteEdit.notes(p, in: cx, rhythms: song.rhythms) }
     /// Where each note is drawn: tightened, but without swing and drift, so the grid stays readable.
     func spans(_ notes: [GridNote]) -> [NoteKey: Span] {
-        guard var p = part, var cx = context else { return [:] }
-        cx.transpose = 0; p.muted = false; p.push = 0
-        var f = song.feel(p.feel) ?? Feel(name: ""); f.swing = 50; f.push = 0; f.human = 0; f.groove = []; f.accents = []; p.feel = f.id
-        let r = Resolver.resolve(p, in: cx, rhythms: song.rhythms, feels: [f]); var o: [NoteKey: Span] = [:], left = Dictionary(grouping: r) { "\($0.lane)|\($0.pitch)" }
-        for n in notes { let k = "\(n.lane)|\(n.pitch)"; guard let i = left[k]?.indices.min(by: { abs(left[k]![$0].start - n.time) < abs(left[k]![$1].start - n.time) }) else { continue }; let x = left[k]!.remove(at: i); o[NoteKey(n)] = Span(start: x.start, length: x.length) }
-        return o
+        guard let p = part, let cx = context else { return [:] }
+        return NoteEdit.spans(notes, p, in: cx, rhythms: song.rhythms, feels: song.feels).mapValues { Span(start: $0.start, length: $0.length) }
     }
     /// The notes with the lengths you see. Editing starts from these, so touching one note never changes another.
     var solidNotes: [GridNote] { let n = gridNotes, s = spans(n); return n.map { var x = $0; if x.length == nil { x.length = s[NoteKey(x)]?.length }; return x } }
@@ -253,18 +250,21 @@ extension AppModel {
         guard let cx = context else { return }
         let g = song.feel(part?.feel)?.grid ?? 0.25, name = track?.name ?? "Line", art = Library.preset(track?.sound?.preset ?? "").articulation
         editPart(nil, key) { p, s in
-            var used = Set<ID>()
             if p.lanes.isEmpty, let id = notes.first?.lane { p.lanes = [Lane(id: id, name: name, rhythm: "", articulation: art.style == .cut ? Articulation(.legato) : art, follow: cx.chords.isEmpty ? .off : .line)] }
             for i in p.lanes.indices {
-                let old = p.lanes[i].rhythm, (l, r) = NoteEdit.write(notes, to: p.lanes[i], in: cx, grid: g)
-                p.lanes[i] = l; s.rhythms.append(r); used.insert(old)
+                let (l, r) = NoteEdit.write(notes, to: p.lanes[i], in: cx, grid: g)
+                p.lanes[i] = l; s.rhythms.append(r)
             }
-            s.dropUnused(used)
         }
         if let select { picked = Set(select.map(NoteKey.init)) }
     }
+    /// A note moved in time. A step finer than the feel's grid is a decision, so the note then stays exactly there instead of being tightened back.
+    func moved(_ n: GridNote, by dt: Double, _ span: Span? = nil) -> GridNote {
+        guard abs(dt) > 1e-9 else { return n }; var n = n; let g = song.feel(part?.feel)?.grid ?? 0.25, k = dt / g
+        if n.exact || abs(k - k.rounded()) < 0.001 { n.time += dt } else { n.time = (span?.start ?? n.time) + dt; n.exact = true }; return n
+    }
     func addNote(at t: Double, _ pitch: Int) {
-        let id = lane?.id ?? newID(), n = GridNote(lane: id, time: t, pitch: pitch, length: min(newLength, max(0.0625, sectionLength - t)))
+        let id = lane?.id ?? newID(), n = GridNote(lane: id, time: t, pitch: pitch, length: min(newLength, max(0.0625, sectionLength - t)), exact: true)
         var all = solidNotes.filter { !($0.lane == id && $0.pitch == pitch && abs($0.time - t) < 0.02) }; all.append(n)
         setNotes(all, select: [n]); hear([pitch])
     }
@@ -273,6 +273,8 @@ extension AppModel {
         for i in all.indices where picked.contains(NoteKey(all[i])) { f(&all[i]); all[i].time = min(sectionLength - 0.01, max(0, all[i].time)); all[i].pitch = min(120, max(12, all[i].pitch)); now.append(all[i]) }
         setNotes(all, select: now, key: key)
     }
+    /// Moves the selected notes with the arrow keys.
+    func nudgePicked(_ dt: Double, _ pitch: (Int) -> Int) { let s = spans(gridNotes); changePicked("nudge") { n in n = self.moved(n, by: dt, s[NoteKey(n)]); n.pitch = pitch(n.pitch) } }
     func deletePicked() { let k = picked; guard !k.isEmpty else { return }; setNotes(solidNotes.filter { !k.contains(NoteKey($0)) }, select: []) }
     func pickAll() { if track?.kind == .instrument { picked = Set(gridNotes.map(NoteKey.init)) } }
     var canPaste: Bool { !clipboard.isEmpty && track?.kind == .instrument }
@@ -327,8 +329,8 @@ extension AppModel {
         let center = i.kind == .bass ? min(40, Library.preset(t.sound?.preset ?? "").center) : i.kind == .melody ? max(67, Library.preset(t.sound?.preset ?? "").center) : Library.preset(t.sound?.preset ?? "").center
         let (l, r) = i.make(chords: section?.chords ?? [], key: song.key, center: center), id = part?.lanes.first?.id
         editPart { p, s in
-            let old = Set(p.lanes.map(\.rhythm)); s.rhythms += r; p.lanes = l; if let id, p.lanes.count == 1 { p.lanes[0].id = id }
-            p.feel = i.feel ?? (i.kind == .drums ? "straight" : p.feel ?? self.drumFeel(s) ?? "straight"); s.dropUnused(old)
+            s.rhythms += r; p.lanes = l; if let id, p.lanes.count == 1 { p.lanes[0].id = id }
+            p.feel = i.feel ?? (i.kind == .drums ? "straight" : p.feel ?? self.drumFeel(s) ?? "straight")
         }
         laneID = nil; picked = []; tab = .notes
     }
@@ -364,12 +366,32 @@ extension NoteEdit {
         return o
     }
 }
-extension Song {
-    /// Forgets rhythms nothing plays any more, so the song doesn't fill up with leftovers.
-    mutating func dropUnused(_ ids: Set<ID>) { for i in ids where usage(ofRhythm: i) == 0 { rhythms.removeAll { $0.id == i } } }
-}
-
 extension AppModel {
+    // MARK: Whole-song helpers
+
+    var lengthName: String { switch lane?.articulation.style { case .short: "Short"; case .ring: "Ring On"; case .played: "As Played"; default: "Connected" } }
+    /// Arranges the open section into a full song. Everything it leaves out stays in the add menu.
+    func buildSong(_ shape: Arranger.Shape) {
+        guard let id = sectionID, recording == nil, build == nil else { return }
+        do { let s = try Arranger.build(song, from: id, shape: shape); edit(label: "Build a Whole Song") { $0 = s }; onlyHere = false; if let u = song.arrangement.first { useID = u.id }; if loopSection { loopSection = false }; reload(jump: 0); notice = "Built \(Int(song.totalBeats / song.barLength)) bars. Drag blocks around, or click a part and leave it out." } catch { notice = error.localizedDescription }
+    }
+    /// Sets every fader from how loud each track really is.
+    func balance() {
+        guard isOpen, !balancing else { return }; balancing = true; let s = song, st = engine.store
+        Task { let v = await Task.detached { Balancer.levels(s, store: st) }.value; balancing = false; guard song.tracks.map(\.id) == s.tracks.map(\.id) else { return }
+            guard !v.isEmpty else { notice = "Nothing plays yet, so there's nothing to balance."; return }; edit(label: "Balance Levels") { d in for (t, x) in v { if let i = d.trackIndex(t) { d.tracks[i].volume = x } } }; notice = "Levels balanced. Trust your ears from here." }
+    }
+    /// Works out the key from everything that's played.
+    func findKey() {
+        var all: [PlayedNote] = []
+        for x in song.sections { for t in song.parts where t.kind == .instrument { if let p = x.parts[t.id] { all += NoteEdit.solid(p, in: SectionContext(song: song, section: x), rhythms: song.rhythms, feels: song.feels).map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.length ?? 0.5, velocity: $0.velocity) } } } }
+        guard let k = Listen.key(all) else { notice = "There aren't enough different notes yet to tell the key."; return }
+        if k == song.key { notice = "It's in \(k.name), as set." } else { edit(label: "Change Key") { $0.key = k }; notice = "It sounds like \(k.name)." }
+    }
+    func trash(_ u: URL) {
+        if u.standardizedFileURL == store?.url.standardizedFileURL { stop(); saveNow(); store = nil; showStart = true }
+        do { try FileManager.default.trashItem(at: u, resultingItemURL: nil) } catch { notice = "Couldn't move it to the Trash: \(error.localizedDescription)" }; findRecents()
+    }
     /// The lines the length and feel controls act on: the chosen one, or all of them.
     private func eachLane(_ key: String? = nil, _ f: @escaping (inout Lane) -> Void) { let only = laneID; editPart(nil, key) { p, _ in for i in p.lanes.indices where only == nil || p.lanes[i].id == only { f(&p.lanes[i]) } } }
     func setLength(_ s: Articulation.Style) { eachLane { l in l.articulation.style = s; for i in l.steps.indices { l.steps[i].articulation = nil; for k in l.steps[i].notes.indices { l.steps[i].notes[k].length = nil } } } }
@@ -397,11 +419,7 @@ extension AppModel {
         let keep = gridNotes; setChords(c); setNotes(keep); notice = "Chords: " + c.map { $0.chord.symbol(flats: song.key.prefersFlats) }.joined(separator: ", ") + "."
     }
     func cancelTap() { build = nil; typed = []; engine.metronome(metronome); reload() }
-    func setBars(_ n: Int) {
-        guard let s = section else { return }; let old = song.length(of: s), new = Double(n) * song.barLength, base = s.chords
-        editSection { $0.bars = n }
-        if new > old + 0.01, !base.isEmpty { var c = base, k = 1.0; while k * old < new - 0.01 { c += base.map { ChordEvent(beat: $0.beat + k * old, chord: $0.chord) }.filter { $0.beat < new - 0.01 }; k += 1 }; setChords(c) } else if new < old { setChords(base.filter { $0.beat < new - 0.01 }) }
-    }
+    func setBars(_ n: Int) { guard let id = sectionID else { return }; edit("bars", label: "Change Length") { $0.setBars(n, section: id) } }
     func doubleSection() {
         guard let s = section else { return }; let l = song.length(of: s); setBars(s.bars * 2)
         editSection { x in for (t, var p) in x.parts { p.clips += p.clips.map { var c = $0; c.id = newID(); c.start += l; return c }; for i in p.automation.indices { p.automation[i].points += p.automation[i].points.map { var q = $0; q.beat += l; return q } }; x.parts[t] = p } }

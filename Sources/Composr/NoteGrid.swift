@@ -120,7 +120,7 @@ final class NoteCanvas: NSView {
     private var link: CADisplayLink?
     enum Edge { case none, left, right }
     enum Act { case idle, ignore, press, select(Set<NoteKey>), move, trim(Edge), draw(GridNote) }
-    private var act = Act.idle, from = CGPoint.zero, now = CGPoint.zero, hit: (note: GridNote, edge: Edge)?, base: [GridNote] = [], moving: Set<NoteKey> = [], serial = 0, wasPicked = false, clicks = 1, step = "", box: NSRect?, timer: Timer?
+    private var act = Act.idle, from = CGPoint.zero, now = CGPoint.zero, hit: (note: GridNote, edge: Edge)?, base: [GridNote] = [], baseSpans: [NoteKey: Span] = [:], moving: Set<NoteKey> = [], serial = 0, wasPicked = false, clicks = 1, step = "", box: NSRect?, timer: Timer?
     private(set) var pointer: CGPoint?
     private var erasing = false, erased = 0
 
@@ -220,7 +220,7 @@ final class NoteCanvas: NSView {
 
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self); guard let app, !state.busy, !app.swallows(start: true) else { act = .ignore; return }
-        from = convert(e.locationInWindow, from: nil); now = from; pointer = from; clicks = e.clickCount; serial += 1; step = ""; base = app.solidNotes; hit = find(from)
+        from = convert(e.locationInWindow, from: nil); now = from; pointer = from; clicks = e.clickCount; serial += 1; step = ""; base = app.solidNotes; baseSpans = app.spans(base); hit = find(from)
         let more = !e.modifierFlags.intersection([.shift, .command]).isEmpty
         if let h = hit {
             let k = NoteKey(h.note); wasPicked = app.picked.contains(k)
@@ -228,7 +228,7 @@ final class NoteCanvas: NSView {
             moving = app.picked; act = .press; app.hear([h.note.pitch], h.note.velocity)
         } else if clicks % 2 == 0, !more {
             let i = Int(from.y / rowH), t = beat(from.x); guard state.rows.indices.contains(i), t < state.length - 0.01 else { act = .ignore; return }
-            let n = GridNote(lane: app.lane?.id ?? newID(), time: t, pitch: state.rows[i], length: min(state.length - t, app.newLength)); act = .draw(n); tap(); app.hear([n.pitch]); put(n)
+            let n = GridNote(lane: app.lane?.id ?? newID(), time: t, pitch: state.rows[i], length: min(state.length - t, app.newLength), exact: true); act = .draw(n); tap(); app.hear([n.pitch]); put(n)
         } else { act = .select(more ? app.picked : []); if !more { app.picked = []; app.pasteAt = beat(from.x) } }
         needsDisplay = true
     }
@@ -266,7 +266,7 @@ final class NoteCanvas: NSView {
             let ix = mine.compactMap { state.rows.firstIndex(of: $0.pitch) }, di = max(-(ix.min() ?? 0), min(Int(dr), state.rows.count - 1 - (ix.max() ?? 0))), copy = flags.contains(.option)
             (copy ? NSCursor.dragCopy : .closedHand).set()
             guard again("\(dt) \(di) \(copy)") else { return }
-            let new = mine.map { n -> GridNote in var n = n; n.time += dt; if di != 0, let i = state.rows.firstIndex(of: n.pitch) { n.pitch = state.rows[i + di] }; return n }, keys = Set(new.map(NoteKey.init))
+            let new = mine.map { n -> GridNote in var n = app.moved(n, by: dt, baseSpans[NoteKey(n)]); if di != 0, let i = state.rows.firstIndex(of: n.pitch) { n.pitch = state.rows[i + di] }; return n }, keys = Set(new.map(NoteKey.init))
             app.setNotes((copy ? base : base.filter { !moving.contains(NoteKey($0)) }).filter { !keys.contains(NoteKey($0)) } + new, select: new, key: "grid\(serial)")
             if di != heard, let i = state.rows.firstIndex(of: h.note.pitch) { heard = di; app.hear([state.rows[max(0, min(state.rows.count - 1, i + di))]], h.note.velocity) }
         case .trim(let edge):
@@ -277,7 +277,7 @@ final class NoteCanvas: NSView {
             guard again(String(format: "%.4f", d)) else { return }
             var new: [GridNote] = []
             let all = base.map { n -> GridNote in guard moving.contains(NoteKey(n)), let l = n.length else { return n }; var n = n
-                if edge == .right { n.length = min(state.length - n.time, max(least, l + d)) } else { let s = max(0, min(n.time + l - least, n.time + d)); n.length = n.time + l - s; n.time = s }
+                if edge == .right { n.length = min(state.length - n.time, max(least, l + d)) } else { let s = max(0, min(n.time + l - least, n.time + d)); let end = n.time + l; n = app.moved(n, by: s - n.time, baseSpans[NoteKey(n)]); n.length = end - s }
                 new.append(n); return n }
             app.setNotes(all, select: new, key: "grid\(serial)"); if let x = new.first(where: { $0.pitch == a.pitch })?.length { app.newLength = x }
         case .draw(var n):

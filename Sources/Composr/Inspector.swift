@@ -123,7 +123,7 @@ struct SoundSettings: View {
         }
         if p.isDrums {
             SwiftUI.Section("One Drum") {
-                Picker("Drum", selection: $pad) { ForEach(DrumKit.slots, id: \.0) { Text($0.1).tag($0.0) } }.onChange(of: pad) { app.engine.audition(track.id, pad, 0.9) }
+                Picker("Drum", selection: $pad) { ForEach(DrumKit.slots, id: \.0) { Text($0.1).tag($0.0) } }.onChange(of: pad) { if app.lanePad != pad { app.engine.audition(track.id, pad, 0.9) } }.onChange(of: app.lanePad, initial: true) { if let p = app.lanePad { pad = p } }
                 ForEach(p.specs.filter { $0.id.hasPrefix("p\(pad).") }) { sp in ParamRow(spec: sp, value: v[sp.id] ?? sp.def, def: p.params[sp.id]) { app.setParam(sp.id, $0) } }
             }
         } else {
@@ -190,6 +190,8 @@ struct AddEffect: View {
     var body: some View { Menu("Add Effect", systemImage: "plus") { ForEach(["Tone", "Dynamics", "Space", "Colour", "Movement"], id: \.self) { c in Menu(c == "Colour" ? "Color" : c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { app.editTrack(track.id) { $0.effects.append(EffectSlot(k.id)) } } } } } }.fixedSize() }
 }
 extension AppModel {
+    /// The drum whose row was clicked last.
+    var lanePad: Int? { isDrums && laneID != nil ? lane?.steps.first?.notes.first?.pitch : nil }
     /// Library feels stay as they are; changing one gives this part its own copy.
     func changeFeel(_ k: String, _ f: @escaping (inout Feel) -> Void) {
         editPart(nil, "feel" + k) { p, s in
@@ -199,14 +201,5 @@ extension AppModel {
         }
     }
     func shareFeel() { let id = part?.feel, push = part?.push ?? 0; guard let t = section?.parts.keys else { return }; edit { s in if let i = s.sections.firstIndex(where: { $0.id == self.sectionID }) { for k in t { s.sections[i].parts[k]?.feel = id; s.sections[i].parts[k]?.push = push } } } }
-    /// Moves chords, written notes and the key together.
-    func transposeSong(_ n: Int) {
-        edit { s in
-            func lanes(_ l: inout [Lane]) { for i in l.indices { l[i].center += l[i].source == .written ? 0 : n; for k in l[i].steps.indices { l[i].steps[k].over = l[i].steps[k].over?.transposed(n); for q in l[i].steps[k].notes.indices { l[i].steps[k].notes[q].pitch += n } } } }
-            func fixed(_ t: ID) -> Bool { s.track(t)?.kind == .drums || s.track(t)?.sound?.sampler?.slices.isEmpty == false }
-            s.key = Key(s.key.tonic + n, s.key.scale)
-            for i in s.sections.indices { s.sections[i].chords = s.sections[i].chords.map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n)) }; for (t, var p) in s.sections[i].parts where !fixed(t) { lanes(&p.lanes); s.sections[i].parts[t] = p } }
-            for i in s.arrangement.indices { s.arrangement[i].variation.chords = s.arrangement[i].variation.chords?.map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n)) }; for (t, var p) in s.arrangement[i].variation.parts where !fixed(t) { lanes(&p.added); for (l, var q) in p.lanes { if var st = q.steps { for k in st.indices { st[k].over = st[k].over?.transposed(n); for z in st[k].notes.indices { st[k].notes[z].pitch += n } }; q.steps = st }; p.lanes[l] = q }; s.arrangement[i].variation.parts[t] = p } }
-        }
-    }
+    func transposeSong(_ n: Int) { edit(label: "Transpose") { $0.transpose(n) } }
 }

@@ -209,13 +209,14 @@ import ComposrEngine
     /// Photographs every screen, in light and dark.
     static func shots(_ a: AppModel) async {
         let dir = AppModel.home.appendingPathComponent("shots"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for dark in [true, false] {
+        let only = ProcessInfo.processInfo.environment["COMPOSR_LOOK"]
+        for dark in [true, false] where only == nil || (only == "dark") == dark {
             NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             func shot(_ n: String, _ w: NSWindow? = nil) async {
-                await wait(0.8); guard let w = w ?? NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), let v = w.contentView?.superview ?? w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { print("no window for \(n)"); return }
+                await wait(0.45); guard let w = w ?? NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), let v = w.contentView?.superview ?? w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { print("no window for \(n)"); return }
                 v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent((dark ? "dark-" : "light-") + n + ".png")); print("shot", n); fflush(stdout)
             }
-            a.showStart = true; await shot("1-start"); a.create(Starter.all.first { $0.name == "Neo-soul" }!); await shot("2-beat"); a.trackID = a.song.tracks.first { $0.name == "EP" }!.id; await shot("3-notes")
+            a.showStart = true; await wait(0.4); await shot("1-start"); a.create(Starter.all.first { $0.name == "Neo-soul" }!); await shot("2-beat"); a.trackID = a.song.tracks.first { $0.name == "EP" }!.id; await shot("3-notes")
             a.inspecting = true; a.side = .part; await shot("4-part"); a.side = .sound; await shot("5-sound"); a.side = .effects; a.trackID = Song.masterID; await shot("6-effects"); a.inspecting = false; a.trackID = a.song.tracks[0].id; a.screen = .mix; await shot("7-mixer"); a.screen = .song; a.trackID = a.song.tracks[1].id; a.tab = .automation; await shot("8-automation"); a.tab = .notes; a.keysOpen = true; await shot("9-keys"); a.keysOpen = false
             a.exporting = true; await wait(0.8); if let s = NSApp.windows.first(where: { $0.attachedSheet != nil })?.attachedSheet { await shot("10-export", s) }; a.exporting = false; await wait(0.6); a.saveVersion("Before"); a.edit { $0.tempo = 95 }; a.versions = true; a.startCompare(a.history.log.last!); await wait(0.8); if let s = NSApp.windows.first(where: { $0.attachedSheet != nil })?.attachedSheet { await shot("11-versions", s) }; a.versions = false; a.endCompare(); await wait(0.5)
             a.create(Starter.all[0]); await shot("12-empty"); a.addTrack(.instrument, preset: "Grand Piano"); await shot("13-piano"); a.addTrack(.audio); await shot("14-voice")
@@ -224,7 +225,15 @@ import ComposrEngine
             let wav = AppModel.home.appendingPathComponent("vox.wav"); try? AudioFiles.write([vox], to: wav); a.importAudio(wav)
             a.editPart { p, _ in guard var c = p.clips.first, let t = c.takes.first else { return }; c.takes = [Take(name: "Take 1", file: t.file, offset: 0), Take(name: "Take 2", file: t.file, offset: 0.4), Take(name: "Take 3", file: t.file, offset: 0.8)]; c.comp = [CompSpan(start: 0, take: c.takes[0].id), CompSpan(start: 5, take: c.takes[2].id), CompSpan(start: 9, take: c.takes[1].id)]; p.clips[0] = c }
             if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) { let f = w.frame, id = a.trackID; w.setContentSize(NSSize(width: 860, height: 560)); await shot("17-small-voice"); a.trackID = a.song.tracks[0].id; a.inspecting = true; await shot("18-small-piano"); a.inspecting = false; a.trackID = id; w.setFrame(f, display: true) }
-            await shot("15-takes"); a.tuning = true; a.inspecting = true; a.side = .part; a.editPart { p, _ in p.clips[0].tuning.on = true }; await wait(1.5); await shot("16-tuning"); a.tuning = false; a.inspecting = false
+            // Assistants: ideas on offer, a change just made, the panel, and the settings pages.
+            do { let t = a.trackID; a.create(Starter.all.first { $0.name == "Trap" }!, named: "Night Drive"); a.trackID = a.song.parts[0].id
+                _ = await a.assistant.handle("change", ["why": "Added an open hat before the snare", "do": [["op": "drums", "track": "Drums", "lines": ["Open hat": "......x........."]]]], "Claude"); await shot("19-changed")
+                _ = await a.assistant.handle("suggest", ["title": "Hi-hats for the verse", "options": [["name": "Triplet rolls", "do": [["op": "drums", "track": "Drums", "lines": ["Closed hat": "x.x.x.3.x.x.x.6."]]]], ["name": "Laid back", "do": [["op": "feel", "track": "Drums", "feel": "Laid back"]]], ["name": "Half as many", "do": [["op": "drums", "track": "Drums", "lines": ["Closed hat": "x...x...x...x.3."]]]]]], "Claude")
+                a.assistant.tryOut(0); a.stop(); await shot("20-ideas")
+                func page(_ n: String, _ w: CGFloat, _ h: CGFloat, _ v: some View) async { let x = NSWindow(contentRect: NSRect(x: -3000, y: 0, width: w, height: h), styleMask: [.titled], backing: .buffered, defer: false); x.isReleasedWhenClosed = false; x.contentView = NSHostingView(rootView: v.environment(a).background(Look.desk)); x.orderFrontRegardless(); await shot(n, x); x.close() }
+                await page("21-panel", 360, 520, AssistantPanel()); await page("22-ai-settings", 540, 560, AssistantSettings()); await page("23-help", 560, 700, HelpView()); await page("24-tempo", 320, 440, SongSettings()); a.assistant.dismiss()
+                if let u = a.recents.first(where: { $0.lastPathComponent.hasPrefix("Untitled") }) { a.open(u); if let t, a.song.track(t) != nil { a.trackID = t } } }
+            await shot("15-takes"); a.tuning = true; a.inspecting = true; a.side = .part; a.editPart { p, _ in p.clips[0].tuning.on = true }; await wait(1.5); await shot("16-tuning"); a.tuning = false; a.inspecting = false; a.showStart = true; await wait(0.4); await shot("25-start-songs")
         }
         exit(0)
     }

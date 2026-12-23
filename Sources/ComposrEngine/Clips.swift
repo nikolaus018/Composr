@@ -78,6 +78,13 @@ public final class AudioStore: @unchecked Sendable {
     public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; shared = [:]; done = [:]; order = []; latest = [:]; tracks = [:] } }
     public func url(_ id: ID) -> URL? { folder?.appendingPathComponent(id + ".wav") }
     public func insert(_ id: ID, _ chans: [[Float]]) { lock.withLock { files[id] = chans; shared[id] = nil } }
+    /// A drum hit from the user's own file: from its first sound on, as loud as the kit's own hits.
+    func hit(_ id: ID) -> AudioData? {
+        guard let c = channels(id), let n = c.first?.count, n > 32 else { return nil }; let r = c.count > 1 ? c[1] : c[0]
+        var top: Float = 0; for i in 0..<n { top = max(top, abs(c[0][i]), abs(r[i])) }; guard top > 0.0001 else { return nil }
+        let first = max(0, ((0..<n).first { max(abs(c[0][$0]), abs(r[$0])) > top * 0.02 } ?? 0) - 24), end = min(n, first + Int(12 * engineRate)), g = 0.9 / top
+        return AudioData(l: c[0][first..<end].map { $0 * g }, r: r[first..<end].map { $0 * g })
+    }
     public func channels(_ id: ID) -> [[Float]]? {
         if let c = lock.withLock({ files[id] }) { return c }
         guard let u = url(id), let r = try? AudioFiles.read(u) else { return nil }
