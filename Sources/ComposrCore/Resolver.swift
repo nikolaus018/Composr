@@ -203,7 +203,10 @@ public enum Resolver {
                 let change = p.chordIndex.flatMap { $0 + 1 < cx.chords.count ? cx.chords[$0 + 1].beat : nil } ?? cx.length
                 // A note already ahead of the change belongs to the chord it was given.
                 length = max(gap, change - p.time)
-            case .played: length = p.o.hit.length ?? gap
+            case .played:
+                length = p.o.hit.length ?? gap
+                // Tiny gaps and small overlaps in playing are accidents: join them up. Real overlaps are kept.
+                if abs(length - gap) < 0.16 { length = gap }
             }
             if let l = p.tweak?.length { length = max(0.02, l) }
             let gated = p.art.style != .ring
@@ -217,7 +220,7 @@ public enum Resolver {
                     let start = p.time + kt + n.offset
                     out.append(ResolvedNote(lane: lane.id, ordinal: p.o.ordinal, step: p.step,
                                             pitch: min(127, max(0, n.pitch + (p.tweak?.pitch ?? 0) + (lane.follow == .off && lane.source == .written ? 0 : cx.transpose))),
-                                            start: start, length: max(0.02, len - n.offset),
+                                            start: start, length: max(0.02, n.length ?? (len - n.offset)),
                                             velocity: min(1, max(0.02, p.velocity * n.velocity * (rolls > 1 ? 0.75 + 0.25 * Double(k + 1) / Double(rolls) : 1))),
                                             raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated))
                 }

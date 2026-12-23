@@ -208,3 +208,41 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
     }
     @Test func midiFileIsWellFormed() { let d = MIDIFile.data(Starter.all[4].song()); #expect(d.prefix(4) == Data("MThd".utf8)); #expect(d.count > 1000); #expect(d.suffix(3) == Data([0xFF, 0x2F, 0])) }
 }
+
+@Suite struct ReworkTests {
+    let cx = SectionContext(chords: Progression.parse("Dm | Bb", barLength: 4)!, length: 8, bar: 4, tempo: 120, key: Key(2, .minor))
+    @Test func editingWritesOutRepeatsWithoutChangingThem() {
+        let r = Rhythm(name: "r", pattern: "x..x..x...x.x...")!, l = Lane(source: .arp(.up, octaves: 1), rhythm: r.id, articulation: Articulation(.short))
+        let before = Resolver.resolve(Part(lanes: [l]), in: cx, rhythms: [r], feels: []), notes = NoteEdit.notes(Part(lanes: [l]), in: cx, rhythms: [r])
+        #expect(notes.count == before.count && notes.count == 10)
+        let (l2, r2) = NoteEdit.write(notes, to: l, in: cx, grid: 0.25), after = Resolver.resolve(Part(lanes: [l2]), in: cx, rhythms: [r2], feels: [])
+        #expect(after.map(\.pitch) == before.map(\.pitch)); #expect(zip(after, before).allSatisfy { near($0.start, $1.start) && near($0.length, $1.length) && near($0.velocity, $1.velocity, 0.01) })
+        #expect(NoteEdit.notes(Part(lanes: [l2]), in: cx, rhythms: [r2]) == notes)
+    }
+    @Test func movingOneNoteMovesOnlyThatNote() {
+        let r = Rhythm(name: "r", pattern: "x...x...x...x...")!, l = Lane(steps: [NoteStep([60, 64])], rhythm: r.id, follow: .off); var n = NoteEdit.notes(Part(lanes: [l]), in: cx, rhythms: [r]); #expect(n.count == 16)
+        n[1].time += 0.5; n[1].pitch = 67; n[1].length = 0.25; let (l2, r2) = NoteEdit.write(n, to: l, in: cx, grid: 0.25), a = Resolver.resolve(Part(lanes: [l2]), in: cx, rhythms: [r2], feels: [])
+        #expect(a.count == 16); #expect(a.contains { $0.pitch == 67 && near($0.start, 0.5) && near($0.length, 0.25) }); #expect(a.filter { near($0.start, 1) }.map(\.pitch) == [60, 64])
+    }
+    @Test func hearsKeyAndChords() {
+        func block(_ p: [Int], _ at: Double) -> [PlayedNote] { p.map { PlayedNote(pitch: $0, start: at, length: 3.8, velocity: 0.7) } }
+        let n = block([38, 57, 62, 65], 0) + block([34, 58, 62, 65], 3.95) + block([41, 57, 60, 65], 8) + block([36, 55, 60, 64], 12)
+        let k = Listen.key(n)!; #expect(k == Key(2, .minor) || k == Key(5, .major), "\(k.name)")
+        #expect(Listen.chords(n, length: 16, bar: 4, key: k).map { $0.chord.symbol(flats: true) } == ["Dm", "Bb", "F", "C"])
+        // A left-hand pattern with a tune on top, broken up in time.
+        let arp = [(38, 0.0), (45, 0.5), (50, 1), (53, 1.5), (45, 2), (50, 2.5), (74, 0), (77, 1), (31, 4), (43, 4.5), (46, 5), (50, 5.5), (43, 6), (74, 4), (70, 6)].map { PlayedNote(pitch: $0.0, start: $0.1, length: 0.5, velocity: 0.7) }
+        #expect(Listen.chords(arp, length: 8, bar: 4, key: Key(2, .minor)).map { $0.chord.root } == [2, 7])
+    }
+    @Test func recordingFindsItsLength() {
+        func b(_ t: Double) -> Int { Listen.bars([PlayedNote(pitch: 60, start: 0, length: 1, velocity: 1), PlayedNote(pitch: 60, start: t, length: 1, velocity: 1)], bar: 4) }
+        #expect(b(15) == 4); #expect(b(15.8) == 4); #expect(b(6) == 2); #expect(b(30) == 8); #expect(b(12.1) == 4); #expect(b(2) == 1); #expect(b(17) == 5)
+    }
+    @Test func everyIdeaPlaysInKey() {
+        for i in PartIdea.all { let (l, r) = i.make(chords: cx.chords, key: cx.key, center: i.kind == .bass ? 36 : 60), n = Resolver.resolve(Part(lanes: l), in: cx, rhythms: r, feels: []); #expect(!n.isEmpty, "\(i.id)"); if i.kind != .drums { #expect(n.allSatisfy { cx.key.contains($0.pitch) }, "\(i.id) \(n.map(\.pitch))") } }
+        #expect(Set(PartIdea.all.map(\.id)).count == PartIdea.all.count); for f in PartIdea.all.compactMap(\.feel) where f != "straight12" { #expect(FeelLibrary.all.contains { $0.id == f }) }
+    }
+    @Test func nearlyJoinedPlayingJoinsUp() {
+        let r = Rhythm(name: "r", length: 8, hits: [Hit(0, length: 0.9), Hit(1, length: 1.1), Hit(2, length: 0.4)]), n = Resolver.resolve(Part(lanes: [Lane(steps: [NoteStep([60]), NoteStep([62]), NoteStep([64])], rhythm: r.id, articulation: Articulation(.played), follow: .off)]), in: cx, rhythms: [r], feels: [])
+        #expect(n.map(\.length) == [1, 1, 0.4])
+    }
+}

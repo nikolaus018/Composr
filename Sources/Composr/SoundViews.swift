@@ -2,38 +2,6 @@ import SwiftUI
 import ComposrCore
 import ComposrEngine
 
-/// Pick sounds while the music plays; arrow keys move through the list.
-struct SoundBrowser: View {
-    @Environment(AppModel.self) private var app
-    @State private var query = ""
-    @State private var category: String?
-    @State private var tag: String?
-    @FocusState private var list: Bool
-    var body: some View {
-        let drums = app.track?.kind == .drums, cat = category ?? (drums ? "Drums" : nil), found = Library.search(query, category: cat, tag: tag).filter { category != nil || drums || !$0.isDrums || !query.isEmpty }, now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil
-        VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("Sounds").heading(); Spacer(); Button { app.browser = false } label: { Image(systemName: "xmark") }.buttonStyle(Soft(compact: true)).accessibilityLabel("Close sounds") }
-            TextField("Search \(Library.presets.count) sounds", text: $query).textFieldStyle(.plain).font(.system(size: 13)).padding(.horizontal, 9).frame(height: 30).well()
-            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 4) { Button("All") { category = nil }.buttonStyle(Soft(on: cat == nil, compact: true)); ForEach(Library.categories, id: \.self) { c in Button(c) { category = c }.buttonStyle(Soft(on: cat == c, compact: true)) } } }
-            Menu(tag.map { "Style: \($0)" } ?? "Any style") { Button("Any style") { tag = nil }; ForEach(Library.tags, id: \.self) { t in Button(t) { tag = t } } }.menuStyle(.button).buttonStyle(Soft(compact: true)).fixedSize()
-            ScrollViewReader { sv in
-                ScrollView {
-                    LazyVStack(spacing: 1) {
-                        ForEach(found) { p in
-                            Button { list = true; app.choose(p) } label: {
-                                HStack { VStack(alignment: .leading, spacing: 1) { Text(p.name).font(.system(size: 12.5, weight: .medium)); Text(p.tags.prefix(4).joined(separator: ", ")).font(.system(size: 10.5)).opacity(0.65).lineLimit(1) }; Spacer(); if cat == nil { Text(p.category).font(.system(size: 10.5)).opacity(0.6) } }
-                                    .padding(.horizontal, 9).padding(.vertical, 5).foregroundStyle(p.name == now ? Color.black.opacity(0.85) : Look.text).background(p.name == now ? Look.hue(app.track?.color ?? 0) : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-                            }.buttonStyle(Plain()).id(p.name).accessibilityAddTraits(p.name == now ? .isSelected : [])
-                        }
-                        if found.isEmpty { Text("Nothing matches. Try a style like lofi, epic or 80s.").label().padding(.top, 20) }
-                    }
-                }.focusable().focusEffectDisabled().focused($list).onMoveCommand { d in guard d == .up || d == .down, !found.isEmpty else { return }; let i = found.firstIndex { $0.name == now } ?? -1, j = min(found.count - 1, max(0, i + (d == .down ? 1 : -1))); app.choose(found[j]); sv.scrollTo(found[j].name) }
-            }
-            Text(app.playing ? "Click through sounds while your part plays." : "Press play to hear sounds in context.").label()
-        }.padding(12).background(Look.panel).overlay(alignment: .leading) { Look.line.frame(width: 1) }
-    }
-}
-
 struct SoundEditor: View {
     @Environment(AppModel.self) private var app
     @State private var full = false
@@ -91,18 +59,6 @@ struct SamplerCard: View {
         }.card().task(id: source.file) { let c = app.engine.store.channels(source.file)?[0] ?? []; peaks = stride(from: 0, to: c.count, by: 256).map { i in c[i..<min(c.count, i + 256)].reduce(0) { max($0, abs($1)) } } }
     }
 }
-/// Flows children left to right, wrapping.
-struct Wrap: Layout {
-    var spacing: CGFloat = 8
-    func sizeThatFits(proposal p: ProposedViewSize, subviews s: Subviews, cache: inout ()) -> CGSize { let r = place(p.width ?? 1000, s); return CGSize(width: min(p.width ?? r.w, r.w), height: r.h) }
-    func placeSubviews(in b: CGRect, proposal p: ProposedViewSize, subviews s: Subviews, cache: inout ()) { let r = place(b.width, s); for (v, q) in zip(s, r.at) { v.place(at: CGPoint(x: b.minX + q.x, y: b.minY + q.y), proposal: ProposedViewSize(width: b.width, height: nil)) } }
-    private func place(_ w: CGFloat, _ s: Subviews) -> (at: [CGPoint], w: CGFloat, h: CGFloat) {
-        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, o: [CGPoint] = [], mx: CGFloat = 0
-        for v in s { let z = v.sizeThatFits(ProposedViewSize(width: w, height: nil)); if x > 0, x + z.width > w + 0.5 { x = 0; y += row + spacing; row = 0 }; o.append(CGPoint(x: x, y: y)); x += z.width + spacing; row = max(row, z.height); mx = max(mx, x - spacing) }
-        return (o, mx, y + row)
-    }
-}
-
 // MARK: Effects
 
 struct EffectsEditor: View {
@@ -167,7 +123,7 @@ struct EQCurve: View {
     private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
         let W = s.width, H = s.height
         for f in [50.0, 100, 200, 500, 1000, 2000, 5000, 10000] { c.fill(Path(CGRect(x: x(f, W), y: 0, width: 1, height: H)), with: .color(Look.line)) }
-        c.fill(Path(CGRect(x: 0, y: H / 2, width: W, height: 1)), with: .color(.white.opacity(0.14)))
+        c.fill(Path(CGRect(x: 0, y: H / 2, width: W, height: 1)), with: .color(.primary.opacity(0.2)))
         let fs = (0...Int(W / 3)).map { (i: Int) -> Float in 20 * powf(1000, Float(i) * 3 / Float(W)) }, r = eqResponse(slot.params, at: fs)
         var p = Path()
         for (i, d) in r.enumerated() { let q = CGPoint(x: CGFloat(i) * 3, y: min(H, max(0, y(Double(d), H)))); if i == 0 { p.move(to: q) } else { p.addLine(to: q) } }
@@ -217,7 +173,7 @@ struct AutomationEditor: View {
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize, _ lane: AutomationLane?, _ pts: [AutomationPoint], _ len: Double, _ tint: Color) {
         let w = s.width / len, h = s.height, bar = max(1, Int(app.song.barLength))
-        for b in 0..<Int(len.rounded(.up)) { c.fill(Path(CGRect(x: Double(b) * w, y: 0, width: 1, height: h)), with: .color(b % bar == 0 ? Color.white.opacity(0.14) : Look.line)) }
+        for b in 0..<Int(len.rounded(.up)) { c.fill(Path(CGRect(x: Double(b) * w, y: 0, width: 1, height: h)), with: .color(b % bar == 0 ? Color.primary.opacity(0.2) : Look.line)) }
         guard let l = lane, !pts.isEmpty else {
             let y = (1 - rest()) * h
             c.stroke(Path { $0.move(to: CGPoint(x: 0, y: y)); $0.addLine(to: CGPoint(x: s.width, y: y)) }, with: .color(tint.opacity(0.5)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])); return
@@ -264,7 +220,7 @@ struct AudioEditor: View {
     @Environment(AppModel.self) private var app
     @State private var tuning = false
     var body: some View {
-        let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first, t = app.track, tint = Look.hue(t?.color ?? 0)
+        let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first, tint = Look.hue(app.track?.color ?? 0)
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 if clips.count > 1 { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 4) { ForEach(clips) { c in Button("\(c.name) at \(Int(c.start / app.song.barLength) + 1)") { app.clipID = c.id }.buttonStyle(Soft(on: c.id == clip?.id, tint: tint, compact: true)) } } } }
@@ -275,15 +231,6 @@ struct AudioEditor: View {
                     VStack(spacing: 12) { Text("Record your voice or an instrument").heading(); Text(app.loopSection ? "Recording loops this section. Every pass becomes a take, and you pick the best parts of each." : "Recording follows the song from where the playhead is.").font(.system(size: 12)).foregroundStyle(Look.dim); HStack { Button("Record") { app.record() }.buttonStyle(Soft(on: true, tint: Look.rec)); Button("Import audio…") { app.importPanel() }.buttonStyle(Soft()) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            ScrollView { VStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Input").heading()
-                    if let t { Menu("Channel \(t.input + 1)" + (t.stereoInput ? " and \(t.input + 2)" : "")) { ForEach(0..<max(1, app.engine.inputChannels), id: \.self) { i in Button("Channel \(i + 1)") { app.editTrack { $0.input = i; $0.stereoInput = false } }; if i + 1 < app.engine.inputChannels { Button("Channels \(i + 1) and \(i + 2)") { app.editTrack { $0.input = i; $0.stereoInput = true } } } } }.menuStyle(.button).buttonStyle(Soft(compact: true)).fixedSize()
-                        Button(t.monitor ? "Hearing yourself" : "Hear yourself") { app.toggleMonitor() }.buttonStyle(Soft(on: t.monitor, tint: tint, compact: true)).help("Plays your input through this track's effects. Use headphones.") }
-                    Toggle("Count in", isOn: Bindable(app).countIn).toggleStyle(.checkbox).font(.system(size: 12))
-                }.frame(maxWidth: .infinity, alignment: .leading).card()
-                if let c = clip { ClipControls(clip: c, tint: tint) { k, f in change(c.id, k, f) }; FeelCard() }
-            }.padding(.bottom, 12) }.frame(width: 272)
         }.padding(.horizontal, 14).padding(.bottom, 12)
     }
     private func change(_ id: ID, _ key: String?, _ f: @escaping (inout AudioClip) -> Void) { app.editPart(nil, key.map { "clip" + $0 }) { p, _ in if let i = p.clips.firstIndex(where: { $0.id == id }) { f(&p.clips[i]) } } }
@@ -304,7 +251,7 @@ struct TakesView: View {
                             ZStack(alignment: .topLeading) {
                                 ClipWave(clip: clip, tint: Look.faint, take: t.id)
                                 ForEach(Array(clip.compRegions.enumerated()).filter { $0.1.take.id == t.id }, id: \.0) { _, r in ClipWave(clip: clip, tint: tint, take: t.id).frame(width: g.size.width).mask(alignment: .leading) { Rectangle().frame(width: (r.end - r.start) * w).offset(x: r.start * w) }; RoundedRectangle(cornerRadius: 4).strokeBorder(tint, lineWidth: 1.2).frame(width: max(2, (r.end - r.start) * w)).offset(x: r.start * w) }
-                                if let s = sweep, s.0 == t.id { Look.now.opacity(0.3).frame(width: abs(s.2 - s.1) * w).offset(x: min(s.1, s.2) * w) }
+                                if let s = sweep, s.0 == t.id { Color.accentColor.opacity(0.3).frame(width: abs(s.2 - s.1) * w).offset(x: min(s.1, s.2) * w) }
                                 SectionPlayhead(width: g.size.width * app.sectionLength / clip.length, height: g.size.height).offset(x: -clip.start * w)
                             }.contentShape(Rectangle()).clipped().gesture(DragGesture(minimumDistance: 0).onChanged { d in let q = { (x: CGFloat) in min(clip.length, max(0, (x / w * 8).rounded() / 8)) }; sweep = (t.id, q(d.startLocation.x), q(d.location.x)) }.onEnded { d in
                                 if let s = sweep { if abs(s.2 - s.1) > 0.1 { change { $0.choose(take: t.id, from: min(s.1, s.2), to: max(s.1, s.2)) } } else { let b = d.location.x / w; if let r = clip.compRegions.first(where: { b >= $0.start && b < $0.end }) { change { $0.choose(take: t.id, from: r.start, to: r.end) } } } }; sweep = nil })
@@ -315,20 +262,32 @@ struct TakesView: View {
         }
     }
 }
-struct ClipControls: View {
+struct ClipSettings: View {
     @Environment(AppModel.self) private var app
-    var clip: AudioClip, tint: Color, change: (String?, @escaping (inout AudioClip) -> Void) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Clip").heading()
-            Slide(name: "Level", value: clip.gain, range: -24...18, reset: 0, text: String(format: "%+.1f dB", clip.gain), tint: tint) { v in change("gain") { $0.gain = v } }
-            Text("Follows the tempo as").label(); Picks(items: [(.voice, "Voice"), (.instrument, "Instrument"), (.off, "Off")], value: clip.stretch, tint: tint) { v in change(nil) { $0.stretch = v } }
-            Toggle("Tighten to this part's feel", isOn: Binding(get: { clip.useFeel }, set: { v in change(nil) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).toggleStyle(.checkbox).font(.system(size: 12)).help("Moves each word or strum using the same tightness and swing as your notes")
-            HStack { Text("Starts at beat").label(); Field(value: String(format: "%g", clip.start + 1), width: 54) { t in guard let v = Double(t), v >= 1 else { return false }; change(nil) { $0.start = v - 1 }; return true } ; Text("Recorded at").label(); Field(value: String(format: "%g", clip.tempo), width: 50) { t in guard let v = Double(t), (20...300).contains(v) else { return false }; change(nil) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
-            Slide(name: "Fade in", value: clip.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", clip.fadeIn), tint: tint) { v in change("fi") { $0.fadeIn = v } }; Slide(name: "Fade out", value: clip.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", clip.fadeOut), tint: tint) { v in change("fo") { $0.fadeOut = v } }
-            HStack { Button("Chop into an instrument") { if let t = clip.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: clip.length * 60 / clip.tempo) } }.buttonStyle(Soft(compact: true)); Button("Delete") { app.editPart { p, _ in p.clips.removeAll { $0.id == clip.id } } }.buttonStyle(Soft(compact: true)) }
-        }.card()
+        let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first
+        if let t = app.track {
+            SwiftUI.Section("Input") {
+                Picker("Channel", selection: Binding(get: { t.stereoInput ? t.input + 100 : t.input }, set: { v in app.editTrack { $0.input = v % 100; $0.stereoInput = v >= 100 } })) { ForEach(0..<max(1, app.engine.inputChannels), id: \.self) { i in Text("Input \(i + 1)").tag(i); if i + 1 < app.engine.inputChannels { Text("Inputs \(i + 1) and \(i + 2)").tag(i + 100) } } }
+                Toggle("Hear Yourself", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help("Plays your input through this track's effects. Use headphones.")
+                Toggle("Count In", isOn: Bindable(app).countIn)
+            }
+        }
+        if let c = clip {
+            SwiftUI.Section("Recording") {
+                Slide(name: "Level", value: c.gain, range: -24...18, reset: 0, text: String(format: "%+.1f dB", c.gain)) { v in change(c, "gain") { $0.gain = v } }
+                Picker("Follow Tempo As", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Don't Follow").tag(AudioClip.Stretch.off) }
+                Toggle("Tighten Timing", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum with the part's feel")
+                Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in change(c, "fi") { $0.fadeIn = v } }; Slide(name: "Fade Out", value: c.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", c.fadeOut)) { v in change(c, "fo") { $0.fadeOut = v } }
+                LabeledContent("Starts at Beat") { Field(value: String(format: "%g", c.start + 1), width: 60) { t in guard let v = Double(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
+                LabeledContent("Recorded Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = Double(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
+                Button("Chop into Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
+                Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
+            }
+            if c.useFeel { PartSettings() }
+        }
     }
+    private func change(_ c: AudioClip, _ key: String? = nil, _ f: @escaping (inout AudioClip) -> Void) { app.editPart(nil, key.map { "clip" + $0 }) { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { f(&p.clips[i]) } } }
 }
 struct TuningView: View {
     @Environment(AppModel.self) private var app
@@ -348,7 +307,7 @@ struct TuningView: View {
             GeometryReader { g in
                 let secs = clip.length * 60 / clip.tempo, w = g.size.width / secs, ps = notes.map(\.pitch), lo = (ps.min() ?? 55) - 3, hi = max(lo + 10, (ps.max() ?? 67) + 3), h = g.size.height / (hi - lo)
                 Canvas { c, s in
-                    for p in Int(lo)...Int(hi) { let y = (hi - Double(p)) * h; if app.song.key.contains(p) { c.fill(Path(CGRect(x: 0, y: y - h / 2, width: s.width, height: h)), with: .color(.white.opacity(0.035))) }; if h > 9 || p % 12 == 0 { c.draw(Text(Pitch.name(p, flats: app.song.key.prefersFlats)).font(.system(size: 9)).foregroundColor(Look.faint), at: CGPoint(x: 14, y: y)) } }
+                    for p in Int(lo)...Int(hi) { let y = (hi - Double(p)) * h; if app.song.key.contains(p) { c.fill(Path(CGRect(x: 0, y: y - h / 2, width: s.width, height: h)), with: .color(.primary.opacity(0.045))) }; if h > 9 || p % 12 == 0 { c.draw(Text(Pitch.name(p, flats: app.song.key.prefersFlats)).font(.system(size: 9)).foregroundColor(Look.faint), at: CGPoint(x: 14, y: y)) } }
                     for n in notes { let t = goal(n); c.fill(Path(roundedRect: CGRect(x: n.start * w, y: (hi - t) * h - 5, width: (n.end - n.start) * w, height: 10), cornerRadius: 4), with: .color((u.edits.contains { abs($0.time - n.start) < 0.05 } ? Look.now : tint).opacity(u.on ? 0.55 : 0.25))) }
                     if let t = pitch { let hop = Double(PitchTrack.hop) / engineRate; var p = Path(), pen = false; for (i, m) in t.midi.enumerated() { if m > 0 { let q = CGPoint(x: Double(i) * hop * w, y: (hi - Double(m)) * h); pen ? p.addLine(to: q) : p.move(to: q); pen = true } else { pen = false } }; c.stroke(p, with: .color(Look.text.opacity(0.85)), lineWidth: 1.3) }
                     if pitch == nil { c.draw(Text("Finding the notes…").font(.system(size: 12)).foregroundColor(Look.dim), at: CGPoint(x: s.width / 2, y: s.height / 2)) } else if notes.isEmpty { c.draw(Text("No clear single pitch here. Tuning works on one voice or instrument at a time.").font(.system(size: 12)).foregroundColor(Look.dim), at: CGPoint(x: s.width / 2, y: s.height / 2)) }

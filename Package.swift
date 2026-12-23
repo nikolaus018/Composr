@@ -9,7 +9,7 @@ let testing = ProcessInfo.processInfo.environment["COMPOSR_TESTING"] != nil
 
 let package = Package(
     name: "Composr",
-    platforms: [.macOS("15.0")],
+    platforms: [.macOS("26.0")],
     products: (testing ? [] : [.executable(name: "Composr", targets: ["Composr"])]) + [.executable(name: "composr-cli", targets: ["composr-cli"])],
     targets: (testing ? [] : [.executableTarget(name: "Composr", dependencies: ["ComposrCore", "ComposrEngine"])]) + [
         .target(name: "ComposrCore"),

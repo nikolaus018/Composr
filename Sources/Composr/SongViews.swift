@@ -3,50 +3,6 @@ import UniformTypeIdentifiers
 import ComposrCore
 import ComposrEngine
 
-/// Every track against every block. Click a cell to silence or bring back a part there.
-struct ArrangeView: View {
-    @Environment(AppModel.self) private var app
-    @State private var zoom = 1.0
-    var body: some View {
-        let song = app.song, tracks = song.tracks.filter { $0.kind != .master && $0.kind != .bus }, blocks = song.arrangement.compactMap { u in song.effective(u).map { (u, $0) } }
-        VStack(spacing: 0) {
-            HStack(spacing: 10) { Text("\(blocks.count) block\(blocks.count == 1 ? "" : "s"), \(time(song))").label(); Text("Click a cell to silence that part in that block. Double-click to open it.").label(); Spacer(); Text("Zoom").label(); Slider(value: $zoom, in: 0.5...4).frame(width: 130).accessibilityLabel("Zoom") }.padding(.horizontal, 14).frame(height: 38)
-            GeometryReader { g in
-                let unit = max(4, (g.size.width - 200) / max(1, song.totalBeats)) * zoom
-                ScrollView([.vertical, .horizontal]) {
-                    ZStack(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 2) { Color.clear.frame(width: 180, height: 1); ForEach(blocks, id: \.0.id) { u, s in
-                                VStack(alignment: .leading, spacing: 2) { Text(s.name).font(.system(size: 12, weight: .semibold)).lineLimit(1); HStack(spacing: 0) { ForEach(s.chords, id: \.beat) { c in Text(c.chord.symbol(flats: song.key.prefersFlats)).font(.system(size: 9.5)).lineLimit(1).opacity(0.75).frame(maxWidth: .infinity, alignment: .leading) } } }
-                                    .padding(.horizontal, 7).frame(width: song.length(of: s) * unit - 2, height: 40, alignment: .leading).background(Look.hue(s.color).opacity(app.useID == u.id ? 0.6 : 0.28), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()).onTapGesture { app.select(use: u.id); if !app.loopSection { app.seek(song.startBeat(of: u.id) ?? 0) } } } }
-                            ForEach(tracks) { t in HStack(spacing: 2) {
-                                Button { app.trackID = t.id } label: { HStack(spacing: 7) { RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4, height: 26); Text(t.name).font(.system(size: 12, weight: .medium)).lineLimit(1); Spacer() }.padding(.leading, 12).frame(width: 180, height: 40).background(app.trackID == t.id ? Look.raised : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(Plain())
-                                ForEach(blocks, id: \.0.id) { u, s in cell(t, u, s, unit) }
-                            } }
-                        }
-                        TimelineView(.animation(paused: !app.playing)) { _ in
-                            let b = app.loopSection ? (app.useID.flatMap { song.startBeat(of: $0) } ?? 0) + max(0, app.engine.beat()) : max(0, app.engine.beat())
-                            Rectangle().fill(Look.now).frame(width: 1.5).offset(x: 182 + b * unit)
-                        }.allowsHitTesting(false)
-                    }.padding(.bottom, 20)
-                }.defaultScrollAnchor(.topLeading, for: .alignment)
-            }
-        }
-    }
-    private func cell(_ t: Track, _ u: SectionUse, _ s: SongSection, _ unit: CGFloat) -> some View {
-        let p = s.parts[t.id], off = p?.muted == true, own = u.variation.parts[t.id] != nil
-        return ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: 6).fill(p == nil || p!.isEmpty ? Look.panel.opacity(0.4) : off ? Look.panel : Look.hue(t.color).opacity(0.17))
-            if let p, !p.isEmpty { PartPreview(part: p, track: t, context: SectionContext(song: app.song, section: s, transpose: u.variation.transpose), song: app.song, tint: Look.hue(t.color), dim: off || t.mute) }
-            if own, !off { Circle().fill(Look.text).frame(width: 5, height: 5).padding(5).help("Different from the section") }
-        }.frame(width: app.song.length(of: s) * unit - 2, height: 40).contentShape(Rectangle())
-            .onTapGesture(count: 2) { app.select(use: u.id); app.trackID = t.id; app.screen = .write }.onTapGesture { if let p, !p.isEmpty { app.toggle(t.id, in: u.id) } }
-            .accessibilityElement(children: .ignore).accessibilityLabel("\(t.name) in \(s.name)").accessibilityValue(p == nil ? "Empty" : off ? "Silent" : "Playing").accessibilityAddTraits(.isButton).accessibilityAction { app.toggle(t.id, in: u.id) }
-            .contextMenu { Button("Open") { app.select(use: u.id); app.trackID = t.id; app.screen = .write }; Button(off ? "Bring back" : "Silence here") { app.toggle(t.id, in: u.id) }; if own { Button("Match the section again") { app.select(use: u.id); app.resetUse(t.id) } } }
-    }
-    private func time(_ s: Song) -> String { let t = Int(s.arrangement.reduce(0.0) { a, u in guard let x = s.effective(u) else { return a }; return a + s.length(of: x) * 60 / (x.tempo ?? s.tempo) }); return "\(t / 60):" + String(format: "%02d", t % 60) }
-}
-
 struct MixView: View {
     @Environment(AppModel.self) private var app
     @State private var moves = false
@@ -69,9 +25,9 @@ struct ChannelStrip: View {
             HStack(spacing: 6) { Fader(db: track.volume, tint: tint) { v in app.editTrack(track.id, "vol") { $0.volume = v } }; Meter(strip: app.engine.currentPlan()?.strip(track.id)).frame(width: 13) }.frame(height: 138)
             Text(track.volume <= -59.5 ? "−∞" : String(format: "%+.1f", track.volume)).readout()
             if track.kind != .master { HStack(spacing: 3) { Button("M") { app.editTrack(track.id) { $0.mute.toggle() } }.buttonStyle(Soft(on: track.mute, tint: Look.hues[4], compact: true)).accessibilityLabel("Mute \(track.name)"); Button("S") { app.editTrack(track.id) { $0.solo.toggle() } }.buttonStyle(Soft(on: track.solo, tint: Look.hues[5], compact: true)).accessibilityLabel("Solo \(track.name)") } } else { Color.clear.frame(height: 22) }
-            Text(track.name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 4).background(tint.opacity(on ? 0.9 : 0.25), in: RoundedRectangle(cornerRadius: 5)).foregroundStyle(on ? Color.black.opacity(0.85) : Look.text)
+            Text(track.name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 4).background(tint.opacity(on ? 0.9 : 0.25), in: RoundedRectangle(cornerRadius: 5)).foregroundStyle(on ? Color.white : Look.text)
             if track.kind != .master, app.song.buses.count > 0 { Menu(track.output.flatMap { app.song.track($0)?.name } ?? "Master") { Button("Master") { app.editTrack(track.id) { $0.output = nil } }; ForEach(app.song.buses.filter { $0.id != track.id }) { b in Button(b.name) { app.editTrack(track.id) { $0.output = b.id } } } }.menuStyle(.button).buttonStyle(Soft(compact: true)).font(.system(size: 10)).frame(width: 96).help("Where this goes") }
-        }.padding(8).frame(width: 112).background(on ? Look.raised.opacity(0.55) : Look.panel, in: RoundedRectangle(cornerRadius: Look.radius)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
+        }.padding(8).frame(width: 112).background(on ? Look.raised.opacity(0.55) : Look.panel, in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle()).onTapGesture { app.trackID = track.id }
             .contextMenu { Button("Duplicate") { app.duplicateTrack(track.id) }; if track.kind != .master { Button("Delete") { app.deleteTrack(track.id) } } }
     }
 }
@@ -86,7 +42,7 @@ struct Fader: View {
             let H = g.size.height - 22, y = (1 - Fader.pos(db)) * H
             ZStack(alignment: .top) {
                 Capsule().fill(Look.well).frame(width: 5).padding(.vertical, 11)
-                Rectangle().fill(Color.white.opacity(0.3)).frame(width: 18, height: 1).offset(y: (1 - Fader.pos(0)) * H + 11)
+                Rectangle().fill(Color.primary.opacity(0.3)).frame(width: 18, height: 1).offset(y: (1 - Fader.pos(0)) * H + 11)
                 RoundedRectangle(cornerRadius: 4).fill(Look.text).overlay { Rectangle().fill(tint).frame(height: 2.5) }.frame(width: 30, height: 22).offset(y: y)
             }.frame(maxWidth: .infinity).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1).onChanged { d in if from == nil { from = Fader.pos(db) }; set(Fader.db(from! - d.translation.height / H * (NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1))) }.onEnded { _ in from = nil }).simultaneousGesture(TapGesture(count: 2).onEnded { set(0) })
@@ -105,6 +61,7 @@ struct Loud: View {
 
 struct VersionsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var alt = ""
     var body: some View {
@@ -125,7 +82,7 @@ struct VersionsView: View {
                 }.card()
             }.frame(width: 320)
             VStack(alignment: .leading, spacing: 8) {
-                Text("History").heading()
+                HStack { Text("History").heading(); Spacer(); Button("Close") { dismiss() }.buttonStyle(Soft()).keyboardShortcut(.cancelAction) }
                 ScrollView { LazyVStack(spacing: 3) { ForEach(h.log) { c in
                     let on = app.compare?.id == c.id
                     HStack(spacing: 10) {
@@ -149,29 +106,6 @@ struct VersionsView: View {
     private func branch() { let n = alt.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; app.branch(n); alt = "" }
 }
 
-struct StartView: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        let recent = app.recents()
-        ZStack {
-            Look.desk.ignoresSafeArea()
-            HStack(alignment: .top, spacing: 36) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Composr").font(.system(size: 34, weight: .semibold)); Text("Notes first, then rhythm, then feel.").font(.system(size: 14)).foregroundStyle(Look.dim)
-                    if !recent.isEmpty { Text("Your songs").heading().padding(.top, 10); ScrollView { VStack(spacing: 3) { ForEach(recent, id: \.self) { u in Button { app.open(u) } label: { HStack { Text(u.deletingPathExtension().lastPathComponent).font(.system(size: 13, weight: .medium)).lineLimit(1); Spacer() }.padding(.horizontal, 12).frame(height: 34).background(Look.panel, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle()) }.buttonStyle(Plain()).contextMenu { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) } } } } } }
-                    Spacer(); HStack { Button("Open…") { app.openPanel() }.buttonStyle(Soft()); if app.isOpen { Button("Back to \(app.song.name)") { app.showStart = false }.buttonStyle(Soft()) } }
-                }.frame(width: 260)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Start something new").heading(); Text("Each one is a real, editable song: change any part or replace it all.").font(.system(size: 12)).foregroundStyle(Look.dim)
-                    ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 176), spacing: 10)], spacing: 10) { ForEach(Array(Starter.all.enumerated()), id: \.1.id) { i, s in
-                        Button { app.create(s) } label: { VStack(alignment: .leading, spacing: 4) { Text(s.name == "Empty" ? "Empty song" : s.name).font(.system(size: 15, weight: .semibold)); Text(s.name == "Empty" ? "A blank section and a mixer" : "\(Int(s.tempo)) bpm, \(s.key)").font(.system(size: 11.5)).opacity(0.7); Spacer(minLength: 0); Text(s.name == "Empty" ? " " : s.chords).font(.system(size: 11)).opacity(0.7).lineLimit(1) }.padding(12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 88).foregroundStyle(Look.text).background(s.name == "Empty" ? Look.raised : Look.hue(i).opacity(0.24), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle()) }.buttonStyle(Plain())
-                    } } }
-                }
-            }.padding(.horizontal, 48).padding(.top, 64).padding(.bottom, 32)
-        }
-    }
-}
-
 /// Type to find any command, sound, rhythm, feel or section, or set the tempo, key or chords directly.
 struct Palette: View {
     @Environment(AppModel.self) private var app
@@ -181,15 +115,15 @@ struct Palette: View {
     var body: some View {
         let list = results()
         ZStack(alignment: .top) {
-            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { app.palette = false }
+            Color.black.opacity(0.12).ignoresSafeArea().onTapGesture { app.palette = false }
             VStack(spacing: 0) {
                 TextField("Find anything, or type tempo 96, key F minor, Am | F | C | G", text: $q).textFieldStyle(.plain).font(.system(size: 16)).padding(.horizontal, 16).frame(height: 50).focused($focus)
                     .onSubmit { run(list) }.onChange(of: q) { at = 0 }.onKeyPress(.downArrow) { at = min(at + 1, list.count - 1); return .handled }.onKeyPress(.upArrow) { at = max(at - 1, 0); return .handled }.onExitCommand { app.palette = false }
                 Look.line.frame(height: 1)
                 ScrollViewReader { sv in ScrollView { LazyVStack(spacing: 1) { ForEach(Array(list.enumerated()), id: \.0) { i, a in
-                    Button { at = i; run(list) } label: { HStack(spacing: 10) { Image(systemName: a.icon).frame(width: 18).foregroundStyle(i == at ? Color.black.opacity(0.7) : Look.dim); Text(a.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1); Spacer(); Text(a.group).font(.system(size: 11)).opacity(0.6); if !a.keys.isEmpty { Text(a.keys).font(.system(size: 11, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 4)) } }.padding(.horizontal, 12).frame(height: 32).foregroundStyle(i == at ? Color.black.opacity(0.85) : Look.text).background(i == at ? Look.now : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(Plain()).id(i)
+                    Button { at = i; run(list) } label: { HStack(spacing: 10) { Image(systemName: a.icon).frame(width: 18).foregroundStyle(i == at ? Color.white : Look.dim); Text(a.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1); Spacer(); Text(a.group).font(.system(size: 11)).opacity(0.6); if !a.keys.isEmpty { Text(a.keys).font(.system(size: 11, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2).background(.quaternary, in: RoundedRectangle(cornerRadius: 4)) } }.padding(.horizontal, 12).frame(height: 32).foregroundStyle(i == at ? Color.white : Look.text).background(i == at ? Look.now : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(Plain()).id(i)
                 } }.padding(6) }.frame(maxHeight: 380).onChange(of: at) { sv.scrollTo(at) } }
-            }.frame(width: 620).background(Look.panel, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Look.line)).shadow(color: .black.opacity(0.5), radius: 30, y: 12).padding(.top, 110)
+            }.frame(width: 620).glassEffect(in: .rect(cornerRadius: 18)).padding(.top, 110)
         }.onAppear { focus = true }.onDisappear { Keys.letGo() }
     }
     private func run(_ l: [Action]) { guard l.indices.contains(at) else { return }; app.palette = false; l[at].run(app) }
@@ -203,11 +137,11 @@ struct Palette: View {
         if t.contains("|") || t.split(separator: " ").count > 1, let c = Progression.parse(t, barLength: app.song.barLength), !c.isEmpty { o.append(Action(title: "Use the chords \(t)", group: "Chords", icon: "pianokeys") { $0.setChords(c) }) }
         var all = Action.all(app)
         all += app.song.tracks.map { t in Action(title: t.name, group: "Go to track", icon: "slider.vertical.3") { $0.trackID = t.id } }
-        all += app.song.arrangement.compactMap { u in app.song.effective(u).map { s in Action(title: s.name, group: "Go to block", icon: "rectangle") { $0.select(use: u.id); $0.screen = .write } } }
+        all += app.song.arrangement.compactMap { u in app.song.effective(u).map { s in Action(title: s.name, group: "Go to block", icon: "rectangle") { $0.select(use: u.id); $0.screen = .song } } }
         all += Library.presets.map { p in Action(title: p.name, group: p.category, icon: p.isDrums ? "circle.grid.2x2" : "pianokeys") { $0.choose(p) } }
-        all += RhythmLibrary.all.map { r in Action(title: r.name, group: "\(r.category) rhythm", icon: "square.grid.4x3.fill") { $0.use(rhythm: r.make()) } }
+        all += PartIdea.all.filter { app.ideaKinds.contains($0.kind) }.map { i in Action(title: i.name, group: "Pattern", icon: "square.grid.4x3.fill") { $0.use(i) } }
         all += app.song.feels.map { f in Action(title: f.name, group: "Feel", icon: "waveform.path") { $0.editPart { p, _ in p.feel = f.id } } }
-        all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.screen = .write; a.tab = .effects } }
+        all += EffectKind.all.map { k in Action(title: "Add \(k.name)", group: "Effect", icon: "wand.and.rays") { a in a.editTrack { $0.effects.append(EffectSlot(k.id)) }; a.screen = .song; a.tab = .effects } }
         all += ProgressionLibrary.all.map { p in Action(title: p.name, group: "Progression", icon: "text.badge.plus") { a in a.setChords(ProgressionLibrary.chords(p, in: a.song.key, barLength: a.song.barLength).filter { $0.beat < a.sectionLength }) } }
         func score(_ a: Action) -> Int? {
             let n = a.title.lowercased(), g = a.group.lowercased(); guard words.allSatisfy({ n.contains($0) || g.contains($0) }) else { return nil }
@@ -242,7 +176,7 @@ struct ExportView: View {
             if let d = done { HStack { Text(d.0).font(.system(size: 12.5)); Spacer(); Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) }.buttonStyle(Soft()) } }
             if let f = failed { Text(f).font(.system(size: 12.5)).foregroundStyle(Look.rec) }
             HStack { Spacer(); Button(busy ? "Cancel" : "Close") { if busy { cancel.on = true } else { app.exporting = false } }.buttonStyle(Soft()).keyboardShortcut(.cancelAction); Button("Export") { go() }.buttonStyle(Soft(on: true)).disabled(busy).keyboardShortcut(.defaultAction) }
-        }.padding(22).frame(width: 470).background(Look.panel).font(.system(size: 13))
+        }.padding(20).frame(width: 470)
     }
     private func go() {
         failed = nil; done = nil

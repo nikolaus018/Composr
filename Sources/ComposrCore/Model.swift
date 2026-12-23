@@ -10,7 +10,9 @@ public struct StepNote: Codable, Hashable, Sendable {
     /// Beats after the hit, kept from performances so rolled chords stay rolled.
     public var offset: Double
     public var velocity: Double
-    public init(_ pitch: Int, offset: Double = 0, velocity: Double = 1) { self.pitch = pitch; self.offset = offset; self.velocity = velocity }
+    /// Beats; set only when this note's length was chosen by hand.
+    public var length: Double?
+    public init(_ pitch: Int, offset: Double = 0, velocity: Double = 1, length: Double? = nil) { self.pitch = pitch; self.offset = offset; self.velocity = velocity; self.length = length }
 }
 
 /// One entry in a lane's note list: a note, a chord, or a rest (no notes). Has no timing of its own.
