@@ -7,9 +7,14 @@ import ComposrCore
 public struct AudioSettings: Codable, Equatable, Sendable {
     public var output: String?, input: String?         // device UIDs; nil follows the system
     public var buffer = 128
-    /// Milliseconds added to the measured recording alignment.
-    public var trim = 0.0
+    /// Milliseconds added to the recording alignment, for each pairing of input and output device.
+    public var trims: [String: Double] = [:]
     public init() {}
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        output = try c.decodeIfPresent(String.self, forKey: .output); input = try c.decodeIfPresent(String.self, forKey: .input)
+        buffer = try c.decodeIfPresent(Int.self, forKey: .buffer) ?? 128; trims = try c.decodeIfPresent([String: Double].self, forKey: .trims) ?? [:]
+    }
 }
 
 /// What a finished recording contains, already split into loop passes.
@@ -40,6 +45,21 @@ public enum Alignment {
             k += 1
         }
         return out.isEmpty ? [lead] : out
+    }
+    /// How late `x` is against `reference`, in seconds, by matching waveforms. Positive means late. Nil when nothing matches clearly.
+    public static func lag(_ x: [Float], _ reference: [Float], within: Double = 0.12) -> Double? {
+        let r = Int(within * engineRate), n = min(x.count, reference.count)
+        guard n > 2 * r else { return nil }
+        let hits = reference.indices.filter { abs(reference[$0]) > 0.02 }   // only the clicks themselves matter
+        guard !hits.isEmpty else { return nil }
+        var hp = Biquad(); hp.set(.high, 1200, 0.7); let y = x.map { hp.tick($0) }
+        var hr = Biquad(); hr.set(.high, 1200, 0.7); let q = reference.map { hr.tick($0) }
+        var c = [Float](repeating: 0, count: 2 * r + 1)
+        for d in -r...r { var s: Float = 0; for i in hits { let k = i + d; if k >= 0, k < y.count { s += y[k] * q[i] } }; c[d + r] = abs(s) }
+        // Peaks of a tone repeat every cycle; the envelope of the match has only one.
+        var e = c; let w = 14; for i in c.indices { var m: Float = 0; for k in max(0, i - w)...min(c.count - 1, i + w) { m += c[k] }; e[i] = m }
+        let best = e.indices.max { e[$0] < e[$1] }!, typical = e.sorted()[e.count / 2]
+        return e[best] > typical * 4 ? Double(best - r) / engineRate : nil
     }
 }
 
@@ -74,7 +94,12 @@ public final class AudioEngine: @unchecked Sendable {
         }
     }
     public func apply(_ s: AudioSettings) { let hadInput = inp != nil; settings = s; openOutput(); if hadInput { closeInput(); _ = openInput() } }
-    public func retrim(_ ms: Double) { settings.trim = ms }
+    /// Names the devices in use together; recording delay belongs to the pair.
+    public var devicePair: String {
+        func uid(_ s: String?, _ input: Bool) -> String { resolve(s, input: input).map { Devices.string($0, kAudioDevicePropertyDeviceUID) } ?? "" }
+        return uid(settings.input, true) + " > " + uid(settings.output, false)
+    }
+    public func retrim(_ t: [String: Double]) { settings.trims = t }
     private func resolve(_ uid: String?, input: Bool) -> AudioDeviceID? { uid.flatMap { u in Devices.all().first { $0.uid == u && (input ? $0.inputs : $0.outputs) > 0 }?.id } ?? Devices.defaultID(input: input) }
     private func openOutput() {
         out?.stop(); out = nil
@@ -218,7 +243,7 @@ public final class AudioEngine: @unchecked Sendable {
         ch = stereo && channel + 1 < ch.count ? [ch[channel], ch[channel + 1]] : [ch[channel]]
         if i.rate != engineRate { ch = ch.map { AudioFiles.resample($0, from: i.rate) } }
         let passSec = r.looping ? (p.sample(r.beat + r.loop) - p.sample(r.beat)) / engineRate : 0
-        let ps = Alignment.passes(firstSample: HostTime.seconds(first), heardStart: HostTime.seconds(heard), duration: Double(ch[0].count) / engineRate, passLength: passSec, looping: r.looping, trim: settings.trim / 1000)
+        let ps = Alignment.passes(firstSample: HostTime.seconds(first), heardStart: HostTime.seconds(heard), duration: Double(ch[0].count) / engineRate, passLength: passSec, looping: r.looping, trim: (settings.trims[devicePair] ?? 0) / 1000)
         return Recording(channels: ch, passes: ps, passLength: r.looping ? passSec : max(0, Double(ch[0].count) / engineRate - ps[0]), startBeat: r.beat, dropped: i.dropped.load(ordering: .relaxed))
     }
 }

@@ -24,10 +24,10 @@ import ComposrEngine
         print("microphone test"); fflush(stdout)
         let ok = await withTaskGroup(of: Bool.self) { g in g.addTask { await AVCaptureDevice.requestAccess(for: .audio) }; g.addTask { try? await Task.sleep(for: .seconds(45)); return false }; let r = await g.next()!; g.cancelAll(); return r }
         guard ok else { print("no permission given"); fflush(stdout); exit(2) }
-        a.create(Starter.all[0]); a.edit { $0.tempo = 120; $0.tracks[$0.trackIndex(Song.masterID)!].effects = [] }; a.editSection { $0.bars = 1 }
-        a.addTrack(.drums); a.editPart { p, _ in p.lanes = [] }; a.addDrum(75, "Clave", "x...x...x...x..."); a.addTrack(.audio); a.countIn = true; a.record(); await wait(9); a.stop()
-        let c = a.part?.clips.first; check((c?.takes.count ?? 0) >= 3, "each loop pass becomes a take", "\(c?.takes.count ?? 0)")
-        if let c { for t in c.takes { var q = c; q.comp = [CompSpan(start: 0, take: t.id)]; let x = a.engine.store.flatten(q)[0], on = VoiceAnalysis.onsets(x), late = on.map { ($0 - ($0 / 0.5).rounded() * 0.5) * 1000 }; print("      \(t.name): peak \(String(format: "%.3f", x.map(abs).max() ?? 0)), clicks off the beat by " + late.map { String(format: "%.1f", $0) }.joined(separator: " ") + " ms") } }
+        a.create(Starter.all[0])
+        let one = await a.measureDelay(); print("      delay left over: " + a.lastLags.map { String(format: "%.2f", $0) }.joined(separator: " ") + " ms"); check(one != nil, "the delay can be measured")
+        let left = await a.measureDelay(checking: true); check(left.map { abs($0) < 1 } == true, "a corrected recording lines up", left.map { String(format: "%.1f ms off", $0) } ?? "not heard")
+        a.addTrack(.audio); a.editSection { $0.bars = 1 }; a.edit { $0.tempo = 200 }; a.countIn = false; a.record(); await wait(4); a.stop(); check((a.part?.clips.first?.takes.count ?? 0) >= 2, "each loop pass becomes a take", "\(a.part?.clips.first?.takes.count ?? 0)")
         let u = a.store!.url; if u.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: u) }
         fflush(stdout); exit(0)
     }

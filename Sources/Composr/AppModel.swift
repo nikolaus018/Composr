@@ -538,6 +538,33 @@ enum Entry: Equatable { case none, notes, tap }
         }
         reload()
     }
+    /// Plays clicks through the speakers, records them back and stores the remaining delay. Returns milliseconds, or nil if the clicks weren't heard.
+    /// With `checking`, the stored correction stays on, so the result is what's left over.
+    func measureDelay(checking: Bool = false) async -> Double? {
+        guard await withCheckedContinuation({ c in AudioEngine.requestMicrophone { c.resume(returning: $0) } }) else { notice = "Composr needs microphone access for this."; return nil }
+        stopQuietly(); endEntry(); measuring = true; defer { measuring = false; reload() }
+        var s = Song(name: "delay", tempo: 120); let r = Rhythm(name: "click", pattern: "x...x...x...x...")!; s.rhythms = [r]
+        s.tracks = [Track(id: "c", name: "c", kind: .drums, sound: Sound(preset: "909 Kit"), volume: 4), Track(id: Song.masterID, name: "m", kind: .master)]
+        var sec = SongSection(id: "s", name: "s", bars: 1); sec.parts["c"] = Part(lanes: [Lane(steps: [NoteStep([75])], rhythm: r.id, articulation: Articulation(.ring), follow: .off)]); s.sections = [sec]; s.arrangement = [SectionUse(section: "s")]
+        let pair = engine.devicePair; if !checking { engine.retrim([:]) }
+        engine.load(s, CompileOptions(scope: .section("s", use: nil), loop: 0...4, jump: 0)); engine.metronome(false)
+        guard engine.record(from: 0, countIn: 0, loop: 4) else { engine.retrim(audio.trims); return nil }
+        try? await Task.sleep(for: .seconds(7)); let rec = engine.finishRecording(channel: 0, stereo: false); engine.retrim(audio.trims)
+        guard let rec else { return nil }
+        let ref = await Task.detached { Exporter.render(s, store: AudioStore(), tail: 0)[0] }.value
+        let x = rec.channels[0], lags = rec.passes.compactMap { p -> Double? in let a = max(0, Int(p * engineRate)), b = min(x.count, a + ref.count); return b - a > ref.count / 2 ? Alignment.lag(Array(x[a..<b]), ref) : nil }.sorted()
+        lastLags = lags.map { $0 * 1000 }
+        // Passes must agree; a door slam in one shouldn't set the delay.
+        guard lags.count >= 2, let hi = lags.last, hi - lags[0] < 0.004 || lags.count > 2 else { return nil }
+        let m = lags[lags.count / 2]; guard lags.filter({ abs($0 - m) < 0.003 }).count >= 2 else { return nil }
+        let ms = (m * 10000).rounded() / 10
+        if !checking { setTrim(ms, pair) }
+        return ms
+    }
+    var trim: Double { audio.trims[engine.devicePair] ?? 0 }
+    func setTrim(_ ms: Double, _ pair: String? = nil) { audio.trims[pair ?? engine.devicePair] = ms; engine.retrim(audio.trims); UserDefaults.standard.set(try? JSONEncoder().encode(audio), forKey: "audio") }
+    var measuring = false
+    @ObservationIgnored var lastLags: [Double] = []
     func toggleMonitor() {
         guard let t = track, t.kind == .audio else { return }
         if t.monitor { editTrack { $0.monitor = false }; return }

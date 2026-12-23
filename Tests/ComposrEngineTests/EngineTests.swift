@@ -260,6 +260,11 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
         let p = Alignment.passes(firstSample: 10, heardStart: 10.5, duration: 6.8, passLength: 2, looping: true); #expect(p == [0.5, 2.5, 4.5]); #expect(Alignment.passes(firstSample: 10, heardStart: 10.5, duration: 7.3, passLength: 2, looping: true).count == 4)
         #expect(Alignment.passes(firstSample: 10, heardStart: 10.2, duration: 5, passLength: 0, looping: false)[0].rounded(toPlaces: 3) == 0.2)
     }
+    @Test func delayIsMeasuredThroughNoise() {
+        let r = Rhythm(name: "r", pattern: "x...x...x...x...")!, ref = Exporter.render(song(r), store: AudioStore(), tail: 0)[0]; var nz = Noise(9)
+        for d in [-1500, 0, 437, 2600] { let x = ref.indices.map { i -> Float in let k = i - d; return (k >= 0 && k < ref.count ? ref[k] * 0.1 : 0) + nz.next() * 0.01 }; let l = Alignment.lag(x, ref); #expect(l != nil && abs(l! * engineRate - Double(d)) < 10, "\(d): \(l ?? 9)") }
+        #expect(Alignment.lag(ref.map { _ in nz.next() * 0.1 }, ref) == nil)
+    }
     @Test func compCrossfadesWithoutGaps() {
         let s = AudioStore(); s.insert("a", [[Float](repeating: 0.5, count: 96000)]); s.insert("b", [[Float](repeating: 0.5, count: 96000)])
         var c = AudioClip(name: "c", start: 0, length: 4, takes: [Take(id: "a", name: "", file: "a", offset: 0), Take(id: "b", name: "", file: "b", offset: 0)], tempo: 120); c.choose(take: "a", from: 1, to: 2)

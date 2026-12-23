@@ -49,10 +49,11 @@ struct ArrangeView: View {
 
 struct MixView: View {
     @Environment(AppModel.self) private var app
+    @State private var moves = false
     var body: some View {
         VStack(spacing: 0) {
             ScrollView([.horizontal, .vertical]) { HStack(alignment: .top, spacing: 4) { ForEach(app.song.tracks.filter { $0.kind != .master }) { ChannelStrip(track: $0) }; if let m = app.song.master { ChannelStrip(track: m) }; Button { app.addTrack(.bus) } label: { Label("Bus", systemImage: "plus") }.buttonStyle(Soft()).padding(.top, 8) }.padding(12) }.defaultScrollAnchor(.topLeading, for: .alignment).frame(maxHeight: .infinity)
-            if let t = app.track { VStack(alignment: .leading, spacing: 8) { HStack { RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4, height: 18); Text("\(t.name) effects").heading(); if t.kind == .master { Text("The last stop before your speakers. The limiter sets how loud the song is.").label() } }.padding(.horizontal, 14).padding(.top, 10); EffectsEditor(track: t) }.frame(height: 250).background(Look.panel.opacity(0.75)).overlay(alignment: .top) { Look.line.frame(height: 1) } }
+            if let t = app.track { VStack(alignment: .leading, spacing: 8) { HStack { RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4, height: 18); Text(t.name).heading(); Picks(items: [(false, "Effects"), (true, "Automation")], value: moves, tint: t.kind == .master ? Look.now : Look.hue(t.color)) { moves = $0 }; if moves { Text("in \(app.section?.name ?? "this section")").label() } else if t.kind == .master { Text("The last stop before your speakers. The limiter sets how loud the song is.").label() } }.padding(.horizontal, 14).padding(.top, 10); if moves { AutomationEditor(track: t).id(t.id) } else { EffectsEditor(track: t) } }.frame(height: 250).background(Look.panel.opacity(0.75)).overlay(alignment: .top) { Look.line.frame(height: 1) } }
         }
     }
 }
@@ -269,7 +270,7 @@ struct ExportView: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var devices: [AudioDevice] = []
-    @State private var level: Float = 0
+    @State private var result = ""
     var body: some View {
         Form {
             SwiftUI.Section("Audio") {
@@ -280,8 +281,9 @@ struct SettingsView: View {
                 LabeledContent("Processor load") { TimelineView(.periodic(from: .now, by: 0.5)) { _ in Text(String(format: "%.0f%%", app.engine.renderer.load.value * 100)).monospacedDigit() } }
             }
             SwiftUI.Section("Recording") {
-                HStack { Text("Timing correction"); Slider(value: Binding(get: { app.audio.trim }, set: { var a = app.audio; a.trim = $0.rounded(); save(a) }), in: -50...50); Text("\(Int(app.audio.trim)) ms").monospacedDigit().frame(width: 52) }
-                Text("Recordings are lined up automatically. Adjust only if yours still sound consistently early or late.").font(.caption).foregroundStyle(.secondary)
+                HStack { Text("Timing correction"); Slider(value: Binding(get: { app.trim }, set: { app.setTrim($0.rounded()) }), in: -100...100); Text(String(format: "%.1f ms", app.trim)).monospacedDigit().frame(width: 62) }
+                HStack { Button(app.measuring ? "Listening…" : "Measure delay") { Task { result = await app.measureDelay().map { String(format: "Set to %.1f ms.", $0) } ?? "Couldn't hear the clicks clearly. Turn up the speakers and try again somewhere quiet." } }.disabled(app.measuring || app.recording != nil); Text(result).font(.caption).foregroundStyle(.secondary) }
+                Text("Measuring plays a few clicks through your speakers and listens for them. Do it once for each microphone or interface, without headphones.").font(.caption).foregroundStyle(.secondary)
                 Button("Test the input level") { AudioEngine.requestMicrophone { ok in Task { @MainActor in if ok { app.engine.openInput() } else { app.notice = "Microphone access is off. Turn it on in System Settings." } } } }
                 TimelineView(.periodic(from: .now, by: 0.1)) { _ in ProgressView(value: Double(min(1, app.engine.inputReady ? app.engine.inputLevel : 0))) }
             }
@@ -293,5 +295,5 @@ struct SettingsView: View {
         }.formStyle(.grouped).frame(width: 520, height: 620).onAppear { devices = Devices.all(); app.engine.onDevicesChanged = { Task { @MainActor in devices = Devices.all() } } }
     }
     private func bind<T>(_ k: WritableKeyPath<AudioSettings, T>) -> Binding<T> { Binding(get: { app.audio[keyPath: k] }, set: { var a = app.audio; a[keyPath: k] = $0; save(a) }) }
-    private func save(_ a: AudioSettings) { let reopen = a.output != app.audio.output || a.input != app.audio.input || a.buffer != app.audio.buffer; app.audio = a; UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: "audio"); if reopen { app.engine.apply(a) } else { app.engine.retrim(a.trim) } }
+    private func save(_ a: AudioSettings) { let reopen = a.output != app.audio.output || a.input != app.audio.input || a.buffer != app.audio.buffer; app.audio = a; UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: "audio"); if reopen { app.engine.apply(a) } }
 }
