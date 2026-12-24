@@ -31,6 +31,11 @@ All gestures and keys are in the app under Help (⌘?).
 ⌘4 opens a page for your words. It counts syllables and shows which lines rhyme, in any language written with vowels. Claude can offer
 rhymes, a next line, or another way to say one. You click what you like; it never writes in your lyrics.
 
+## Singing
+Make a pattern for your voice, open it and press Record: the song plays underneath. Singing again adds a take to the same pattern, and
+only the part you sang again is replaced. Every take comes in equally loud. Channel › **How You Sang** says how close to pitch and how in
+time you were. In Lyrics, **Sing** follows the song and counts you in; tap the lines in once, or let Claude time them.
+
 ## Working with an AI
 Claude, or any assistant that speaks MCP, can work in the song you have open. It never touches your screen: Composr listens on a private
 socket on this Mac, and a small helper inside the app translates.

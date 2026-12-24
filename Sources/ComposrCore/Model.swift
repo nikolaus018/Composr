@@ -259,6 +259,8 @@ public struct Take: Codable, Hashable, Identifiable, Sendable {
     public var file: ID
     /// Seconds into the file where the clip begins. Loop passes share one file with different offsets.
     public var offset: Double
+    /// Decibels that bring this take to the same loudness as the others.
+    public var gain: Double?
     public init(id: ID = newID(), name: String, file: ID, offset: Double) { self.id = id; self.name = name; self.file = file; self.offset = offset }
 }
 

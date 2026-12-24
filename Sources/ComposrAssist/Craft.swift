@@ -27,6 +27,14 @@ public enum Craft {
     - Intro 4 or 8 bars with the star alone or filtered, then the drums and bass arrive together: that's the drop. Hooks full, verses with one or two parts missing. Take the drums away for the last beat or bar before a new part. Leave the middle free when someone will sing or rap.
     """
     public static let styles: [Style] = [
+        Style(name: "Vocals", also: ["vocal", "voice", "singing", "recording", "autotune", "adlibs", "ad-libs", "vocal chain", "mixing vocals"], text: """
+        Order: EQ, De-esser, Compressor, then color, then space. Correct pitch on the recording itself, not with an effect.
+        - Clean base: low cut 90–110 Hz, -2 to -3 dB at 250–350 Hz, +2 at 3–4 kHz, +2 above 10 kHz. Compressor ratio 3–4, fast enough to hold 4–6 dB. Takes come in equally loud by themselves.
+        - Emo rap: pitch correction to the key, amount 70–90, glide 10–30 for the audible edge. Drive (Tape) 20–35, a little chorus or a quiet double, reverb 25–35 and echo 15–25. Dark rather than crisp. Two more takes, quiet, panned 40 left and right in the hook.
+        - Pop rap: tighter and brighter, less reverb (10–18), echo only at line ends. Rap, dry: reverb 5–10.
+        - Ad-libs: low cut 300 Hz, high cut 5 kHz, more echo, off to a side, 6–9 dB quieter.
+        - Level against the whole beat while singing: -3 to +1 dB. If words get lost, take 2–3 dB out of the guitar or keys at 2–4 kHz before turning the voice up.
+        """),
         Style(name: "Emo rap", also: ["sad guitar trap", "melodic", "emo", "sad", "lil peep", "peep", "juice wrld", "xxxtentacion", "guitar trap", "melodic rap"], text: """
         120–160 bpm, felt at half speed. Minor, plain and hopeless: i–VI–III–VII, i–VI, VI–VII–i. No jazz chords, no odd notes.
         - The guitar loop is the song. Clean electric with chorus and a lot of reverb, picked one string at a time in steady eighths: low string, then up through the chord and back, letting notes ring over each other. Two or four bars that repeat exactly; the top note changes with the chord and makes the tune. Midwest-emo and post-hardcore loops slowed down.

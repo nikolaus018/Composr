@@ -57,13 +57,13 @@ public enum Changes {
             c.song.setChords(ev, section: at.section, use: at.use)
             c.said = "\(c.song.title(at)) chords: \(Progression.format(ev, barLength: bar, length: len, flats: c.song.key.prefersFlats))"
         },
-        "add_pattern": Op(keys: ["name", "bars", "copy", "chords", "bar", "row"]) { c in
+        "add_pattern": Op(keys: ["name", "bars", "copy", "chords", "bar", "row", "color"]) { c in
             let name = try c.need("name"); guard !c.song.sections.contains(where: { $0.name.lowercased() == name.lowercased() }) else { throw AssistError("There's already a pattern called \(name). To play it again, use the playlist op.") }
             guard !name.contains("@") else { throw AssistError("Pattern names can't contain @.") }
             var n = Section(name: name, bars: 4, color: c.song.sections.count)
             if let q = c.text("copy") { let p = try c.song.find(section: q, c.focus); if let x = c.song.seen(p) { n = x; n.id = newID(); n.name = name; n.color = c.song.sections.count } }
-            if let b = try c.number("bars", 1...64) { n.bars = Int(b); let len = c.song.length(of: n); n.chords = n.chords.filter { $0.beat < len - 0.01 } }
-            c.song.pin(); c.song.sections.append(n)
+            if let b = try c.number("bars", 1...512) { n.bars = Int(b); let len = c.song.length(of: n); n.chords = n.chords.filter { $0.beat < len - 0.01 } }
+            if let v = try c.number("color", 0...9) { n.color = Int(v) }; c.song.pin(); c.song.sections.append(n)
             if let b = try c.number("bar", 1...2000) { let at = (b - 1) * c.song.barLength; c.song.arrangement.append(SectionUse(section: n.id, at: at, row: max(0, Int(try c.number("row", 1...200) ?? 1) - 1))) }
             c.said = "New pattern \(name), \(n.bars) bars" + (c.text("copy").map { ", starting as a copy of \($0)" } ?? ", empty")
             if c.text("chords") != nil { var d = c; d.o = ["pattern": .string(name), "chords": c.o["chords"]]; try Changes.all["chords"]!.run(&d); c.song = d.song; c.said += "; " + d.said; c.notes += d.notes }
@@ -71,7 +71,7 @@ public enum Changes {
         "edit_pattern": Op(keys: ["pattern", "name", "bars", "tempo", "transpose", "color", "steps", "swing", "double", "clear"]) { c in
             let at = try c.place(), old = c.song.title(at); guard let i = c.song.sectionIndex(at.section) else { return }; var did: [String] = []
             if let n = c.text("name") { if let u = at.use, let k = c.song.arrangement.firstIndex(where: { $0.id == u }) { c.song.arrangement[k].variation.name = n } else { c.song.sections[i].name = n }; did.append("called \(n)") }
-            if let b = try c.number("bars", 1...64) { c.song.setBars(Int(b), section: at.section); did.append("\(Int(b)) bars") }
+            if let b = try c.number("bars", 1...512) { c.song.setBars(Int(b), section: at.section); did.append("\(Int(b)) bars") }
             if !c.o["tempo"].isNull { let t = try c.number("tempo", 0...300) ?? 0; guard t == 0 || t >= 20 else { throw AssistError("A pattern's tempo is 20 to 300, or 0 for the song's own.") }; c.song.sections[i].tempo = t == 0 ? nil : t; did.append(t == 0 ? "the song's tempo" : "\(Notation.short(t)) bpm") }
             if let n = try c.number("transpose", -24...24) { let us = c.song.arrangement.indices.filter { at.use == nil ? c.song.arrangement[$0].section == at.section : c.song.arrangement[$0].id == at.use }; for k in us { c.song.arrangement[k].variation.transpose = Int(n) }; did.append("raised \(Int(n)) semitones") }
             if let n = try c.number("color", 0...9) { c.song.sections[i].color = Int(n); did.append("recolored") }
@@ -118,7 +118,7 @@ public enum Changes {
             }
             did += try mix(&c, t.id)
             if let n = try c.number("position", 1...200) { guard t.kind != .master, t.kind != .bus, let i = c.song.trackIndex(t.id) else { throw AssistError("Only instruments and recordings can be moved.") }; let x = c.song.tracks.remove(at: i); c.song.tracks.insert(x, at: min(Int(n) - 1, c.song.insertion)); did.append("moved to row \(Int(n))") }
-            if t.kind == .audio { if let n = try c.number("input", 1...64) { try c.edit(t.id) { $0.input = Int(n) - 1 }; did.append("records input \(Int(n))") }; if let b = c.o["stereo_input"].bool { try c.edit(t.id) { $0.stereoInput = b }; did.append(b ? "in stereo" : "in mono") }; if let b = c.o["hear_input"].bool { try c.edit(t.id) { $0.monitor = b }; did.append(b ? "you hear yourself" : "you don't hear yourself") } }
+            if t.kind == .audio { if let w = c.text("input"), Double(w) == nil { c.o = .object((c.o.object ?? [:]).filter { $0.key != "input" }); did.append("records the microphone chosen in the settings"); c.notes.append("which microphone is a setting (settings, input); here goes only its channel number") }; if let n = try c.number("input", 1...64) { try c.edit(t.id) { $0.input = Int(n) - 1 }; did.append("records input \(Int(n))") }; if let b = c.o["stereo_input"].bool { try c.edit(t.id) { $0.stereoInput = b }; did.append(b ? "in stereo" : "in mono") }; if let b = c.o["hear_input"].bool { try c.edit(t.id) { $0.monitor = b }; did.append(b ? "you hear yourself" : "you don't hear yourself") } }
             guard !did.isEmpty else { throw AssistError("Say what to change about it.") }; c.said = "\(t.name): " + did.joined(separator: ", ")
         },
         "duplicate_track": Op(keys: ["track", "name"]) { c in

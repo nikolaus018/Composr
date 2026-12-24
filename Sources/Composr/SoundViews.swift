@@ -59,6 +59,7 @@ struct ClipSettings: View {
                 Button("Chop Into Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
             }
+            if c.stretch == .voice { SungSection(clip: c) }
             let u = c.tuning
             SwiftUI.Section("Tuning") {
                 Toggle("Correct Pitch", isOn: Binding(get: { u.on }, set: { v in change(c) { $0.tuning.on = v; if v, $0.stretch == .off { $0.stretch = .voice } } }))

@@ -110,21 +110,21 @@ public final class AudioStore: @unchecked Sendable {
             let a = Int(rg.start * spb), b = min(n, Int(rg.end * spb)), off = Int(rg.take.offset * engineRate)
             let lo = k == 0 ? a : max(0, a - xf), hi = b >= n ? b : min(n, b + xf)
             for ch in 0..<2 {
-                let s = c[min(ch, c.count - 1)]
+                let s = c[min(ch, c.count - 1)], level = Float(pow(10, (rg.take.gain ?? 0) / 20))
                 for i in lo..<max(lo, hi) {
                     let q = i + off
                     guard q >= 0, q < s.count else { continue }
                     var g: Float = 1
                     if k > 0, i < a + xf { g = sin(Float(i - lo) / Float(2 * xf) * .pi / 2) }
                     if b < n, i > b - xf { g *= cos(Float(i - (b - xf)) / Float(2 * xf) * .pi / 2) }
-                    out[ch][i] += s[q] * g
+                    out[ch][i] += s[q] * g * level
                 }
             }
         }
         return stereo ? out : [out[0]]
     }
     public func pitch(_ clip: AudioClip) -> PitchTrack {
-        let k = "\(clip.takes.map { $0.file + "\($0.offset)" })\(clip.comp)\(clip.length)\(clip.tempo)"
+        let k = "\(clip.takes.map { $0.file + "\($0.offset)\($0.gain ?? 0)" })\(clip.comp)\(clip.length)\(clip.tempo)"
         if let t = lock.withLock({ tracks[k] }) { return t }
         let t = VoiceAnalysis.track(flatten(clip)[0])
         lock.withLock { tracks[k] = t }

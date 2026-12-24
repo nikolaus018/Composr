@@ -90,13 +90,19 @@ public enum Catalog {
 
 /// Renders music and says how it sounds, since a language model can't hear it.
 public enum Ear {
+    /// What a voice sang, for every recording of it that plays in these patterns.
+    static func sung(_ s: Song, _ t: Track, _ secs: Set<ID>, _ store: AudioStore) -> [String] {
+        s.sections.filter { secs.contains($0.id) }.flatMap { x in (x.parts[t.id]?.clips ?? []).filter { $0.stretch == .voice }.map { c in
+            let at = s.placed.first { $0.use.section == x.id }?.start ?? 0; return "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). " + Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store).detail } }
+    }
     static let names = ["sub and kick (below 120 Hz)", "low mids (120–500)", "mids (500–2k)", "presence (2k–8k)", "air (above 8k)"]
     public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil) -> String {
-        struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double }
+        struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double, power: [Double] }
         func hear(_ n: String, _ x: [[Float]]) -> Heard {
             // Bass belongs in the middle, so width is measured above it.
             var m = 0.0, d = 0.0, lm = 0.0, ld = 0.0; for i in x[0].indices { let a = Double(x[0][i] + x[1][i]), b = Double(x[0][i] - x[1][i]); lm += (a - lm) * 0.04; ld += (b - ld) * 0.04; m += (a - lm) * (a - lm); d += (b - ld) * (b - ld) }
-            return Heard(name: n, loud: Exporter.measure(x), bands: VoiceAnalysis.bands(zip(x[0], x[1]).map { ($0 + $1) / 2 }), width: d / max(1e-12, m + d))
+            return Heard(name: n, loud: Exporter.measure(x), bands: VoiceAnalysis.bands(zip(x[0], x[1]).map { ($0 + $1) / 2 }), width: d / max(1e-12, m + d),
+                         power: stride(from: 0, to: x[0].count, by: 9600).map { a in (a..<min(x[0].count, a + 9600)).reduce(0.0) { $0 + Double(x[0][$1] * x[0][$1] + x[1][$1] * x[1][$1]) } })
         }
         let secs: Set<ID> = switch scope { case .section(let i, _): [i]; case .song: Set(s.arrangement.map(\.section)) }
         let list = only.map { [$0] } ?? s.parts.filter { t in !t.mute && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.isEmpty == false } }
@@ -119,6 +125,12 @@ public enum Ear {
             if subs.count > 1, !ducked { tips.append("\(subs.map(\.name).joined(separator: " and ")) share the lowest range. Keep their notes apart in time, or duck one to the other with a Compressor (duck_to).") }
             if let a = tracks.max(by: { $0.loud.integrated < $1.loud.integrated }) { for h in tracks where h.loud.integrated > -70 && h.loud.integrated < a.loud.integrated - 20 { tips.append("\(h.name) is \(Int(a.loud.integrated - h.loud.integrated)) dB under \(a.name) and may not be heard.") } }
         }
+        // A voice is judged against everything else, and only while it sings.
+        let voices = list.filter { t in t.kind == .audio && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.clips.contains { $0.stretch == .voice } == true } }
+        if only == nil { for v in voices { guard let h = tracks.first(where: { $0.name == v.name }), let top = h.power.max(), top > 0 else { continue }
+            let rest = tracks.filter { q in !voices.contains { $0.name == q.name } }, at = h.power.indices.filter { h.power[$0] > top * 0.01 }, mine = at.reduce(0.0) { $0 + h.power[$1] }, theirs = at.reduce(0.0) { t, i in t + rest.reduce(0.0) { $0 + ($1.power.indices.contains(i) ? $1.power[i] : 0) } }; guard mine > 0, theirs > 0 else { continue }
+            let r = 10 * log10(mine / theirs); o.append(String(format: "%@ while singing: %+.1f dB against the whole beat. Rap and pop vocals sit between about -3 and +1; %@", v.name, r, r < -3.5 ? "this one gets buried." : r > 1.5 ? "this one sits on top of the beat instead of in it." : "this is right.")) } }
+        for v in voices { o += sung(s, v, secs, store) }
         // What the notes say, which no meter shows.
         if only == nil { for id in secs { if let x = s.section(id) { tips += Critic.clashes(s, x).map { (secs.count > 1 ? x.name + ": " : "") + $0 } } }
             let bass = tracks.filter { h in list.contains { $0.name == h.name && Library.preset($0.sound?.preset ?? "").category == "Bass" } }, kit = tracks.filter { h in list.contains { $0.name == h.name && $0.kind == .drums } }

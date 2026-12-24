@@ -19,7 +19,7 @@ public enum Lyrics {
     }
     /// German endings like "Liebe" and "Straße" are spoken; English ones like "love" aren't. The letters before them tell most of them apart.
     private static func silent(_ s: String) -> Bool { let b = String(s.dropLast()); return !["ieb", "abb", "itt", "utt", "ass", "all", "ann", "onn", "ück", "ag", "eg", "ied", "eid", "eud", "und", "ind", "and", "ang", "ung", "ing", "ich", "ach", "och", "uch", "sch", "eh", "uh", "oh", "ah", "agg", "eck", "ück"].contains { b.hasSuffix($0) } || ["change", "strange", "range", "orange", "hinge", "stage", "page", "cage", "rage", "age", "ache"].contains(s) }
-    public static func syllables(_ line: String) -> Int { isHeading(line) ? 0 : line.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "–" || $0 == "/" }).reduce(0) { $0 + syllables(inWord: $1) } }
+    public static func syllables(_ line: String) -> Int { let line = words(line); return isHeading(line) ? 0 : line.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "–" || $0 == "/" }).reduce(0) { $0 + syllables(inWord: $1) } }
 
     /// The sound a line ends on: from the last stressed-looking vowel to the end, spelled roughly the way it's said.
     static func ending(_ line: String) -> String? {
@@ -31,7 +31,8 @@ public enum Lyrics {
     /// Which lines rhyme with each other: the same number for every line of a group, nil for lines on their own. A blank line starts afresh.
     public static func rhymes(_ lines: [String]) -> [Int?] {
         var out = [Int?](repeating: nil, count: lines.count), next = 0, seen: [(String, Int, Int?)] = []
-        for (i, l) in lines.enumerated() {
+        for (i, raw) in lines.enumerated() {
+            let l = words(raw); if l.isEmpty, !raw.isEmpty { continue }   // only a place in the song
             if l.trimmingCharacters(in: .whitespaces).isEmpty || isHeading(l) { seen = []; continue }; guard let e = ending(l) else { continue }
             if let k = seen.lastIndex(where: { near($0.0, e) }) { let g = seen[k].2 ?? next; if seen[k].2 == nil { next += 1; seen[k].2 = g; out[seen[k].1] = g }; out[i] = g; seen.append((e, i, g)) } else { seen.append((e, i, nil)) }
         }

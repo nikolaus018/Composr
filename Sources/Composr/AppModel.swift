@@ -68,6 +68,11 @@ enum Build: Equatable { case notes, tap }
     var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true { willSet { if newValue != panelOpen { WindowHold.shared.hold() } } didSet { UserDefaults.standard.set(panelOpen, forKey: "panelOpen"); if panelOpen, !oldValue, room < 1080, browsing { browsing = false } } }
     func panel(_ p: Panel, _ on: Bool) { if on { panel = p; panelOpen = true } else if panelOpen, panel == p { panelOpen = false } }
     var writing: Bool { get { panelOpen && panel == .lyrics } set { panel(.lyrics, newValue) } }
+    /// The lyrics follow the song instead of being written.
+    var singing = UserDefaults.standard.bool(forKey: "singing") { didSet { UserDefaults.standard.set(singing, forKey: "singing"); if !singing, timingLines != nil { timingLines = nil; timed = [:]; stop() } } }
+    /// Lines still to be tapped in, and the ones that are.
+    var timingLines: [Int]?
+    var timed: [Int: Double] = [:]
     var inspecting: Bool { get { panelOpen && panel == .channel } set { panel(.channel, newValue) } }
     /// Shows the notes of a recording instead of its takes.
     var tuning = false
@@ -217,7 +222,7 @@ enum Build: Equatable { case notes, tap }
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
-        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; loopSection = true; review = nil; build = nil; keysOpen = false; choosing = false
+        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; loopSection = true; review = nil; build = nil; keysOpen = false; choosing = false
         reload(jump: 0); Keys.letGo()
         let used = s.audioInUse, gone = s.files.filter { used.contains($0.id) && !FileManager.default.fileExists(atPath: st.audio.appendingPathComponent($0.id + ".wav").path) }.map(\.name)
         if !gone.isEmpty { notice = gone.count == 1 ? "The recording \(gone[0]) is missing from this song's folder, so it stays silent." : "\(gone.count) recordings are missing from this song's folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")" }
@@ -470,10 +475,15 @@ enum Build: Equatable { case notes, tap }
     func recordAudio() {
         AudioEngine.requestMicrophone { ok in Task { @MainActor in AppModel.shared?.startAudio(ok) } }
     }
+    /// Gets everything in place for singing, and says where it begins. In a pattern for the voice, the song plays underneath, from where that pattern sits.
+    func readyVoice() -> Double {
+        let here = use.flatMap { u in song.placed.first { $0.use.id == u.id } }, alone = voiceOnly, head = songBeat; if loopSection, alone { loopSection = false }
+        var from = loopSection || isBlank ? 0 : max(0, head); if !loopSection, !isBlank, alone, let here, head < here.start - 1e-6 || head >= here.end - 0.01 { from = here.start }
+        recordingInto = (sectionID, useID); openEnded = isBlank; stopQuietly(); if !loopSection, !isBlank { reload(jump: from); engine.flush() }; return from
+    }
     private func startAudio(_ allowed: Bool) {
         guard allowed else { notice = "Composr needs microphone access. Turn it on in System Settings › Privacy & Security › Microphone."; return }
-        let from = loopSection || isBlank ? 0 : max(0, engine.beat()); openEnded = isBlank; stopQuietly()
-        if openEnded { openUp() }
+        let from = readyVoice(); if openEnded { openUp() }
         engine.metronome(metronome || countIn && song.tracks.allSatisfy { $0.kind == .audio })
         guard engine.record(from: from, countIn: countIn ? song.barLength : 0, loop: loopSection && !openEnded ? sectionLength : 0) else { return }
         liveTape = []; recording = .audio; recordingTo = trackID; playing = true
@@ -481,35 +491,48 @@ enum Build: Equatable { case notes, tap }
     func stopQuietly() { engine.stop(); playing = false }
     /// The channel a recording began on. It goes there even if you looked at another one meanwhile.
     @ObservationIgnored var recordingTo: ID?
+    /// The pattern that was open when it began.
+    @ObservationIgnored private var recordingInto: (section: ID?, use: ID?) = (nil, nil)
+    /// A pattern with nothing in it but this voice. On its own there'd be no music to sing to.
+    private var voiceOnly: Bool { !isBlank && track?.kind == .audio && section?.parts.allSatisfy { k, p in k == trackID || p.clips.isEmpty && p.lanes.allSatisfy { song.rhythm($0.rhythm)?.hits.isEmpty != false } } ?? false }
     func backToRecording() { if let t = recordingTo, t != trackID, song.track(t) != nil { trackID = t }; recordingTo = nil }
     private func finishAudio() {
         recording = nil; backToRecording(); playing = false; engine.metronome(metronome)
-        guard let t = track, let r = engine.finishRecording(channel: t.input, stereo: t.stereoInput), let folder = store?.audio else { notice = "Nothing was recorded. Check the input in Settings."; return }
-        if r.channels[0].map(abs).max() ?? 0 < 0.0001 { notice = engine.lidMutesInput ? "The recording is silent: a MacBook turns its own microphone off while the lid is closed." : "The recording is silent. Check the input device and level in Settings." }
+        guard let t = track, let r = engine.finishRecording(channel: t.input, stereo: t.stereoInput) else { notice = "Nothing was recorded. Check the input in Settings."; return }
+        keepVoice(r)
+    }
+    /// Puts a finished recording where it belongs.
+    func keepVoice(_ r: Recording) {
+        guard let t = track, let folder = store?.audio else { return }
+        if r.channels[0].map(abs).max() ?? 0 < 0.0001 { notice = engine.lidMutesInput ? "The recording is silent: a MacBook turns its own microphone off while the lid is closed." : "The recording is silent. Check the input device and level in Settings."; openEnded = false; reload(); return }
+        guard Double(r.channels[0].count) / engineRate > 0.6 else { openEnded = false; reload(); return }   // stopped again at once
         if r.dropped > 0 { notice = "Some audio was lost because the Mac was too busy (\(r.dropped) samples)." }
         let id = newID(), file = AudioFile(id: id, name: "\(t.name) take", seconds: Double(r.channels[0].count) / engineRate, channels: r.channels.count)
         do { try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")) } catch { notice = "Couldn't save the recording: \(error.localizedDescription)"; return }
         engine.store.insert(id, r.channels)
-        let tempo = section?.tempo ?? song.tempo
+        // Every take is brought to the same loudness, so singing closer or further away doesn't change the mix.
+        let tempo = section?.tempo ?? song.tempo, even = Exporter.evening(r.channels), clipped = r.channels.contains { c in var run = 0; return c.contains { v in run = abs(v) > 0.985 ? run + 1 : 0; return run >= 3 } }
+        func levelled(_ t: Take) -> Take { var t = t; t.gain = even; return t }
         if openEnded {
             // The first thing in a song sets how long its section is.
             openEnded = false; let beats = r.passLength * tempo / 60, bars = max(1, Int((beats / song.barLength - 0.15).rounded(.up))), sid = sectionID
-            edit(label: "Record") { s in s.files.append(file); if let i = s.sections.firstIndex(where: { $0.id == sid }) { s.sections[i].bars = bars; s.sections[i].parts[t.id] = Part(clips: [AudioClip(name: t.name, start: 0, length: beats, takes: [Take(name: "Take 1", file: id, offset: r.passes[0])], tempo: tempo, stretch: .voice)]) } }
+            edit(label: "Record") { s in s.files.append(file); if let i = s.sections.firstIndex(where: { $0.id == sid }) { s.sections[i].bars = bars; s.sections[i].parts[t.id] = Part(clips: [AudioClip(name: t.name, start: 0, length: beats, takes: [levelled(Take(name: "Take 1", file: id, offset: r.passes[0]))], tempo: tempo, stretch: .voice)]) } }
             clipID = part?.clips.first?.id
         } else if loopSection {
             let len = sectionLength
             editPart(label: "Record") { p, s in
                 s.files.append(file)
                 let i = p.clips.firstIndex { $0.start == 0 && $0.length == len && $0.tempo == tempo }, n = i.map { p.clips[$0].takes.count } ?? 0
-                let takes = r.passes.enumerated().map { Take(name: "Take \(n + $0 + 1)", file: id, offset: $1) }
+                let takes = r.passes.enumerated().map { levelled(Take(name: "Take \(n + $0 + 1)", file: id, offset: $1)) }
                 if let i { p.clips[i].takes += takes; p.clips[i].comp = [CompSpan(start: 0, take: takes.last!.id)] } else { p.clips = [AudioClip(name: t.name, start: 0, length: len, takes: takes, tempo: tempo, stretch: .voice)] }
             }
             clipID = part?.clips.first?.id
         } else {
-            // A take across the song becomes a pattern of its own, in the playlist where it was sung.
-            let beats = r.passLength * tempo / 60; var x = SongSection(name: file.name, bars: max(1, Int((beats / song.barLength - 0.02).rounded(.up))), color: t.color), clip = AudioClip(name: t.name, start: 0, length: beats, takes: [Take(name: "Take 1", file: id, offset: r.passes[0])], tempo: tempo, stretch: .voice); clip.fadeOut = 0.02
-            x.parts[t.id] = Part(clips: [clip]); let u = SectionUse(section: x.id, at: r.startBeat, row: freeRow(r.startBeat, r.startBeat + Double(x.bars) * song.barLength, from: 1)); edit(label: "Record") { s in s.pin(); s.files.append(file); s.sections.append(x); s.arrangement.append(u) }
-            useID = u.id; looseSection = x.id; clipID = clip.id; reload(jump: r.startBeat); play(from: r.startBeat); return
+            // Across the song: another take of what was sung there before, or a pattern of its own.
+            let beats = r.passLength * tempo / 60, into = recordingInto.section, block = recordingInto.use; var kept: Song.Kept?
+            edit(label: "Record") { kept = $0.keep(take: file, on: t, offset: r.passes[0], start: r.startBeat, beats: beats, tempo: tempo, gain: even, open: into, block: block) }; guard let kept else { return }
+            useID = kept.use; looseSection = kept.section; clipID = kept.clip; if kept.take > 1 { notice = "Take \(kept.take) is in. The earlier ones are kept underneath." }; if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }
+            reload(jump: r.startBeat); play(from: r.startBeat); return
         }
         reload(jump: 0); play(from: 0)
     }

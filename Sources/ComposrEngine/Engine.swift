@@ -27,6 +27,7 @@ public struct Recording: Sendable {
     /// Timeline beat of the first pass.
     public var startBeat: Double
     public var dropped: Int
+    public init(channels: [[Float]], passes: [Double], passLength: Double, startBeat: Double, dropped: Int) { self.channels = channels; self.passes = passes; self.passLength = passLength; self.startBeat = startBeat; self.dropped = dropped }
 }
 
 /// Lines a recording up with the timeline and cuts it into passes.

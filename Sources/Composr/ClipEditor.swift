@@ -8,7 +8,7 @@ struct AudioEditor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let clips = app.part?.clips ?? [], clip = clips.first { $0.id == app.clipID } ?? clips.first, hue = app.track?.color ?? 0, _ = app.moves
-        if app.recording == .audio { LiveTape() } else if let c = clip {
+        if app.recording == .audio { VStack(spacing: 0) { Prompter(); LiveTape() } } else if let c = clip {
             VStack(alignment: .leading, spacing: 8) {
                 if app.tuning { TuningView(clip: c, hue: hue) } else {
                     Timeline(app: app, state: ClipState(clips: clips, main: c.id, seconds: Dictionary(app.song.files.map { ($0.id, $0.seconds) }) { a, _ in a }, length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing, place: "\(app.trackID ?? "")\(app.sectionID ?? "")"), make: { ClipCanvas(app: $0) }) { $0.show($1) }
@@ -132,7 +132,7 @@ final class ClipCanvas: TimeCanvas {
         Task { let p = await Task.detached { () -> [Float] in let c = st.channels(f) ?? [[]]; return stride(from: 0, to: c[0].count, by: 128).map { i in var m: Float = 0; for ch in c.prefix(2) { for k in i..<min(ch.count, i + 128) { m = max(m, abs(ch[k])) } }; return m } }.value; Self.peaks[f] = p; loading.remove(f); needsDisplay = true }
     }
     private func wave(_ c: AudioClip, _ t: Take, _ a: Double, _ b: Double, _ y: CGFloat, _ h: CGFloat, _ dirty: NSRect, _ color: NSColor) {
-        guard let p = Self.peaks[t.file], !p.isEmpty else { return }; let x0 = max(dirty.minX.rounded(.down), (c.start + a) * beatW), x1 = min(dirty.maxX, (c.start + b) * beatW), g = Float(pow(10, c.gain / 20)), k = spb(c) / Double(beatW) * engineRate / 128, o = t.offset * engineRate / 128, mid = y + h / 2; guard x1 > x0 else { return }
+        guard let p = Self.peaks[t.file], !p.isEmpty else { return }; let x0 = max(dirty.minX.rounded(.down), (c.start + a) * beatW), x1 = min(dirty.maxX, (c.start + b) * beatW), g = Float(pow(10, (c.gain + (t.gain ?? 0)) / 20)), k = spb(c) / Double(beatW) * engineRate / 128, o = t.offset * engineRate / 128, mid = y + h / 2; guard x1 > x0 else { return }
         color.setFill(); var x = x0; let path = NSBezierPath()
         while x < x1 { let i = (Double(x) - c.start * Double(beatW)) * k + o, u = max(0, Int(i)), w = min(p.count - 1, Int(i + k)); if u <= w { var m: Float = 0; for j in u...w { m = max(m, p[j]) }; let q = max(0.5, CGFloat(min(1, m * g)) * (h / 2 - 3)); path.appendRect(NSRect(x: x, y: mid - q, width: 1, height: q * 2)) }; x += 1 }
         path.fill()

@@ -6,7 +6,7 @@ public extension AudioClip {
 
     /// Moves the left edge by `d` beats without moving the sound. Every take, join and tuned note stays where it was heard.
     mutating func trimStart(by d: Double) {
-        let room = (takes.map(\.offset).min() ?? 0) / secondsPerBeat, d = min(length - 0.05, max(-room, -start, d)); guard abs(d) > 1e-9 else { return }
+        let room = max(0, takes.map(\.offset).min() ?? 0) / secondsPerBeat, d = min(length - 0.05, max(-room, -start, d)); guard abs(d) > 1e-9 else { return }
         start += d; length -= d
         for i in takes.indices { takes[i].offset += d * secondsPerBeat }
         comp = comp.map { CompSpan(start: $0.start - d, take: $0.take) }

@@ -119,7 +119,7 @@ public final class Compiler: @unchecked Sendable {
                         let source = own?.source ?? 0
                         let push = c.useFeel ? (feel?.push ?? part.push) : part.push, len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
                         let room = pl.limit.isFinite ? Int(tempo.sample(pl.start + pl.limit) - tempo.sample(pl.start + c.start)) : Int.max
-                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + Int(push / 1000 * engineRate), length: min(len, own == nil ? d.count : max(0, d.count - source), room), source: source, gain: dbToGainFine(Float(c.gain)),
+                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + Int(push / 1000 * engineRate), length: min(len, own == nil ? d.count : max(0, d.count - source), room), source: source, gain: dbToGainFine(Float(c.gain + (own == nil ? 0 : c.compRegions.first?.take.gain ?? 0))),
                                               fadeIn: Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r, count: d.count))
                         keep.append(d)
                     }

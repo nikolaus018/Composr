@@ -46,6 +46,9 @@ Each line: the choice, then why.
 - **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
 
 ## Interface
+- **A recording goes into the pattern that's open.** Then into earlier takes at that place, and only then into a new pattern. Retakes used to pile up as "Vocals take" patterns, and the vocal pattern stayed empty.
+- **A pattern with only a voice in it records over the whole song,** whatever the Pattern / Song switch says. On its own there'd be nothing to sing to.
+- **When a line is sung is part of the line** (`▸17.3 words`). It survives editing, can be typed, and the Sing view follows it.
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
 - **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** The user asked for software that looks made by Apple.
 - **One panel on the right, with named tabs: Claude, Lyrics, Channel.** Five look-alike toolbar toggles made people guess. The panel keeps its place and its tab, also between songs.

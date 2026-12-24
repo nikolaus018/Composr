@@ -68,14 +68,15 @@ extension Assistant {
         case "steps": song(); app.pane = .steps
         case "piano roll": song(); app.pane = .roll
         case "mixer": app.screen = .mix
-        case "lyrics": app.writing = true
+        case "lyrics": app.writing = true; app.singing = false
+        case "sing": app.writing = true; app.singing = true
         case "sound", "effects", "part": app.side = a["view"].text == "sound" ? .sound : a["view"].text == "effects" ? .effects : .part; app.inspecting = true; app.assistant.open = false; app.writing = false
         case "browser": app.browsing = true
         case "versions": app.versions = true
         case "export": app.exporting = true
         case "start": app.stop(); app.showStart = true
         case "over time": let t = try track(a), g = try Controls.id(a["control"].text ?? "volume", t, app.song); app.automate(g, t.id)
-        default: throw AssistError("\"view\" is steps, piano roll, mixer, lyrics, sound, effects, part, over time, browser, versions, export or start.")
+        default: throw AssistError("\"view\" is steps, piano roll, mixer, lyrics, sing, sound, effects, part, over time, browser, versions, export or start.")
         }
         if let n = a["notes"].text { guard app.track?.kind == .instrument else { throw AssistError("Only instruments have notes to select.") }; let want = try Notation.notes(n, lane: "", bar: app.song.barLength, length: app.sectionLength); app.picked = Set(app.gridNotes.filter { g in want.contains { $0.pitch == g.pitch && abs($0.time - g.time) < 0.07 } }.map(NoteKey.init)); return "Selected \(app.picked.count) notes." }
         return "They see it now."

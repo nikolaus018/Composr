@@ -184,6 +184,10 @@ case "part":
     let a = Array(args), at = URL(fileURLWithPath: a[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), t = s.tracks.first { $0.name == a[2] }!, x = a.count > 3 ? s.sections.first { $0.name == a[3] }! : s.sections[0]
     let y = Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio")), scope: .section(x.id, use: nil), stem: t.id, tail: 0), n = Int(60 / (x.tempo ?? s.tempo) * engineRate / 4)
     print(String(format: "%.1f LUFS", Exporter.measure(y).integrated)); for b in 0..<x.bars { print("bar \(b + 1): " + (0..<16).map { k in let i = (b * 16 + k) * n; return i + n <= y[0].count ? String(format: "%.0f", 20 * log10(max(1e-6, y[0][i..<i + n].map(abs).max()!))) : "-" }.joined(separator: " ")) }
+case "sung":
+    // What was sung in a recording: sung <song.composr>
+    let at = URL(fileURLWithPath: Array(args)[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), st = AudioStore(folder: at.appendingPathComponent("audio"))
+    for x in s.sections { for (_, p) in x.parts { for c in p.clips { let at = s.placed.first { $0.use.section == x.id }?.start ?? 0; print("== \(x.name)\n" + Singing(c, at: at + c.start, song: s, store: st).detail) } } }
 case "envelope":
     // Loudness every 100 ms: envelope <sound> [note] [beats at 60 bpm] [strength]
     let a = Array(args), p = Library.preset(a[1]); guard Library.exists(a[1]) else { print("no such sound"); break }

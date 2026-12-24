@@ -75,7 +75,9 @@ import ComposrAssist
         let song = s; return await Task.detached { Balancer.levels(song, store: st) }.value
     }
 
-    private func run(_ tool: String, _ a: JSON, _ who: String) async throws -> String {
+    private func run(_ tool: String, _ given: JSON, _ who: String) async throws -> String {
+        // Lists sometimes arrive as text that holds a list.
+        var a = given; if let t = a["do"].text, let l = JSON.parse(Data(t.utf8)), l.list != nil, var o = a.object { o["do"] = l; a = .object(o) }
         let store = app.engine.store
         switch tool {
         case "look":
@@ -93,7 +95,12 @@ import ComposrAssist
             guardFirst(who); let old = app.song; app.review = nil; app.edit(label: why, by: who) { $0 = s }; app.picked = app.picked.intersection(app.gridNotes.map(NoteKey.init)); note(who, why, old, s)
             let rest = v2.serious + v2.minor; return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n") + (rest.isEmpty ? "" : "\nWorth improving now, before you answer:\n" + rest.map { "- " + $0 }.joined(separator: "\n"))
         case "suggest":
-            try need(); guard let list = a["options"].list, !list.isEmpty, list.count <= 6 else { throw AssistError("Give 2 to 4 options, each with a name and a list called \"do\".") }
+            try need(); if let w = a["pick"].text {
+                guard let q = offer else { throw AssistError("There are no ideas on offer.") }; try await quiet(); if ["none", "no", "close"].contains(w.lowercased()) { dismiss(); return "The ideas are closed, and the song is as it was before them." }
+                guard let i = q.options.firstIndex(where: { $0.name.lowercased() == w.lowercased() }) ?? q.options.firstIndex(where: { $0.name.lowercased().contains(w.lowercased()) }) else { throw AssistError("On offer are: \(q.options.map(\.name).joined(separator: ", ")).") }
+                tryOut(i, hear: false); guard offer?.choice == i else { throw AssistError("That idea no longer fits the song. Make the change yourself.") }; keep(); return "Kept \"\(q.options[i].name)\". It's in the song now."
+            }
+            guard let list = a["options"].list, !list.isEmpty, list.count <= 6 else { throw AssistError("Give 2 to 4 options, each with a name and a list called \"do\".") }
             var opts: [(name: String, what: [JSON])] = [], v: [ID: Double]?
             for (i, x) in list.enumerated() {
                 let n = String((x["name"].text ?? "Idea \(i + 1)").prefix(28)), ops = x["do"].list ?? []; if v == nil { v = try await levels(ops) }
@@ -120,7 +127,7 @@ import ComposrAssist
         case "songs": return try await songs(a)
         case "versions": try need(); return try await versions(a, who)
         case "lyrics": try need(); let all = (app.song.lyrics ?? "").components(separatedBy: "\n")
-            if a["action"].text == "read" { guard app.song.lyrics?.isEmpty == false else { return "There are no lyrics yet." }; let r = Lyrics.rhymes(all), s = app.song; return "\(Notation.short(s.tempo)) bpm, a bar lasts \(Notation.short(s.barLength * 60 / s.tempo, 1)) seconds.\n" + all.enumerated().map { i, l in "\(i + 1). \(l)" + (Lyrics.syllables(l) > 0 ? "  (\(Lyrics.syllables(l)) syllables\(r[i].map { ", rhyme \(String(UnicodeScalar(65 + UInt8($0 % 26))))" } ?? ""))" : "") }.joined(separator: "\n") }
+            if a["action"].text == "read" { guard app.song.lyrics?.isEmpty == false else { return "There are no lyrics yet." }; let r = Lyrics.rhymes(all), s = app.song; return "\(Notation.short(s.tempo)) bpm, a bar lasts \(Notation.short(s.barLength * 60 / s.tempo, 1)) seconds.\n" + all.enumerated().map { i, l in "\(i + 1). \(Lyrics.cue(l, bar: s.barLength).map { "(sung at \(Notation.position($0.beat, bar: s.barLength))) \($0.words)" } ?? l)" + (Lyrics.syllables(l) > 0 ? "  (\(Lyrics.syllables(l)) syllables\(r[i].map { ", rhyme \(String(UnicodeScalar(65 + UInt8($0 % 26))))" } ?? ""))" : "") }.joined(separator: "\n") }
             guard a["action"].text == "offer", let k = a["kind"].text, ["words", "next", "replace"].contains(k), let n = a["line"].number.map({ Int($0) - 1 }), all.indices.contains(n) else { throw AssistError("To offer, give kind (words, next or replace), a line from 1 to \(all.count), and items.") }
             let items = (a["items"].list ?? []).compactMap(\.text).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }; guard !items.isEmpty, items.count <= (k == "words" ? 14 : 6) else { throw AssistError("Give up to 12 words, or up to 5 lines.") }; guard !items.contains(where: { $0.contains("\n") }) else { throw AssistError("One line at a time. This is for ideas, not whole verses.") }
             words = Words(kind: k, line: n, items: items.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }); app.writing = true; open = false; return "They're beside the lyrics now, for the musician to pick from. Don't repeat them in your answer."
@@ -182,14 +189,14 @@ import ComposrAssist
     // MARK: Trying ideas
 
     /// Puts an idea into the song, or takes it out again with nil. All of it is one undo step.
-    func tryOut(_ i: Int?) {
+    func tryOut(_ i: Int?, hear: Bool = true) {
         guard var q = offer, i != q.choice, app.recording == nil, app.build == nil else { return }; var s = q.base
         if let i { do { try Changes.apply(q.options[i].what, to: &s, focus, volumes: q.levels, store: app.engine.store) } catch { app.notice = "That idea no longer fits the song."; return }; if q.choice == nil { guardFirst(q.by) } }
         q.choice = i; let old = q.base; app.edit("offer", label: q.title, by: q.by) { $0 = s }; offer = q; if i == nil { glow = []; return }
         let hit = changed(old, s); light(hit); app.screen = .song
         // Show it and play it: an idea nobody hears isn't worth much.
         if let h = hit.first, !hit.contains(where: { $0.section == app.sectionID }) { app.open(pattern: h.section) }; if let h = hit.first(where: { $0.section == app.sectionID }), !hit.contains(where: { $0.section == app.sectionID && $0.track == app.trackID }) { app.trackID = h.track }
-        if !app.playing { app.play(from: app.loopSection ? 0 : nil) }
+        if hear, !app.playing { app.play(from: app.loopSection ? 0 : nil) }
     }
     func keep() { guard let q = offer, let i = q.choice else { return }; let n = q.options[i].name; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(n)\"."; log.append(Entry(by: q.by, what: "\(q.title): \(n)", place: app.sectionID.map { Place($0) }, track: app.trackID)); app.endStep() }
     func dismiss() { guard let q = offer, app.recording == nil, app.build == nil else { return }; if q.choice != nil { tryOut(nil); app.dropStep(q.title, by: q.by) }; offer = nil; outcome = "Last ideas (\(q.title)): the musician didn't keep any." }

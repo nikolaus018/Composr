@@ -74,14 +74,19 @@ extension Changes {
             if c.o["on_keys"].bool == true, t.kind == .drums { try c.edit(t.id) { $0.kind = .instrument; $0.sound?.params["oneShot"] = nil }; for k in c.song.sections.indices { if var p = c.song.sections[k].parts[t.id] { for l in p.lanes.indices { p.lanes[l].articulation = Articulation(.legato) }; c.song.sections[k].parts[t.id] = p } }; did.append("now plays notes") }
             guard !did.isEmpty else { throw AssistError("Say what to change: original_note, slices or on_keys.") }; c.said = "\(t.name): " + did.joined(separator: ", ")
         },
-        "lyrics": Op(keys: ["line", "text", "mode"]) { c in
+        "lyrics": Op(keys: ["line", "text", "mode", "cues"]) { c in
+            if let q = c.o["cues"].object {
+                let l = (c.song.lyrics ?? "").components(separatedBy: "\n"), bar = c.song.barLength; var new: [Int: Double?] = [:]
+                for (k, v) in q { guard let i = Int(k), l.indices.contains(i - 1), !Lyrics.isHeading(l[i - 1]), !Lyrics.words(l[i - 1]).trimmingCharacters(in: .whitespaces).isEmpty else { throw AssistError("Line \(k) has no words to sing. Read the lyrics for their numbers.") }; if v.isNull { new[i - 1] = Double?.none } else { guard let t = v.text, let b = Notation.beat(t, bar: bar) else { throw AssistError("Line \(k): places look like \"17:3\", bar 17, beat 3.") }; new[i - 1] = b } }
+                c.song.lyrics = Lyrics.setting(new, in: c.song.lyrics ?? "", bar: bar); let n = Lyrics.cues(c.song.lyrics ?? "", bar: bar).count; c.said = "\(n) line\(n == 1 ? "" : "s") now know when they're sung. The Sing view follows them while the song plays"; return
+            }
             var l = (c.song.lyrics ?? "").components(separatedBy: "\n"); let m = c.text("mode") ?? "insert", t = c.o["text"].text ?? ""; if l == [""] { l = [] }; let n = try c.number("line", 1...Double(max(1, l.count + 1))).map { Int($0) - 1 }
             switch m {
             case "insert": l.insert(contentsOf: t.components(separatedBy: "\n"), at: min(n.map { $0 + 1 } ?? l.count, l.count)); c.said = "Wrote under line \((n ?? max(0, l.count - 1)) + 1)"
             case "replace": guard let n, l.indices.contains(n) else { throw AssistError("Say which line to replace.") }; l.replaceSubrange(n...n, with: t.components(separatedBy: "\n")); c.said = "Changed line \(n + 1)"
             case "remove": guard let n, l.indices.contains(n) else { throw AssistError("Say which line to remove.") }; l.remove(at: n); c.said = "Removed line \(n + 1)"
             case "all": l = t.components(separatedBy: "\n"); c.said = "Replaced the lyrics"
-            default: throw AssistError("\"mode\" is insert (after the line, or at the end), replace, remove or all.")
+            default: throw AssistError("\"mode\" is insert (after the line, or at the end), replace, remove, all or cues.")
             }
             let all = l.joined(separator: "\n"); c.song.lyrics = all.isEmpty ? nil : all
         },

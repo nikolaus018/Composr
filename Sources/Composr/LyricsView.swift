@@ -10,9 +10,10 @@ struct LyricsPanel: View {
     /// Something was asked from here, so the answer belongs here too.
     @State private var asked = false
     var body: some View {
-        let a = app.assistant, chat = a.chat, words = app.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? lines[line].trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn == true
+        let a = app.assistant, chat = a.chat, words = app.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? Lyrics.words(lines[line]).trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn == true
         VStack(spacing: 0) {
-            HStack { Spacer(); Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("Add a heading like Verse or Hook") }.padding(.horizontal, 14).padding(.bottom, 8)
+            HStack { Picker("Lyrics", selection: Bindable(app).singing) { Text("Write").tag(false); Text("Sing").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Write the words, or follow them while the song plays"); Spacer(); if app.singing { SingTools() } else { Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("Add a heading like Verse or Hook") } }.padding(.horizontal, 14).padding(.bottom, 8)
+            if app.singing { SingView() } else {
             LyricsText(text: words, line: $line) { t in app.edit("lyrics", label: "Edit Lyrics") { $0.lyrics = t.isEmpty ? nil : t } }.overlay(alignment: .topLeading) { if words.isEmpty { Text("Write your lyrics here.\n\nThe number beside a line is its syllables. Lines with the same color rhyme.").foregroundStyle(.tertiary).padding(.leading, 47).padding(.top, 8).padding(.trailing, 14).allowsHitTesting(false) } }
             Divider()
             if let o = a.words { offers(o) }
@@ -26,6 +27,7 @@ struct LyricsPanel: View {
                 }.controlSize(.small).disabled(chat.busy).padding(.horizontal, 14).padding(.vertical, 10)
                 if asked, !chat.busy, let l = chat.lines.last, !l.mine { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
             } else { Text(Chat.claude == nil ? "Install Claude Code to get rhymes and line ideas here." : "Sign in to Claude to get rhymes and line ideas here.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+            }
         }.onAppear { chat.checkSignIn() }
     }
     private func ask(_ t: String, _ help: String, _ now: String, _ q: @escaping () -> String) -> some View { Button { app.assistant.words = nil; asked = true; app.assistant.chat.ask(q(), shown: "\(t): \(now)") } label: { Text(t).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(now.isEmpty || Lyrics.isHeading(now)).help(help) }
@@ -49,7 +51,7 @@ struct LyricsText: NSViewRepresentable {
         /// The words have an undo of their own. Shared with the window, steps from an earlier text could be applied to this one and eat it.
         let undo = UndoManager()
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
-        func textDidChange(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; parent.set(v.string); margin?.needsDisplay = true }
+        func textDidChange(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; parent.set(v.string); LyricsText.quieten(v); margin?.needsDisplay = true }
         func textViewDidChangeSelection(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; let at = v.selectedRange().location, s = v.string as NSString, l = s.substring(to: min(at, s.length)).components(separatedBy: "\n").count - 1; if l != parent.line.wrappedValue { DispatchQueue.main.async { self.parent.line.wrappedValue = l } }; margin?.current = l; margin?.needsDisplay = true }
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -59,7 +61,12 @@ struct LyricsText: NSViewRepresentable {
         let p = NSMutableParagraphStyle(); p.lineSpacing = 4; v.defaultParagraphStyle = p; v.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor, .paragraphStyle: p]; v.string = text
         s.documentView = v; let m = Margin(s, v); s.verticalRulerView = m; s.hasVerticalRuler = true; s.rulersVisible = true; context.coordinator.margin = m; return s
     }
-    func updateNSView(_ s: NSScrollView, context: Context) { context.coordinator.parent = self; guard let v = s.documentView as? NSTextView else { return }; if v.string != text, !v.hasMarkedText() { let r = v.selectedRange(); v.string = text; context.coordinator.undo.removeAllActions(); v.setSelectedRange(NSRange(location: min(r.location, (text as NSString).length), length: 0)) }; context.coordinator.margin?.needsDisplay = true }
+    /// Places in the song are written smaller than the words they belong to.
+    static func quieten(_ v: NSTextView) {
+        guard let lm = v.layoutManager else { return }; let all = v.string as NSString; lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: all.length)); var at = 0
+        for l in v.string.components(separatedBy: "\n") { let n = (l as NSString).length, w = (Lyrics.words(l) as NSString).length; if w < n { lm.addTemporaryAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, forCharacterRange: NSRange(location: at, length: n - w)) }; at += n + 1 }
+    }
+    func updateNSView(_ s: NSScrollView, context: Context) { defer { if let v = s.documentView as? NSTextView { LyricsText.quieten(v) } }; context.coordinator.parent = self; guard let v = s.documentView as? NSTextView else { return }; if v.string != text, !v.hasMarkedText() { let r = v.selectedRange(); v.string = text; context.coordinator.undo.removeAllActions(); v.setSelectedRange(NSRange(location: min(r.location, (text as NSString).length), length: 0)) }; context.coordinator.margin?.needsDisplay = true }
     final class Margin: NSRulerView {
         weak var text: NSTextView?; var current = 0
         init(_ s: NSScrollView, _ t: NSTextView) { text = t; super.init(scrollView: s, orientation: .verticalRuler); clientView = t; ruleThickness = 42; clipsToBounds = true }

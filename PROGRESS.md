@@ -35,6 +35,8 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 | Careless use: random clicks, drags, menus, buttons, undo, saving | Thousands of steps per run (`selftest.sh monkey`) |
 | A song with 40 channels, 40 patterns and 240 blocks | Opens in 0.2 s, plays at 20% of one core, edits stay quick (`selftest.sh big`) |
 | Selecting notes and moving between screens | Timed (`selftest.sh quick`) |
+| Recording into the open pattern, retakes, equal loudness, words that follow | `selftest.sh voice`, with a made-up voice; unit tests. Not with a real microphone |
+| Singing feedback | The made-up voice's melody is read back note for note; real takes and real Claude tried |
 
 ## Falls short
 - **Not everything is a recording.** Some solo instruments, choirs and synths are synthesised. `SOUNDS.md` lists which are recorded.
