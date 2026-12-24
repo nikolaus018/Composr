@@ -318,7 +318,7 @@ enum Build: Equatable { case notes, tap }
     var lane: Lane? { part?.lanes.first { $0.id == laneID } ?? part?.lanes.first }
     var rhythm: Rhythm? { lane.flatMap { song.rhythm($0.rhythm) } }
     var sectionLength: Double { section.map { song.length(of: $0) } ?? 4 }
-    var context: SectionContext? { section.map { SectionContext(song: song, section: $0, transpose: use?.variation.transpose ?? 0) } }
+    var context: SectionContext? { section.map { SectionContext(song: song, section: $0, transpose: trackID.map(song.transposes) == false ? 0 : use?.variation.transpose ?? 0) } }
     /// The selected block plays this channel its own way, so changes belong to the block and leave the pattern alone.
     var editsHere: Bool { trackID.map { use?.variation.parts[$0] != nil } ?? false }
     /// Makes the selected block play its pattern again, as written.
@@ -369,7 +369,8 @@ enum Build: Equatable { case notes, tap }
     func editSection(_ key: String? = nil, _ f: (inout SongSection) -> Void) { guard let id = sectionID else { return }; edit(key) { s in if let i = s.sectionIndex(id) { f(&s.sections[i]) } } }
     func setChords(_ c: [ChordEvent]) {
         edit(label: "Change Chords") { s in
-            if let i = s.arrangement.firstIndex(where: { $0.id == useID }), s.arrangement[i].variation.chords != nil { s.arrangement[i].variation.chords = c == s.section(s.arrangement[i].section)?.chords ? nil : c } else if let id = sectionID, let i = s.sectionIndex(id) { s.sections[i].chords = c }
+            guard let id = sectionID else { return }
+            if let u = s.arrangement.first(where: { $0.id == useID }), u.variation.chords != nil { s.setChords(c == s.section(u.section)?.chords ? nil : c, section: u.section, use: u.id) } else { s.setChords(c, section: id) }
         }
     }
     func editTrack(_ id: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Track) -> Void) { guard let id = id ?? trackID else { return }; edit(key.map { $0 + id }, label: label) { s in if let i = s.trackIndex(id) { f(&s.tracks[i]) } } }
@@ -442,7 +443,7 @@ enum Build: Equatable { case notes, tap }
         engine.stop(); playing = false
     }
     /// Where the letter keys play best for this sound: a bass starts low, a flute high.
-    var homeOctave: Int { guard track?.kind == .instrument, let s = track?.sound else { return 60 }; if s.sampler != nil { return s.sampler!.slices.isEmpty ? 60 : 36 }; return min(84, max(24, (Library.preset(s.preset).center + 3) / 12 * 12)) }
+    var homeOctave: Int { guard track?.kind == .instrument, let s = track?.sound else { return 60 }; if s.sampler != nil { return s.sampler!.slices.isEmpty ? min(84, max(24, (s.sampler!.root + 3) / 12 * 12)) : 36 }; return min(84, max(24, (Library.preset(s.preset).center + 3) / 12 * 12)) }
     func rewind() { seek(0) }
     /// Every beat where something starts, for jumping around the song.
     private var stops: [Double] { Array(Set([0] + song.placed.map(\.start))).sorted() }
@@ -545,7 +546,7 @@ enum Build: Equatable { case notes, tap }
         AudioEngine.requestMicrophone { ok in Task { @MainActor in guard let m = AppModel.shared else { return }; if ok, m.engine.openInput() { m.editTrack { $0.monitor = true } } else if !ok { m.notice = "Composr needs microphone access. Turn it on in System Settings › Privacy & Security › Microphone." } } }
     }
     func importAudio(_ url: URL, asSampler: Bool = false) {
-        guard let folder = store?.audio else { return }
+        guard let folder = store?.audio else { return }; let tags = SampleTags.read(url); if !asSampler, tags.isLoop { addLoop(url, tags); return }
         do {
             let r = try AudioFiles.read(url), id = newID(); try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")); engine.store.insert(id, r.channels)
             let name = url.deletingPathExtension().lastPathComponent, f = AudioFile(id: id, name: name, seconds: r.seconds, channels: r.channels.count)
@@ -564,7 +565,7 @@ enum Build: Equatable { case notes, tap }
         guard let folder = store?.audio, track?.kind == .drums else { return }
         do {
             let r = try AudioFiles.read(url), id = newID(), cut = r.channels.map { Array($0.prefix(Int(12 * engineRate))) }; try AudioFiles.write(cut, to: folder.appendingPathComponent(id + ".wav")); engine.store.insert(id, cut)
-            edit(label: "Use Own \(name)") { s in s.files.append(AudioFile(id: id, name: url.deletingPathExtension().lastPathComponent, seconds: Double(cut[0].count) / engineRate, channels: cut.count)); if let i = s.trackIndex(trackID ?? "") { var p = s.tracks[i].sound?.pads ?? [:]; p[pad] = id; s.tracks[i].sound?.pads = p } }
+            edit(label: "Use Own \(name)") { s in s.files.append(AudioFile(id: id, name: url.deletingPathExtension().lastPathComponent, seconds: Double(cut[0].count) / engineRate, channels: cut.count)); if let i = s.trackIndex(trackID ?? "") { var p = s.tracks[i].sound?.pads ?? [:]; p[pad] = id; s.tracks[i].sound?.pads = p; if s.tracks[i].sound?.params["p\(pad).level"] == nil { s.tracks[i].sound?.params["p\(pad).level"] = SampleKit.level(pad) } } }
             if !playing, let t = trackID { engine.flush(); engine.audition(t, pad, 0.9) }
         } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
     }
@@ -574,8 +575,9 @@ enum Build: Equatable { case notes, tap }
         guard let folder = store?.audio else { return }
         do {
             let r = try AudioFiles.read(url), id = newID(), name = url.deletingPathExtension().lastPathComponent; try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")); engine.store.insert(id, r.channels)
-            let have = song.parts.first { $0.kind == .audio && $0.name == "Audio" }; var t = have ?? Track(name: "Audio", kind: .audio, color: song.tracks.count % 10, volume: -4); if have == nil { t.sends = [:] }; let beats = r.seconds * song.tempo / 60
-            var x = SongSection(name: name, bars: min(1024, max(1, Int((beats / song.barLength - 0.02).rounded(.up)))), color: t.color); x.parts[t.id] = Part(clips: [AudioClip(name: name, start: 0, length: beats, takes: [Take(name: name, file: id, offset: 0)], tempo: song.tempo)]); let u = SectionUse(section: x.id, at: at, row: row)
+            let have = song.parts.first { $0.kind == .audio && $0.name == "Audio" }; var t = have ?? Track(name: "Audio", kind: .audio, color: song.tracks.count % 10, volume: -4); if have == nil { t.sends = [:] }; let tags = SampleTags.read(url), fit = tags.isLoop ? LoopFit(tags, tempo: song.tempo, key: song.key) : nil, beats = fit?.beats ?? r.seconds * song.tempo / 60
+            var clip = AudioClip(name: name, start: 0, length: beats, takes: [Take(name: name, file: id, offset: 0)], tempo: fit?.tempo ?? song.tempo); clip.tuning.transpose = Double(fit?.semitones ?? 0)
+            var x = SongSection(name: name, bars: min(1024, max(1, Int((beats / song.barLength - 0.02).rounded(.up)))), color: t.color); x.parts[t.id] = Part(clips: [clip]); let u = SectionUse(section: x.id, at: at, row: row)
             edit(label: "Add \(name)") { s in s.pin(); s.files.append(AudioFile(id: id, name: name, seconds: r.seconds, channels: r.channels.count)); if have == nil { s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }; s.sections.append(x); s.arrangement.append(u) }; select(use: u.id); trackID = t.id
         } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
     }

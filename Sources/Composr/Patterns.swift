@@ -92,8 +92,18 @@ extension AppModel {
         } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     func samplePanel() { let p = NSOpenPanel(); p.allowedContentTypes = [.audio]; p.allowsMultipleSelection = true; p.message = "Choose sounds to add as channels"; if p.runModal() == .OK { p.urls.forEach(addSample) } }
-    /// Turns a row of steps into notes, so a sample can be played at any pitch.
-    func playOnKeys(_ id: ID) { edit(label: "Play on Keys") { s in if let i = s.trackIndex(id) { s.tracks[i].kind = .instrument; s.tracks[i].sound?.params["oneShot"] = nil }; for k in s.sections.indices { if var p = s.sections[k].parts[id] { for l in p.lanes.indices { p.lanes[l].articulation = Articulation(.legato) }; s.sections[k].parts[id] = p } } }; trackID = id; pane = .roll }
+    /// Turns a row of steps into notes, so a sample can be played at any pitch. The note it sounds at is found by listening, so it's in tune with everything else.
+    func playOnKeys(_ id: ID) {
+        let m = song.track(id)?.sound?.sampler, note = m.flatMap { $0.root == 60 && $0.slices.isEmpty ? engine.store.channels($0.file).flatMap { VoiceAnalysis.root($0[0]) } : nil }, root = note.map { min(120, max(12, Int($0.rounded()))) }
+        edit(label: "Play on Keys") { s in
+            if let i = s.trackIndex(id) {
+                s.tracks[i].kind = .instrument; s.tracks[i].sound?.params["oneShot"] = nil
+                // Low sounds are basses: one note at a time, so they never pile up.
+                if let note, let root { s.tracks[i].sound?.sampler?.root = root; s.tracks[i].sound?.params["tune"] = ((Double(root) - note) * 100).rounded() / 100; if root < 46 { s.tracks[i].sound?.params["mono"] = 1; s.tracks[i].sound?.params["ampR"] = 0.09 } }
+            }
+            for k in s.sections.indices { if var p = s.sections[k].parts[id] { for l in p.lanes.indices { p.lanes[l].articulation = Articulation(.legato); if let root { for q in p.lanes[l].steps.indices { for n in p.lanes[l].steps[q].notes.indices where p.lanes[l].steps[q].notes[n].pitch == 60 { p.lanes[l].steps[q].notes[n].pitch = root } } } }; s.sections[k].parts[id] = p } }
+        }; trackID = id; pane = .roll; octave = homeOctave
+    }
 
     /// One swing for everything in the pattern.
     var swing: Double { section?.parts.values.compactMap { song.feel($0.feel)?.swing }.max() ?? 50 }
@@ -105,7 +115,10 @@ extension AppModel {
     static let shared = Preview(); private var player: AVAudioPlayer?, job: Task<Void, Never>?
     private var silent: Bool { ProcessInfo.processInfo.environment["COMPOSR_SILENT"] != nil }
     func stop() { job?.cancel(); player?.stop(); player = nil }
-    func play(_ u: URL) { stop(); guard !silent, let p = try? AVAudioPlayer(contentsOf: u) else { return }; p.volume = 0.8; p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p }
+    func play(_ u: URL) {
+        // A kit is heard as a few hits in a row.
+        if let k = SampleKit(u) { stop(); guard !silent else { return }; job = Task { for q in [36, 38, 42, 42] { guard !Task.isCancelled, let f = k.pads[q] ?? k.pads[39], let p = try? AVAudioPlayer(contentsOf: f) else { continue }; p.volume = Float(0.8 * pow(10, SampleKit.level(q) / 20)); p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p; try? await Task.sleep(for: .milliseconds(q == 38 ? 380 : 260)) } }; return }
+        stop(); guard !silent, let p = try? AVAudioPlayer(contentsOf: u) else { return }; p.volume = 0.8; p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p }
     func play(_ p: Preset) {
         stop(); guard !silent else { return }
         job = Task {

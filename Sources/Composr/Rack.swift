@@ -19,7 +19,7 @@ struct RackView: View {
                 HStack(spacing: 14) { AddChannel(); if app.isBlank, app.recording == nil { Text("Click a step to add a hit, then press Space to hear it.").foregroundStyle(.secondary) } }.padding(.top, 8)
             }.padding(.horizontal, 14).padding(.vertical, 8)
         }.contentShape(Rectangle()).onDrop(of: [.fileURL, .plainText], isTargeted: nil) { items in
-            for i in items { if i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in app.addSample(u) } } } } else { _ = i.loadObject(ofClass: NSString.self) { t, _ in if let t = t as? String, t.hasPrefix("composr-sound:") { Task { @MainActor in app.addSound(Library.preset(String(t.dropFirst(13)))) } } } } }; return true
+            for i in items { if i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in app.use(sample: u) } } } } else { _ = i.loadObject(ofClass: NSString.self) { t, _ in if let t = t as? String, t.hasPrefix("composr-sound:") { Task { @MainActor in app.addSound(Library.preset(String(t.dropFirst(13)))) } } } } }; return true
         }
     }
     private var rows: [RackState.Row] {
@@ -65,7 +65,7 @@ struct ChannelName: View, @MainActor Equatable {
             .onTapGesture(count: 2) { pick(); naming = true }.simultaneousGesture(TapGesture().onEnded { pick(); app.hearRow(row) })
             .onDrop(of: [.fileURL, .plainText], isTargeted: $over) { items in guard let i = items.first else { return false }
                 if !i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: NSString.self) { x, _ in if let x = x as? String, x.hasPrefix("composr-sound:") { let n = String(x.dropFirst(13)); Task { @MainActor in let p = Library.preset(n); if p.isDrums == (t?.kind == .drums), t?.sound?.sampler == nil, t?.kind != .audio { app.swap(row.track, p) } else { app.addSound(p) } } } }; return true }
-                 _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if kit { pick(); app.usePad(u, row.pitch, row.name) } else { app.addSample(u) } } } }; return true }
+                 _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if kit, SampleKit(u) != nil { app.use(kit: u, on: row.track) } else if kit { pick(); app.usePad(u, row.pitch, row.name) } else { app.use(sample: u) } } } }; return true }
             .popover(isPresented: $naming, arrowEdge: .bottom) { VStack(alignment: .leading, spacing: 8) { Text("Name").font(.headline); Field(value: row.name, width: 200, big: true) { n in guard !n.isEmpty else { return false }; if let l = row.lane { app.editLane(l) { $0.name = n }; if !kit { app.editTrack(row.track) { $0.name = n } } } else { app.editTrack(row.track) { $0.name = n } }; naming = false; return true } }.padding(14) }
             .contextMenu { menu(t, kit, own) }.accessibilityElement(children: .contain).accessibilityLabel(kit ? "\(row.name), \(t?.name ?? "")" : row.name).accessibilityAddTraits(on ? .isSelected : [])
     }

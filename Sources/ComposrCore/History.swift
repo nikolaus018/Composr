@@ -154,9 +154,11 @@ public enum SongDiff {
         }
         for i in d.arrangement.indices {
             guard let u = src.arrangement.first(where: { $0.id == d.arrangement[i].id }) else { continue }
-            d.arrangement[i].variation.parts[id] = u.variation.parts[id]
-            if let p = u.variation.parts[id] {
-                for r in p.lanes.values.compactMap(\.rhythm) + p.added.map(\.rhythm) { if d.rhythm(r) == nil, let x = src.rhythm(r) { d.rhythms.append(x) } }
+            guard var q = u.variation.parts[id] else { d.arrangement[i].variation.parts[id] = nil; continue }
+            // A rhythm that has changed since comes along under a new id, or the block would play today's version of it.
+            func own(_ r: ID) -> ID { guard var x = src.rhythm(r), d.rhythm(r) != x else { return r }; if d.rhythm(r) != nil { x.id = newID() }; d.rhythms.append(x); return x.id }
+            for k in q.lanes.keys.sorted() { if let r = q.lanes[k]?.rhythm { q.lanes[k]?.rhythm = own(r) } }; for k in q.added.indices { q.added[k].rhythm = own(q.added[k].rhythm) }
+            d.arrangement[i].variation.parts[id] = q; do { let p = q
                 if let f = p.feel, d.feel(f) == nil, let x = src.feel(f) { d.feels.append(x) }
             }
         }

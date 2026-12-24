@@ -6,7 +6,11 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 | Area | How it was checked |
 |---|---|
 | Patterns that overlap, repeat and are cut short | Unit tests on what the engine plays; self-test with real mouse events |
-| Generic beats are sent back | Unit tests, with the beat that caused the complaint |
+| Wrong notes are sent back, plain loops aren't | Unit tests, with the bass line the old bug made |
+| Notes play exactly as written, whatever the chords are called | Unit tests; checked against the song that sounded wrong |
+| Every 808 note hits | Unit test; measured in the same song before and after |
+| Kits and loops from Logic Pro, fitted to the song | Unit tests; self-test in the real app; chords of one loop checked against its spectrum |
+| Web search in the Claude panel | Real run with the app's own settings |
 | Claude writing a beat from an empty song, and offering lyrics | Real runs, read and measured, not heard |
 | Playing, recording, pass choosing, notes-then-tap, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
 | Grid gestures: select, add, delete, move, resize, copy, paste, zoom, edge scrolling | Self-test with real mouse events, and by hand. Pinch itself and haptics need fingers |

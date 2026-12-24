@@ -14,23 +14,38 @@ extension Assistant {
         switch a["action"].text {
         case "folders": return b.folders.isEmpty ? "The musician hasn't added any sample folders yet. They can do that in the browser, or name a folder for you to add." : b.folders.joined(separator: "\n")
         case "add_folder", "remove_folder": guard let p = a["path"].text.map({ ($0 as NSString).expandingTildeInPath }) else { throw AssistError("Which folder?") }; if a["action"].text == "remove_folder" { b.folders.removeAll { $0 == p }; return "Removed from the browser. The files are untouched." }; var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: p, isDirectory: &d), d.boolValue else { throw AssistError("There's no folder at \(p).") }; if !b.folders.contains(p) { b.folders.append(p) }; return "Added \(p) to the browser."
-        case "find": guard !b.folders.isEmpty else { throw AssistError("There are no sample folders yet. Ask the musician where their samples are.") }; let f = b.folders, l = await Task.detached { SampleFile.search(q, f) }.value; return l.isEmpty ? "No samples match \"\(q)\"." : l.prefix(80).map(\.url.path).joined(separator: "\n") + (l.count > 80 ? "\nand more. Use more words." : "")
+        case "find":
+            let roots = app.sampleRoots; guard !roots.isEmpty else { throw AssistError("There are no sample folders yet. Ask the musician where their samples are.") }
+            let kind = a["kind"].text.flatMap(SampleIndex.Kind.init), tempo = a["tempo"].number ?? (app.isOpen ? app.song.tempo : nil), key = a["key"].text.flatMap(Key.parse) ?? (app.isOpen ? app.song.key : nil)
+            return await Task.detached { SampleWords.list(SampleIndex.shared.search(q, kind: kind, tempo: tempo, key: key, roots), q, kind, tempo: tempo, key: key, all: SampleIndex.shared.entries(roots)) }.value
         case "use":
-            guard app.isOpen else { throw AssistError("No song is open.") }; guard let p = a["path"].text.map({ URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }), FileManager.default.fileExists(atPath: p.path) else { throw AssistError("There's no file there. Find one first.") }; guard SampleFile.types.contains(p.pathExtension.lowercased()) else { throw AssistError("That isn't a sound file.") }
-            try await quiet(); let was = (app.trackID, app.laneID, app.pane, app.useID, app.sectionID), old = app.song, n = app.stepMark, name = p.deletingPathExtension().lastPathComponent, how = a["as"].text ?? "channel"; app.notice = nil; var said = ""
+            guard app.isOpen else { throw AssistError("No song is open.") }; let p = try await file(a["path"].text ?? ""), kit = SampleKit(p); guard kit != nil || SampleFile.types.contains(p.pathExtension.lowercased()) else { throw AssistError("That isn't a sound file or a folder with a drum kit.") }
+            try await quiet(); let was = (app.trackID, app.laneID, app.pane, app.useID, app.sectionID), old = app.song, n = app.stepMark, name = p.deletingPathExtension().lastPathComponent, how = a["as"].text ?? (kit != nil ? "kit" : SampleTags.read(p).isLoop ? "loop" : "channel"); app.notice = nil; var said = ""
+            if let q = a["pattern"].text { app.loose(try app.song.find(section: q, focus).section) }
             switch how {
+            case "kit": guard let kit else { throw AssistError("\(name) isn't a folder of drums. Look for one with find and kind kit.") }; let on = try a["track"].text.map { _ in try track(a) }; if let on, on.kind != .drums { throw AssistError("\(on.name) isn't a drum track.") }; app.use(kit: p, on: on?.id)
+                said = "\(app.track?.name ?? "Drums") now plays the real \(kit.name) sounds: \(kit.pads.keys.sorted().compactMap { k in DrumKit.slots.first { $0.0 == k }?.1 }.joined(separator: ", ")). The beat stays." + (kit.spare.isEmpty ? "" : " Other hits in it, for as: drum: \(kit.spare.prefix(14).map { $0.deletingPathExtension().lastPathComponent }.joined(separator: "; ")).") + (kit.subs.first.map { " Its own 808, for as: instrument: \($0.deletingPathExtension().lastPathComponent)." } ?? "")
+            case "loop": let t = SampleTags.read(p); guard t.isLoop else { throw AssistError("\(name) isn't a loop: it doesn't say how many beats it has. Use it as a channel, an instrument or a recording.") }; said = app.addLoop(p, t, leads: a["song_follows"].bool ?? false).map { "\($0). It's on the channel \(app.track?.name ?? name)." } ?? ""
+            case "chops": app.chop(p); let n = app.track?.sound?.sampler?.slices.count ?? 0; said = "\(app.track?.name ?? name) plays \(n) slices on the keys from C2 up, in the order they come in the recording. Write notes for them; eight are there to start with."
             case "channel": app.addSample(p); said = "\(name) is a new channel of steps, called \(app.track?.name ?? name). Write its steps with the hits op."
-            case "instrument": app.addSample(p); if let t = app.trackID { app.playOnKeys(t) }; said = "\(app.track?.name ?? name) plays the sample at any pitch. Write notes for it."
+            case "instrument": app.addSample(p); if let t = app.trackID { app.playOnKeys(t) }; let m = app.track?.sound?.sampler; said = "\(app.track?.name ?? name) plays the sample at any pitch, in tune. Its own note is \(Pitch.name(m?.root ?? 60, flats: app.song.key.prefersFlats)). Write notes for it."
             case "drum": let t = try track(a); guard t.kind == .drums, t.sound?.sampler == nil else { throw AssistError("\(t.name) isn't a drum kit.") }; let d = try Notation.drum(a["drum"].text ?? "", in: app.section?.parts[t.id]); app.trackID = t.id; app.usePad(p, d.pitch, d.name); said = "\(d.name) on \(t.name) now plays \(name)."
             case "playlist": app.placeAudio(p, at: (max(1, a["bar"].number ?? 1) - 1) * app.song.barLength, row: max(0, Int(a["row"].number ?? 1) - 1)); said = "\(name) is in the playlist at bar \(Int(a["bar"].number ?? 1))."
             case "recording": app.importAudio(p); said = "\(name) is a recording in \(app.section?.name ?? "the pattern")."
-            default: throw AssistError("\"as\" is channel, instrument, drum, playlist or recording.")
+            default: throw AssistError("\"as\" is kit, loop, chops, channel, instrument, drum, playlist or recording.")
             }
             guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }; app.markSteps(from: n, by: who, label: "Added \(name)"); wrote(who, "Added \(name)", old, app.song)
             // What the musician was looking at stays where it was.
             if let s = was.4 { app.loose(s) }; app.useID = was.3; if let t = was.0, app.song.track(t) != nil { app.trackID = t; app.laneID = was.1 }; app.pane = was.2; return said
         default: throw AssistError("\"action\" is find, use, folders, add_folder or remove_folder.")
         }
+    }
+
+    /// A sample by its path, or by its name as find lists it.
+    private func file(_ q: String) async throws -> URL {
+        let x = (q as NSString).expandingTildeInPath; if x.hasPrefix("/"), FileManager.default.fileExists(atPath: x) { return URL(fileURLWithPath: x) }
+        let roots = app.sampleRoots, n = q.lowercased(), all = await Task.detached { SampleIndex.shared.entries(roots) }.value, hit = all.filter { $0.name.lowercased() == n }, near = hit.isEmpty ? all.filter { $0.name.lowercased().contains(n) } : hit
+        guard !q.isEmpty, let f = near.first(where: { $0.kind == .kit }) ?? near.first else { throw AssistError("There's no sample called \"\(q)\". Search with find, then use its exact name.") }; guard hit.count > 0 || near.count == 1 else { throw AssistError("\"\(q)\" could be: \(near.prefix(10).map(\.name).joined(separator: "; ")).") }; return f.url
     }
 
     func transport(_ a: JSON) throws -> String {

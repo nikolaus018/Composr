@@ -1,0 +1,79 @@
+import SwiftUI
+import ComposrCore
+import ComposrEngine
+import ComposrAssist
+
+/// Bringing sound files into a song: whole folders as drum kits, loops in the song's own tempo and key, single hits as channels.
+extension AppModel {
+    /// Your folders, and what Logic Pro and GarageBand have already put on this Mac.
+    var sampleRoots: [String] { browser.folders + (browser.hidesMac ? [] : SampleIndex.onThisMac.map(\.path)) }
+
+    /// Does the obvious thing with a file or folder.
+    func use(sample u: URL) {
+        var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: u.path, isDirectory: &d) else { return }
+        if d.boolValue { if !use(kit: u) { notice = "\(u.lastPathComponent) doesn't look like a drum kit: it needs files named like Kick and Snare." }; return }
+        let t = SampleTags.read(u); if t.isLoop { addLoop(u, t) } else { addSample(u) }
+    }
+
+    /// Copies a sound file into the song. Returns nil, and says why, if it can't be read.
+    func bring(_ u: URL, seconds: Double = 600) -> (file: AudioFile, channels: [[Float]])? {
+        guard let folder = store?.audio else { return nil }
+        do {
+            let r = try AudioFiles.read(u), id = newID(), cut = r.channels.map { Array($0.prefix(Int(seconds * engineRate))) }; try AudioFiles.write(cut, to: folder.appendingPathComponent(id + ".wav")); engine.store.insert(id, cut)
+            return (AudioFile(id: id, name: u.deletingPathExtension().lastPathComponent, seconds: Double(cut[0].count) / engineRate, channels: cut.count), cut)
+        } catch { notice = "Couldn't use \(u.lastPathComponent): \(error.localizedDescription)"; return nil }
+    }
+
+    /// Plays the drums with a folder's sounds. Like picking another kit, it changes the kit that's there and keeps the beat.
+    @discardableResult func use(kit u: URL, on id: ID? = nil) -> Bool {
+        guard let k = SampleKit(u) else { return false }; let got = k.pads.sorted { $0.key < $1.key }.compactMap { p, f in bring(f, seconds: 6).map { (p, $0.file) } }; guard !got.isEmpty else { return false }
+        let t = id.flatMap { song.track($0) } ?? (isDrums && track?.sound?.sampler == nil ? track : song.parts.first { $0.kind == .drums && $0.sound?.sampler == nil })
+        asOne("Use \(k.name)") {
+            if t == nil { addSound(Library.preset("Trap Kit")) } else if trackID != t!.id { trackID = t!.id }
+            editTrack { x in
+                let was = x.name, own = x.sound.map { $0.preset == was || $0.pads?.isEmpty == false && !["drums", "beat"].contains(was.lowercased()) } ?? true; x.take(Library.preset("Trap Kit"))
+                // Spread a little across the stereo field, the way a kit stands in a room.
+                x.sound?.pads = Dictionary(uniqueKeysWithValues: got.map { ($0.0, $0.1.id) }); for (p, _) in got { x.sound?.params["p\(p).level"] = SampleKit.level(p); if let side = [42: 0.12, 46: 0.12, 44: 0.12, 70: -0.35, 54: 0.35, 63: -0.3, 64: 0.3, 41: 0.25, 48: -0.25, 49: -0.2, 51: 0.25, 37: -0.1, 56: 0.2, 75: 0.3][p] { x.sound?.params["p\(p).pan"] = side } }
+                x.name = own ? k.name : was
+            }
+            edit { $0.files += got.map(\.1) }
+        }
+        pane = .steps; if !playing, let t = trackID { Task { engine.flush(); for p in [36, 38, 42] { engine.audition(t, p, 0.9); try? await Task.sleep(for: .milliseconds(200)) } } }
+        return true
+    }
+
+    private func hasClips(_ t: ID) -> Bool { song.sections.contains { $0.parts[t]?.clips.isEmpty == false } }
+    /// Cuts a recording at its hits and lays the pieces out on the keys from C2 up.
+    func chop(_ u: URL) { guard let (f, _) = bring(u, seconds: 60) else { return }; asOne("Chop \(f.name)") { edit { $0.files.append(f) }; sampler(f, chop: true) } }
+
+    /// Puts a loop into the open pattern. It takes the song's tempo and key; in a song with nothing in it yet, the song takes the loop's.
+    /// - Returns: what happened, in words.
+    @discardableResult func addLoop(_ u: URL, _ tags: SampleTags, leads: Bool? = nil) -> String? {
+        guard let sid = sectionID, let (file, sound) = bring(u) else { return nil }
+        let leads = leads ?? isBlank, tempo = leads ? (tags.bpm ?? song.tempo).rounded() : section?.tempo ?? song.tempo, key = leads ? tags.key ?? song.key : song.key
+        let fit = LoopFit(tags, tempo: tempo, key: key), bar = song.barLength, alone = section?.parts.values.allSatisfy { p in p.clips.isEmpty && p.lanes.allSatisfy { l in song.rhythm(l.rhythm)?.hits.isEmpty != false } } ?? true
+        // Hearing the loop's chords lets the bass and everything after it fit.
+        let n = max(1, Int((fit.beats / bar).rounded())), heard: [Chord?] = tags.family == "Drums" || tags.family == "Percussion" || tags.tonic == nil || abs(Double(n) * bar - fit.beats) > 0.01 ? [] : VoiceAnalysis.chords(sound, barSeconds: bar * 30 / fit.tempo, bars: n * 2, key: tags.key).map { $0?.transposed(fit.semitones) }
+        let empty = track.flatMap { $0.kind == .audio && part?.clips.isEmpty != false && !hasClips($0.id) ? $0 : nil }
+        let t = empty ?? Track(name: freeName(String(file.name.prefix(32))), kind: .audio, color: song.tracks.count % 10, volume: -6); var said = ""
+        edit(label: "Add \(file.name)") { s in
+            s.files.append(file); if leads { s.tempo = tempo; s.key = key }
+            if empty == nil { s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) } else if let i = s.trackIndex(t.id) { s.tracks[i].name = String(file.name.prefix(32)) }
+            guard let i = s.sectionIndex(sid) else { return }; if alone { s.setBars(min(64, max(1, Int((fit.beats / bar - 0.02).rounded(.up)))), section: sid) }
+            let long = s.length(of: s.sections[i]); var at = 0.0, p = s.sections[i].parts[t.id] ?? Part(feel: "straight")
+            if s.sections[i].chords.isEmpty, heard.contains(where: { $0 != nil }) { var c: [ChordEvent] = []; for k in 0..<max(1, Int((long / bar * 2).rounded(.up))) { if let x = heard[k % heard.count], c.last?.chord != x { c.append(ChordEvent(beat: Double(k) * bar / 2, chord: x)) } }; s.setChords(c, section: sid) }
+            // It goes round until the pattern ends.
+            while at < long - 0.05 { var c = AudioClip(name: file.name, start: at, length: min(fit.beats, long - at), takes: [Take(name: file.name, file: file.id, offset: 0)], tempo: fit.tempo, stretch: .instrument); c.tuning.transpose = Double(fit.semitones); c.fadeIn = 0.0015; c.fadeOut = 0.0015; p.clips.append(c); at += max(0.25, fit.beats) }
+            s.sections[i].parts[t.id] = p
+            said = "\(file.name): \(Notation.short(fit.beats / bar, 2)) bars" + (abs(fit.speed - 1) > 0.004 ? ", played at \(Int((fit.speed * 100).rounded()))% speed to fit \(Notation.short(tempo)) bpm" : ", at its own speed") + (fit.semitones == 0 ? tags.tonic == nil ? "" : ", already in key" : ", moved \(fit.semitones > 0 ? "up" : "down") \(abs(fit.semitones)) semitones into \(key.name)") + (fit.beats > long + 0.05 ? ". The pattern is shorter, so only its start plays" : "") + (heard.contains { $0 != nil } ? ". Its chords, bar by bar: \(stride(from: 0, to: heard.count, by: 2).map { k in let two = [heard[k], heard[k + 1]].map { $0?.symbol(flats: key.prefersFlats) ?? "unclear" }; return two[0] == two[1] || two[1] == "unclear" ? two[0] : two.joined(separator: " ") }.joined(separator: " | ")). Keep the bass on these roots" : heard.isEmpty ? "" : ". Its chords aren't clear, so keep the bass on \(Pitch.className(key.tonic, flats: key.prefersFlats))")
+        }
+        trackID = t.id; clipID = part?.clips.first?.id; pane = .roll; if leads { notice = "The song is now at \(Notation.short(tempo)) bpm\(tags.key == nil ? "" : " in \(key.name)"), like the loop." }
+        return said
+    }
+}
+
+/// What a file is, in small type beside its name.
+@MainActor enum SampleInfo {
+    private static var known: [URL: String] = [:]
+    static func line(_ u: URL) -> String { if let k = known[u] { return k }; let t = SampleTags.read(u), s = t.isLoop ? [t.bpm.map { "\(Int($0.rounded()))" }, t.tonic.map { Pitch.className($0) + (t.minor == true ? "m" : "") }].compactMap { $0 }.joined(separator: " · ") : ""; if known.count > 8000 { known = [:] }; known[u] = s; return s }
+}

@@ -1,6 +1,7 @@
 import Foundation
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
 // Developer tool: renders songs and measures every sound without opening the app.
 let args = CommandLine.arguments.dropFirst()
@@ -80,6 +81,48 @@ case "measure":
     lines.withUnsafeMutableBufferPointer { p in nonisolated(unsafe) let o = p; DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
         let (x, t) = jobs[i], y = Exporter.measure(Exporter.render(s, store: st, scope: .section(x.id, use: nil), stem: t?.id, tail: 0)); o[i] = (t == nil ? x.name : "    " + t!.name).padding(toLength: 24, withPad: " ", startingAt: 0) + String(format: "%6.1f LUFS  peak %.1f", y.integrated, y.peak) } }
     lines.forEach { print($0) }
+case "samples":
+    // What the sample library holds: samples [words]
+    let roots = SampleIndex.onThisMac.map(\.path), t0 = Date(), all = SampleIndex.shared.entries(roots)
+    print("\(all.count) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms:", SampleIndex.Kind.allCases.map { k in "\(all.filter { $0.kind == k }.count) \(k.rawValue)s" }.joined(separator: ", "))
+    for e in SampleIndex.shared.search(args.dropFirst().joined(separator: " "), tempo: 140, key: Key(0, .minor), roots).prefix(14) { let f = LoopFit(e.tags, tempo: 140, key: Key(0, .minor)); print(e.kind.rawValue, e.name, "|", e.tags.line, "|", e.tags.genre, e.tags.instrument, e.tags.moods.joined(separator: " "), e.kind == .loop ? "→ \(Int(f.beats)) beats, ×\(String(format: "%.2f", f.speed)), \(f.semitones) st" : "") }
+case "chords":
+    // Which chords are heard in loops: chords <words>
+    for e in SampleIndex.shared.search(args.dropFirst().joined(separator: " "), kind: .loop, SampleIndex.onThisMac.map(\.path)).prefix(16) { if let b = e.tags.bpm, let n = e.tags.beats, let x = try? AudioFiles.read(e.url).channels { print(e.name, "|", e.tags.line, "|", VoiceAnalysis.chords(x, barSeconds: 120 / b, bars: max(1, Int(n / 2)), key: e.tags.key).map { $0?.symbol() ?? "?" }.joined(separator: " ")) } }
+case "drums":
+    // Every kit's main hits, measured: length to −30 dB, brightness, pitch, and how the energy is spread. Built-in kits against the ones on this Mac.
+    func look(_ x: [Float]) -> (ms: Double, hz: Double, root: Double, bands: [Double])? {
+        guard let peak = x.map(abs).max(), peak > 0.001, let a = x.firstIndex(where: { abs($0) > peak * 0.05 }) else { return nil }; let y = Array(x[a...].prefix(96000)), hop = 240
+        var env: [Float] = []; for i in stride(from: 0, to: y.count - hop, by: hop) { env.append((y[i..<i + hop].reduce(0) { $0 + $1 * $1 } / Float(hop)).squareRoot()) }; guard let top = env.max() else { return nil }; let end = (env.lastIndex { $0 > top * 0.0316 } ?? 0) + 1
+        var up = 0.0, e = 0.0, last: Float = 0; for v in y { let d = Double(v - last); up += d * d; e += Double(v * v); last = v }
+        return (Double(end * hop) / 48, (up / max(e, 1e-12)).squareRoot() * engineRate / (2 * .pi), VoiceAnalysis.root(x) ?? 0, VoiceAnalysis.bands(y + [Float](repeating: 0, count: max(0, 8192 - y.count))))
+    }
+    let roots = SampleIndex.onThisMac.map(\.path), kits = SampleIndex.shared.entries(roots).filter { $0.kind == .kit }.compactMap { SampleKit($0.url) }
+    for (pad, n) in [(36, "Kick"), (38, "Snare"), (39, "Clap"), (42, "Hat"), (46, "Open hat"), (37, "Rim"), (70, "Shaker"), (49, "Crash")] {
+        print("== \(n)"); let r = kits.compactMap { k in k.pads[pad].flatMap { try? AudioFiles.read($0).channels[0] }.flatMap(look) }
+        func q(_ v: [Double]) -> String { let s = v.sorted(); return s.isEmpty ? "-" : String(format: "%.0f/%.0f/%.0f", s[s.count / 5], s[s.count / 2], s[s.count * 4 / 5]) }
+        print("  real (\(r.count)), low/middle/high: ms \(q(r.map(\.ms)))  brightness \(q(r.map(\.hz)))  root \(q(r.map(\.root).filter { $0 > 0 }))  bands", (0..<5).map { b in q(r.map { $0.bands[b] - $0.bands.max()! }) }.joined(separator: " "))
+        for k in ["808 Kit", "Trap Kit", "Phonk Kit", "Boom Bap Kit", "Lo-fi Kit", "Afro Kit", "909 Kit", "Deep House Kit", "DnB Kit", "Studio Kit"] { let x = Exporter.render(soloSong(Library.preset(k), pad, dry: true), store: AudioStore(), tail: 0)[0]; if let m = look(x) { print("  " + k.padding(toLength: 16, withPad: " ", startingAt: 0) + String(format: "ms %.0f  brightness %.0f  root %.0f  bands ", m.ms, m.hz, m.root) + m.bands.map { String(format: "%.0f", $0 - m.bands.max()!) }.joined(separator: " ")) } }
+    }
+    print("== 808s and subs"); for k in kits.prefix(60) { for s in k.subs.prefix(1) { if let x = try? AudioFiles.read(s).channels[0], let m = look(x) { print("  " + s.deletingPathExtension().lastPathComponent.padding(toLength: 34, withPad: " ", startingAt: 0) + String(format: "ms %.0f  brightness %.0f  root %.1f  bands ", m.ms, m.hz, m.root) + m.bands.map { String(format: "%.0f", $0 - m.bands.max()!) }.joined(separator: " ")) } } }
+    for k in ["808 Sub", "808 Distorted", "Pure Sub"] { let x = Exporter.render(soloSong(Library.preset(k), 33, beats: 3), store: AudioStore(), tail: 1)[0]; if let m = look(x) { print("  " + k.padding(toLength: 34, withPad: " ", startingAt: 0) + String(format: "ms %.0f  brightness %.0f  root %.1f  bands ", m.ms, m.hz, m.root) + m.bands.map { String(format: "%.0f", $0 - m.bands.max()!) }.joined(separator: " ")) } }
+case "character":
+    // How every sound behaves: attack, how long a held note lasts, brightness, bite, width, and what's left after letting go.
+    let list = Library.presets.filter { !$0.isDrums }; var lines = [String](repeating: "", count: list.count)
+    lines.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let o = b
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+            let p = list[i], x = Exporter.render(soloSong(p, p.center, beats: 2), store: AudioStore(), tail: 3), n = x[0].count, hop = 480; var env: [Double] = [], mid = 0.0, side = 0.0
+            for k in stride(from: 0, to: n - hop, by: hop) { var e = 0.0; for j in k..<k + hop { let a = Double(x[0][j] + x[1][j]) / 2, d = Double(x[0][j] - x[1][j]) / 2; e += a * a + d * d; mid += a * a; side += d * d }; env.append((e / Double(hop)).squareRoot()) }
+            let top = env.max() ?? 1, peak = env.firstIndex { $0 > top * 0.7 } ?? 0; func db(_ sec: Double) -> Double { 20 * log10(max(1e-6, env[min(env.count - 1, Int(sec * 100))] / top)) }
+            func bright(_ a: Double, _ c: Double) -> Double { let r = Int(a * 48000)..<min(n, Int(c * 48000)); var up = 0.0, e = 0.0, l = 0.0; for j in r { let v = Double(x[0][j] + x[1][j]) / 2; up += (v - l) * (v - l); e += v * v; l = v }; return (up / max(1e-12, e)).squareRoot() * 48000 / (2 * .pi) }
+            let f0 = 440 * pow(2, Double(p.center - 69) / 12)
+            o[i] = "\(p.category)|\(p.name)|\(p.engineName)|\(Pitch.name(p.center))|" + String(format: "%.0f|%.0f|%.0f|%.0f|%.1f|%.1f|%.0f", Double(peak) * 10, db(0.5), db(1.9), db(3), bright(0.0, 0.15) / f0, bright(0.5, 1.5) / f0, side / max(1e-12, mid + side) * 100)
+        } }
+    print("category|name|engine|center|attack ms|dB at 0.5 s|dB at 1.9 s|dB 1 s after letting go|start brightness ×f0|later brightness ×f0|side %"); lines.forEach { print($0) }
+case "read":
+    // Everything a song plays, in the words an assistant sees: read <song.composr>
+    let s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: URL(fileURLWithPath: args.last!).appendingPathComponent("song.json")))
+    print(Describe.overview(s, Focus())); for x in s.sections { for t in s.parts where x.parts[t.id]?.isEmpty == false { print("\n" + Describe.part(t, Place(x.id), s)) } }
 case "balance":
     // Sets starter faders from measurements: each role gets a loudness in the finished mix.
     let list = Starter.all.filter { $0.name != "Empty" }
@@ -136,6 +179,16 @@ case "pack":
         ("horn", 4, true, 3, false), ("trumpet", 3.5, true, 2, false), ("trombone", 4, true, 2, false), ("tuba", 4, true, 2, false), ("flute", 4, true, 1, false), ("oboe", 4, true, 2, false), ("clarinet", 4, true, 2, false), ("bassoon", 4, true, 2, false), ("piccolo", 4, true, 1, false), ("altosax", 3.5, true, 2, true), ("tenorsax", 3.5, true, 2, true),
         ("harp", 5, false, 1, false), ("glock", 4, false, 1, false), ("marimba", 2.5, false, 1, false), ("xylo", 1.5, false, 1, false), ("kit", 3, false, 6, false)]
     for p in plan where only.isEmpty || only.contains(p.0) { print(try PackBuilder.build(manifest: rows.filter { $0[0] == p.0 || p.0 == "kit" && $0[0].hasPrefix("kit_") }, raw: base.appendingPathComponent("raw"), pack: p.0, to: out, seconds: p.1, sustain: p.2, layers: p.3, mono: p.4)); fflush(stdout) }
+case "part":
+    // How hard one track hits through a pattern, every quarter beat: part <song.composr> <track> [pattern]
+    let a = Array(args), at = URL(fileURLWithPath: a[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), t = s.tracks.first { $0.name == a[2] }!, x = a.count > 3 ? s.sections.first { $0.name == a[3] }! : s.sections[0]
+    let y = Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio")), scope: .section(x.id, use: nil), stem: t.id, tail: 0), n = Int(60 / (x.tempo ?? s.tempo) * engineRate / 4)
+    print(String(format: "%.1f LUFS", Exporter.measure(y).integrated)); for b in 0..<x.bars { print("bar \(b + 1): " + (0..<16).map { k in let i = (b * 16 + k) * n; return i + n <= y[0].count ? String(format: "%.0f", 20 * log10(max(1e-6, y[0][i..<i + n].map(abs).max()!))) : "-" }.joined(separator: " ")) }
+case "envelope":
+    // Loudness every 100 ms: envelope <sound> [note] [beats at 60 bpm] [strength]
+    let a = Array(args), p = Library.preset(a[1]); guard Library.exists(a[1]) else { print("no such sound"); break }
+    let x = Exporter.render(soloSong(p, a.count > 2 ? Int(a[2])! : p.center, beats: a.count > 3 ? Double(a[3])! : 3, velocity: a.count > 4 ? Double(a[4])! : 0.8, dry: true), store: AudioStore(), tail: 1)[0]
+    print(stride(from: 0, to: min(x.count - 4800, 240_000), by: 4800).map { k in String(format: "%.0f", 10 * log10(max(1e-12, x[k..<k + 4800].reduce(0) { $0 + $1 * $1 } / 4800))) }.joined(separator: " "))
 case "dump":
     // The last moments of a sound, to see why it isn't silent.
     let p = Library.preset(args.last!), x = Exporter.render(soloSong(p, p.center), store: AudioStore(), tail: 14)[0]

@@ -27,7 +27,7 @@ public enum Describe {
     }
     static func track(_ t: Track, _ s: Song) -> String {
         var d: [String] = [t.kind == .bus ? "bus" : t.kind == .master ? "everything" : t.kind == .audio ? "recordings" : t.sound?.sampler != nil ? "plays the musician's own audio" : t.sound?.preset ?? "no sound", "\(Notation.short(t.volume, 1)) dB"]
-        if let n = t.sound?.pads?.count, n > 0 { d.append("\(n) of the musician's own samples") }
+        if let n = t.sound?.pads?.count, n > 0 { d.append("\(n) of its drums are real samples") }
         if abs(t.pan) > 0.01 { d.append("\(Int(abs(t.pan) * 100)) \(t.pan < 0 ? "left" : "right")") }; if t.mute { d.append("MUTED") }; if t.solo { d.append("SOLO") }
         for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 { if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))") } }
         let fx = t.effects.compactMap { e in EffectKind.find(e.type).map { $0.name + (e.bypass ? " (off)" : "") + (e.sidechain.flatMap { s.track($0) }.map { " ducking to \($0.name)" } ?? "") } }; if !fx.isEmpty { d.append("effects: " + fx.joined(separator: " → ")) }
@@ -77,8 +77,9 @@ public enum Catalog {
         switch kind {
         case "craft": return Craft.find(q)
         case "sounds":
-            let hit = Library.presets.filter { ok($0.name, $0.category, $0.tags.joined(separator: " ")) }; if hit.isEmpty { return "No sounds match \"\(q ?? "")\". Categories: \(Library.categories.joined(separator: ", ")). Tags: \(Library.tags.joined(separator: ", "))." }
-            return Library.categories.compactMap { c in let l = hit.filter { $0.category == c }; return l.isEmpty ? nil : "\(c): " + l.map { words.isEmpty || $0.tags.isEmpty ? $0.name : "\($0.name) (\($0.tags.joined(separator: " ")))" }.joined(separator: ", ") }.joined(separator: "\n")
+            let hit = SoundNotes.search(q ?? ""); if hit.isEmpty { return "No sounds match \"\(q ?? "")\". Categories: \(Library.categories.joined(separator: ", "))." }
+            if words.isEmpty { return Library.categories.map { c in "\(c): " + hit.filter { $0.category == c }.map(\.name).joined(separator: ", ") }.joined(separator: "\n") + "\nSearch with a word or two to read what they're like." }
+            return hit.prefix(24).map { "- \($0.name) (\($0.category)): \(SoundNotes.about($0))" }.joined(separator: "\n") + (hit.count > 24 ? "\nand \(hit.count - 24) more" : "")
         case "feels": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "feels")
         case "effects": return list(EffectKind.all.filter { ok($0.name, $0.category, $0.about) }.map { "\($0.name) — \($0.about)" + (words.isEmpty ? "" : ". Controls: " + $0.specs.map { "\($0.name) [\(Value.range($0)), normally \($0.text($0.def))]" }.joined(separator: "; ")) }, "effects")
         case "controls": guard let track, let s else { throw AssistError("Say which track's controls you want.") }; return Describe.controls(track, s)
@@ -93,7 +94,8 @@ public enum Ear {
     public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil) -> String {
         struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double }
         func hear(_ n: String, _ x: [[Float]]) -> Heard {
-            var m = 0.0, d = 0.0; for i in stride(from: 0, to: x[0].count, by: 3) { let a = Double(x[0][i] + x[1][i]), b = Double(x[0][i] - x[1][i]); m += a * a; d += b * b }
+            // Bass belongs in the middle, so width is measured above it.
+            var m = 0.0, d = 0.0, lm = 0.0, ld = 0.0; for i in x[0].indices { let a = Double(x[0][i] + x[1][i]), b = Double(x[0][i] - x[1][i]); lm += (a - lm) * 0.04; ld += (b - ld) * 0.04; m += (a - lm) * (a - lm); d += (b - ld) * (b - ld) }
             return Heard(name: n, loud: Exporter.measure(x), bands: VoiceAnalysis.bands(zip(x[0], x[1]).map { ($0 + $1) / 2 }), width: d / max(1e-12, m + d))
         }
         let secs: Set<ID> = switch scope { case .section(let i, _): [i]; case .song: Set(s.arrangement.map(\.section)) }
@@ -117,6 +119,10 @@ public enum Ear {
             if subs.count > 1, !ducked { tips.append("\(subs.map(\.name).joined(separator: " and ")) share the lowest range. Keep their notes apart in time, or duck one to the other with a Compressor (duck_to).") }
             if let a = tracks.max(by: { $0.loud.integrated < $1.loud.integrated }) { for h in tracks where h.loud.integrated > -70 && h.loud.integrated < a.loud.integrated - 20 { tips.append("\(h.name) is \(Int(a.loud.integrated - h.loud.integrated)) dB under \(a.name) and may not be heard.") } }
         }
+        // What the notes say, which no meter shows.
+        if only == nil { for id in secs { if let x = s.section(id) { tips += Critic.clashes(s, x).map { (secs.count > 1 ? x.name + ": " : "") + $0 } } }
+            let bass = tracks.filter { h in list.contains { $0.name == h.name && Library.preset($0.sound?.preset ?? "").category == "Bass" } }, kit = tracks.filter { h in list.contains { $0.name == h.name && $0.kind == .drums } }
+            if let b = bass.map(\.loud.integrated).max(), let k = kit.map(\.loud.integrated).max(), b > -70, k > -70 { if b < k - 7 { tips.append("The bass is \(Int(k - b)) dB under the drums. In rap and dance music they're nearly equal: raise it, or lower the drums.") } else if b > k + 5 { tips.append("The bass is \(Int(b - k)) dB over the drums and will bury them.") } } }
         if !tips.isEmpty { o.append("Worth a look:"); o += tips.map { "- " + $0 } }
         return o.joined(separator: "\n")
     }

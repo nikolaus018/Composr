@@ -165,8 +165,8 @@ extension AppModel {
             } else {
                 let hands: [(String, [PlayedNote])] = Capture.hands(notes).map { [("Left hand", $0.low), ("Right hand", $0.high)] } ?? [("Played", notes)]
                 p.lanes = hands.map { name, ns in
-                    let l = Lane(name: name, rhythm: "", articulation: Articulation(.played), follow: cx.chords.isEmpty ? .off : .line)
-                    let (l2, r) = NoteEdit.write(ns.map { GridNote(lane: l.id, time: $0.start, pitch: $0.pitch, velocity: $0.velocity, held: $0.length) }, to: l, in: cx, grid: grid, name: name)
+                    let l = Lane(name: name, rhythm: "", articulation: Articulation(.played), follow: .off)
+                    let (l2, r) = NoteEdit.write(ns.map { GridNote(lane: l.id, time: $0.start, pitch: $0.pitch - cx.transpose, velocity: $0.velocity, held: $0.length) }, to: l, in: cx, grid: grid, name: name)
                     s.rhythms.append(r); return l2
                 }
             }
@@ -197,15 +197,16 @@ extension AppModel {
         engine.play(from: 0, countIn: song.barLength); playing = true
     }
     private func grouped() -> [[Int]] {
-        var o: [[Int]] = [], at = -1.0
-        for n in gridNotes where laneID == nil || n.lane == laneID { if n.time - at < 0.07, !o.isEmpty { o[o.count - 1].append(n.pitch) } else { o.append([n.pitch]); at = n.time } }
+        var o: [[Int]] = [], at = -1.0; let up = context?.transpose ?? 0
+        for n in gridNotes where laneID == nil || n.lane == laneID { if n.time - at < 0.07, !o.isEmpty { o[o.count - 1].append(n.pitch + up) } else { o.append([n.pitch + up]); at = n.time } }
         return o
     }
     private func nextTap() -> [Int] { defer { tapCount += 1 }; return typed.isEmpty ? [60] : typed[tapCount % typed.count] }
     func restartTap() { mark = recent.count; tapCount = 0; liveCount += 1 }
     func finishTap() {
         guard build == .tap else { build = nil; return }
-        releaseAll(); let notes = typed, only = isDrums ? lane?.id : nil
+        // What was typed is what you heard; a raised or lowered block writes it back at its own pitch.
+        releaseAll(); let up = context?.transpose ?? 0, notes = typed.map { $0.map { $0 - up } }, only = isDrums ? lane?.id : nil
         let taps = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.tap && $0.beat >= -0.2 }.sorted { $0.on < $1.on }
         build = nil; engine.metronome(metronome)
         guard !taps.isEmpty else { reload(); return }
@@ -227,7 +228,6 @@ extension AppModel {
                 for q in notes[k] { grid.append(GridNote(lane: base.id, time: h.time, pitch: i < notes.count ? q : firstChord[k].flatMap { f in now.map { Chord.follow(q, from: f, to: $0, key: cx.key) } } ?? q, velocity: h.velocity, held: h.length)) }
             }
             if base.articulation.style == .played { base.articulation = Articulation(.legato) }
-            if cx.chords.isEmpty { base.follow = .off }
             let (l, r2) = NoteEdit.write(grid, to: base, in: cx, grid: r.grid, name: base.name); s.rhythms.append(r2)
             if let i = p.lanes.firstIndex(where: { $0.id == l.id }) { p.lanes[i] = l } else { p.lanes.append(l) }
         }
@@ -258,7 +258,7 @@ extension AppModel {
         guard let cx = context else { return }
         let g = song.feel(part?.feel)?.grid ?? 0.25, name = track?.name ?? "Line", art = Library.preset(track?.sound?.preset ?? "").articulation
         editPart(nil, key) { p, s in
-            if p.lanes.isEmpty, let id = notes.first?.lane { p.lanes = [Lane(id: id, name: name, rhythm: "", articulation: art.style == .cut ? Articulation(.legato) : art, follow: cx.chords.isEmpty ? .off : .line)] }
+            if p.lanes.isEmpty, let id = notes.first?.lane { p.lanes = [Lane(id: id, name: name, rhythm: "", articulation: art.style == .cut ? Articulation(.legato) : art, follow: .off)] }
             for i in p.lanes.indices {
                 let (l, r) = NoteEdit.write(notes, to: p.lanes[i], in: cx, grid: g)
                 p.lanes[i] = l; s.rhythms.append(r)
@@ -303,7 +303,7 @@ extension AppModel {
         guard !new.isEmpty else { notice = "There's no room after these notes. Make the pattern longer first."; return }
         let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new)
     }
-    func hear(_ pitches: [Int], _ v: Double = 0.75) { guard !playing || pitches.count == 1, let t = trackID else { return }; for p in pitches { engine.audition(t, p, v, seconds: 0.35) } }
+    func hear(_ pitches: [Int], _ v: Double = 0.75) { guard !playing || pitches.count == 1, let t = trackID else { return }; let up = context?.transpose ?? 0; for p in pitches { engine.audition(t, min(127, max(0, p + up)), v, seconds: 0.35) } }
 
     // MARK: Drum patterns
 
@@ -359,8 +359,7 @@ extension AppModel {
         guard let s = section else { return }
         let n = gridNotes.map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.held ?? $0.length ?? 1, velocity: $0.velocity) }, c = Listen.chords(n, length: song.length(of: s), bar: song.barLength, key: song.key)
         guard !c.isEmpty else { notice = "I couldn't hear clear chords in this channel."; return }
-        // The notes already fit these chords, so they mustn't move because of them.
-        let keep = gridNotes; setChords(c); setNotes(keep); notice = "Chords: " + c.map { $0.chord.symbol(flats: song.key.prefersFlats) }.joined(separator: ", ") + "."
+        setChords(c); notice = "Chords: " + c.map { $0.chord.symbol(flats: song.key.prefersFlats) }.joined(separator: ", ") + "."
     }
     func cancelTap() { build = nil; typed = []; engine.metronome(metronome); reload() }
     func setBars(_ n: Int) { guard let id = sectionID else { return }; edit("bars", label: "Change Length") { $0.setBars(n, section: id) } }

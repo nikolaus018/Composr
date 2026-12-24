@@ -62,6 +62,31 @@ extension Song {
             }
         }
     }
+    /// Whether moving a block up or down moves this track. On drums and sliced recordings, a key picks a sound.
+    public func transposes(_ t: ID) -> Bool { track(t).map { $0.kind != .drums && $0.sound?.sampler?.slices.isEmpty != false } ?? true }
+    /// Names the harmony of a pattern, or of one block. Chords are a label: not one note moves.
+    public mutating func setChords(_ c: [ChordEvent]?, section id: ID, use: ID? = nil) {
+        settle(section: id)
+        if let use { if let i = arrangement.firstIndex(where: { $0.id == use }) { arrangement[i].variation.chords = c } } else if let i = sectionIndex(id) { sections[i].chords = c ?? [] }
+    }
+    /// Songs from before could hold notes that moved with the chords. Writes them down as they sound now, so naming chords can't change them any more.
+    public mutating func settle(section id: ID) {
+        guard let i = sectionIndex(id) else { return }
+        func written(_ p: Part, _ cx: SectionContext, _ made: inout [Rhythm]) -> Part {
+            var p = p
+            for k in p.lanes.indices where p.lanes[k].source == .written && p.lanes[k].follow != .off {
+                var still = p.lanes[k]; still.follow = .off; guard let r = rhythm(still.rhythm) else { continue }
+                let now = NoteEdit.notes(Part(lanes: [p.lanes[k]]), in: cx, rhythms: [r])
+                if now.map(\.pitch) == NoteEdit.notes(Part(lanes: [still]), in: cx, rhythms: [r]).map(\.pitch) { p.lanes[k] = still } else { let (l, q) = NoteEdit.write(now, to: p.lanes[k], in: cx, grid: r.grid); p.lanes[k] = l; made.append(q) }
+            }
+            return p
+        }
+        var made: [Rhythm] = []; let uses = arrangement.indices.filter { arrangement[$0].section == id && (!arrangement[$0].variation.parts.isEmpty || arrangement[$0].variation.chords != nil) }, seen = uses.map { effective(arrangement[$0]) }
+        let cx = SectionContext(song: self, section: sections[i]); for (t, p) in sections[i].parts { sections[i].parts[t] = written(p, cx, &made) }
+        // A block that differs keeps sounding the way it did.
+        for (u, s) in zip(uses, seen) { guard let s else { continue }; let cx = SectionContext(song: self, section: s); for (t, p) in s.parts { arrangement[u].variation.setPart(t, base: sections[i].parts[t], edited: written(p, cx, &made)) } }
+        rhythms += made
+    }
     /// Takes a track out everywhere, including what listens or sends to it.
     public mutating func remove(track id: ID) {
         guard track(id)?.kind != .master else { return }

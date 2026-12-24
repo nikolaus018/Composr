@@ -65,7 +65,7 @@ import ComposrAssist
     }
     /// Reasons to rewrite, or nil when it's good enough to be heard.
     private func sendBack(_ v: Critic.Verdict, _ ops: [JSON]) -> String? {
-        let wrote = ops.filter { ["drums", "notes"].contains($0["op"].text ?? "") }.count; guard v.serious.count >= (wrote >= 3 ? 1 : 2), sentBack < 2 else { sentBack = 0; return nil }
+        guard !v.serious.isEmpty, sentBack < 2 else { sentBack = 0; return nil }
         sentBack += 1; return (v.serious + v.minor).map { "- " + $0 }.joined(separator: "\n") + "\nRewrite the parts named here and send everything again."
     }
     private func levels(_ ops: [JSON]) async throws -> [ID: Double]? {
@@ -89,7 +89,7 @@ import ComposrAssist
         case "change":
             try need(); let ops = a["do"].list ?? [], why = String((a["why"].text ?? "Changed the song").prefix(90)); let v = try await levels(ops); try await quiet(); try need()
             var s = app.song; let said = try Changes.apply(ops, to: &s, focus, volumes: v, store: store); guard s != app.song else { return "Nothing changed: the song was already like that.\n" + said.map { "- " + $0 }.joined(separator: "\n") }
-            let v2 = Critic.review(ops, from: app.song, to: s); if a["sure"].bool != true, let no = sendBack(v2, ops) { throw AssistError("Nothing was changed yet, because it would sound generic:\n" + no) }
+            let v2 = Critic.review(ops, from: app.song, to: s); if a["sure"].bool != true, let no = sendBack(v2, ops) { throw AssistError("Nothing was changed yet, because of this:\n" + no) }
             guardFirst(who); let old = app.song; app.review = nil; app.edit(label: why, by: who) { $0 = s }; app.picked = app.picked.intersection(app.gridNotes.map(NoteKey.init)); note(who, why, old, s)
             let rest = v2.serious + v2.minor; return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n") + (rest.isEmpty ? "" : "\nWorth improving now, before you answer:\n" + rest.map { "- " + $0 }.joined(separator: "\n"))
         case "suggest":
@@ -98,7 +98,7 @@ import ComposrAssist
             for (i, x) in list.enumerated() {
                 let n = String((x["name"].text ?? "Idea \(i + 1)").prefix(28)), ops = x["do"].list ?? []; if v == nil { v = try await levels(ops) }
                 var s = app.song; do { try Changes.apply(ops, to: &s, focus, volumes: v, store: store) } catch let e as AssistError { throw AssistError("Option \"\(n)\": \(e.message) Nothing was offered.") }; guard s != app.song else { throw AssistError("Option \"\(n)\" wouldn't change anything.") }
-                if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s), ops) { throw AssistError("Nothing was offered yet, because \"\(n)\" would sound generic:\n\(no)") }; opts.append((n, ops))
+                if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s), ops) { throw AssistError("Nothing was offered yet, because of this in \"\(n)\":\n\(no)") }; opts.append((n, ops))
             }
             try await quiet(); if let q = offer { q.choice == nil ? (offer = nil) : keep() }
             offer = Offer(title: String((a["title"].text ?? "Ideas").prefix(60)), by: who, options: opts, choice: nil, base: app.song, levels: v); outcome = nil

@@ -82,8 +82,8 @@ public enum MIDIFile {
             for k in stride(from: 0, to: p.length - 0.001, by: p.natural) {
                 let at = p.start + k, limit = p.length - k < p.natural - 0.001 ? p.length - k : .infinity
                 meta.append((Int(at * Double(ppq)), text(6, s.name)))
-                let cx = SectionContext(song: song, section: s, transpose: p.use.variation.transpose)
                 for (id, part) in s.parts {
+                    let cx = SectionContext(song: song, section: s, transpose: song.transposes(id) ? p.use.variation.transpose : 0)
                     let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
                     for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) where n.start < limit - 0.001 {
                         let a = Int(((at + n.start) * Double(ppq)).rounded()), b = max(a + 1, Int(((at + min(n.end, limit)) * Double(ppq)).rounded()))

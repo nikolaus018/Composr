@@ -10,6 +10,8 @@ import ComposrEngine
     var query = ""
     var open: Set<String> = []
     var folders: [String] = UserDefaults.standard.stringArray(forKey: "sampleFolders") ?? [] { didSet { UserDefaults.standard.set(folders, forKey: "sampleFolders") } }
+    /// Leaves out the sounds that came with Logic Pro and GarageBand.
+    var hidesMac = UserDefaults.standard.bool(forKey: "hidesMacSounds") { didSet { UserDefaults.standard.set(hidesMac, forKey: "hidesMacSounds") } }
     var stars: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "stars") ?? []) { didSet { UserDefaults.standard.set(stars.sorted(), forKey: "stars") } }
     func addFolder() { let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true; p.message = "Choose folders with your samples"; if p.runModal() == .OK { for u in p.urls where !folders.contains(u.path) { folders.append(u.path) } } }
 }
@@ -25,11 +27,7 @@ struct SampleFile: Identifiable, Hashable {
     /// Read when a folder is opened, never before.
     @MainActor var children: [SampleFile]? { folder ? SampleFile.list(url) : nil }
     static func inside(_ u: URL) -> [SampleFile] { ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []).compactMap { x in let d = (try? x.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true; return d || types.contains(x.pathExtension.lowercased()) ? SampleFile(url: x, folder: d) : nil }.sorted { ($0.folder ? 0 : 1, $0.name.lowercased()) < ($1.folder ? 0 : 1, $1.name.lowercased()) } }
-    static func search(_ q: String, _ roots: [String]) -> [SampleFile] {
-        let words = q.lowercased().split(separator: " "); var o: [SampleFile] = []
-        for r in roots { guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: r), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }; for case let u as URL in e where types.contains(u.pathExtension.lowercased()) { let n = u.path.lowercased(); if words.allSatisfy({ n.contains($0) }) { o.append(SampleFile(url: u, folder: false)); if o.count >= 300 { return o } }; if Task.isCancelled { return o } } }
-        return o
-    }
+    static func search(_ q: String, _ roots: [String]) -> [SampleFile] { SampleIndex.shared.search(q, roots).prefix(300).sorted { ($0.kind == .kit ? 0 : 1, $0.name.lowercased()) < ($1.kind == .kit ? 0 : 1, $1.name.lowercased()) }.map { SampleFile(url: $0.url, folder: $0.kind == .kit) } }
 }
 struct BrowserView: View {
     @Environment(AppModel.self) private var app
@@ -40,10 +38,10 @@ struct BrowserView: View {
         VStack(spacing: 0) {
             Picker("Browse", selection: $b.kind) { ForEach(Browser.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.bottom, 8)
             List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).searchable(text: $b.query, placement: .sidebar, prompt: b.kind == .sounds ? "Search Sounds" : "Search Samples")
-                .contextMenu(forSelectionType: String.self) { s in if let x = s.first { if Library.exists(x) { if app.isPlayable, Library.preset(x).isDrums == app.isDrums { Button("Use for \(app.track?.name ?? "")") { app.swap(app.trackID ?? "", Library.preset(x)) } }; Button("Add as New Channel") { app.addSound(Library.preset(x)) }; Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") { b.stars.formSymmetricDifference([x]) } } else { Button("Add as Channel") { use(x) }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x)]) } } } } primaryAction: { s in if let x = s.first { use(x) } }
+                .contextMenu(forSelectionType: String.self) { s in if let x = s.first { if Library.exists(x) { if app.isPlayable, Library.preset(x).isDrums == app.isDrums { Button("Use for \(app.track?.name ?? "")") { app.swap(app.trackID ?? "", Library.preset(x)) } }; Button("Add as New Channel") { app.addSound(Library.preset(x)) }; Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") { b.stars.formSymmetricDifference([x]) } } else { let u = URL(fileURLWithPath: x); if SampleKit(u) != nil { Button("Use as Drum Kit") { app.use(sample: u) } } else if !u.hasDirectoryPath { if SampleTags.read(u).isLoop { Button("Add Loop to Pattern") { app.use(sample: u) } }; Button("Add as Channel of Steps") { app.addSample(u) }; Button("Play It on the Keys") { app.asOne("Add \(u.deletingPathExtension().lastPathComponent)") { app.addSample(u); if let t = app.trackID { app.playOnKeys(t) } } }; Button("Chop into Slices") { app.chop(u) } }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x)]) } } } } primaryAction: { s in if let x = s.first { use(x) } }
                 .onChange(of: pick) { if let x = pick { Library.exists(x) ? Preview.shared.play(Library.preset(x)) : Preview.shared.play(URL(fileURLWithPath: x)) } }
-            if b.kind == .samples { Divider(); Button("Add Folder…", systemImage: "folder.badge.plus") { b.addFolder() }.buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading).padding(10) }
-        }.task(id: "\(b.kind)\(b.query)\(b.folders)") { guard b.kind == .samples, !b.query.isEmpty else { found = []; return }; try? await Task.sleep(for: .milliseconds(200)); if Task.isCancelled { return }; let q = b.query, r = b.folders; found = await Task.detached { SampleFile.search(q, r) }.value }
+            if b.kind == .samples { Divider(); HStack { Button("Add Folder…", systemImage: "folder.badge.plus") { b.addFolder() }; Spacer(); if b.hidesMac, !SampleIndex.onThisMac.isEmpty { Button("Show Logic Sounds") { b.hidesMac = false } } }.buttonStyle(.borderless).padding(10) }
+        }.task(id: "\(b.kind)\(b.query)\(b.folders)\(b.hidesMac)") { guard b.kind == .samples, !b.query.isEmpty else { found = []; return }; try? await Task.sleep(for: .milliseconds(200)); if Task.isCancelled { return }; let q = b.query, r = app.sampleRoots; found = await Task.detached { SampleFile.search(q, r) }.value }
     }
     @ViewBuilder private func sounds(_ b: Browser) -> some View {
         if !b.query.isEmpty { let l = Library.search(b.query); if l.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }; ForEach(l) { sound($0) } } else {
@@ -53,10 +51,12 @@ struct BrowserView: View {
     }
     private func sound(_ p: Preset) -> some View { Text(p.name).lineLimit(1).tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) } }
     @ViewBuilder private func samples(_ b: Browser) -> some View {
-        if b.folders.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout).lineLimit(nil).fixedSize(horizontal: false, vertical: true) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {
+        let mac = b.hidesMac ? [] : SampleIndex.onThisMac
+        if b.folders.isEmpty, mac.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout).lineLimit(nil).fixedSize(horizontal: false, vertical: true) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {
             ForEach(b.folders, id: \.self) { f in SwiftUI.Section { OutlineGroup(SampleFile.list(URL(fileURLWithPath: f)), children: \.children) { file($0) } } header: { Text((f as NSString).lastPathComponent).contextMenu { Button("Remove This Folder") { b.folders.removeAll { $0 == f } } } } }
+            if !mac.isEmpty { SwiftUI.Section { ForEach(mac, id: \.path) { m in DisclosureGroup { OutlineGroup(SampleFile.list(URL(fileURLWithPath: m.path)), children: \.children) { file($0) } } label: { Label(m.name, systemImage: m.name == "Drum Kits" ? "square.grid.2x2" : m.name == "Loops" ? "repeat" : "waveform") } } } header: { Text("From Logic and GarageBand").contextMenu { Button("Hide These Sounds") { b.hidesMac = true } } } }
         }
     }
-    private func file(_ f: SampleFile) -> some View { Label(f.name, systemImage: f.folder ? "folder" : "waveform").lineLimit(1).tag(f.url.path).onDrag { NSItemProvider(object: f.url as NSURL) } }
-    private func use(_ x: String) { if Library.exists(x) { app.use(sound: Library.preset(x)) } else { var d: ObjCBool = false; if FileManager.default.fileExists(atPath: x, isDirectory: &d), !d.boolValue { app.addSample(URL(fileURLWithPath: x)) } } }
+    private func file(_ f: SampleFile) -> some View { HStack(spacing: 6) { Label(f.name, systemImage: f.folder ? "folder" : "waveform").lineLimit(1); if !f.folder { let i = SampleInfo.line(f.url); if !i.isEmpty { Spacer(minLength: 4); Text(i).font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize() } } }.tag(f.url.path).onDrag { NSItemProvider(object: f.url as NSURL) } }
+    private func use(_ x: String) { if Library.exists(x) { app.use(sound: Library.preset(x)) } else { app.use(sample: URL(fileURLWithPath: x)) } }
 }

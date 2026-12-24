@@ -117,7 +117,25 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
     }
     @Test func transposeLeavesDrumsAlone() {
         let cx = SectionContext(chords: [], length: 4, bar: 4, tempo: 120, key: Key(0, .major), transpose: 2)
-        #expect(play(lane("c2", quarters, follow: .off), quarters, cx)[0].pitch == 36); #expect(play(lane("c4", quarters, follow: .line), quarters, cx)[0].pitch == 62)
+        #expect(play(lane("c4", quarters, follow: .off), quarters, cx)[0].pitch == 62); #expect(play(lane("c4", quarters, follow: .line), quarters, cx)[0].pitch == 62)
+        var s = Song(name: "t"); s.tracks = [Track(id: "d", name: "d", kind: .drums, sound: Sound(preset: "x")), Track(id: "k", name: "k", kind: .instrument, sound: Sound(preset: "x")), Track(id: "c", name: "c", kind: .instrument, sound: Sound(preset: "x", sampler: SamplerSource(file: "f", slices: [0, 1])))]
+        #expect(!s.transposes("d") && s.transposes("k") && !s.transposes("c"))
+    }
+    /// A label must never change music. This once turned a bass line into another one, a tritone off.
+    @Test func namingChordsMovesNothing() {
+        func song(_ f: Follow) -> Song {
+            var s = Song(name: "t", key: Key(0, .minor)); let r = Rhythm(name: "r", length: 16, hits: [0, 4, 8, 12].map { Hit($0, length: 4) }); s.rhythms = [r]; s.tracks = [Track(id: "k", name: "k", kind: .instrument, sound: Sound(preset: "x"))]
+            let was = Progression.parse("Ab | Cm | Fm | G", barLength: 4)!; var x = Section(id: "a", name: "a", bars: 4); x.chords = was
+            x.parts["k"] = Part(lanes: [Lane(id: "l", steps: zip([44, 36, 41, 43], was).map { NoteStep([$0], over: $1.chord) }, rhythm: r.id, articulation: Articulation(.played), follow: f)]); s.sections = [x]; s.arrangement = [SectionUse(id: "u", section: "a"), SectionUse(id: "v", section: "a")]; return s
+        }
+        func heard(_ s: Song, _ u: Int = 0) -> [Int] { let x = s.effective(s.arrangement[u])!; return Resolver.resolve(x.parts["k"]!, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map(\.pitch) }
+        let new = Progression.parse("Cm | Ab | Fm | Db", barLength: 4)!
+        for f in [Follow.off, .line, .smooth] {
+            var s = song(f); #expect(heard(s) == [44, 36, 41, 43]); s.setChords(new, section: "a"); #expect(heard(s) == [44, 36, 41, 43]); #expect(s.sections[0].chords == new)
+            s.setChords([], section: "a"); #expect(heard(s) == [44, 36, 41, 43]); s = song(f); s.setChords(new, section: "a", use: "v"); #expect(heard(s) == heard(s, 1) && heard(s) == [44, 36, 41, 43])
+        }
+        // A song from before, already moved: it keeps the sound it has, in the pattern and in a block of its own.
+        var s = song(.line); s.arrangement[1].variation.chords = new; let odd = heard(s, 1); #expect(odd != heard(s)); s.setChords(Progression.parse("Em", barLength: 4)!, section: "a"); #expect(heard(s) == [44, 36, 41, 43] && heard(s, 1) == odd)
     }
     @Test func patternTextRoundTrips() { for x in RhythmLibrary.all { let r = x.make(); let again = Rhythm(name: r.name, pattern: r.pattern, grid: r.grid)!; #expect(again.hits == r.hits, "\(x.name)"); #expect(r.length > 0) } }
 }

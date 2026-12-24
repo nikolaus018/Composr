@@ -17,7 +17,7 @@ let package = Package(
         // What an AI assistant can see and do in a song, and the protocol it speaks. No interface.
         .target(name: "ComposrAssist", dependencies: ["ComposrCore", "ComposrEngine"]),
         .executableTarget(name: "composr-mcp", dependencies: ["ComposrAssist"]),
-        .executableTarget(name: "composr-cli", dependencies: ["ComposrCore", "ComposrEngine"]),
+        .executableTarget(name: "composr-cli", dependencies: ["ComposrCore", "ComposrEngine", "ComposrAssist"]),
         .testTarget(name: "ComposrCoreTests", dependencies: ["ComposrCore"]),
         .testTarget(name: "ComposrEngineTests", dependencies: ["ComposrCore", "ComposrEngine"]),
         .testTarget(name: "ComposrAssistTests", dependencies: ["ComposrCore", "ComposrEngine", "ComposrAssist"]),

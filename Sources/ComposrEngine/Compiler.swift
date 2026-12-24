@@ -104,7 +104,7 @@ public final class Compiler: @unchecked Sendable {
             var notes: [TimedNote] = [], regions: [Region] = [], keep: [AnyObject] = [], points: [String: [AutoPoint]] = [:]
             for pl in places {
                 guard let part = pl.section.parts[t.id] else { continue }
-                let cx = SectionContext(song: song, section: pl.section, transpose: pl.transpose)
+                let cx = SectionContext(song: song, section: pl.section, transpose: song.transposes(t.id) ? pl.transpose : 0)
                 for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) {
                     guard n.start < pl.limit - 0.001 else { continue }
                     let a = Int(tempo.sample(max(0, pl.start + n.start)).rounded()), b = Int(tempo.sample(pl.start + min(n.end, pl.limit)).rounded())

@@ -9,7 +9,7 @@ Each line: the choice, then why.
 - **Playing normally still works.** A recorded performance is decomposed into notes + rhythm, keeping raw timing and lengths, because the user plays piano.
 - **Raw timing is always stored; "tighten" is part of Feel.** Quantising is then reversible at any time.
 - **Tightening applies to playing, not to placing.** Notes put on a spot by hand, and rhythms in triplets or 1/32 steps, stay exactly there.
-- **Notes remember the chord they were written over.** They can be remapped when the progression changes, while the editor still shows real pitches.
+- **Chords are a label and never move a note.** Notes used to follow later chord changes. That silently turned written bass lines into other ones, a tritone off.
 - **Lanes can also be driven directly by the chord track** (chord voicings, arpeggio, root). Often no notes need entering at all.
 - **Small nudges are stored as per-occurrence tweaks on top of the lane.** Changing notes or rhythm never destroys them silently, and they can be cleared.
 - **Section uses store a typed patch against the section.** Editing the section still updates every use except the fields that use changed.
@@ -30,7 +30,10 @@ Each line: the choice, then why.
 ## Working with AI
 - **You and the AI have exactly the same features.** The user's rule. Every command in the app names its counterpart for the AI, and a test fails when one is missing.
 - **The Claude window inside the app is the main way in.** Outside assistants use the same tools and come second.
-- **A critic reads what assistants write before anyone hears it.** Instructions alone weren't enough: the first beats were arpeggios on the most used chords there are. It never judges the musician's own playing, and lets a beat through after two rewrites.
+- **A critic reads what assistants write before anyone hears it.** It looks for what an ear catches at once: clashes, a bass off its chord, a groove that never settles. The first critic punished familiar chords and repeated bars, and the beats got strange. It never judges the musician's own playing, and lets a beat through after two rewrites.
+- **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
+- **Claude may search the web and read pages, nothing else outside Composr.** Asked about a song it could only guess.
+- **Claude reaches for recorded loops and kits where a style is built on them,** says which it used, and writes the rest itself.
 - **No tool writes music by itself.** Automatic chords and stock patterns were the easy way out, so assistants took it.
 - **Style notes describe habits, not loops.** Otherwise every trap beat would be the same trap beat.
 - **Assistants use the same edits as the interface, over a private socket.** Screen control is slow, breaks easily and takes the Mac away from you. No network port, so no permission dialogs.
@@ -73,6 +76,9 @@ Each line: the choice, then why.
 - **`~/Music/Composr`, saved continuously, and a song's name is its file name.** Nothing to remember, and Finder shows the same names.
 
 ## Sound
+- **Notes with a length of their own are always struck anew; only overlapping ones slide.** Back-to-back 808 notes used to be one hit that faded through the whole line.
+- **Logic Pro's and GarageBand's sounds are read where they are.** Songs get copies of what they use; nothing of Apple's is in this repo.
+- **Built-in drums are tuned against 78 professional kits by measurement** (`composr-cli drums`): length, brightness, balance.
 - **Recorded instruments for the everyday sounds, synthesis for the rest.** A pianist hears a fake piano at once. Only recordings that may be redistributed are used; see `SOUNDS.md`.
 - **Recordings ship as compressed files and open into memory.** Keeps the app near 125 MB and file access off the audio thread.
 - **Synthesised pianos and mallets use up to 64 partials in SIMD.** They stay as alternatives, and as the fallback if the recordings are missing.

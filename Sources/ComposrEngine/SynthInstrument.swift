@@ -92,7 +92,8 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             if velocity > 0 { v.pointee.vel = velocity }
             return
         }
-        if !(isMono && reuse && gl > 0.001) { v.pointee.note = Float(pitch) }
+        // A new hit starts at its own pitch. Only overlapping notes glide.
+        v.pointee.note = Float(pitch)
         v.pointee.vel = velocity
         v.pointee.pEnv = 1; v.pointee.lfoFade = 0; v.pointee.lfo = 0
         v.pointee.amp.start(); v.pointee.flt.level = 0; v.pointee.flt.start()

@@ -20,10 +20,16 @@ public struct PackIndex: Codable, Sendable {
 final class SamplePack: @unchecked Sendable {
     let index: PackIndex
     let l: UnsafeMutablePointer<Int16>, r: UnsafeMutablePointer<Int16>, count: Int
+    /// For keys that were let go early: where a held note goes round, by zone.
+    private(set) var rings: [Int: (from: Int, to: Int, wrap: Float)] = [:]
     init(index: PackIndex, channels: [[Float]]) {
         self.index = index; count = channels[0].count
         func copy(_ x: [Float]) -> UnsafeMutablePointer<Int16> { let p = UnsafeMutablePointer<Int16>.allocate(capacity: x.count + 8); p.initialize(repeating: 0, count: x.count + 8); for i in x.indices { p[i] = Int16(max(-1, min(1, x[i])) * 32767) }; return p }
         l = copy(channels[0]); r = channels.count > 1 ? copy(channels[1]) : l
+        guard ["rhodes", "upright"].contains(index.name) else { return }
+        let zs = index.zones, lock = NSLock(); nonisolated(unsafe) let x = l; let total = count
+        nonisolated(unsafe) var found: [Int: (from: Int, to: Int, wrap: Float)] = [:]
+        DispatchQueue.concurrentPerform(iterations: zs.count) { i in let z = zs[i]; if z.loopEnd == nil, z.start + z.length <= total, let q = SamplePack.ring(x + z.start, z.length) { lock.withLock { found[i] = q } } }; rings = found
     }
     deinit { if r != l { r.deallocate() }; l.deallocate() }
 
@@ -50,6 +56,21 @@ final class SamplePack: @unchecked Sendable {
     }
 }
 
+extension SamplePack {
+    /// Some recordings end because the player let go, not because the string stopped. Finds a short stretch before that which can go round, and how much quieter each round is, so a held note rings on and fades as it would have.
+    static func ring(_ x: UnsafePointer<Int16>, _ n: Int) -> (from: Int, to: Int, wrap: Float)? {
+        let hop = 480, m = n / hop; guard m > 40 else { return nil }; var env = [Float](repeating: 0, count: m); for k in 0..<m { var e: Float = 0; for i in k * hop..<(k + 1) * hop { let v = Float(x[i]); e += v * v }; env[k] = max(1e-9, e / Float(hop)) }
+        let db = env.map { 10 * log10($0) }, top = db.max()!
+        // Letting go shows as a fall of 9 dB within 80 ms that never comes back. Look for the last moment before it.
+        guard let cut = (12..<m - 8).first(where: { k in db[k + 8] < db[k] - 9 && db[(k + 8)...].max()! < db[k] - 6 }), db[cut] > top - 34 else { return nil }
+        let to = max(0, cut - 4) * hop, W = 1200; guard to > 14_400 else { return nil }; var best = Float(-1), at = 0
+        for s in stride(from: max(W, to - 14_400), through: to - 4_800, by: 1) { var a: Float = 0, b: Float = 0, c: Float = 0; for i in stride(from: -W, to: W, by: 12) { let p = Float(x[s + i]), q = Float(x[to + i]); a += p * q; b += p * p; c += q * q }; let v = a / (b * c + 1).squareRoot(); if v > best { best = v; at = s } }
+        guard best > 0.9 else { return nil }
+        // How fast it was fading by itself, over the half second before.
+        let k = max(0, cut - 54), slope = min(-5, max(-40, (db[cut - 4] - db[k]) / Float(max(1, cut - 4 - k)) * 100)); return (at, to, pow(10, slope * Float(to - at) / Float(engineRate) / 20))
+    }
+}
+
 /// Plays recorded instruments.
 final class SampleInstrument: Instrument, @unchecked Sendable {
     static let specs: [ParamSpec] = [
@@ -58,9 +79,9 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         ParamSpec("velocity", "Dynamics", 0, 1, 0.75, .linear, "%", group: "Playing"), ParamSpec("vib", "Vibrato", 0, 1, 0, .linear, "%", group: "Playing"), ParamSpec("vibRate", "Vibrato rate", 3, 8, 5.4, .linear, "Hz", group: "Playing"),
         .flag("mono", "One note at a time", group: "Playing"), ParamSpec("level", "Level", -24, 18, 0, .linear, "dB", group: "Playing"),
     ]
-    struct Z { var note: Float, layer: Int32, turn: Int32, start: Int, length: Int, ls: Int, le: Int, l: UnsafeMutablePointer<Int16>, r: UnsafeMutablePointer<Int16> }
+    struct Z { var note: Float, layer: Int32, turn: Int32, start: Int, length: Int, ls: Int, le: Int, l: UnsafeMutablePointer<Int16>, r: UnsafeMutablePointer<Int16>, wrap: Float = 1 }
     struct Voice {
-        var z = 0, pos = 0.0, note: Float = 60, vel: Float = 1, env: Float = 0, rel: Float = 1, releasing = false, lpL = SVF(), lpR = SVF(), lowL: Float = 0, lowR: Float = 0, lfo: Float = 0, age = 0
+        var z = 0, pos = 0.0, note: Float = 60, vel: Float = 1, env: Float = 0, left: Float = 1, rel: Float = 1, releasing = false, lpL = SVF(), lpR = SVF(), lowL: Float = 0, lowR: Float = 0, lfo: Float = 0, age = 0
         // The note being left, fading under the new one, so slurred lines join.
         var old = -1, oldPos = 0.0, oldNote: Float = 60, fade: Float = 0
     }
@@ -77,7 +98,7 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
             var n = 0, most = 1
             for id in ids { guard let p = SamplePack.get(id) else { continue }
                 packs.withLock { $0.append(p) }; most = max(most, p.index.layers)
-                for z in p.index.zones where n < Self.capacity && z.start + z.length <= p.count { (zones + n).initialize(to: Z(note: Float(z.note), layer: Int32(z.layer * 4 / max(1, p.index.layers)), turn: Int32(z.turn), start: z.start, length: z.length, ls: z.loopStart ?? 0, le: z.loopEnd ?? 0, l: p.l, r: p.r)); n += 1 } }
+                for (i, z) in p.index.zones.enumerated() where n < Self.capacity && z.start + z.length <= p.count { let q = p.rings[i]; (zones + n).initialize(to: Z(note: Float(z.note), layer: Int32(z.layer * 4 / max(1, p.index.layers)), turn: Int32(z.turn), start: z.start, length: z.length, ls: q?.from ?? z.loopStart ?? 0, le: q?.to ?? z.loopEnd ?? 0, l: p.l, r: p.r, wrap: q?.wrap ?? 1)); n += 1 } }
             layers = Int32(most); ready.store(n, ordering: .releasing)
         }
         if wait { load() } else { DispatchQueue.global(qos: .userInitiated).async(execute: load) }
@@ -100,7 +121,7 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         if tied, reuse, vs[i].z >= 0, vs[i].env > 0.05 {
             // Slurred: skip the new note's attack and cross over quickly.
             vs[i].old = vs[i].z; vs[i].oldPos = vs[i].pos; vs[i].oldNote = vs[i].note; vs[i].fade = 1
-            vs[i].z = z; vs[i].pos = Double(min(zones[z].length / 4, 4800)); vs[i].note = Float(pitch); vs[i].releasing = false; vs[i].rel = 1; return
+            vs[i].z = z; vs[i].pos = Double(min(zones[z].length / 4, 4800)); vs[i].left = 1; vs[i].note = Float(pitch); vs[i].releasing = false; vs[i].rel = 1; return
         }
         vs[i] = Voice(); vs[i].z = z; vs[i].note = Float(pitch); vs[i].vel = v
     }
@@ -124,7 +145,7 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         let end = Double(z.length - 3), loops = z.le > z.ls && z.le > 0, len = params[4], fall = len > 0.99 ? Float(1) : exp(-6.9 / (len * len * 4 * sr)), hi: Float = 1 - max(0, warm) * 0.6, lo: Float = 1 + warm * 0.7
         var alive = true
         for k in 0..<n {
-            if loops { while v.pos >= Double(z.le) { v.pos -= Double(z.le - z.ls) } } else if v.pos >= end { alive = false; break }
+            if loops { while v.pos >= Double(z.le) { v.pos -= Double(z.le - z.ls); v.left *= z.wrap } } else if v.pos >= end { alive = false; break }
             if !v.releasing { v.env += (1 - v.env) * atk }
             var (x, y) = read(z, v.pos); v.pos += rate
             if v.fade > 0.001, v.old >= 0 {
@@ -134,11 +155,11 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
             }
             if filt { x = v.lpL.tick(x).lp; y = v.lpR.tick(y).lp }
             if warm != 0 { v.lowL += (x - v.lowL) * 0.03; v.lowR += (y - v.lowR) * 0.03; x = v.lowL * lo + (x - v.lowL) * hi; y = v.lowR * lo + (y - v.lowR) * hi }
-            if v.releasing { v.env *= v.rel } ; v.env *= fall
-            l[k] += x * g * v.env; r[k] += y * g * v.env
+            if v.releasing { v.env *= v.rel } ; v.left *= fall
+            let e = g * v.env * v.left; l[k] += x * e; r[k] += y * e
         }
         v.age += n; vs[i] = v
-        return alive && !(v.releasing && v.env < 0.0002) && !(fall < 1 && v.env < 0.0002 && v.age > 4800)
+        return alive && !(v.releasing && v.env < 0.0002) && !(v.left < 0.0002 && v.age > 4800)
     }
 }
 

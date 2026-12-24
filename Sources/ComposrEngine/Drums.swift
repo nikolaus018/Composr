@@ -58,12 +58,12 @@ enum DrumSynth {
         }
         func squares(_ b: inout Stereo, _ g: Double, _ base: Double, hp: Double, _ amp: @escaping (Double) -> Double) {
             let rs = [2.0, 3.0, 4.16, 5.43, 6.79, 8.21]
-            var f1 = SVF(), f2 = SVF(); f1.set(Float(hp), 0.9); f2.set(Float(hp * 1.05), 0.8)
+            var f1 = SVF(), f2 = SVF(), top = SVF(); f1.set(Float(hp), 0.9); f2.set(Float(hp * 1.05), 0.8); top.set(Float(9000 + 3500 * h.tone), 0.6)
             let ph = rs.map { _ in rnd(0, 1) }
             add(&b, g) { t in
                 var s = 0.0
                 for (i, r) in rs.enumerated() { let p = (t * base * r * tn + ph[i]).truncatingRemainder(dividingBy: 1); s += p < 0.5 ? 1 : -1 }
-                return Double(f2.tick(f1.tick(Float(s / 6)).hp).hp) * amp(t)
+                return Double(top.tick(f2.tick(f1.tick(Float(s / 6)).hp).hp).lp) * amp(t)
             }
         }
         var b: Stereo
@@ -89,45 +89,45 @@ enum DrumSynth {
             add(&b, 0.09 + 0.1 * h.tone, hiss(60, 900, ex(0.05 * dk)))
         case .snareAcoustic:
             b = buf(0.55 * max(0.6, dk))
-            for (f, a, d) in [(186.0, 0.62, 0.085), (281, 0.30, 0.06), (331, 0.34, 0.07), (422, 0.16, 0.045), (572, 0.12, 0.03)] { add(&b, a, drop(f * tn, f * tn * 1.22, 0.012, ex(d * dk))) }
+            for (f, a, d) in [(186.0, 0.4, 0.06), (281, 0.24, 0.045), (331, 0.26, 0.05), (422, 0.15, 0.035), (572, 0.13, 0.025)] { add(&b, a, drop(f * tn, f * tn * 1.22, 0.012, ex(d * dk))) }
             // Wires respond a moment after the head and outlast it.
-            add(&b, 0.55 + 0.35 * h.tone, pan: -0.12, hiss(1700, 11000, { (1 - exp(-$0 / 0.0012)) * (0.75 * exp(-$0 / (0.05 * dk)) + 0.4 * exp(-$0 / (0.13 * dk))) }))
+            add(&b, 0.55 + 0.35 * h.tone, pan: -0.12, hiss(1700, 11000, { (1 - exp(-$0 / 0.0012)) * (0.85 * exp(-$0 / (0.036 * dk)) + 0.32 * exp(-$0 / (0.085 * dk))) }))
             add(&b, 0.35, pan: 0.15, band(4800, 0.9, ex(0.085 * dk))); add(&b, 0.6 * h.snap, band(2600, 0.7, ex(0.004)))
         case .snare808:
             b = buf(0.4 * max(0.6, dk))
-            add(&b, 0.6, drop(178 * tn, 240 * tn, 0.01, ex(0.09 * dk))); add(&b, 0.35, drop(331 * tn, 400 * tn, 0.01, ex(0.05 * dk)))
-            add(&b, 0.6 * (0.4 + h.snap), hiss(1500, 9000, ex(0.075 * dk)))
+            add(&b, 0.42, drop(178 * tn, 240 * tn, 0.01, ex(0.06 * dk))); add(&b, 0.3, drop(331 * tn, 400 * tn, 0.01, ex(0.035 * dk)))
+            add(&b, 0.75 * (0.4 + h.snap), hiss(1500, 10000, ex(0.05 * dk)))
         case .snare909:
             b = buf(0.45 * max(0.6, dk))
-            add(&b, 0.75, drop(186 * tn, 380 * tn, 0.013, ex(0.075 * dk))); add(&b, 0.4, drop(334 * tn, 560 * tn, 0.01, ex(0.045 * dk)))
-            add(&b, 0.75, hiss(1100, 10500, ex(0.09 * dk))); add(&b, 0.5 * h.snap, hiss(3500, 14000, ex(0.012)))
+            add(&b, 0.5, drop(186 * tn, 380 * tn, 0.013, ex(0.055 * dk))); add(&b, 0.3, drop(334 * tn, 560 * tn, 0.01, ex(0.035 * dk)))
+            add(&b, 0.85, hiss(1100, 11000, ex(0.055 * dk))); add(&b, 0.5 * h.snap, hiss(3500, 14000, ex(0.012)))
         case .snareTrap:
             b = buf(0.4 * max(0.6, dk))
-            add(&b, 0.7, drop(215 * tn, 430 * tn, 0.009, ex(0.05 * dk)))
-            add(&b, 0.9, hiss(2000, 14000, { 0.8 * exp(-$0 / (0.03 * dk)) + 0.35 * exp(-$0 / (0.1 * dk)) })); add(&b, 0.6 * h.snap, band(3800, 0.8, ex(0.007)))
+            add(&b, 0.4, drop(208 * tn, 450 * tn, 0.008, ex(0.03 * dk))); add(&b, 0.16, drop(415 * tn, 700 * tn, 0.006, ex(0.018 * dk)))
+            add(&b, 0.85, pan: -0.08, hiss(1500, 11000, { 0.85 * exp(-$0 / (0.02 * dk)) + 0.3 * exp(-$0 / (0.055 * dk)) })); add(&b, 0.35, pan: 0.12, band(2300, 0.8, ex(0.022 * dk))); add(&b, 0.8 * h.snap, band(3600, 0.8, ex(0.005)))
         case .snareBrush:
             b = buf(0.5 * max(0.6, dk))
             add(&b, 0.6, hiss(900, 7500, { (1 - exp(-$0 / 0.006)) * exp(-$0 / (0.09 * dk)) })); add(&b, 0.16, drop(190 * tn, 210 * tn, 0.01, ex(0.05)))
         case .rim:
             b = buf(0.18)
-            for (f, a, d) in [(485.0, 0.6, 0.012), (1720, 0.7, 0.011), (2450, 0.35, 0.007), (3900, 0.15, 0.004)] { add(&b, a, drop(f * tn, f * tn, 1, ex(d * dk))) }
-            add(&b, 0.3, hiss(2000, 9000, ex(0.002)))
+            for (f, a, d) in [(485.0, 0.42, 0.016), (1720, 0.7, 0.017), (2450, 0.4, 0.012), (3900, 0.24, 0.008)] { add(&b, a, drop(f * tn, f * tn, 1, ex(d * dk))) }
+            add(&b, 0.4, hiss(2000, 10000, { exp(-$0 / 0.002) + 0.12 * exp(-$0 / 0.02) }))
         case .clap:
             b = buf(0.5 * max(0.7, dk))
             for (k, at) in [0.0, 0.0095, 0.0185, 0.0275].enumerated() {
                 let last = k == 3, p = [-0.4, 0.3, -0.2, 0.1][k]
-                add(&b, last ? 1 : 0.75, pan: p, from: max(0, at + (k > 0 ? rnd(-0.0015, 0.0015) : 0)), band(1150 * tn, 1.3, last ? { 0.75 * exp(-$0 / (0.055 * dk)) + 0.25 * exp(-$0 / (0.15 * dk)) } : ex(0.0045)))
-                add(&b, last ? 0.35 : 0.3, pan: -p, from: at, hiss(2200, 9000, last ? ex(0.04 * dk) : ex(0.004)))
+                add(&b, last ? 1 : 0.75, pan: p, from: max(0, at + (k > 0 ? rnd(-0.0015, 0.0015) : 0)), band(1150 * tn, 1.3, last ? { 0.82 * exp(-$0 / (0.032 * dk)) + 0.18 * exp(-$0 / (0.09 * dk)) } : ex(0.0045)))
+                add(&b, (last ? 0.35 : 0.3) * (0.5 + h.tone), pan: -p, from: at, hiss(2200, 7000 + 5000 * h.tone, last ? ex(0.03 * dk) : ex(0.004)))
             }
         case .fingerSnap:
             b = buf(0.25)
             add(&b, 0.9, band(2300 * tn, 3, ex(0.016 * dk))); add(&b, 0.5, from: 0.009, band(1500 * tn, 2, ex(0.028 * dk))); add(&b, 0.3, hiss(4000, 12000, ex(0.004)))
         case .hatMetal:
             b = buf(0.06 + 0.9 * dk)
-            squares(&b, 1.5, 42, hp: 7000, ex(0.045 * dk)); add(&b, 0.22, hiss(8500, 16000, ex(0.03 * dk)))
+            squares(&b, 1.9, 42, hp: 5600, ex(0.04 * dk)); add(&b, 0.3, hiss(6500, 12500, ex(0.026 * dk))); add(&b, 0.3 * h.snap, hiss(3500, 11000, ex(0.0022)))
         case .hatAcoustic:
             b = buf(0.08 + 0.75 * dk)
-            metal(&b, 1.0, count: 46, lo: 2900, hi: 15500, tau: 0.055, tilt: 0.6); add(&b, 0.5, pan: 0.1, hiss(7000, 16000, { 0.8 * exp(-$0 / (0.018 * dk)) + 0.3 * exp(-$0 / (0.06 * dk)) }))
+            metal(&b, 1.0, count: 46, lo: 3000, hi: 13500, tau: 0.042, tilt: 0.5); add(&b, 0.5, pan: 0.1, hiss(7000, 16000, { 0.8 * exp(-$0 / (0.018 * dk)) + 0.3 * exp(-$0 / (0.06 * dk)) }))
             add(&b, 0.35 * h.snap, band(5200, 0.8, ex(0.003)))
         case .hatPedal:
             b = buf(0.2)
@@ -140,7 +140,7 @@ enum DrumSynth {
         case .crash, .splash:
             let s = h.model == .splash ? 0.42 : 1.0
             b = buf(3.2 * dk * s)
-            metal(&b, 0.9, count: 95, lo: h.model == .splash ? 700 : 330, hi: 15500, tau: 0.95 * s, tilt: 0.3)
+            metal(&b, 0.9, count: 95, lo: h.model == .splash ? 900 : 620, hi: 15500, tau: 0.62 * s, tilt: 0.55)
             // Energy cascades into the high partials just after the strike.
             add(&b, 0.55, pan: 0.2, hiss(3500, 15500, { (1 - exp(-$0 / 0.004)) * exp(-$0 / (0.42 * dk * s)) })); add(&b, 0.5, pan: -0.2, hiss(2200, 15000, { (1 - exp(-$0 / 0.003)) * exp(-$0 / (0.3 * dk * s)) }))
         case .reverseCymbal:
@@ -174,7 +174,7 @@ enum DrumSynth {
             add(&b, 0.4, hiss(2500, 10000, ex(0.004)))
         case .shaker:
             b = buf(0.18 * max(0.7, dk))
-            add(&b, 0.9, hiss(4800, 13000, { (1 - exp(-$0 / 0.014)) * exp(-$0 / (0.028 * dk)) }))
+            add(&b, 0.7, hiss(4300 * tn, 12500, { (1 - exp(-$0 / 0.012)) * exp(-$0 / (0.03 * dk)) })); add(&b, 0.5, from: 0.018, hiss(6200 * tn, 13500, ex(0.016 * dk)))
         case .tambourine:
             b = buf(0.4 * max(0.6, dk))
             metal(&b, 0.6, count: 26, lo: 5200, hi: 14500, tau: 0.09, tilt: 0.2)

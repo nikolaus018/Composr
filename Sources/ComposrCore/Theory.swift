@@ -24,7 +24,7 @@ public enum Pitch {
         className(midi, flats: flats) + String(Int((Double(midi) / 12).rounded(.down)) - 1)
     }
     /// Reads a letter plus accidentals from the front of `s`, returning the pitch class and characters used.
-    static func parseClass(_ s: [Character]) -> (pc: Int, used: Int)? {
+    public static func parseClass(_ s: [Character]) -> (pc: Int, used: Int)? {
         guard let f = s.first, let base = letters[Character(f.lowercased())] else { return nil }
         var pc = base, i = 1
         while i < s.count {

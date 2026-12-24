@@ -19,7 +19,8 @@ Needs macOS 26 and Xcode's command-line tools. Songs are saved by themselves in 
 
 1. **New Beat** gives you four empty drum rows. Click steps. Drag a step up or down for strength.
 2. **Add sounds** from the browser on the left: click to hear, double-click or drag to use. Under Samples, add your own folders. Drop a
-   file on a drum to replace it, or below the rows to add a channel.
+   file on a drum to replace it, or below the rows to add a channel. If Logic Pro or GarageBand is on this Mac, its drum kits and loops are
+   there already. A folder of drum hits works as a kit, and loops take the song's tempo and key.
 3. **Write or record notes** in the piano roll. The first recording in an empty song sets its length, then it loops.
 4. **New pattern** (⌘P) for the next idea. Double-click in the playlist to place it, pull its right edge to repeat it.
 5. **Mix** (⌘3), then export (⌘E).
@@ -42,8 +43,9 @@ Then ask for things in your own words: "drums that answer my piano", "three dark
 - **It knows what you're looking at,** so "this part" and "these notes" work.
 - **Ideas are offered, not imposed.** You hear each one over your music and keep one, or none.
 - **Every change is one undo step** with a name. A version from before its first change is kept.
-- **Generic beats are sent back.** Before you hear anything, Composr checks what was written: stock chords, parts on autopilot, copied bars,
-  no hook, no rests, a bass too low to hear. The assistant has to rewrite it first.
+- **Wrong notes are sent back.** Before you hear anything, Composr checks what was written for clashes, a bass that doesn't fit the chord, a
+  groove that never settles, a tune that never comes back. Repeating is fine: beats are loops.
+- **It can look things up.** Name a song or an artist and Claude searches the web for its tempo, key and sound first. It can't touch your files.
 - **It waits** while you record, tap or drag.
 - **It can't hear, but it can measure:** loudness, tonal balance, and what gets in the way of what.
 

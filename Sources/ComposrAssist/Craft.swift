@@ -1,108 +1,142 @@
 import Foundation
 
-/// How producers actually build these styles. Written for an assistant to read before it writes: habits and choices, not loops to copy.
+/// How these styles are really put together. Written for an assistant to read before it writes: what listeners expect, what carries the style, which sounds here come closest.
+/// Rhythms are described by where hits fall, in sixteenths. They're the grammar of a style, to be spoken in one's own words.
 public enum Craft {
     public struct Style: Sendable { public var name: String, also: [String], text: String }
     public static let basics = """
-    ALWAYS
-    - Start with one idea worth looping, usually a melody of 3 to 6 notes with a rest in it. If you'd be bored humming it, write another before adding anything.
-    - Phrase in question and answer: bars 1–2 ask, 3–4 answer, 5–6 ask again with one thing changed, 7–8 end differently. Repeat ideas, never whole bars by copy.
-    - Give each part a job and a register: bass E1–G2, chords around C3–G4, melody above. If two parts are busy at once, thin one out.
-    - Three or four good parts beat seven. Space is what makes a beat hit.
-    - Off the obvious beats: start phrases on the "and" (x:2.5, x:4.5), hold notes over the bar line, end early.
-    - Strength tells the story: v90 on the notes that matter, v50 on the ones between.
-    - Notes the chord doesn't contain (9ths, 4ths, 6ths) on strong beats are what sounds expensive. Roots and thirds on every downbeat sound like a ringtone.
-    - Low end: one thing at a time. Kick and bass start together or take turns.
-    - Choose a sound with character, then shape it: filter it darker, cut its lows at 150–250 Hz, set its release. A raw preset sounds like a raw preset.
+    WHAT MAKES A BEAT GOOD
+    - Right style first, own idea second. Someone who knows the style has to recognise it in two seconds: tempo, drum placement, bass sound and the main instrument decide that. Get those four right before anything clever.
+    - It's a loop. Two or four bars that repeat exactly, or nearly, feel good. Repeating isn't lazy, wandering is. Change the last bar, or bring parts in and out.
+    - One part is the star. Write it first, short enough to hum: 1 or 2 bars, small steps, mostly notes of the chord, a clear top note. Everything else is quieter and simpler.
+    - Simple harmony, played well. Familiar minor loops such as i–VI–III–VII, i–VI–iv–v or two chords going back and forth carry most hits. Add a 7th or 9th for color. Notes outside the key sound wrong unless the style wants them.
+    - Bass plays the root of the chord on the first beat. Set the chords, then check that the bass, the lowest note of the chords and the melody's long notes all belong to them.
+    - The kick and the 808 are one instrument: they start together. The snare never moves.
+    - Fewer parts. Drums, bass, one melodic loop and at most one or two layers.
+    CHOOSING SOUNDS
+    - The sound matters more than the notes. A real recording beats an imitation: read what `find` says about each one, and pick for the mood asked for. Bells, glockenspiel, celesta and music box up high sound like Christmas.
+    - If `samples` finds real drum kits, use one that suits the style instead of a synthesised kit. Styles built on sampled records or on a played guitar or piano (emo rap, boom bap, lo-fi, soul) come out far more real from a recorded loop: search one or two, prefer those that bend little, then build drums and 808 around it. Take part of it, chop it, or filter it so it becomes yours. Tell the musician which recording it is.
+    - Then place it: an EQ low cut at 120–200 Hz on everything except kick and bass, reverb 15–35 on the melodic part, nearly none on drums and bass.
+    PLAYING
+    - Strength is what makes it human: strong beats v85–100, notes between v45–70. Chords on guitar and piano aren't struck as one block: start the upper notes 0.02–0.05 beats after the lowest.
+    - Hats need X, x and o. Laid-back styles sit 5–20 ms late with a little looseness; trap and house sit on the grid.
+    MIXING
+    - Loudest: kick and 808, then snare, then the star, then hats, then the rest. In rap the 808 is about as loud as the kick. Spread layers and percussion left and right; kick, snare and bass stay in the middle.
+    - Recorded guitars and most leads are mono. Make the star wide: Chorus with mix 45 and width 100, or play it twice on two tracks panned 50–70 to each side, the second one 0.02–0.03 beats late. Reverb and echo alone stay thin.
+    ARRANGING
+    - Intro 4 or 8 bars with the star alone or filtered, then the drums and bass arrive together: that's the drop. Hooks full, verses with one or two parts missing. Take the drums away for the last beat or bar before a new part. Leave the middle free when someone will sing or rap.
     """
     public static let styles: [Style] = [
-        Style(name: "Sad guitar trap", also: ["melodic", "emo", "sad", "guitar", "juice", "melodic rap"], text: """
-        130–160 bpm, felt at half speed. Two or four chords, minor, with color: Em9, Cmaj7, Am9, Dsus2. Often one chord for two bars.
-        - Guitar (Nylon Guitar, Steel Guitar, Lo-fi Guitar) IS the hook. Not strummed, not a constant arpeggio: a bass note that rings under a short tune on the top strings, then a hole of a beat or two. 5 to 9 notes a bar at the very most, fewer in every second bar. Two notes together now and then. Lowest note no deeper than E2, and quiet.
-        - Second voice only in bars 3–4 and 7–8: a high answer (Sine Lead, Flute, Vocal Chop) of 2 to 4 notes with a lot of echo.
-        - 808 long and simple, following the kick, with one move per two bars (up a fifth or an octave at the end).
-        - Drums: clap or snare on beat 3 only. Kick on 1 and one or two surprises after 3. Hats in plain eighths with soft ones between, and one roll every other bar, in a different place each time. An open hat before a kick, once in four bars.
+        Style(name: "Emo rap", also: ["sad guitar trap", "melodic", "emo", "sad", "lil peep", "peep", "juice wrld", "xxxtentacion", "guitar trap", "melodic rap"], text: """
+        120–160 bpm, felt at half speed. Minor, plain and hopeless: i–VI–III–VII, i–VI, VI–VII–i. No jazz chords, no odd notes.
+        - The guitar loop is the song. Clean electric with chorus and a lot of reverb, picked one string at a time in steady eighths: low string, then up through the chord and back, letting notes ring over each other. Two or four bars that repeat exactly; the top note changes with the chord and makes the tune. Midwest-emo and post-hardcore loops slowed down.
+        - First choice, because that's how these beats are really made: a recorded guitar loop. samples find "guitar sad" with kind loop and your tempo and key, take a melodic one in minor, transpose it down a little more, roll off its highs, and let it run through the whole song. Only if none fits: Clean Electric around A2–A4, notes 1.5–3 beats long so they overlap, Brightness 60–75, reverb 35.
+        - 808 Sub or a kit's own 808: long root notes with the kick, hardly any movement. Not distorted in sad songs.
+        - Drums (Trap Kit or a real trap kit): snare or clap on beat 3 only. Kick on 1 and one or two more, like steps 1, 11 or 1, 8, 11. Hats in eighths with a roll every second bar. Quieter than in hard trap, the guitar stays in front.
+        - Extras, one at most: Tape Strings or a dark pad very low in the hook, a high single-note guitar line. No vinyl noise, no bells, no choir.
         """),
-        Style(name: "Trap", also: ["dark trap", "808", "atl", "hard"], text: """
-        135–150 bpm, half-time. Harmony barely moves: one or two chords, or none, with a flat 2nd (Phrygian) or raised 7th for menace.
-        - Melody first: a bell, flute or plucked line with 4 to 6 notes over two bars, mostly within a fifth, one odd note. Repeat it and change its tail.
-        - 808 (E1–C2) plays its own rhythm with the kick and leaves room before the snare. Slide-like jumps of an octave at the end of bar 4.
-        - Snare on 3. Kick pattern lasts two bars and isn't symmetrical, for example X..... .... ..x. .... | X... ..x. .... .x..  with nothing right before the snare.
-        - Hats: eighths, sometimes a burst of 1/16, rolls rare. Silence for half a bar somewhere is stronger than another roll.
+        Style(name: "Pop rap", also: ["pop-rap", "24kgoldn", "iann dior", "goldn", "pop punk", "pop-punk", "rap rock", "machine gun kelly", "mgk", "guitar pop", "melodic pop"], text: """
+        Either 88–105 bpm with the snare on 2 and 4, or 140–170 felt in half. Bright minor or major, four chords that go round without a break: vi–IV–I–V, i–VI–III–VII.
+        - A catchy guitar riff of one or two bars, played short and rhythmic, repeats through the whole song: Clean Electric or a muted electric loop, dry and close.
+        - A live-sounding bass (Pick Bass, Finger Bass) that plays eighths or follows the kick, or an 808 under it.
+        - Hook: Crunch Guitar in power chords, root and fifth and octave, ringing for whole bars, one left and one right. Verses drop back to riff, bass and drums.
+        - Drums tight and punchy, half trap and half rock: strong kick on 1 and off beats, big snare, hats in eighths, crash on the first beat of the hook.
         """),
-        Style(name: "Drill", also: ["uk drill", "ny drill", "pop smoke"], text: """
-        138–145 bpm. Minor, tense, few chords. Strings, dark piano or a chopped choir with long held notes and sudden stops.
-        - Snare on beat 3 of bar one and on 4 of bar two, never both the same. Hats in 3+3+2: x..x..x. with a triplet at the end of a phrase.
-        - 808 is the lead: long notes that jump up or down an octave or a fifth off the beat, resting where the snare hits.
-        - Rim or percussion filling the gaps, soft.
+        Style(name: "Trap", also: ["dark trap", "808", "atl", "hard", "metro", "future", "21 savage"], text: """
+        130–150 bpm, half-time. One minor chord or two; the melody carries the mood, natural or harmonic minor.
+        - Melody: 1 or 2 bars, 4 to 8 notes, repeated. Low bell, dark piano, flute, plucked strings or a pad stab, between C3 and C5. Filter it darker than feels right.
+        - Snare or clap on 3. Kick on 1, then a pattern that answers it, often steps 1, 4, 11 or 1, 7, 11, 14, the same every bar or every two.
+        - 808 with every kick, long, tuned to the root, jumping up an octave or to the fifth at the end of a phrase.
+        - Hats: steady eighths or sixteenths with strength changes, a triplet or 1/32 roll leading into the snare or the next bar.
         """),
-        Style(name: "Boom bap", also: ["hip hop", "90s", "old school", "jazzy"], text: """
-        84–96 bpm, swing 56–62. Think of two bars lifted from a record: Rhodes, upright bass, muted horn, filtered dark.
-        - Chords with 7ths, 9ths and 13ths that move by step. Play them late and short, not on every downbeat.
-        - Kick on 1 and pushes before 3 (X... ...x .xX. ....). Snare hard on 2 and 4 with one or two ghost notes. Hats uneven, some missing.
-        - Bass answers the kick and walks into the next chord on the last eighth.
-        - A two-bar horn or vibraphone phrase once every four bars. Vinyl Noise very low.
+        Style(name: "Plugg", also: ["pluggnb", "plug", "summrs", "autumn"], text: """
+        140–165 bpm, half-time, dreamy. Major 7ths and minor 9ths, two or four chords, held.
+        - Soft Bell Pluck, FM Bell below C5, Sine Lead or an EP plays a simple floating tune; a warm pad underneath.
+        - 808 Sub bouncy and melodic. Snare or clap on 3, kick sparse, hats sparse with triplet bursts, rim and percussion fills.
         """),
-        Style(name: "Lo-fi", also: ["chill", "study", "lofi"], text: """
-        70–86 bpm, swing 55–60, 10–20 ms late, loose 10 ms. Maj7, m9 and 13 chords, often a ii–V that never resolves.
-        - Chords on Lo-fi Piano, Felt Piano or Suitcase EP: rolled, with a different voicing each time, sometimes only two notes.
-        - Melody sounds improvised: starts after the beat, stops mid-thought, six notes in two bars.
-        - Soft kick, snare late and dull, hats barely there. Leave out the kick in one bar of four. Filter everything above 6 kHz.
+        Style(name: "Rage", also: ["playboi carti", "carti", "yeat", "trippie", "opium"], text: """
+        140–170 bpm, half-time. One bar of bright Super Saw or Saw Lead chords in a bouncing offbeat rhythm, repeated without mercy, minor.
+        - 808 Distorted, very loud, simple roots. Clap on 3, kick with the 808, hats plain, open hat off the beat. Three parts are enough.
         """),
-        Style(name: "R&B", also: ["rnb", "soul", "neo-soul", "neo soul", "slow jam"], text: """
-        60–95 bpm, laid back. Rich chords: m9, maj9, 11, 13, a dominant with a flat 9 leading home. Move inner voices by a semitone.
-        - Keys comp with holes, a pickup before the bar line and one long chord. Never the same rhythm twice in a row.
-        - Bass melodic, with slides up to the fifth or octave and rests on the snare.
-        - Snare or snap on 2 and 4, kick syncopated round it, hats with quick soft doubles. Guitar or sine lead answers every fourth bar.
+        Style(name: "Drill", also: ["uk drill", "ny drill", "pop smoke", "central cee", "headie"], text: """
+        138–145 bpm. Minor, tense, one or two chords.
+        - Snare on beat 3 of one bar and on beat 4 of the next, always alternating like that. Hats in 3+3+2: steps 1, 4, 7, 9, 12, 15, with triplet stutters.
+        - 808 is the second lead: long gliding notes. Overlap two notes to slide, up or down a fifth or an octave, usually into beat 4.
+        - Dark piano, Spiccato Strings, Cellos or a choir in a sparse 2-bar figure. Soft percussion fills the gaps.
         """),
-        Style(name: "Afrobeats", also: ["afro", "afropop", "burna", "wizkid"], text: """
-        98–112 bpm, light swing. Bright but wistful: IV–V–vi–iii shapes, maj7 and add9.
-        - Percussion carries it. Kick on 1 and off the beat (X... ..x. .x.. ....), rim in the 3-3-4-2-4 clave (x..x ..x. ..x. x...), shaker alive with accents, congas talking in the gaps.
-        - Log Drum or round bass plays a tune, not roots: short, off the beat, silent on beat 1 every other bar.
-        - Muted guitar or marimba with a 4-note hook that lands late. Leave the middle open for a voice.
+        Style(name: "Boom bap", also: ["hip hop", "hip-hop", "90s", "old school", "jazzy", "jazz rap", "j dilla", "nas"], text: """
+        84–96 bpm, swing 56–62, a touch late. Two bars lifted from a record is the whole harmony: Rhodes, piano, horn or guitar with 7ths and 9ths, filtered dark.
+        - Best from a recorded loop, chopped into slices and played in a new order. Otherwise Suitcase EP or Lo-fi Piano, chords short and a little behind.
+        - Snare hard on 2 and 4. Kick on 1, a push just before 3 and one after it, like steps 1, 8, 11. Hats in swung eighths, ghost snares barely audible.
+        - Upright Bass or Finger Bass follows the kick and walks up into the next chord.
         """),
-        Style(name: "Amapiano", also: ["piano", "log drum", "south african"], text: """
-        110–115 bpm. Slow build, long sections. Jazzy keys: m9 and m11 held, with small stabs.
-        - The log drum is the star: a syncopated phrase of 5 to 8 notes over two bars with jumps of a fifth or octave, and it stays silent for whole bars.
-        - No heavy kick on every beat: soft kick, constant shaker in sixteenths with accents, rim and percussion off the beat.
+        Style(name: "Lo-fi", also: ["chill", "study", "lofi", "chillhop"], text: """
+        70–88 bpm, swing 55–60, 10–20 ms late, looseness 8–12. Maj7, m9 and 13 chords in a loop of two or four.
+        - Felt Piano, Lo-fi Piano or a soft guitar plays rolled chords; a short pentatonic answer above. Warm, nothing bright.
+        - Soft kick, dull snare or rim on 2 and 4, quiet hats, simple round bass on the roots.
         """),
-        Style(name: "House", also: ["deep house", "dance", "piano house"], text: """
-        120–126 bpm, light swing on the sixteenths. Two or four m7/m9 chords moved in parallel.
-        - Kick on every beat, clap on 2 and 4, open hat off the beat, and one odd percussion that makes it yours.
-        - Chord stabs in a rhythm that crosses the bar (x..x ..x. ..x. ....), a filter opening over 8 bars.
-        - Bass plays between the kicks with one rest you can feel. Change one thing every 8 bars.
+        Style(name: "R&B", also: ["rnb", "soul", "neo-soul", "neo soul", "slow jam", "sza", "brent faiyaz", "the weeknd"], text: """
+        60–75 or 85–100 bpm, laid back. m9, maj9, 11 and 13 chords that move by small steps; a dominant leading home.
+        - Suitcase EP or a clean guitar loop with space, pad underneath. Snap or soft snare on 2 and 4 (or on 3 in half-time), syncopated kick, quick quiet hat doubles.
+        - 808 Sub or Finger Bass, long and melodic at phrase ends.
+        """),
+        Style(name: "Afrobeats", also: ["afro", "afropop", "afrobeat", "burna", "wizkid", "rema", "tems"], text: """
+        98–112 bpm, light swing. Warm and flowing, major or minor, three or four chords with 7ths and 9ths.
+        - The groove is the 3–3–2 feel: rim or snare on steps 4, 7, 12, 15 or in the clave 1, 4, 7, 11, 13. Kick soft on 1 and off beats. Shaker runs through, accents on the offbeats. Congas answer.
+        - Plucked guitar or marimba in a rolling 1-bar figure, soft EP chords, Log Drum or a round bass playing short syncopated notes with rests. Repeats all the way; percussion does the changing.
+        """),
+        Style(name: "Amapiano", also: ["log drum", "south african"], text: """
+        110–115 bpm. Long sections that build. Jazzy m9 and m11 keys, held and stabbed.
+        - Log Drum is the star: a syncopated 2-bar phrase with jumps of a fifth or octave. Constant shaker in sixteenths, soft kick on every beat or missing, rim and percussion off the beat.
+        """),
+        Style(name: "Dancehall", also: ["dancehall pop", "sean paul", "riddim", "reggae pop", "tropical", "vybz", "caribbean", "bashment"], text: """
+        90–110 bpm. Minor or major, two to four bright pop chords.
+        - The beat is kick on 1 and 3 with the snare or clap on steps 4, 7, 12, 15, or kick on 1, 4, 7 and snare on 5 and 13 for the harder, older feel. Straight, not swung. Rims, toms and shakers fill.
+        - Pop version: bouncy Tropical Pluck, piano or synth chord stabs that hit between the snares, Analog Bass or a deep sub playing short notes with the kick, bright lead or vocal chop answering in the hook, claps layered with the snare.
+        """),
+        Style(name: "Reggaeton", also: ["dembow", "latin", "perreo", "bad bunny", "latin trap"], text: """
+        88–100 bpm. Minor, two to four chords.
+        - Dembow: kick on every beat, snare on steps 4, 7, 12, 15, all the way through. Change its sound between sections, not its rhythm.
+        - Bass short and round on the kicks. A plucked, bell or guitar hook of one or two bars, dark pad behind it.
+        """),
+        Style(name: "House", also: ["deep house", "dance", "piano house", "tech house"], text: """
+        120–128 bpm. Two or four m7 or m9 chords moved in parallel, stabbed off the beat.
+        - Kick on every beat, clap on 2 and 4, open hat between the kicks, shaker or closed hat in sixteenths with light swing. Bass between the kicks, one bar long.
+        - Change one thing every 8 bars; filter opening over 8. Duck chords and bass to the kick.
+        """),
+        Style(name: "UK garage", also: ["garage", "2-step", "2 step", "ukg", "pinkpantheress", "speed garage"], text: """
+        130–136 bpm, swing 58–64. Kick on step 1 and step 11, snare on 5 and 13, skippy hats and rims between.
+        - Reese Bass or a round organ bass that jumps, chopped vowels, lush minor 9th chords in short stabs.
+        """),
+        Style(name: "Jersey club", also: ["jersey", "club"], text: """
+        130–145 bpm. Five kicks a bar on steps 1, 5, 9, 12, 15. Clap on 5 and 13 or with the kicks. Vocal chops, bed-squeak-like percussion, a simple sad chord loop on top.
         """),
         Style(name: "Techno", also: ["dark techno", "industrial", "minimal"], text: """
-        128–140 bpm. One note or two is enough harmony. Everything is timbre and time.
-        - Kick on every beat, rumble between kicks, a hat off the beat. Loops of different lengths (3 steps against 4, a 5-step pattern) so it never quite repeats.
-        - One stab or sequence, slowly changing: automate filter and reverb over 8 bars instead of adding notes.
+        128–145 bpm. One or two notes are enough harmony. Kick on every beat, rumble between kicks, hat off the beat, one stab or sequence that changes only in tone.
+        - Automate filter and reverb over 8 or 16 bars instead of adding notes.
         """),
         Style(name: "Drum & bass", also: ["dnb", "jungle", "liquid"], text: """
-        170–176 bpm. Harmony at half speed: lush maj9 and m9 pads or a sad piano, chords lasting two bars.
-        - Kick on 1 and the "and" of 3, snare on 2 and 4, ghost snares round it. Edit the break in bars 4 and 8.
-        - Bass in long notes with a rhythm of its own, a reply in bar 2. Melody slow and singable against fast drums.
+        170–176 bpm. Kick on step 1 and step 11, snare on 5 and 13, ghosts between; a real break loop underneath helps a lot.
+        - Harmony at half speed: long maj9 or m9 pads or piano. Reese Bass or sub in long notes with a reply every second bar.
         """),
         Style(name: "Phonk", also: ["drift", "memphis"], text: """
-        120–160 bpm. Dark, blown out. One minor chord or a semitone shift.
-        - Cowbell melody (FM Bell or Detuned Lead) in a jumpy 2-bar riff of 5 to 8 notes with an octave leap. Distorted 808 follows the riff.
-        - Kick heavy and off the beat, clap on 2 and 4, hats rolling in sixteenths with accents.
+        120–160 bpm. Dark and blown out, one minor chord or a semitone shift.
+        - Cowbell riff of one or two bars, jumping an octave: Detuned Lead or the Phonk Kit's cowbell. 808 Distorted follows it. Heavy kick, clap on 2 and 4, busy hats.
         """),
-        Style(name: "Reggaeton", also: ["dembow", "latin", "perreo"], text: """
-        88–100 bpm. Minor, two to four chords, a plucked or bell hook.
-        - Dembow: kick on every beat, snare at ...x ..x. ...x ..x. but swap its sound or drop a hit every fourth bar.
-        - Bass short and round, following the kick with a skip. Hook in the gaps of the dembow, not on top of it.
+        Style(name: "G-funk", also: ["west coast", "snoop", "dre", "ratchet", "mustard"], text: """
+        88–100 bpm. Minor, one or two chords. Fat Analog Bass line that walks, clap on 2 and 4, swung hats, G-Funk Whistle high and thin over it.
+        - The newer West Coast style: 95–105 bpm, three or four notes of dark piano or bell, claps on 2 and 4, offbeat "hey", very empty.
         """),
-        Style(name: "Pop", also: ["radio", "ballad", "indie", "synthwave", "80s"], text: """
-        70–128 bpm. The tune comes first and everything else makes room for it.
-        - Chords can be simple if the bass isn't: use inversions, pedal notes, a chord that arrives a beat early.
-        - One rhythmic figure ties the instruments together. Verses thinner than you think. The chorus opens up by register and width, not by more notes.
+        Style(name: "Pop", also: ["radio", "ballad", "indie", "synthwave", "80s", "singer"], text: """
+        70–128 bpm. The tune comes first and everything makes room for it. Four chords; a chord a beat early or another note in the bass keeps them fresh.
+        - One rhythmic figure ties the instruments together. Verses thin, the hook opens up by register and width more than by more notes.
         """),
     ]
+    /// Whole words only, so "dancehall" isn't taken for "dance".
     public static func find(_ q: String?) -> String {
-        let w = (q ?? "").lowercased().trimmingCharacters(in: .whitespaces); if w.isEmpty { return basics + "\n\nStyles with their own notes: " + styles.map(\.name).joined(separator: ", ") + "." }
-        let words = Set(w.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "&" }).map(String.init))
-        func score(_ s: Style) -> Int { let n = s.name.lowercased(); return (w.contains(n) || n.contains(w) ? 10 : 0) + s.also.filter { w.contains($0) }.count * 4 + words.filter { n.split(separator: " ").map(String.init).contains($0) }.count * 3 }
+        let w = " " + (q ?? "").lowercased().map { $0.isLetter || $0.isNumber || $0 == "&" || $0 == "-" ? String($0) : " " }.joined() + " "; if w.allSatisfy({ $0 == " " }) { return basics + "\n\nStyles with their own notes: " + styles.map(\.name).joined(separator: ", ") + "." }
+        func score(_ s: Style) -> Int { ([s.name.lowercased()] + s.also).reduce(0) { $0 + (w.contains(" \($1) ") ? 2 + $1.count : 0) } + s.name.lowercased().split(separator: " ").filter { $0.count > 2 && w.contains(" \($0) ") }.count * 2 }
         let hit = styles.map { ($0, score($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(2)
-        return basics + "\n\n" + (hit.isEmpty ? "No notes for \"\(q!)\" as such. Closest styles to borrow from: \(styles.map(\.name).joined(separator: ", "))." : hit.map { "\($0.0.name.uppercased())\n\($0.0.text)" }.joined(separator: "\n\n"))
+        return basics + "\n\n" + (hit.isEmpty ? "No notes for \"\(q!)\" as such. Look it up on the web if you can: tempo, where the drums fall, which instruments. Closest styles here: \(styles.map(\.name).joined(separator: ", "))." : hit.map { "\($0.0.name.uppercased())\n\($0.0.text)" }.joined(separator: "\n\n"))
     }
 }

@@ -25,6 +25,7 @@ public struct SectionContext: Sendable {
     public var bar: Double
     public var tempo: Double
     public var key: Key
+    /// A block's transpose. Zero for drums and slices, whose keys pick sounds instead of pitches: see `Song.transposes`.
     public var transpose: Int
     public init(chords: [ChordEvent], length: Double, bar: Double, tempo: Double, key: Key, transpose: Int = 0) {
         self.chords = chords.sorted { $0.beat < $1.beat }; self.length = length; self.bar = bar; self.tempo = tempo; self.key = key; self.transpose = transpose
@@ -222,7 +223,9 @@ public enum Resolver {
             }
             if let l = p.tweak?.length { length = max(0.02, l) }
             let gated = p.art.style != .ring
-            let previousConnects = i > 0 && pending[i - 1].art.style == .legato && !pending[i - 1].pitches.isEmpty
+            // Notes given a length of their own are struck anew. They only slide where they really overlap, and the instrument sees that by itself. Otherwise an 808 would be hit once and fade through the whole line.
+            let drawn = i > 0 && (pending[i - 1].tweak?.length != nil || pending[i - 1].pitches.contains { $0.length != nil })
+            let previousConnects = i > 0 && !drawn && pending[i - 1].art.style == .legato && !pending[i - 1].pitches.isEmpty
             let rolls = max(1, p.o.hit.roll)
             let slot = rhythm.grid / Double(rolls)
             for k in 0..<rolls {
@@ -231,7 +234,7 @@ public enum Resolver {
                 for n in p.pitches {
                     let start = p.time + kt + n.offset
                     out.append(ResolvedNote(lane: lane.id, ordinal: p.o.ordinal, step: p.step,
-                                            pitch: min(127, max(0, n.pitch + (p.tweak?.pitch ?? 0) + (lane.follow == .off && lane.source == .written ? 0 : cx.transpose))),
+                                            pitch: min(127, max(0, n.pitch + (p.tweak?.pitch ?? 0) + cx.transpose)),
                                             start: start, length: max(0.02, n.length ?? (len - n.offset)),
                                             velocity: min(1, max(0.02, p.velocity * n.velocity * (rolls > 1 ? 0.75 + 0.25 * Double(k + 1) / Double(rolls) : 1))),
                                             raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated))

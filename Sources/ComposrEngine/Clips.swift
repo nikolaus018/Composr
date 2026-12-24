@@ -186,7 +186,11 @@ public final class AudioStore: @unchecked Sendable {
         }
         let tu = j.clip.tuning, pitched = tu.on || tu.transpose != 0 || tu.formant != 0
         var out: [[Float]]
-        if j.clip.stretch == .voice || pitched {
+        if j.clip.stretch == .instrument, !tu.on, tu.formant == 0, tu.transpose != 0 {
+            // Chords and whole loops: stretched as one piece, then played faster or slower. Following a single voice would tear them apart.
+            let k = pow(2, tu.transpose / 12), long = Int(Double(outLen) * k) + 8, m = TimeMap(out: map.out.map { $0 * k }, src: map.src), y = Stretcher.instrument(flat, map: m, length: long)
+            out = y.map { c in Stretcher.resample(c, by: k, length: outLen) }
+        } else if j.clip.stretch == .voice || pitched {
             let tr = pitch(j.clip), curve = Tuner.curve(tr, tuning: tu, key: j.key, chords: j.chords) { $0 * j.clip.tempo / 60 + j.startInSection }
             out = Stretcher.voice(flat, track: tr, map: map, length: outLen, shift: { s in let i = Int(s * engineRate / Double(PitchTrack.hop)); return i >= 0 && i < curve.count ? Double(curve[i]) : tu.transpose }, formant: tu.formant)
         } else { out = Stretcher.instrument(flat, map: map, length: outLen) }

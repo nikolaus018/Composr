@@ -71,7 +71,8 @@ public enum NoteEdit {
             s.notes = g.sorted { $0.pitch < $1.pitch }.map { StepNote($0.pitch, offset: max(0, $0.time - t), velocity: $0.velocity / top, length: $0.length) }
             steps.append(s); hits.append(Hit(t, velocity: top, length: g.compactMap(\.held).max(), exact: g[0].exact ? true : nil))
         }
-        l.source = .written; l.steps = steps; l.restart = .flow; l.tweaks = [:]
+        // From here on these are the notes, whatever the chords are called later.
+        l.source = .written; l.steps = steps; l.restart = .flow; l.tweaks = [:]; l.follow = .off
         let r = Rhythm(name: name ?? lane.name, length: cx.length, grid: grid, hits: hits)
         l.rhythm = r.id
         return (l, r)

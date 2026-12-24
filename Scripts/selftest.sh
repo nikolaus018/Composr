@@ -4,9 +4,12 @@
 cd "$(dirname "$0")/.."
 # Tests run a copy with a name of its own, so they never touch the settings of the real app.
 T=build/Test.app
-if [ ! -e $T ] || [ build/Composr.app/Contents/MacOS/Composr -nt $T/Contents/MacOS/Composr ]; then
+# Several runs may start at once: the first one makes the copy, the others wait for it.
+L=build/.test-copy; for i in {1..60}; do mkdir $L 2> /dev/null && break; sleep 0.5; done
+if [ ! -e $T ] || [ build/Composr.app/Contents/MacOS/Composr -nt $T/Contents/MacOS/Composr ] || ! codesign --verify $T 2> /dev/null; then
   rm -rf $T; ditto build/Composr.app $T; plutil -replace CFBundleIdentifier -string win.ringtwo.composr.test $T/Contents/Info.plist; codesign -f -s - --deep $T 2> /dev/null; touch $T/Contents/MacOS/Composr
 fi
+rmdir $L 2> /dev/null
 run() {
   mkdir -p testhome/$2; [[ $1 = assist || $1 = window ]] && rm -rf testhome/$2/*.composr(N) testhome/$2/Exports
   COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $T/Contents/MacOS/Composr
@@ -15,7 +18,7 @@ if [ "$1" = mic ]; then run mic self; exit; fi
 export COMPOSR_SILENT=1
 if [ "$1" = panels ]; then
   # Every panel over every screen, at three window sizes side by side.
-  export COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py"; for k in 0 1 2; do COMPOSR_PART=$k run panels panels$k > build/panels$k.log 2>&1 & done; run newchat newchat > build/panels3.log 2>&1 & wait; cat build/panels[0123].log; ! grep -q FAIL build/panels[0123].log; exit
+  export COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py"; for k in 0 1 2; do COMPOSR_PART=$k run panels panels$k > build/panels$k.log 2>&1 & done; run newchat newchat > build/panels3.log 2>&1 & wait; cat build/panels[0123].log; [ $(grep -lE '^ok' build/panels[0123].log | wc -l) -eq 4 ] || { echo "FAIL  some copies checked nothing"; exit 1 }; ! grep -q FAIL build/panels[0123].log; exit
 fi
 if [ "$1" = monkey ]; then
   # Careless users with different habits, side by side. A second argument picks where the habits start.

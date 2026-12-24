@@ -54,7 +54,7 @@ public enum Changes {
             if c.o["repeat"].bool != false, !p.isEmpty { var k = 1.0; while bars * k < len - 0.01 { ev += p.map { ChordEvent(beat: $0.beat + bars * k, chord: $0.chord) }; k += 1 } }
             if bars > len + 0.01 { c.notes.append("the progression is \(Notation.short(bars / bar)) bars but the pattern has \(sec.bars), so the end was cut") }
             ev = ev.filter { $0.beat < len - 0.01 }
-            if let u = at.use, let i = c.song.arrangement.firstIndex(where: { $0.id == u }) { c.song.arrangement[i].variation.chords = ev } else if let i = c.song.sectionIndex(at.section) { c.song.sections[i].chords = ev }
+            c.song.setChords(ev, section: at.section, use: at.use)
             c.said = "\(c.song.title(at)) chords: \(Progression.format(ev, barLength: bar, length: len, flats: c.song.key.prefersFlats))"
         },
         "add_pattern": Op(keys: ["name", "bars", "copy", "chords", "bar", "row"]) { c in
@@ -167,7 +167,7 @@ public enum Changes {
             var w = c.song
             try w.editPart(t.id, at) { p, s in
                 let had = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels), id = p.lanes.first?.id ?? newID(), new = try Notation.notes(text, lane: id, bar: bar, length: cx.length)
-                if p.lanes.isEmpty { p.lanes = [Lane(id: id, name: t.name, rhythm: "", articulation: art.style == .cut ? Articulation(.legato) : art, follow: cx.chords.isEmpty ? .off : .line)] }
+                if p.lanes.isEmpty { p.lanes = [Lane(id: id, name: t.name, rhythm: "", articulation: art.style == .cut ? Articulation(.legato) : art, follow: .off)] }
                 var all: [GridNote]
                 switch mode {
                 case "remove": let gone = new; all = had.filter { n in !(text.isEmpty ? n.time >= lo - 0.02 && n.time < hi - 0.02 : gone.contains { $0.pitch == n.pitch && abs($0.time - n.time) < 0.07 }) }
@@ -234,7 +234,7 @@ public enum Changes {
         },
         "effect": Op(keys: ["track", "effect", "which", "set", "reset", "on", "remove", "duck_to", "add", "position"]) { c in
             let t = try c.track(any: true), k = try effect(c.need("effect")), same = t.effects.filter { $0.type == k.id }, w = Int(try c.number("which", 1...20) ?? 1); guard c.o["which"].isNull || same.indices.contains(w - 1) else { throw AssistError("\(t.name) has \(same.count) of those.") }; let had = c.o["add"].bool == true ? nil : same.indices.contains(w - 1) ? same[w - 1] : nil
-            if c.o["remove"].bool == true { guard let had else { throw AssistError("\(t.name) has no \(k.name).") }; try c.edit(t.id) { $0.effects.removeAll { $0.id == had.id } }; c.said = "\(t.name): \(k.name) removed"; return }
+            if c.o["remove"].bool == true { guard let had else { c.said = "\(t.name) has no \(k.name), so there was nothing to remove"; return }; try c.edit(t.id) { $0.effects.removeAll { $0.id == had.id } }; c.said = "\(t.name): \(k.name) removed"; return }
             var e = had ?? EffectSlot(k.id), did: [String] = []; if c.o["reset"].bool == true { e.params = [:]; did.append("reset") }
             for (n, v) in (c.o["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) { let sp = try spec(n, k); let x = try Value.parse(v, sp); e.params[sp.id] = x; did.append("\(sp.name) \(sp.text(Float(x)))") }
             if let b = c.o["on"].bool { e.bypass = !b; did.append(b ? "on" : "off") }

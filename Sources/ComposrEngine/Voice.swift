@@ -169,6 +169,17 @@ enum Stretcher {
         return out
     }
 
+    /// Plays a sound `k` times as fast, with nothing left above what the speakers can carry.
+    static func resample(_ x: [Float], by k: Double, length: Int) -> [Float] {
+        let n = x.count, taps = 16, cut = min(1, 1 / k) * 0.96; var out = [Float](repeating: 0, count: length)
+        let w = (0...(taps * 2 * 256)).map { i -> Float in let t = Double(i) / 256 - Double(taps), a = t * cut * .pi; return Float((abs(a) < 1e-9 ? 1 : sin(a) / a) * cut * (0.5 + 0.5 * cos(.pi * t / Double(taps)))) }
+        x.withUnsafeBufferPointer { s in w.withUnsafeBufferPointer { h in out.withUnsafeMutableBufferPointer { o in nonisolated(unsafe) let s = s, h = h, o = o
+            DispatchQueue.concurrentPerform(iterations: (length + 8191) / 8192) { c in for i in c * 8192..<min(length, c * 8192 + 8192) {
+                let p = Double(i) * k, b = Int(p), f = p - Double(b); var y: Float = 0
+                for j in (1 - taps)...taps where b + j >= 0 && b + j < n { y += s[b + j] * h[min(taps * 512, max(0, Int(((Double(j) - f + Double(taps)) * 256).rounded())))] }
+                o[i] = y } } } } }
+        return out
+    }
     /// Waveform-similarity overlap-add for chords, drums and anything polyphonic.
     static func instrument(_ chans: [[Float]], map: TimeMap, length: Int) -> [[Float]] {
         let n = chans[0].count, win = 2048, hop = 1024, seek = 480
