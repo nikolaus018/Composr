@@ -15,4 +15,7 @@ rsync -a --delete Resources/Packs/ $A/Contents/Resources/Packs/
 ID=${COMPOSR_SIGN_ID:-$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')}
 codesign --force --sign "${ID:--}" $A/Contents/Helpers/composr-mcp 2>&1 | grep -v "replacing existing"
 codesign --force --sign "${ID:--}" --entitlements Resources/Composr.entitlements $A 2>&1 | grep -v "replacing existing"
+# The models that take a song apart come from Passable. A copy of its own keeps Composr working without it, and takes no extra room on disk.
+M="$HOME/Library/Application Support/Composr/Models"; mkdir -p "$M"
+for m in StemRoformer BeatThis Structure; do P=/Applications/Passable.app/Contents/Resources/$m.mlmodelc; [ -d $P ] && [ ! -d "$M/$m.mlmodelc" ] && cp -Rc $P "$M/"; done
 echo "Built $A"

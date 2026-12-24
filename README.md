@@ -52,20 +52,32 @@ Then ask for things in your own words: "drums that answer my piano", "three dark
 - **Every change is one undo step** with a name. A version from before its first change is kept.
 - **Wrong notes are sent back.** Before you hear anything, Composr checks what was written for clashes, a bass that doesn't fit the chord, a
   groove that never settles, a tune that never comes back. Repeating is fine: beats are loops.
-- **It can look things up.** Name a song or an artist and Claude searches the web for its tempo, key and sound first. It can't touch your files.
+- **It listens to the songs you name.** See Reference songs below. For how something was made it searches the web. It can't touch your files.
 - **It waits** while you record, tap or drag.
 - **It can't hear, but it can measure:** loudness, tonal balance, and what gets in the way of what.
 
 | Tool | |
 |---|---|
 | `look`, `find`, `listen` | Read the song, search sounds and patterns, measure the mix |
+| `reference` | Hear a real song and write down what it's made of |
 | `change`, `suggest`, `undo` | Edit, offer ideas to try, take its own changes back |
 | `lyrics` | Read your words, offer rhymes and lines beside them |
 | `play`, `songs`, `versions`, `export` | Only when you ask |
 
 Beats are written as `X..x..X.` and notes as `1:2.5 Eb4 0.5` (bar, beat, pitch, length).
 
+## Reference songs
+"Make a beat that feels like …" works from the song itself. Song › **Listen to a Reference Song…**, or just name one to Claude: Composr fetches it,
+separates drums, bass, guitar, piano, voice and the rest on this Mac, and writes down tempo, swing, key, chords, the drum pattern, the bass line,
+the layout and how each instrument sounds. A name, a YouTube, SoundCloud or Bandcamp link, or a file on your Mac all work. It takes up to a minute
+the first time. Only the notes are kept, in `~/Library/Application Support/Composr/References`, never the recording.
+
+- Needs `brew install yt-dlp ffmpeg` for fetching, and the models from Passable (in Applications when Composr is built).
+- Composr never signs in, uses your browser's cookies or gets around copy protection. If YouTube refuses, it tries SoundCloud, then says so. A file always works.
+- Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong; Composr says how well the repeats of a loop agree.
+
 ## Layout
+- `Sources/ComposrReference`: fetching a song, taking it apart, writing it down.
 - `Sources/ComposrCore`: the music model. No audio, no interface.
 - `Sources/ComposrEngine`: instruments, effects, sample-accurate renderer, devices, recording, export.
 - `Sources/Composr`: the app.

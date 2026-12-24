@@ -4,6 +4,7 @@ import Observation
 import ComposrCore
 import ComposrEngine
 import ComposrAssist
+import ComposrReference
 
 /// AI assistants working in the open song. They never touch the screen: requests arrive over a private socket, become ordinary undoable edits, and wait while hands are busy.
 @MainActor @Observable final class Assistant {
@@ -114,6 +115,10 @@ import ComposrAssist
             try need(); let s = app.song, f = focus, sq = a["pattern"].text, t = try a["track"].text.map { try s.find(track: $0, f) }; var scope = PlayScope.song, title = "the whole song"
             if sq?.lowercased() != "song" { let p = try s.find(section: sq, f); scope = .section(p.section, use: p.use); title = s.title(p) }; let sc = scope, ti = title
             return await Task.detached { Ear.listen(s, store: store, scope: sc, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t) }.value
+        case "reference":
+            let q = a["song"].text ?? "", count: Double? = switch a["count"].text { case "half": 0.5; case "double": 2; default: nil }; let r = try await References.shared.listen(to: q) { w, p in Task { @MainActor in AppModel.shared?.assistant.chat.step(w + "…" + (p > 0 ? " \(Int(p * 100))%" : "")) } }
+            let bars = try a["bars"].text.map { t -> ClosedRange<Int> in let n = t.split { !$0.isNumber }.compactMap { Int($0) }; guard let x = n.first, x > 0, n.count <= 2, (n.last ?? x) >= x else { throw AssistError("\"bars\" is like \"9-16\".") }; return x...(n.last ?? x) }
+            return await Task.detached { let s = Score(r.heard, count: count); return bars.map { s.exactly($0) } ?? s.text + (r.others.isEmpty ? "" : "\n\nIf this was the wrong song, call again with one of these links: " + r.others.map { "\($0.name) \($0.link)" }.joined(separator: "; ")) }.value
         case "play": try need(); return try transport(a)
         case "show": if a["view"].text != "start" { try need() }; return try show(a)
         case "settings": return try settings(a)

@@ -4,6 +4,7 @@ import CoreMIDI
 import SwiftUI
 import Synchronization
 import ComposrCore
+import ComposrReference
 import ComposrEngine
 
 /// Uses the running app the way a person would, against the live audio engine. Run with COMPOSR_SELFTEST=1.
@@ -275,7 +276,7 @@ import ComposrEngine
                 _ = await a.assistant.handle("suggest", ["title": "Hi-hats for the verse", "options": [["name": "Triplet rolls", "do": [["op": "drums", "track": "Drums", "lines": ["Closed hat": "x.x.x.3.x.x.x.6."]]]], ["name": "Laid back", "do": [["op": "groove", "track": "Drums", "preset": "Laid back"]]], ["name": "Half as many", "do": [["op": "drums", "track": "Drums", "lines": ["Closed hat": "x...x...x...x.3."]]]]]], "Claude")
                 a.assistant.tryOut(0); a.stop(); await shot("20-ideas")
                 func page(_ n: String, _ w: CGFloat, _ h: CGFloat, _ v: some View) async { let x = NSWindow(contentRect: NSRect(x: -3000, y: 0, width: w, height: h), styleMask: [.titled], backing: .buffered, defer: false); x.isReleasedWhenClosed = false; x.contentView = NSHostingView(rootView: v.environment(a).background(Look.desk)); x.orderFrontRegardless(); await shot(n, x); x.close() }
-                await shot("21-panel"); a.assistant.open = false; await page("22-ai-settings", 540, 560, AssistantSettings()); await page("23-help", 560, 700, HelpView()); await page("24-tempo", 320, 440, SongSettings()); a.assistant.dismiss()
+                await shot("21-panel"); a.assistant.open = false; await page("22-ai-settings", 540, 560, AssistantSettings()); await page("23-help", 560, 700, HelpView()); await page("24-tempo", 320, 440, SongSettings()); await page("28-reference", 580, 500, ReferenceView()); if let h = References.recent().first { await page("29-reference-heard", 580, 500, ReferenceView(h)) }; a.assistant.dismiss()
                 if let u = a.recents.first(where: { $0.lastPathComponent.hasPrefix("Untitled") }) { a.open(u); if let t, a.song.track(t) != nil { a.trackID = t; a.pane = .roll } } }
             await shot("15-takes"); a.tuning = true; a.inspecting = true; a.side = .part; a.editPart { p, _ in p.clips[0].tuning.on = true }; await wait(1.5); await shot("16-tuning"); a.tuning = false; a.inspecting = false; a.showStart = true; await wait(0.4); await shot("25-start-songs")
         }

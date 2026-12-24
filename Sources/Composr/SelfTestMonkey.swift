@@ -74,7 +74,7 @@ extension SelfTest {
             let t0 = CACurrentMediaTime(); let what: String
             switch Int.random(in: 0..<20, using: &d) { case 0..<9: what = await gesture(); case 9, 10: what = button(); case 11: a.undo(); what = "undo"; case 12: a.redo(); what = "redo"; default: what = act() }
             let ms = (CACurrentMediaTime() - t0) * 1000; if ms > worst.0 { worst = (ms, what) }; steps += 1; last = what; trail.append(what); if trail.count > 8 { trail.removeFirst() }; if env["COMPOSR_TRAIL"] != nil { print(steps, what); fflush(stdout) }
-            a.exporting = false; a.versions = false; a.showStart = false; a.renaming = false; a.trashing = nil; a.learn = nil
+            a.exporting = false; a.referencing = false; a.versions = false; a.showStart = false; a.renaming = false; a.trashing = nil; a.learn = nil
             for p in problems(a.song) { bad.append("\(p), after: \(trail.joined(separator: " › "))") }; if bad.isEmpty == false { break }
             if !a.song.parts.isEmpty, a.song.track(a.trackID ?? "") == nil { bad.append("no channel is selected, after \(what)") }; if a.sectionID.flatMap({ a.song.section($0) }) == nil { bad.append("no pattern is open, after \(what)") }
             if steps % 6 == 0 { await wait(0.03); if let x = broken(w, size) { await wait(0.5); if broken(w, size) != nil { bad.append("\(x), after: \(trail.joined(separator: " › "))") } } } else { await Task.yield() }

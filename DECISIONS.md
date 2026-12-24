@@ -2,6 +2,12 @@
 
 Each line: the choice, then why.
 
+## What Composr is
+- **A professional DAW first, with the option to vibemake everything.** Every tool works by hand at industry standard. Claude can do any of it when asked, the way vibecoding works for software.
+- **You're the artist, Claude is the beatmaker and audio engineer.** You write the words, with help if you want it, and you sing. Claude makes beats, sets up and guides recording, edits, tunes and mixes your takes.
+- **Never AI voices.** Composr doesn't generate, clone or imitate singing or rapping, and doesn't take a voice from someone else's song. Every vocal is a person at a microphone.
+- **The result must not be AI slop.** That's what the strict guidelines are for: the critic, style notes from how records are really made, real recordings, listening to references, no stock patterns. A new AI feature has to make beats more particular and human, or it doesn't go in.
+
 ## Product
 - **Name: Composr.** The Renaissance word for the felt beat, and timing is the product.
 - **Kept the Notes / Rhythm / Articulation / Feel split.** It removes note-edge dragging. Extended with *lanes* so one part can hold independent voices.
@@ -38,6 +44,11 @@ Each line: the choice, then why.
 - **A critic reads what assistants write before anyone hears it.** It looks for what an ear catches at once: clashes, a bass off its chord, a groove that never settles. The first critic punished familiar chords and repeated bars, and the beats got strange. It never judges the musician's own playing, and lets a beat through after two rewrites.
 - **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
 - **Claude may search the web and read pages, nothing else outside Composr.** Asked about a song it could only guess.
+- **Claude listens to the song you name instead of reading about it.** Asked for a beat like a Lil Peep song it searched five times, found no chords and guessed. Tempo websites were its best source; the recording is a better one.
+- **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
+- **The drums overrule the beat tracker.** Programmed drums lie on an even grid. The tracker heard 97 bpm in 3/4 where the drums say 130 in 4/4.
+- **The recording is thrown away, and its voice and main tune aren't handed over as parts to use.** A reference is there to learn from. The beat stays yours.
+- **No sign-ins, cookies or tricks to fetch a song.** A site that says no is taken at its word.
 - **Claude reaches for recorded loops and kits where a style is built on them,** says which it used, and writes the rest itself.
 - **No tool writes music by itself.** Automatic chords and stock patterns were the easy way out, so assistants took it.
 - **Style notes describe habits, not loops.** Otherwise every trap beat would be the same trap beat.

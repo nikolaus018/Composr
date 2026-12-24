@@ -133,6 +133,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     var liveCount = 0
     // Panels
     var exporting = false
+    var referencing = false
     var versions = false
     var showStart = true { didSet { if showStart { findRecents() } } }
     var notice: String?

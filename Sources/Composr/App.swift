@@ -45,6 +45,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     static func song(_ a: AppModel) -> [[Action]] { [
         [Action("Detect Key", ai: "change song") { a.findKey() }, Action("Transpose Up", ai: "change song") { a.transposeSong(1) }, Action("Transpose Down", ai: "change song") { a.transposeSong(-1) }],
         [Action("Balance Levels", ai: "change balance", on: !a.balancing) { a.balance() }],
+        [Action("Listen to a Reference Song…", ai: "reference") { a.referencing = true }],
         [Action("Ask Claude…", "j", ai: "look") { a.assistant.ask() }, Action("New Chat with Claude", "j", [.command, .shift], ai: "look") { a.assistant.open = true; a.assistant.chat.startOver() }],
     ] }
     static func pattern(_ a: AppModel) -> [[Action]] { [
@@ -132,7 +133,7 @@ struct MenuItems: View {
         let host = HostTime.host(e.timestamp), k = e.keyCode
         if e.type == .keyUp { if k == 51 || k == 117 { a.surface?.endErase() }; if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
         let typing = e.window?.firstResponder is NSTextView
-        if typing || a.exporting || a.versions || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true { return false }
+        if typing || a.exporting || a.referencing || a.versions || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true { return false }
         let shift = e.modifierFlags.contains(.shift), opt = e.modifierFlags.contains(.option)
         if k == 53 { escape(a); return true }
         // Letters always play. Nothing else is ever on a letter.

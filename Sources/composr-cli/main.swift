@@ -2,6 +2,7 @@ import Foundation
 import ComposrCore
 import ComposrEngine
 import ComposrAssist
+import ComposrReference
 
 // Developer tool: renders songs and measures every sound without opening the app.
 let args = CommandLine.arguments.dropFirst()
@@ -119,6 +120,12 @@ case "character":
             o[i] = "\(p.category)|\(p.name)|\(p.engineName)|\(Pitch.name(p.center))|" + String(format: "%.0f|%.0f|%.0f|%.0f|%.1f|%.1f|%.0f", Double(peak) * 10, db(0.5), db(1.9), db(3), bright(0.0, 0.15) / f0, bright(0.5, 1.5) / f0, side / max(1e-12, mid + side) * 100)
         } }
     print("category|name|engine|center|attack ms|dB at 0.5 s|dB at 1.9 s|dB 1 s after letting go|start brightness ×f0|later brightness ×f0|side %"); lines.forEach { print($0) }
+case "reference":
+    // Listens to a song and writes down what plays: reference <name, link or file> [first bar-last bar] [half | double]
+    let a = Array(args.dropFirst()), t0 = Date(); guard let what = a.first else { print("reference <song>"); break }
+    let h = try await References.shared.listen(to: what) { w, p in FileHandle.standardError.write(Data("\(w) \(Int(p * 100))%  \(String(format: "%.1f", Date().timeIntervalSince(t0))) s\n".utf8)) }
+    let score = Score(h.heard, count: a.contains("half") ? 0.5 : a.contains("double") ? 2 : nil), r = a.dropFirst().compactMap { x -> ClosedRange<Int>? in let n = x.split(separator: "-").compactMap { Int($0) }; return n.count == 2 && n[0] <= n[1] ? n[0]...n[1] : nil }.first
+    print(r.map { score.exactly($0) } ?? score.text); if !h.others.isEmpty { print("\nOther matches: " + h.others.map { "\($0.name) (\($0.id))" }.joined(separator: "; ")) }
 case "read":
     // Everything a song plays, in the words an assistant sees: read <song.composr>
     let s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: URL(fileURLWithPath: args.last!).appendingPathComponent("song.json")))

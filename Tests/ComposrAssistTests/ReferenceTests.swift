@@ -1,0 +1,58 @@
+import Foundation
+import Testing
+import ComposrCore
+import ComposrEngine
+@testable import ComposrAssist
+@testable import ComposrReference
+
+/// Listening is checked against music whose notes are known, because Composr played it.
+@Suite struct ReferenceTests {
+    static let bass = "1:1 B1 1.5, 1:3.5 B1 1, 2:1 G1 1.5, 2:3.5 G1 1, 3:1 D2 1.5, 3:3.5 D2 1, 4:1 A1 1.5, 4:3.5 A1 1"
+    static let guitar = "1:1 [B2 F#3 D4] 3.5, 2:1 [G2 D3 B3] 3.5, 3:1 [D3 A3 F#4] 3.5, 4:1 [A2 E3 C#4] 3.5"
+    static func song(_ rounds: Int = 1) throws -> Song {
+        var s = Song(name: "known", tempo: 130, key: Key(11, .minor)); s.tracks = [Track(id: "d", name: "Drums", kind: .drums, sound: Sound(preset: "Trap Kit")), Track(id: "b", name: "808", kind: .instrument, sound: Sound(preset: "808 Sub")), Track(id: "g", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")), Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.sections = [Section(name: "Loop", bars: 4)]; s.arrangement = (0..<rounds).map { _ in SectionUse(section: s.sections[0].id) }
+        let ops: [JSON] = [["op": "drums", "track": "Drums", "pattern": "Loop", "lines": ["Kick": "X.........X.....", "Snare": "........X.......", "Closed hat": "x.x.x.x.x.x.x.x."]], ["op": "notes", "track": "808", "pattern": "Loop", "notes": .string(bass)], ["op": "notes", "track": "Keys", "pattern": "Loop", "notes": .string(guitar)]]
+        _ = try Changes.apply(ops, to: &s, Focus(), store: AudioStore()); return s
+    }
+    static func sound(_ s: Song, _ only: ID? = nil) -> [Float] { let x = Exporter.render(s, store: AudioStore(), stem: only, tail: 0.5); return at44(zip(x[0], x[1]).map { ($0 + $1) / 2 }) }
+    /// From the engine's rate to the one songs are listened to at.
+    static func at44(_ x: [Float]) -> [Float] { let k = engineRate / listenRate; return (0..<Int(Double(x.count) / k) - 1).map { i in let p = Double(i) * k, a = Int(p), f = Float(p - Double(a)); return x[a] * (1 - f) + x[min(x.count - 1, a + 1)] * f } }
+    static func grid(_ seconds: Double) -> BeatGrid { BeatGrid(beats: (0..<Int(seconds * 130 / 60)).map { Double($0) * 60 / 130 }, firsts: (0..<Int(seconds * 130 / 240)).map { Double($0) * 240 / 130 }, hits: [], seconds: seconds)! }
+
+    @Test func hearsDrums() throws {
+        let h = Hearing.hits(Self.sound(try Self.song(2), "d")).0, step = 60 / 130.0 / 4; func at(_ d: Heard.Drum) -> [Int] { h.filter { $0.drum == d }.map { Int(($0.t / step).rounded()) } }
+        #expect(at(.kick) == (0..<8).flatMap { [$0 * 16, $0 * 16 + 10] }); #expect(at(.snare) == (0..<8).map { $0 * 16 + 8 }); #expect(Set(at(.hat)).isSuperset(of: Set((0..<8).flatMap { b in [2, 4, 6, 12, 14].map { b * 16 + $0 } })))
+    }
+    @Test func hearsBass() throws {
+        let t = Hearing.line(Self.sound(try Self.song(), "b"), low: 27, high: 420, cents: 0).tones, want = try Notation.notes(Self.bass, lane: "", bar: 4, length: 16)
+        #expect(t.map(\.pitch) == want.map(\.pitch)); for (a, b) in zip(t, want) { #expect(abs(a.t * 130 / 60 - b.time) < 0.12) }
+    }
+    @Test func hearsChords() throws {
+        let t = Hearing.chords(Self.sound(try Self.song(), "g"), cents: 0), want = try Notation.notes(Self.guitar, lane: "", bar: 4, length: 16)
+        for w in want { #expect(t.contains { $0.pitch == w.pitch && abs($0.t * 130 / 60 - w.time) < 0.2 }, "\(Pitch.name(w.pitch)) at \(w.time)") }
+    }
+    static func every(_ step: Double, _ n: Int) -> [Double] { (0..<n).map { Double($0) * step } }
+    static func beat(_ step: Double, _ n: Int, bar: Double, hits: [Double]) throws -> BeatGrid { let end = step * Double(n); return try #require(BeatGrid(beats: every(step, n), firsts: every(bar, Int(end / bar)), hits: hits, seconds: end)) }
+    /// A tracker that counts three beats to a bar of four is overruled by the drums, and one that's right is left alone.
+    @Test func drumsSettleTheBeat() throws {
+        let bar = 240 / 130.0; var hits: [Double] = []; for t in Self.every(bar, 40) { for part in [0, 0.5, 0.625] { hits.append(t + part * bar) } }
+        let odd = try Self.beat(bar / 3, 120, bar: bar, hits: hits); #expect(odd.meter == 4); #expect(odd.steady); #expect(abs(odd.tempo - 65) < 0.05 || abs(odd.tempo - 130) < 0.1, "\(odd.tempo)")
+        let good = try Self.beat(bar / 4, 160, bar: bar, hits: hits); #expect(good.meter == 4); #expect(abs(good.tempo - 130) < 0.05)
+        let waltz = try Self.beat(0.5, 120, bar: 1.5, hits: Self.every(0.5, 120)); #expect(waltz.meter == 3); #expect(abs(waltz.tempo - 120) < 0.05)
+        // A quarter-note kick fits many grids. The tracker's is kept.
+        let house = try Self.beat(0.5, 160, bar: 2, hits: Self.every(0.5, 160)); #expect(house.meter == 4); #expect(abs(house.tempo - 120) < 0.05)
+    }
+    @Test func picksTheRightUpload() {
+        func f(_ t: String, _ a: String, _ s: Double, _ o: Bool = false) -> Double { Finder.fit(Found(id: "x", title: t, artist: a, seconds: s, official: o), "shook ones part ii mobb deep") }
+        let real = f("Shook Ones, Part II", "Mobb Deep", 325, true); #expect(real > f("Shook Ones Part II (Live)", "Mobb Deep", 325) && real > f("Shook Ones Part II slowed reverb", "someone", 380) && real > f("Shook Ones, Part II", "Mobb Deep", 30)); #expect(f("Another Song", "Nobody", 200) < 0.3)
+    }
+    @Test func onlyFollowsMusicLinks() { for u in ["http://youtube.com/watch?v=1", "https://example.com/a.mp3", "https://127.0.0.1/x", "https://youtube.com.evil.net/x"] { #expect(throws: AssistError.self) { try Finder.link(u) } }; #expect((try? Finder.link("a song")) == .some(nil)) }
+    /// The whole way, with the models, when they're on this Mac.
+    @Test(.enabled(if: Models.ready)) func hearsAWholeSong() throws {
+        let x = Exporter.render(try Self.song(4), store: AudioStore(), tail: 0.5), h = try Hearing.hear(Stereo(left: Self.at44(x[0]), right: Self.at44(x[1])), title: "known", artist: "", link: nil, cut: false) { _, _ in }, s = Score(h)
+        #expect(s.tempo == 130 && s.key == Key(11, .minor), "\(s.summary)"); #expect(s.chords == "Bm | G | D | A", "\(s.chords)"); let t = s.text; #expect(t.contains("Kick: X... .... ..X. ....") || t.contains("Kick: X... .... ..x. ....") || t.contains("Kick: x... .... ..X. ....") || t.contains("Kick: x... .... ..x. ...."), "\(t)")
+        // Kept as numbers, read back the same.
+        #expect(Score(try JSONDecoder().decode(Heard.self, from: JSONEncoder().encode(h))).text == t); #expect(Score(h, count: 0.5).tempo == 65); #expect(s.exactly(1...4).contains("B1")); #expect(s.exactly(900...901).contains("only"))
+    }
+}
