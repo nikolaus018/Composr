@@ -7,7 +7,7 @@ struct Editor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         VStack(spacing: 0) {
-            Group { if app.build != nil { BuildBar() } else if app.review != nil { ReviewBar() } else { EditorBar() } }.frame(height: 42)
+            Group { if app.review != nil { ReviewBar() } else { EditorBar() } }.frame(height: 42)
             if app.tab == .automation, let t = app.track { AutomationEditor(track: t) } else if app.pane == .steps { RackView() } else if let t = app.track, t.kind == .audio { AudioEditor() } else if let t = app.track, t.kind == .instrument { NoteGrid().padding(.horizontal, 14).padding(.bottom, 12) } else {
                 VStack(spacing: 12) { Text("Nothing to write notes for yet").font(.title3.weight(.semibold)); Text("Pick a sound from the browser, or record something.").foregroundStyle(.secondary); HStack { Button("Show Sounds") { app.browsing = true; app.browser.kind = .sounds }.buttonStyle(.borderedProminent); Button("Add Voice") { app.addVoice() } } }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -29,9 +29,9 @@ struct EditorBar: View {
     var body: some View {
         @Bindable var app = app
         HStack(spacing: 14) {
-            Picker("Editor", selection: $app.pane) { Text(app.voiceOnly ? "Voices" : "Steps").tag(AppModel.Pane.steps); Text((app.pane == .roll || app.voiceOnly) && app.track?.kind == .audio ? "Recording" : "Piano Roll").tag(AppModel.Pane.roll) }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Steps (⌘1) or piano roll (⌘2)")
-            if app.blockDiffers, app.recording == nil, let u = app.use { Menu("Only This Block", systemImage: "square.dashed") { Button("Make It Its Own Pattern") { app.makeUnique(u.id) }; Button("Go Back to the Pattern") { app.resetBlock() } }.fixedSize().help("This block plays \(app.section?.name ?? "the pattern") a little differently. What you change here stays in this block.") }
-            if app.recording != nil { Spacer(); Text(app.openEnded ? "Play as long as you like" : app.loopSection ? "It repeats until you stop" : "Recording over the song").foregroundStyle(.secondary); Button { app.togglePlay() } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)")
+            Picker("Editor", selection: $app.pane) { Text(app.voiceOnly ? "Voices" : "Steps").tag(AppModel.Pane.steps); Text((app.pane == .roll || app.voiceOnly) && app.track?.kind == .audio ? "Audio" : "Piano Roll").tag(AppModel.Pane.roll) }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Steps (⌘1) or piano roll (⌘2)")
+            if app.blockDiffers, app.recording == nil, let u = app.use { Menu("Only This Block", systemImage: "square.dashed") { Button("Make Unique") { app.makeUnique(u.id) }; Button("Go Back to the Pattern") { app.resetBlock() } }.fixedSize().help("This block plays \(app.section?.name ?? "the pattern") a little differently. What you change here stays in this block.") }
+            if app.recording != nil { Spacer(); Text(app.openEnded ? "Play as long as you like" : app.loopSection || app.loopRange != nil ? "Every time round is a take" : "Recording over the song").foregroundStyle(.secondary); Button { app.togglePlay() } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)")
             } else if app.tab == .automation { Text(app.track?.name ?? "").fontWeight(.semibold); Spacer(); Button("Done") { app.tab = .notes } } else if app.pane == .steps { StepsBar() } else { RollBar() }
         }.menuStyle(.button).buttonStyle(.borderless).lineLimit(1).padding(.horizontal, 14)
     }
@@ -41,12 +41,12 @@ struct StepsBar: View {
     @State private var asking = false
     @State private var bars = ""
     var body: some View {
-        Menu("\(app.section?.bars ?? 1) Bar\(app.section?.bars == 1 ? "" : "s")") { ForEach([1, 2, 3, 4, 6, 8, 12, 16], id: \.self) { n in Button("\(n) Bar\(n == 1 ? "" : "s")") { app.setBars(n) } }; Button("Other…") { bars = "\(app.section?.bars ?? 1)"; asking = true }; Divider(); Button("Double, Repeating What's There") { app.doubleSection() } }.fixedSize().help("How long this pattern is")
+        Menu("\(app.section?.bars ?? 1) Bar\(app.section?.bars == 1 ? "" : "s")") { ForEach([1, 2, 3, 4, 6, 8, 12, 16], id: \.self) { n in Button("\(n) Bar\(n == 1 ? "" : "s")") { app.setBars(n) } }; Button("Other…") { bars = "\(app.section?.bars ?? 1)"; asking = true }; Divider(); Button("Double Length") { app.doubleSection() } }.fixedSize().help("How long this pattern is")
             .alert("Pattern Length", isPresented: $asking) { TextField("Bars", text: $bars); Button("Set") { if let n = Int(bars.trimmingCharacters(in: .whitespaces)), (1...512).contains(n) { app.setBars(n) } else { NSSound.beep() } }; Button("Cancel", role: .cancel) {} } message: { Text("From 1 to 512 bars.") }
         if !app.voiceOnly { Menu(["0.25": "1/16 Steps", "0.125": "1/32 Steps", "0.5": "1/8 Steps"][String(grid)] ?? "Triplets") { Picker("Steps", selection: Binding(get: { grid }, set: { g in app.setGrid(g) })) { Text("1/8 Steps").tag(0.5); Text("1/16 Steps").tag(0.25); Text("1/32 Steps").tag(0.125); Text("Triplets").tag(1.0 / 3) }.pickerStyle(.inline).labelsHidden() }.fixedSize().help("How finely the steps divide the bar")
         HStack(spacing: 6) { Text("Swing").foregroundStyle(.secondary); Slider(value: Binding(get: { app.swing }, set: { app.setSwing($0) }), in: 50...70).controlSize(.mini).frame(width: 80).labelsHidden().accessibilityLabel("Swing"); Text(app.swing < 50.5 ? "Off" : "\(Int(app.swing.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 32, alignment: .leading) }.help("Moves every second step later, for the whole pattern") }
         Spacer(minLength: 0)
-        Menu("More", systemImage: "ellipsis.circle") { Button("Keep What I Just Played") { app.keepRecent() }; Button("Change a Control Over Time") { app.tab = .automation }.disabled(app.track == nil); Divider(); Button("Clear Pattern", role: .destructive) { app.clearPattern() } }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+        Menu("More", systemImage: "ellipsis.circle") { Button("Capture Last Performance") { app.keepRecent() }; Button("Quantize Hits") { app.quantize() }.disabled(!app.isDrums); Button("Automation") { app.tab = .automation }.disabled(app.track == nil); Divider(); Button("Clear Pattern", role: .destructive) { app.clearPattern() } }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
     }
     private var grid: Double { app.section?.parts.values.flatMap(\.lanes).filter { $0.follow == .off && $0.steps.count == 1 }.compactMap { app.song.rhythm($0.rhythm)?.grid }.first ?? 0.25 }
 }
@@ -63,7 +63,7 @@ struct RollBar: View {
         if app.track?.kind == .audio { AudioBar() } else if app.track?.kind == .instrument {
             if !app.picked.isEmpty { SelectionBar() } else {
                 Menu("Snap: \(snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "Off")") { Picker("Snap", selection: $app.snap) { ForEach(snaps, id: \.1) { Text($0.0).tag($0.1) } }.pickerStyle(.inline).labelsHidden() }.fixedSize().help("What notes snap to. Hold ⌘ to ignore it.")
-                if has { Menu(app.compact ? "Timing" : "Timing: \(app.song.feel(app.part?.feel)?.name ?? "Straight")") { Picker("Feel", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Use for Every Channel") { app.shareFeel() }; Button("Adjust…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.fixedSize().help("Swing and timing") }
+                if has { Menu(app.compact ? "Groove" : "Groove: \(app.song.feel(app.part?.feel)?.name ?? "Straight")") { Picker("Groove", selection: Binding(get: { app.part?.feel ?? "straight" }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || app.part?.feel == "straight12" }) { Text($0.name).tag($0.id) } }.pickerStyle(.inline).labelsHidden(); Divider(); Button("Apply to All Channels") { app.shareFeel() }; Button("Quantize, Swing and Humanize…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.fixedSize().help("Swing and feel for this channel. The notes themselves stay where you put them.") }
             }
             MoreMenu()
         }
@@ -76,10 +76,10 @@ struct AudioBar: View {
         @Bindable var app = app
         if let clips = app.part?.clips, let c = clips.first(where: { $0.id == app.clipID }) ?? clips.first {
             if clips.count > 1 { Picker("Recording", selection: Binding(get: { c.id }, set: { app.clipID = $0 })) { ForEach(clips) { x in Text("\(x.name), Bar \(Int(x.start / app.song.barLength) + 1)").tag(x.id) } }.labelsHidden().fixedSize() }
-            if app.tuning { Toggle("Correct Pitch", isOn: Binding(get: { c.tuning.on }, set: { v in app.editPart { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { p.clips[i].tuning.on = v; if v, p.clips[i].stretch == .off { p.clips[i].stretch = .voice } } } })).toggleStyle(.switch).controlSize(.small) }
-            Picker("View", selection: $app.tuning) { Text(c.takes.count > 1 ? "Takes" : "Sound").tag(false); Text("Tuning").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            if app.tuning { Toggle("Pitch Correction", isOn: Binding(get: { c.tuning.on }, set: { v in app.editPart { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { p.clips[i].tuning.on = v; if v, p.clips[i].stretch == .off { p.clips[i].stretch = .voice } } } })).toggleStyle(.switch).controlSize(.small) }
+            Picker("View", selection: $app.tuning) { Text(c.takes.count > 1 ? "Takes" : "Waveform").tag(false); Text("Pitch").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
         }
-        Menu("More", systemImage: "ellipsis.circle") { Button("Import Audio…") { app.importPanel() }; Button("Change a Control Over Time") { app.tab = .automation }; Button("Recording Settings…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+        Menu("More", systemImage: "ellipsis.circle") { Button("Import Audio…") { app.importPanel() }; Button("Automation") { app.tab = .automation }; Button("Audio Settings…") { app.side = .part; app.inspecting = true; app.assistant.open = false } }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
     }
 }
 /// What you can do with the selected notes, always in the same place.
@@ -89,8 +89,9 @@ struct SelectionBar: View {
         let n = app.pickedNotes, v = n.map(\.velocity).max() ?? 0.8
         HStack(spacing: 14) {
             Text(n.count == 1 ? Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats) : "\(n.count) Notes").foregroundStyle(.secondary).monospacedDigit()
-            HStack(spacing: 6) { Image(systemName: "speaker.wave.1").foregroundStyle(.secondary); Slider(value: Binding(get: { v }, set: { x in let k = x / max(0.02, v); app.changePicked("strength", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }), in: 0.05...1) { Text("Strength") }.labelsHidden().controlSize(.small).frame(width: 90) }.help("How hard the notes are played")
-            Button("Repeat", systemImage: "plus.square.on.square") { app.duplicatePicked() }.help("Repeat these notes after themselves (⌘D)")
+            HStack(spacing: 6) { Image(systemName: "speaker.wave.1").foregroundStyle(.secondary); Slider(value: Binding(get: { v }, set: { x in let k = x / max(0.02, v); app.changePicked("velocity", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }), in: 0.05...1) { Text("Velocity") }.labelsHidden().controlSize(.small).frame(width: 90) }.help("Velocity: how hard the notes are played")
+            Button("Quantize", systemImage: "square.grid.3x3") { app.quantize() }.help("Put these notes exactly on the grid (⌘U)")
+            Button("Duplicate", systemImage: "plus.square.on.square") { app.duplicatePicked() }.help("Repeat these notes after themselves (⌘D)")
             Button("Delete", systemImage: "trash") { app.deletePicked() }.help("Delete these notes (Delete key)")
             Button("Done") { app.picked = [] }
         }.labelStyle(.iconOnly)
@@ -103,12 +104,12 @@ struct MoreMenu: View {
     var body: some View {
         let has = app.part?.lanes.isEmpty == false
         Menu("More", systemImage: "ellipsis.circle") {
-            Menu("Note Lengths: \(app.lengthName)") { Picker("Length", selection: Binding(get: { app.lane?.articulation.style == .cut ? .legato : app.lane?.articulation.style ?? .legato }, set: { app.setLength($0) })) { Text("Connected").tag(Articulation.Style.legato); Text("Short").tag(Articulation.Style.short); Text("Ring On").tag(Articulation.Style.ring); Text("As Played").tag(Articulation.Style.played) }.pickerStyle(.inline).labelsHidden() }.disabled(!has)
-            Button("Play Notes, Then Tap Rhythm") { app.beginBuild() }; Button("Tap a New Rhythm") { app.beginTap() }.disabled(!has); Button("Keep What I Just Played") { app.keepRecent() }; Divider()
-            Toggle("Only Notes in \(app.song.key.name.capitalized)", isOn: Bindable(app).onlyKeyNotes); Toggle("Show Other Channels Faintly", isOn: Bindable(app).ghosts); Divider()
-            Button("Chords…") { chords = true }; Button("Read Chords from This Channel") { app.readChords() }.disabled(!has)
+            Picker("Note Lengths", selection: Binding(get: { app.lengthStyle }, set: { app.setLength($0) })) { ForEach(AppModel.lengths, id: \.0) { Text($0.1).tag($0.0) } }.disabled(!has)
+            Button(app.picked.isEmpty ? "Quantize All Notes" : "Quantize Selected Notes") { app.quantize() }.disabled(!has); Button("Capture Last Performance") { app.keepRecent() }; Divider()
+            Toggle("Fold to Scale (\(app.song.key.name))", isOn: Bindable(app).onlyKeyNotes); Toggle("Ghost Notes from Other Channels", isOn: Bindable(app).ghosts); Divider()
+            Button("Chords…") { chords = true }; Button("Detect Chords") { app.readChords() }.disabled(!has)
             if (app.part?.lanes.count ?? 0) > 1 { Picker("Work On", selection: Bindable(app).laneID) { Text("Both Hands").tag(ID?.none); ForEach(app.part?.lanes ?? []) { Text($0.name).tag(ID?.some($0.id)) } } }
-            Divider(); Button("Change a Control Over Time") { app.tab = .automation }; Button("Sound and Effects…") { app.side = .sound; app.inspecting = true; app.assistant.open = false }; Divider(); Button("Clear", role: .destructive) { app.setNotes([]) }.disabled(!has)
+            Divider(); Button("Automation") { app.tab = .automation }; Button("Sound and Effects…") { app.side = .sound; app.inspecting = true; app.assistant.open = false }; Divider(); Button("Delete All Notes", role: .destructive) { app.setNotes([]) }.disabled(!has)
         }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().popover(isPresented: $chords, arrowEdge: .bottom) { ChordField() }
     }
 }
@@ -131,29 +132,11 @@ struct ReviewBar: View {
     var body: some View {
         if let r = app.review {
             HStack(spacing: 8) {
-                Text("You played it \(r.passes.count) times. Keep:").heading()
-                Picks(items: r.passes.indices.map { (Int?.some($0), $0 == r.passes.count - 1 ? "Last" : "\($0 + 1)") } + [(nil, "All together")], value: r.choice, tint: Look.hue(app.track?.color ?? 0)) { app.choosePass($0) }
-                Spacer(); Button("Done") { app.review = nil }.buttonStyle(Soft(on: true))
+                Text("\(r.passes.count) takes. Keep:").font(.headline)
+                Picker("Take", selection: Binding(get: { r.choice }, set: { app.choosePass($0) })) { ForEach(r.passes.indices, id: \.self) { Text($0 == r.passes.count - 1 ? "Last" : "\($0 + 1)").tag(Int?.some($0)) }; Text("Merge All").tag(Int?.none) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Spacer(); Button("Done") { app.review = nil }.buttonStyle(.borderedProminent)
             }.padding(.horizontal, 16)
         }
-    }
-}
-/// Two steps: which notes, then when.
-struct BuildBar: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        let flats = app.song.key.prefersFlats
-        HStack(spacing: 8) {
-            if app.build == .notes {
-                Text("1. Play your notes, in your own time").heading()
-                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 4) { ForEach(Array(app.typed.enumerated()), id: \.0) { i, g in Text(g.map { Pitch.className($0, flats: flats) }.joined(separator: " ")).font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 8).frame(height: 24).background(Look.hue(app.track?.color ?? 0).opacity(0.35), in: RoundedRectangle(cornerRadius: 5)).contextMenu { Button("Remove") { app.typed.remove(at: i) } } } } }.defaultScrollAnchor(.trailing)
-                if !app.typed.isEmpty { Button { app.typed.removeLast(); app.typedStamp = 0 } label: { Image(systemName: "delete.left") }.buttonStyle(Soft()).help("Remove the last one (Delete)").accessibilityLabel("Remove last") }
-                Button("Cancel") { app.build = nil }.buttonStyle(Soft()); Button("Next: Tap the Rhythm") { app.beginTap() }.buttonStyle(Soft(on: true)).disabled(app.typed.isEmpty)
-            } else {
-                Text("2. Tap any key in time. Each tap plays your next note.").heading(); Spacer()
-                Button("Start Over") { app.restartTap() }.buttonStyle(Soft()); Button("Cancel") { app.cancelTap() }.buttonStyle(Soft()); Button("Keep It") { app.finishTap() }.buttonStyle(Soft(on: true))
-            }
-        }.padding(.horizontal, 16).frame(maxHeight: .infinity).background(.tint.opacity(0.1))
     }
 }
 /// Beat inside the open pattern, or nil while the song is elsewhere.
@@ -161,10 +144,5 @@ struct BuildBar: View {
     let b = app.engine.beat(); if app.loopSection { return b < 0 ? nil : b }
     // In song mode the pattern may be playing anywhere in the playlist, or not at all.
     guard let p = app.song.placed.first(where: { $0.use.section == app.sectionID && b >= $0.start && b < $0.end }), p.natural > 0 else { return nil }
-    return (b - p.start).truncatingRemainder(dividingBy: p.natural)
-}
-struct SectionPlayhead: View {
-    @Environment(AppModel.self) private var app
-    var width: CGFloat, height: CGFloat
-    var body: some View { if app.playing { TimelineView(.animation) { _ in if let b = local(app) { Rectangle().fill(Look.head).frame(width: 1.5, height: height).offset(x: max(0, b / max(0.1, app.sectionLength) * width)) } } } }
+    return (b - p.origin).truncatingRemainder(dividingBy: p.natural)
 }

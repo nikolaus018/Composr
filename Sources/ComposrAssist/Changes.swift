@@ -127,7 +127,7 @@ public enum Changes {
             c.said = "Copied \(n) to \(t.name)"
         },
         "delete_track": Op(keys: ["track"]) { c in let t = try c.song.find(track: c.need("track"), c.focus, any: true); guard t.kind != .master else { throw AssistError("The master can't be deleted.") }; c.song.remove(track: t.id); c.said = "Deleted \(t.name)" },
-        "drums": Op(keys: ["track", "pattern", "lines", "steps", "replace", "feel", "bars"]) { c in
+        "drums": Op(keys: ["track", "pattern", "lines", "steps", "replace", "groove", "bars"]) { c in
             let t = try c.track(), at = try c.place(), grid = try Notation.grid(c.text("steps")) ?? 0.25, bar = c.song.barLength
             guard t.kind == .drums else { throw AssistError("\(t.name) isn't a drum track. Drum tracks: \(c.song.parts.filter { $0.kind == .drums }.map(\.name).joined(separator: ", ")).") }
             guard let lines = c.o["lines"].object, !lines.isEmpty else { throw AssistError("\"lines\" maps drums to patterns, like {\"Kick\": \"X...x...\"}.") }
@@ -154,7 +154,7 @@ public enum Changes {
                     if let i { p.lanes[i].rhythm = r.id; p.lanes[i].muted = false } else { p.lanes.append(Lane(name: d.name, steps: [NoteStep([d.pitch])], rhythm: r.id, articulation: Articulation(.ring), follow: .off)) }
                     did.append("\(d.name) \(r.pattern)")
                 }
-                if let f = c.text("feel") { p.feel = try feel(f, s).id; p.push = 0 }
+                if let f = c.text("groove") { p.feel = try feel(f, s).id; p.push = 0 }
             }
             c.song = w; c.notes += notes + quiet(c.song, t, at); c.said = "\(t.name) in \(c.song.title(at)): " + did.joined(separator: " | ")
         },
@@ -185,20 +185,20 @@ public enum Changes {
             }
             c.song = w; c.notes += warn + quiet(c.song, t, at); c.said = "\(t.name) in \(c.song.title(at)): \(count) note\(count == 1 ? "" : "s")"
         },
-        "feel": Op(keys: ["track", "pattern", "feel", "swing", "push", "tightness", "looseness"]) { c in
+        "groove": Op(keys: ["track", "pattern", "preset", "swing", "delay", "quantize", "humanize"]) { c in
             let at = try c.place(), every = c.text("track")?.lowercased() == "all", list = every ? c.song.parts.filter { c.song.part($0.id, at)?.isEmpty == false } : [try c.track()]
-            var f = try c.text("feel").map { try feel($0, c.song) } ?? c.song.feel(list.first.flatMap { c.song.part($0.id, at)?.feel }) ?? FeelLibrary.all[0], own = false
-            if let v = try c.number("swing", 50...75) { f.swing = v; own = true }; if let v = try c.number("push", -40...40) { f.push = v; own = true }; if let v = try c.number("tightness", 0...100) { f.tighten = v / 100; own = true }; if let v = try c.number("looseness", 0...25) { f.human = v; f.humanVelocity = v / 120; own = true }
-            guard own || c.text("feel") != nil else { throw AssistError("Give it a feel by name, or swing, push, tightness or looseness.") }
-            if own { f.id = newID(); f.name = every ? "Shared feel" : "\(list[0].name) feel"; c.song.feels.append(f) }
+            var f = try c.text("preset").map { try feel($0, c.song) } ?? c.song.feel(list.first.flatMap { c.song.part($0.id, at)?.feel }) ?? FeelLibrary.all[0], own = false
+            if let v = try c.number("swing", 50...75) { f.swing = v; own = true }; if let v = try c.number("delay", -40...40) { f.push = v; own = true }; if let v = try c.number("quantize", 0...100) { f.tighten = v / 100; own = true }; if let v = try c.number("humanize", 0...25) { f.human = v; f.humanVelocity = v / 120; own = true }
+            guard own || c.text("preset") != nil else { throw AssistError("Give it a preset by name, or swing, delay, quantize or humanize.") }
+            if own { f.id = newID(); f.name = every ? "Shared groove" : "\(list[0].name) groove"; c.song.feels.append(f) }
             for t in list { guard c.song.part(t.id, at)?.isEmpty == false else { throw AssistError("\(t.name) has nothing in \(c.song.title(at)) yet.") }; c.song.editPart(t.id, at) { p, _ in p.feel = f.id; p.push = 0 } }
             c.said = "\(every ? "Every part" : list[0].name) in \(c.song.title(at)): \(Describe.feel(f))"
         },
-        "strength": Op(keys: ["track", "pattern", "amount", "drum"]) { c in
+        "velocity": Op(keys: ["track", "pattern", "amount", "drum"]) { c in
             let t = try c.track(), at = try c.place(); guard let k = try c.number("amount", 10...300) else { throw AssistError("\"amount\" is a percentage: 80 is softer, 120 is harder.") }
             let only = try c.text("drum").map { try Notation.drum($0, in: c.song.part(t.id, at)).pitch }
             c.song.editPart(t.id, at) { p, s in for i in p.lanes.indices where only == nil || p.lanes[i].steps.first?.notes.first?.pitch == only { if var r = s.rhythm(p.lanes[i].rhythm) { r.id = newID(); for h in r.hits.indices { r.hits[h].velocity = min(1, max(0.05, r.hits[h].velocity * k / 100)) }; s.rhythms.append(r); p.lanes[i].rhythm = r.id } } }
-            c.said = "\(t.name) in \(c.song.title(at)) is played at \(Int(k))% of its strength"
+            c.said = "\(t.name) in \(c.song.title(at)) is played at \(Int(k))% of its velocity"
         },
         "move_notes": Op(keys: ["track", "pattern", "semitones", "beats"]) { c in
             let t = try c.track(), at = try c.place(); guard t.kind == .instrument, let cx = c.song.context(at) else { throw AssistError("\(t.name) doesn't play notes.") }
@@ -208,6 +208,15 @@ public enum Changes {
                 let all = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels).map { var x = $0; x.time += b; x.pitch = min(127, max(0, x.pitch + n)); return x }, kept = all.filter { $0.time > -0.01 && $0.time < cx.length - 0.01 }; lost = all.count - kept.count
                 for i in p.lanes.indices { let (l, r) = NoteEdit.write(kept, to: p.lanes[i], in: cx, grid: g); p.lanes[i] = l; s.rhythms.append(r) } }
             if lost > 0 { c.notes.append("\(lost) note\(lost == 1 ? "" : "s") went past the edge and disappeared") }; c.said = "Moved \(t.name) in \(c.song.title(at))"
+        },
+        "quantize": Op(keys: ["track", "pattern", "grid"]) { c in
+            let t = try c.track(), at = try c.place(), g = try Notation.grid(c.text("grid")) ?? 0.25; guard let cx = c.song.context(at), c.song.part(t.id, at)?.lanes.isEmpty == false else { throw AssistError("\(t.name) has no notes in \(c.song.title(at)).") }
+            c.song.editPart(t.id, at) { p, s in
+                if t.kind == .drums { for i in p.lanes.indices { if var r = s.rhythm(p.lanes[i].rhythm) { r.id = newID(); for h in r.hits.indices { r.hits[h].time = min(r.length - g, max(0, (r.hits[h].time / g).rounded() * g)); r.hits[h].exact = true }; s.rhythms.append(r); p.lanes[i].rhythm = r.id } }; return }
+                let all = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels).map { n -> GridNote in var n = n; n.time = min(cx.length - g, max(0, (n.time / g).rounded() * g)); n.exact = true; return n }
+                for i in p.lanes.indices { let (l, r) = NoteEdit.write(all, to: p.lanes[i], in: cx, grid: g); p.lanes[i] = l; s.rhythms.append(r) }
+            }
+            c.said = "\(t.name) in \(c.song.title(at)) sits exactly on the \(Notation.gridName(g)) grid"
         },
         "clear": Op(keys: ["track", "pattern"]) { c in let t = try c.track(), at = try c.place(); c.song.editPart(t.id, at) { p, _ in p = Part(feel: p.feel) }; c.said = "\(t.name) is empty in \(c.song.title(at))" },
         "copy_part": Op(keys: ["track", "from", "to", "to_track"]) { c in
@@ -267,7 +276,7 @@ public enum Changes {
         if let v = try c.number("volume", -60...12) { try c.edit(id) { $0.volume = v }; did.append("\(Notation.short(v, 1)) dB") }
         if let v = try c.number("pan", -100...100) { try c.edit(id) { $0.pan = v / 100 }; did.append(v == 0 ? "centered" : "panned \(Int(abs(v))) \(v < 0 ? "left" : "right")") }
         if let b = c.o["mute"].bool { try c.edit(id) { $0.mute = b }; did.append(b ? "muted" : "unmuted") }
-        if let b = c.o["solo"].bool { try c.edit(id) { $0.solo = b }; did.append(b ? "soloed" : "not soloed") }
+        if let b = c.o["solo"].bool { try c.edit(id) { $0.solo = b; $0.soloPads = nil }; did.append(b ? "soloed" : "not soloed") }
         if let v = try c.number("color", 0...9) { try c.edit(id) { $0.color = Int(v) } }
         var sends = c.o["sends"].object ?? [:]; for k in ["reverb", "echo"] where !c.o[k].isNull { sends[k] = c.o[k] }
         for (k, j) in sends.sorted(by: { $0.key < $1.key }) {
@@ -285,7 +294,7 @@ public enum Changes {
     }
     static func effect(_ q: String) throws -> EffectKind { let h = EffectKind.all.first { $0.id == q.lowercased() }.map { [$0] } ?? match(q, EffectKind.all) { $0.name }; guard let k = h.first, h.count == 1 else { throw AssistError("There's no effect called \"\(q)\". Effects: \(EffectKind.all.map(\.name).joined(separator: ", ")).") }; return k }
     static func spec(_ q: String, _ k: EffectKind) throws -> ParamSpec { if let s = k.specs.first(where: { $0.id.lowercased() == q.lowercased() }) { return s }; let h = match(q, k.specs) { $0.name }; guard h.count == 1 else { throw AssistError("\(k.name) has no control called \"\(q)\". It has: \(k.specs.map { "\($0.name) (\(Value.range($0)))" }.joined(separator: "; ")).") }; return h[0] }
-    static func feel(_ q: String, _ s: Song) throws -> Feel { let h = s.feels.first { $0.id == q }.map { [$0] } ?? match(q, s.feels) { $0.name }; guard let f = h.first else { throw AssistError("There's no feel called \"\(q)\". Feels: \(s.feels.map(\.name).joined(separator: ", ")).") }; return f }
+    static func feel(_ q: String, _ s: Song) throws -> Feel { let h = s.feels.first { $0.id == q }.map { [$0] } ?? match(q, s.feels) { $0.name }; guard let f = h.first else { throw AssistError("There's no groove called \"\(q)\". Grooves: \(s.feels.map(\.name).joined(separator: ", ")).") }; return f }
     static func length(_ q: String?) throws -> Articulation.Style? { guard let q else { return nil }; guard let s = ["connected": Articulation.Style.legato, "short": .short, "ring": .ring, "mono": .cut][q.lowercased()] else { throw AssistError("\"length\" is connected, short, ring or mono.") }; return s }
     /// Drums in the order they're listed everywhere else.
     private static func order(_ n: String, _ p: Part) -> Int { (try? Notation.drum(n, in: p).pitch).flatMap { d in DrumKit.slots.firstIndex { $0.0 == d } } ?? 99 }
@@ -295,7 +304,6 @@ public enum Changes {
         if s.tracks.contains(where: \.solo), s.track(t.id)?.solo != true { return ["another track is soloed, so this one is silent"] }
         return at.use == nil && !s.arrangement.contains { $0.section == at.section } ? ["this pattern isn't in the playlist yet"] : []
     }
-    static func squeeze(_ n: [String]) -> String { var o: [(String, Int)] = []; for x in n { if o.last?.0 == x { o[o.count - 1].1 += 1 } else { o.append((x, 1)) } }; return o.map { $0.1 > 1 ? "\($0.0) ×\($0.1)" : $0.0 }.joined(separator: ", ") }
 }
 
 extension Track {

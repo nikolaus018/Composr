@@ -10,7 +10,7 @@ Each line: the choice, then why.
 - **Raw timing is always stored; "tighten" is part of Feel.** Quantising is then reversible at any time.
 - **Tightening applies to playing, not to placing.** Notes put on a spot by hand, and rhythms in triplets or 1/32 steps, stay exactly there.
 - **Chords are a label and never move a note.** Notes used to follow later chord changes. That silently turned written bass lines into other ones, a tritone off.
-- **Lanes can also be driven directly by the chord track** (chord voicings, arpeggio, root). Often no notes need entering at all.
+- **Lanes can still be driven by the chord track** (chord voicings, arpeggio, root), for songs from before. Nothing in the interface makes them any more.
 - **Small nudges are stored as per-occurrence tweaks on top of the lane.** Changing notes or rhythm never destroys them silently, and they can be cleared.
 - **Section uses store a typed patch against the section.** Editing the section still updates every use except the fields that use changed.
 - **Automation and audio live inside section parts, on every track including buses and master.** One mechanism covers loops, one-off changes and song-length moves. Sections without automation use the control's own setting.
@@ -21,6 +21,11 @@ Each line: the choice, then why.
 - **Patterns, a step rack, a piano roll and a free playlist.** The user wanted FL Studio's way of working, made easier. The song view with fixed sections and ready-made parts is gone.
 - **Nothing premade in the interface.** No styles, patterns, progressions or auto-arranging. A song starts with four empty drum rows. The old starters remain only as test material.
 - **One window.** Browser, playlist and editor sit together instead of floating, so there's nothing to arrange.
+- **Standard names, standard places.** Velocity, quantize, swing, humanize, sends, automation, mute and solo as M and S, metronome, count-in and loop in the toolbar. The first version avoided such words as jargon, but anyone who has seen another DAW, or a tutorial, then had to translate. A short help tag says what each one does.
+- **No modes of its own.** Entering notes first and tapping their rhythm afterwards, and a command palette, were clever and unlike any other DAW. Both are gone. ⌘K is musical typing, as in Logic and GarageBand.
+- **The piano roll shows every key.** Folding to the scale is an option. Rows that were missing made people look for them.
+- **A block can be cut at the front as well** (`skip`), and split. The music stays where it is; only the edge moves.
+- **A drag across the bar numbers loops, a click moves the playhead.** Looping belongs to Song mode, because a pattern repeats anyway.
 - **A pattern is still a `Section`, a block is still a `SectionUse`** in the code, with a place, a row and a length. Older songs open unchanged and sound the same.
 - **Blocks without a place follow each other,** as before. Moving one writes every place down first.
 - **Rack rows show the whole pattern.** What you see is what plays, with no hidden shorter loops.
@@ -28,7 +33,7 @@ Each line: the choice, then why.
 - **The lyrics helper offers and never writes.** Syllables and rhymes are counted by ear-like rules, so they work without a dictionary, in more than one language.
 
 ## Working with AI
-- **You and the AI have exactly the same features.** The user's rule. Every command in the app names its counterpart for the AI, and a test fails when one is missing.
+- **You and the AI have exactly the same features.** The user's rule. The menus are built from one list, `Action`, where every command names its counterpart for the AI, and a test fails when one is missing. The AI's words are the interface's words, so what Claude says can be found on screen.
 - **The Claude window inside the app is the main way in.** Outside assistants use the same tools and come second.
 - **A critic reads what assistants write before anyone hears it.** It looks for what an ear catches at once: clashes, a bass off its chord, a groove that never settles. The first critic punished familiar chords and repeated bars, and the beats got strange. It never judges the musician's own playing, and lets a beat through after two rewrites.
 - **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
@@ -49,6 +54,8 @@ Each line: the choice, then why.
 - **A recording goes into the pattern that's open.** Then into earlier takes at that place, and only then into a new pattern. Retakes used to pile up as "Vocals take" patterns, and the vocal pattern stayed empty.
 - **One pattern holds all the voices of a song, each on its own channel.** A pattern is for singing when it has nothing but voices in it; then the song plays along, the rack shows only the voices with a record button each, and it grows to the front or the back as needed. A second voice once turned it into an ordinary pattern: the beat went silent and the next take made a new pattern.
 - **Add Voice copies the sound, not the singing.** Duplicate Channel copies both.
+- **A take is never thrown away for being quiet.** It used to be, with "Nobody sang". Now it's kept, and only doesn't replace what was already there.
+- **A take is on disk while it's being recorded** (`unfinished.caf`, a format that can be read even when it was never closed), and comes back if Composr or the Mac goes down.
 - **Only the stretch that was sung counts as a take.** People listen to the last part and sing the next; their silence once replaced what was already there. A short overlap at a join ends the older part, a longer one is a second voice and stays.
 - **Recording begins on a bar line, and trying again goes back to where the last take began.**
 - **A pattern with only a voice in it records over the whole song,** whatever the Pattern / Song switch says. On its own there'd be nothing to sing to.
@@ -83,6 +90,7 @@ Each line: the choice, then why.
 - **`~/Music/Composr`, saved continuously, and a song's name is its file name.** Nothing to remember, and Finder shows the same names.
 
 ## Sound
+- **A loop in the middle of a song picks up what's already sounding at its start,** and stops what hangs over its end. Otherwise pads go missing in the second round.
 - **Notes with a length of their own are always struck anew; only overlapping ones slide.** Back-to-back 808 notes used to be one hit that faded through the whole line.
 - **Logic Pro's and GarageBand's sounds are read where they are.** Songs get copies of what they use; nothing of Apple's is in this repo.
 - **Built-in drums are tuned against 78 professional kits by measurement** (`composr-cli drums`): length, brightness, balance.

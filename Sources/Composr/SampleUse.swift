@@ -8,11 +8,39 @@ extension AppModel {
     /// Your folders, and what Logic Pro and GarageBand have already put on this Mac.
     var sampleRoots: [String] { browser.folders + (browser.hidesMac ? [] : SampleIndex.onThisMac.map(\.path)) }
 
+    /// A MIDI file becomes a pattern with a channel for each of its parts. Into an empty song it brings its tempo and time signature too.
+    func importMIDI(_ u: URL, at: Double? = nil, row: Int? = nil) {
+        guard let m = (try? Data(contentsOf: u)).flatMap(MIDIFile.read) else { notice = "\(u.lastPathComponent) has no notes that can be read."; return }
+        let name = u.deletingPathExtension().lastPathComponent, first = isBlank
+        // The sound families every MIDI file counts on, in their fixed order.
+        let groups = ["Keys", "Mallets", "Organs", "Guitars", "Bass", "Strings", "Strings", "Brass", "Winds", "Winds", "Leads", "Pads", "Textures", "World", "Mallets", "Textures"]
+        edit(label: "Import \(name)") { s in
+            if first { if let t = m.tempo { s.tempo = min(300, max(20, t)) }; if let q = m.meter { s.setMeter(q.top, q.bottom) } }
+            let bar = s.barLength, bars = min(1024, max(1, Int((m.length / bar - 0.02).rounded(.up)))), len = Double(bars) * bar; var x = SongSection(name: name, bars: bars, color: s.sections.count); var used = Set(s.tracks.map { $0.name.lowercased() })
+            for p in m.parts {
+                let sound = p.drums ? Library.preset("Studio Kit") : p.program < 8 ? Library.preset("Grand Piano") : Library.presets.first { $0.category == groups[p.program / 8] } ?? Library.preset("Grand Piano")
+                var title = p.name, k = 2; while used.contains(title.lowercased()) { title = "\(p.name) \(k)"; k += 1 }; used.insert(title.lowercased())
+                var t = Track(name: title, kind: p.drums ? .drums : .instrument, color: s.tracks.count % 10, sound: Sound(preset: sound.name), volume: -8); t.effects = freshEffects(sound); if !p.drums, s.track("reverb") != nil { t.sends = ["reverb": -20] }
+                s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count); var part = Part(feel: "straight")
+                if p.drums {
+                    for (pad, hits) in Dictionary(grouping: p.notes, by: { MIDITarget.pad($0.pitch) }).sorted(by: { a, b in (DrumKit.slots.firstIndex { $0.0 == a.key } ?? 99) < (DrumKit.slots.firstIndex { $0.0 == b.key } ?? 99) }) {
+                        let n = DrumKit.slots.first { $0.0 == pad }?.1 ?? "Pad", r = Rhythm(name: n, length: len, grid: 0.25, hits: hits.filter { $0.start < len - 0.01 }.map { Hit($0.start, velocity: $0.velocity, exact: true) }); s.rhythms.append(r); part.lanes.append(Lane(name: n, steps: [NoteStep([pad])], rhythm: r.id, articulation: Articulation(.ring), follow: .off))
+                    }
+                } else {
+                    let l = Lane(name: title, rhythm: "", articulation: Articulation(.legato), follow: .off), (l2, r) = NoteEdit.write(p.notes.map { GridNote(lane: l.id, time: $0.start, pitch: $0.pitch, velocity: $0.velocity, length: $0.length, exact: true) }, to: l, in: SectionContext(chords: [], length: len, bar: bar, tempo: s.tempo, key: s.key), grid: 0.25); s.rhythms.append(r); part.lanes = [l2]
+                }
+                x.parts[t.id] = part
+            }
+            s.pin(); s.sections.append(x); if first { s.arrangement = [] }; s.arrangement.append(SectionUse(id: "midi" + x.id, section: x.id, at: at ?? s.totalBeats, row: row ?? 0)); if first, let k = Balancer.key(s) { s.key = k }
+        }
+        if let u = song.arrangement.last { select(use: u.id) }; if let t = section.flatMap({ x in song.parts.first { x.parts[$0.id] != nil } }) { trackID = t.id }; screen = .song; tab = .notes; pane = isDrums ? .steps : .roll
+    }
+
     /// Does the obvious thing with a file or folder.
     func use(sample u: URL) {
         var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: u.path, isDirectory: &d) else { return }
         if d.boolValue { if !use(kit: u) { notice = "\(u.lastPathComponent) doesn't look like a drum kit: it needs files named like Kick and Snare." }; return }
-        let t = SampleTags.read(u); if t.isLoop { addLoop(u, t) } else { addSample(u) }
+        if MIDIFile.isMIDI(u) { importMIDI(u); return }; let t = SampleTags.read(u); if t.isLoop { addLoop(u, t) } else { addSample(u) }
     }
 
     /// Copies a sound file into the song. Returns nil, and says why, if it can't be read.

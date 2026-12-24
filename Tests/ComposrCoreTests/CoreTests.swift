@@ -197,13 +197,15 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(back.count == 6)
         for p in played { #expect(back.contains { $0.pitch == p.pitch && near($0.start, p.start) }, "\(p.pitch)") }
     }
-    @Test func repeatsCompact() {
-        let r = Rhythm(name: "r", pattern: "x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.x..x..x.")!; #expect(Capture.compact(r, bar: 4).pattern == "x..x ..x. x..x ..x."); #expect(Capture.compact(r, bar: 4).length == 4)
-        var q = r; q.toggle(step: 1); #expect(Capture.compact(q, bar: 4).length == 16); #expect(Capture.isTriplet([0, 0.34, 0.66, 1.01, 1.32])); #expect(!Capture.isTriplet([0, 0.26, 0.5, 0.77, 1]))
+    @Test func midiFilesComeBackAsTheyWentOut() {
+        var s = Song(name: "m", tempo: 93); s.setMeter(3, 4); let r = Rhythm(name: "r", length: 6, hits: [Hit(0, velocity: 1, length: 1, exact: true), Hit(1.5, velocity: 0.5, length: 0.5, exact: true)]); s.rhythms = [r]; s.tracks = [Track(id: "k", name: "Keys", kind: .instrument), Track(id: "d", name: "Kit", kind: .drums)]
+        var x = Section(id: "a", name: "a", bars: 2); x.parts["k"] = Part(lanes: [Lane(steps: [NoteStep([60, 64]), NoteStep([67])], rhythm: r.id, articulation: Articulation(.played), follow: .off)]); x.parts["d"] = Part(lanes: [Lane(steps: [NoteStep([36])], rhythm: r.id, articulation: Articulation(.ring), follow: .off)]); s.sections = [x]; s.arrangement = [SectionUse(section: "a", at: 0)]
+        let m = MIDIFile.read(MIDIFile.data(s))!; #expect(abs(m.tempo! - 93) < 0.01 && m.meter! == (3, 4) && m.parts.map(\.name) == ["Keys", "Kit"] && m.parts.map(\.drums) == [false, true]); #expect(m.parts[0].notes.map(\.pitch) == [60, 64, 67] && m.parts[0].notes.map(\.start) == [0, 0, 1.5] && near(m.parts[0].notes[2].velocity, 0.5, 0.01))
+        #expect(MIDIFile.read(Data("not a midi file at all".utf8)) == nil); let whole = MIDIFile.data(s); for n in 0..<whole.count { _ = MIDIFile.read(whole.prefix(n)) }; var bad = [UInt8](whole); for i in stride(from: 14, to: bad.count, by: 3) { bad[i] ^= 0xFF; _ = MIDIFile.read(Data(bad)) }
+        // Running status, and a note that's never let go.
+        let raw: [UInt8] = Array("MThd".utf8) + [0, 0, 0, 6, 0, 0, 0, 1, 0, 96] + Array("MTrk".utf8) + [0, 0, 0, 14, 0, 0x90, 60, 100, 48, 60, 0, 0, 62, 90, 96, 0xFF, 0x2F, 0]; #expect(MIDIFile.read(Data(raw))!.parts[0].notes.map { [$0.start, $0.length] } == [[0, 0.5], [0.5, 1]])
     }
-    @Test func waitingABarStillGivesOneBar() {
-        let r = Rhythm(name: "r", length: 16, hits: [Hit(3.98), Hit(4.75), Hit(7)]), c = Capture.crop(r, bar: 4); #expect(c.length == 4); #expect(c.hits[0].time == 0); #expect(near(c.hits[1].time, 0.75)); #expect(Capture.crop(Rhythm(name: "r", length: 16, hits: [Hit(0), Hit(12)]), bar: 4).length == 16)
-    }
+    @Test func hearsTriplets() { #expect(Capture.isTriplet([0, 0.34, 0.66, 1.01, 1.32])); #expect(!Capture.isTriplet([0, 0.26, 0.5, 0.77, 1])) }
     @Test func handsSeparate() { let p = [36, 43, 40, 72, 76, 79, 74].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }; let h = Capture.hands(p)!; #expect(h.low.count == 3 && h.high.count == 4); #expect(Capture.hands([60, 62, 64].map { PlayedNote(pitch: $0, start: 0, length: 1, velocity: 1) }) == nil) }
 }
 

@@ -366,8 +366,10 @@ public struct SectionUse: Codable, Hashable, Identifiable, Sendable {
     public var row: Int?
     /// Beats it lasts. Longer than the pattern repeats it, shorter cuts it off.
     public var span: Double?
+    /// Beats of the pattern left out at the front: a block pulled in from the left, or the second half of a split one.
+    public var skip: Double?
     public var muted: Bool?
-    public init(id: ID = newID(), section: ID, variation: Variation = Variation(), at: Double? = nil, row: Int? = nil, span: Double? = nil) { self.id = id; self.section = section; self.variation = variation; self.at = at; self.row = row; self.span = span }
+    public init(id: ID = newID(), section: ID, variation: Variation = Variation(), at: Double? = nil, row: Int? = nil, span: Double? = nil, skip: Double? = nil) { self.id = id; self.section = section; self.variation = variation; self.at = at; self.row = row; self.span = span; self.skip = skip }
 }
 
 // MARK: - Tracks
@@ -418,6 +420,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var pan: Double           // −1…1
     public var mute: Bool
     public var solo: Bool
+    /// Soloed drums of a kit, by pad. Nil when the whole channel is soloed.
+    public var soloPads: Set<Int>?
     public var sends: [ID: Double]   // bus → dB
     public var output: ID?           // nil is the master
     public var input: Int            // first hardware channel, 0-based
@@ -473,18 +477,37 @@ public struct Song: Codable, Hashable, Sendable {
     public var master: Track? { tracks.first { $0.kind == .master } }
     public var buses: [Track] { tracks.filter { $0.kind == .bus } }
     /// A block with its place worked out.
-    public struct Placed: Sendable { public var use: SectionUse, start: Double, length: Double, natural: Double; public var end: Double { start + length } }
+    public struct Placed: Sendable {
+        public var use: SectionUse, start: Double, length: Double, natural: Double, skip = 0.0
+        public var end: Double { start + length }
+        /// Where the pattern itself would begin. Before the block's start when its front is cut off.
+        public var origin: Double { start - skip }
+    }
     public var placed: [Placed] {
         var next = 0.0
         return arrangement.compactMap { u in
             guard let n = section(u.section).map(length) else { return nil }
-            let p = Placed(use: u, start: u.at ?? next, length: u.span ?? n, natural: n); next = p.end; return p
+            let k = n > 0 ? (u.skip ?? 0).truncatingRemainder(dividingBy: n) : 0, p = Placed(use: u, start: u.at ?? next, length: u.span ?? n - k, natural: n, skip: k); next = p.end; return p
         }
     }
     public var totalBeats: Double { placed.map(\.end).max() ?? 0 }
     public func startBeat(of use: ID) -> Double? { placed.first { $0.use.id == use }?.start }
+    /// Where the pattern in a block would begin if its front weren't cut off: beat 0 of the pattern, as a place in the song.
+    public func origin(of use: ID) -> Double? { placed.first { $0.use.id == use }?.origin }
     /// Writes every block's place down, so moving one leaves the others where they are.
     public mutating func pin() { let p = placed; for i in arrangement.indices where arrangement[i].at == nil { if let q = p.first(where: { $0.use.id == arrangement[i].id }) { arrangement[i].at = q.start; arrangement[i].row = arrangement[i].row ?? 0 } } }
+    /// Pulls a block's front edge to a beat. The music stays where it is; the pattern goes round further to the left.
+    public mutating func pullFront(of id: ID, to beat: Double) {
+        pin(); guard let p = placed.first(where: { $0.use.id == id }), let i = arrangement.firstIndex(where: { $0.id == id }), p.natural > 0 else { return }
+        let b = min(max(0, beat), p.end - 0.25), k = b - p.origin, s = k - (k / p.natural + 1e-9).rounded(.down) * p.natural, l = p.end - b
+        arrangement[i].at = b; arrangement[i].skip = s < 1e-6 ? nil : s; arrangement[i].span = abs(l - (p.natural - max(0, s))) < 1e-6 ? nil : l
+    }
+    /// Cuts a block in two at a beat. Together they sound like the one before. Returns the second half, or nil when the beat isn't inside.
+    @discardableResult public mutating func split(block id: ID, at beat: Double) -> ID? {
+        pin(); guard let p = placed.first(where: { $0.use.id == id }), let i = arrangement.firstIndex(where: { $0.id == id }), beat > p.start + 0.01, beat < p.end - 0.01 else { return nil }
+        var b = arrangement[i]; b.id = newID(); b.span = p.length; arrangement.insert(b, at: i + 1); pullFront(of: b.id, to: beat)
+        let l = beat - p.start; arrangement[i].span = abs(l - (p.natural - p.skip)) < 1e-6 ? nil : l; return b.id
+    }
     /// The section as it sounds in a particular use, with that use's differences applied.
     public func effective(_ use: SectionUse) -> Section? { section(use.section).map { use.variation.apply(to: $0) } }
 

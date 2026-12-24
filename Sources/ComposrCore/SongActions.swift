@@ -22,7 +22,7 @@ extension Song {
         func bars(_ b: Double) -> Double { let k = (b / old + 1e-6).rounded(.down), rest = max(0, b - k * old); return k * new + (rest < 1e-6 ? 0 : min(rest, max(0, new - 0.25))) }
         func fit(_ c: [ChordEvent], _ end: Double) -> [ChordEvent] { var o: [ChordEvent] = []; for e in c.sorted(by: { $0.beat < $1.beat }) { let b = bars(e.beat); if b < end - 0.01, o.last.map({ abs($0.beat - b) > 0.01 }) != false { o.append(ChordEvent(beat: b, chord: e.chord)) } }; return o }
         for i in arrangement.indices {
-            if let a = arrangement[i].at { arrangement[i].at = bars(a) }; if let n = arrangement[i].span { arrangement[i].span = max(0.25, n / old * new) }
+            if let a = arrangement[i].at { arrangement[i].at = bars(a) }; if let n = arrangement[i].span { arrangement[i].span = max(0.25, n / old * new) }; if let k = arrangement[i].skip { arrangement[i].skip = bars(k) }
             if let c = arrangement[i].variation.chords, let k = sectionIndex(arrangement[i].section) { arrangement[i].variation.chords = fit(c, length(of: sections[k])) }
         }
         for i in sections.indices {

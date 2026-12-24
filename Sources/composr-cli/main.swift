@@ -187,7 +187,7 @@ case "part":
 case "sung":
     // What was sung in a recording: sung <song.composr>
     let at = URL(fileURLWithPath: Array(args)[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), st = AudioStore(folder: at.appendingPathComponent("audio"))
-    for x in s.sections { for (_, p) in x.parts { for c in p.clips { let at = s.placed.first { $0.use.section == x.id }?.start ?? 0; print("== \(x.name)\n" + Singing(c, at: at + c.start, song: s, store: st).detail) } } }
+    for x in s.sections { for (_, p) in x.parts { for c in p.clips { let at = s.placed.first { $0.use.section == x.id }?.origin ?? 0; print("== \(x.name)\n" + Singing(c, at: at + c.start, song: s, store: st).detail) } } }
 case "envelope":
     // Loudness every 100 ms: envelope <sound> [note] [beats at 60 bpm] [strength]
     let a = Array(args), p = Library.preset(a[1]); guard Library.exists(a[1]) else { print("no such sound"); break }

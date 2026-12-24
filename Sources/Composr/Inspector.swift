@@ -58,19 +58,19 @@ struct PartSettings: View {
     var body: some View {
         if let p = app.part, let l = app.lane {
             if !app.isDrums {
-                SwiftUI.Section("Note Lengths") {
-                    Picker("Length", selection: Binding(get: { l.articulation.style == .cut ? .legato : l.articulation.style }, set: { app.setLength($0) })) { Text("Connected").tag(Articulation.Style.legato); Text("Short").tag(Articulation.Style.short); Text("Ring On").tag(Articulation.Style.ring); Text("As Played").tag(Articulation.Style.played) }
-                    if l.articulation.style == .short { Slide(name: "How Short", value: 1 - l.articulation.amount, range: 0.05...0.95, reset: 0.6, text: "\(Int(100 - l.articulation.amount * 100))%") { app.setShort(1 - $0) } }
+                SwiftUI.Section("Notes") {
+                    Picker("Length", selection: Binding(get: { app.lengthStyle }, set: { app.setLength($0) })) { ForEach(AppModel.lengths, id: \.0) { Text($0.1).tag($0.0) } }
+                    if l.articulation.style == .short { Slide(name: "Gate", value: l.articulation.amount, range: 0.05...0.95, reset: 0.4, text: "\(Int((l.articulation.amount * 100).rounded()))%") { app.setShort($0) } }
                 }
             }
             if let f = app.song.feel(p.feel) ?? app.song.feels.first {
-                SwiftUI.Section("Timing") {
-                    Picker("Style", selection: Binding(get: { f.id }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || $0.id == f.id }) { Text($0.name).tag($0.id) } }
-                    Slide(name: "Tightness", value: f.tighten, range: 0...1, reset: 1, text: f.tighten == 0 ? "As played" : f.tighten == 1 ? "On the grid" : "\(Int(f.tighten * 100))%") { v in app.changeFeel("tight") { $0.tighten = v } }
-                    Slide(name: "Swing", value: f.swing, range: 50...75, reset: 50, text: f.swing <= 50.2 ? "Straight" : String(format: "%.0f%%", f.swing)) { v in app.changeFeel("swing") { $0.swing = v < 50.4 ? 50 : v } }
-                    Slide(name: "Timing", value: p.push + f.push, range: -40...40, reset: 0, text: abs(p.push + f.push) < 0.5 ? "On the beat" : String(format: "%.0f ms %@", abs(p.push + f.push), p.push + f.push < 0 ? "early" : "late")) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
-                    Slide(name: "Looseness", value: f.human, range: 0...25, reset: 0, text: f.human < 0.5 ? "None" : String(format: "±%.0f ms", f.human)) { v in app.changeFeel("human") { $0.human = v; $0.humanVelocity = v / 120 } }
-                    Button("Use for Every Channel") { app.shareFeel() }
+                SwiftUI.Section("Groove") {
+                    Picker("Preset", selection: Binding(get: { f.id }, set: { v in app.editPart { p, _ in p.feel = v; p.push = 0 } })) { ForEach(app.song.feels.filter { $0.id != "straight12" || $0.id == f.id }) { Text($0.name).tag($0.id) } }
+                    Slide(name: "Quantize", value: f.tighten, range: 0...1, reset: 1, text: f.tighten == 0 ? "Off" : "\(Int((f.tighten * 100).rounded()))%", help: "How far your playing is pulled to the grid. What you played is kept, so you can change your mind.") { v in app.changeFeel("tight") { $0.tighten = v } }
+                    Slide(name: "Swing", value: f.swing, range: 50...75, reset: 50, text: f.swing <= 50.2 ? "Off" : String(format: "%.0f%%", f.swing)) { v in app.changeFeel("swing") { $0.swing = v < 50.4 ? 50 : v } }
+                    Slide(name: "Delay", value: p.push + f.push, range: -40...40, reset: 0, text: abs(p.push + f.push) < 0.5 ? "0 ms" : String(format: "%+.0f ms", p.push + f.push), help: "Plays the whole channel a little early or late.") { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
+                    Slide(name: "Humanize", value: f.human, range: 0...25, reset: 0, text: f.human < 0.5 ? "Off" : String(format: "±%.0f ms", f.human), help: "Small differences in timing and velocity, like a person playing.") { v in app.changeFeel("human") { $0.human = v; $0.humanVelocity = v / 120 } }
+                    Button("Apply to All Channels") { app.shareFeel() }
                 }.id(Side.part)
             }
         }
@@ -83,11 +83,11 @@ struct SelectedNotes: View {
         // Always here, so selecting a note doesn't rearrange the page.
         Group {
             SwiftUI.Section(n.isEmpty ? "No Notes Selected" : n.count == 1 ? "Note \(Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes") {
-                Slide(name: "Strength", value: v, range: 0.05...1, reset: 0.8, text: "\(Int(v * 100))%") { x in let k = x / max(0.02, v); app.changePicked("strength", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }
+                Slide(name: "Velocity", value: v, range: 0.05...1, reset: 0.8, text: "\(Int((v * 127).rounded()))") { x in let k = x / max(0.02, v); app.changePicked("velocity", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) } }
                 LabeledContent("Length") { ControlGroup { Button("Shorter") { app.stretchPicked(0.5) }; Button("Longer") { app.stretchPicked(2) } }.fixedSize() }
-                Button("Use the Channel's Length") { app.changePicked { $0.length = nil } }.disabled(!n.contains { $0.length != nil })
+                Button("Reset Length") { app.changePicked { $0.length = nil } }.disabled(!n.contains { $0.length != nil })
                 LabeledContent("Octave") { ControlGroup { Button("Down", systemImage: "minus") { app.changePicked { $0.pitch -= 12 } }; Button("Up", systemImage: "plus") { app.changePicked { $0.pitch += 12 } } }.labelStyle(.iconOnly).fixedSize() }
-                HStack { Button("Repeat") { app.duplicatePicked() }; Button("Delete", role: .destructive) { app.deletePicked() } }
+                HStack { Button("Quantize") { app.quantize() }; Button("Duplicate") { app.duplicatePicked() }; Button("Delete", role: .destructive) { app.deletePicked() } }
             }
         }.disabled(n.isEmpty || app.recording != nil)
     }
@@ -99,7 +99,7 @@ struct TrackSettings: View {
         SwiftUI.Section {
             if track.kind != .master { TextField("Name", text: Binding(get: { track.name }, set: { n in app.editTrack(track.id, "name") { $0.name = n } })) }
             Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : dB(track.volume), over: (track.id, "volume")) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
-            Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int(abs(track.pan) * 100)) \(track.pan < 0 ? "Left" : "Right")", over: (track.id, "pan")) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
+            Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int((abs(track.pan) * 100).rounded())) \(track.pan < 0 ? "Left" : "Right")", neutral: 0, over: (track.id, "pan")) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
         }
     }
 }
@@ -119,8 +119,8 @@ struct SoundSettings: View {
             if !sound.macros.isEmpty || !sound.params.isEmpty { Button("Reset Sound") { app.editTrack { $0.sound?.params = [:]; $0.sound?.macros = [:] } } }
         }.id(Side.sound)
         if p.isDrums {
-            SwiftUI.Section("One Drum") {
-                Picker("Drum", selection: $pad) { ForEach(DrumKit.slots, id: \.0) { Text($0.1).tag($0.0) } }.onChange(of: pad) { if app.lanePad != pad { app.engine.audition(track.id, pad, 0.9) } }.onChange(of: app.lanePad, initial: true) { if let p = app.lanePad { pad = p } }
+            SwiftUI.Section("Drum Pad") {
+                Picker("Pad", selection: $pad) { ForEach(DrumKit.slots, id: \.0) { Text($0.1).tag($0.0) } }.onChange(of: pad) { if app.lanePad != pad { app.engine.audition(track.id, pad, 0.9) } }.onChange(of: app.lanePad, initial: true) { if let p = app.lanePad { pad = p } }
                 ForEach(p.specs.filter { $0.id.hasPrefix("p\(pad).") }) { sp in ParamRow(spec: sp, value: v[sp.id] ?? sp.def, def: p.params[sp.id]) { app.setParam(sp.id, $0) } }
             }
         } else {
@@ -139,8 +139,8 @@ struct SamplerRows: View {
         let secs = app.song.files.first { $0.id == source.file }?.seconds ?? 1
         Picker("Play As", selection: Binding(get: { !source.slices.isEmpty }, set: { sl in app.editTrack { $0.sound?.sampler?.slices = sl ? VoiceAnalysis.slices(app.engine.store.channels(source.file)?[0] ?? [], from: 0, length: secs) : [] } })) { Text("Whole Recording").tag(false); Text("Slices").tag(true) }
         if source.slices.isEmpty {
-            Stepper("Original Note: \(Pitch.name(source.root))", value: Binding(get: { source.root }, set: { v in app.editTrack(nil, "root") { $0.sound?.sampler?.root = v } }), in: 12...108)
-            Button("Detect Note") { let t = VoiceAnalysis.track(app.engine.store.channels(source.file)?[0] ?? []).midi.filter { $0 > 0 }.sorted(); if t.count > 10 { let m = Int(t[t.count / 2].rounded()); app.editTrack { $0.sound?.sampler?.root = m } } else { app.notice = "No clear note found in this recording." } }
+            Stepper("Root Note: \(Pitch.name(source.root))", value: Binding(get: { source.root }, set: { v in app.editTrack(nil, "root") { $0.sound?.sampler?.root = v } }), in: 12...108)
+            Button("Detect Root Note") { let t = VoiceAnalysis.track(app.engine.store.channels(source.file)?[0] ?? []).midi.filter { $0 > 0 }.sorted(); if t.count > 10 { let m = Int(t[t.count / 2].rounded()); app.editTrack { $0.sound?.sampler?.root = m } } else { app.notice = "No clear note found in this recording." } }
         } else { Text("\(source.slices.count) slices, on the keys from C2 up").foregroundStyle(.secondary) }
     }
 }
@@ -150,7 +150,7 @@ struct EffectSettings: View {
     var body: some View {
         let sends = track.kind == .master ? [] : app.song.buses.filter { $0.id != track.id }
         if !sends.isEmpty {
-            SwiftUI.Section("Space") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: Send.percent(db) / 100, range: 0...1, reset: 0, text: Send.text(db), over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } } } }
+            SwiftUI.Section("Sends") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: Send.percent(db) / 100, range: 0...1, reset: 0, text: Send.text(db), over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } } } }
         }
         SwiftUI.Section("Effects") { if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }; AddEffect(track: track) }.id(Side.effects)
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }
@@ -165,7 +165,7 @@ struct EffectSection: View {
             SwiftUI.Section {
                 if open, !slot.bypass {
                     if k.id == "eq" { EQCurve(slot: slot, tint: .accentColor) { id, v in change("eq") { $0.params[id] = v } }.frame(height: 110) }
-                    if k.id == "comp" || k.id == "gate" { Picker("Listens To", selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })) { Text("This Channel").tag(""); ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { Text($0.name).tag($0.id) } } }
+                    if k.id == "comp" || k.id == "gate" { Picker("Sidechain", selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })) { Text("This Channel").tag(""); ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { Text($0.name).tag($0.id) } } }
                     ForEach(k.specs) { sp in ParamRow(spec: sp, value: Float(slot.params[sp.id] ?? Double(sp.def)), over: (track.id, "fx.\(slot.id).\(sp.id)")) { v in change(sp.id) { $0.params[sp.id] = v } } }
                 }
             } header: {
@@ -183,8 +183,11 @@ struct EffectSection: View {
 }
 struct AddEffect: View {
     @Environment(AppModel.self) private var app
-    var track: Track
-    var body: some View { Menu("Add Effect", systemImage: "plus") { ForEach(["Tone", "Dynamics", "Space", "Colour", "Movement"], id: \.self) { c in Menu(c == "Colour" ? "Color" : c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { app.editTrack(track.id) { $0.effects.append(EffectSlot(k.id)) } } } } } }.fixedSize() }
+    var track: Track, compact = false, added: () -> Void = {}
+    var body: some View {
+        if compact { menu.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 18).help("Add an effect") } else { menu.fixedSize() }
+    }
+    private var menu: some View { Menu("Add Effect", systemImage: "plus") { ForEach(["Tone", "Dynamics", "Space", "Colour", "Movement"], id: \.self) { c in Menu(c == "Colour" ? "Color" : c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { app.editTrack(track.id, label: "Add \(k.name)") { t in let e = EffectSlot(k.id); if t.kind == .master, k.id != "limiter", let i = t.effects.firstIndex(where: { $0.type == "limiter" }) { t.effects.insert(e, at: i) } else { t.effects.append(e) } }; added() } } } } } }
 }
 extension AppModel {
     /// The drum whose row was clicked last.

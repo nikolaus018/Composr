@@ -58,7 +58,7 @@ import ComposrAssist
     /// Changing notes under someone's fingers would lose what they're doing, so this waits for a quiet moment.
     func quiet() async throws {
         var tries = 0
-        while app.recording != nil || app.build != nil || NSEvent.pressedMouseButtons != 0 && NSApp.isActive || app.measuring {
+        while app.recording != nil || NSEvent.pressedMouseButtons != 0 && NSApp.isActive || app.measuring {
             tries += 1; if tries > 400 { throw AssistError("The musician is \(app.recording != nil ? "recording" : "in the middle of something") right now, so nothing was changed. Try again in a moment.") }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -178,7 +178,7 @@ import ComposrAssist
     /// The song and what's open, short enough to go along with every message.
     var glance: String {
         let s = app.song, f = focus; var o = Describe.overview(s, f); if let t = f.track.flatMap({ s.track($0) }), let x = f.section, t.kind != .bus, t.kind != .master { o += "\n\nOpen channel: " + Describe.part(t, Place(x, use: f.use), s) }
-        o += "\nOn screen: " + (app.screen == .mix ? "mixer" : app.tab == .automation ? "a control changing over time" : app.pane == .steps ? "steps" : "piano roll") + (app.writing ? ", lyrics" : ""); if let q = offer { o += "\nIdeas waiting: \(q.title), \(q.choice.map { "trying \(q.options[$0].name)" } ?? "none tried yet")" } else if let x = outcome { o += "\n" + x }; return String(o.prefix(9000))
+        o += "\nOn screen: " + (app.screen == .mix ? "mixer" : app.tab == .automation ? "automation" : app.pane == .steps ? "steps" : "piano roll") + (app.writing ? ", lyrics" : ""); if let q = offer { o += "\nIdeas waiting: \(q.title), \(q.choice.map { "trying \(q.options[$0].name)" } ?? "none tried yet")" } else if let x = outcome { o += "\n" + x }; return String(o.prefix(9000))
     }
     /// Points Claude at something and puts the cursor in the box.
     /// Opens the chat with the cursor in the box, or closes it when it's already in front.
@@ -190,7 +190,7 @@ import ComposrAssist
 
     /// Puts an idea into the song, or takes it out again with nil. All of it is one undo step.
     func tryOut(_ i: Int?, hear: Bool = true) {
-        guard var q = offer, i != q.choice, app.recording == nil, app.build == nil else { return }; var s = q.base
+        guard var q = offer, i != q.choice, app.recording == nil else { return }; var s = q.base
         if let i { do { try Changes.apply(q.options[i].what, to: &s, focus, volumes: q.levels, store: app.engine.store) } catch { app.notice = "That idea no longer fits the song."; return }; if q.choice == nil { guardFirst(q.by) } }
         q.choice = i; let old = q.base; app.edit("offer", label: q.title, by: q.by) { $0 = s }; offer = q; if i == nil { glow = []; return }
         let hit = changed(old, s); light(hit); app.screen = .song
@@ -199,7 +199,7 @@ import ComposrAssist
         if hear, !app.playing { app.play(from: app.loopSection ? 0 : nil) }
     }
     func keep() { guard let q = offer, let i = q.choice else { return }; let n = q.options[i].name; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(n)\"."; log.append(Entry(by: q.by, what: "\(q.title): \(n)", place: app.sectionID.map { Place($0) }, track: app.trackID)); app.endStep() }
-    func dismiss() { guard let q = offer, app.recording == nil, app.build == nil else { return }; if q.choice != nil { tryOut(nil); app.dropStep(q.title, by: q.by) }; offer = nil; outcome = "Last ideas (\(q.title)): the musician didn't keep any." }
+    func dismiss() { guard let q = offer, app.recording == nil else { return }; if q.choice != nil { tryOut(nil); app.dropStep(q.title, by: q.by) }; offer = nil; outcome = "Last ideas (\(q.title)): the musician didn't keep any." }
     /// The song was changed some other way. An idea in use counts as kept; otherwise the ideas now start from the new song.
     func edited(undone: Bool = false) { guard var q = offer else { return }; if undone, q.choice != nil { offer = nil; outcome = "Last ideas (\(q.title)): the musician tried them and undid them." } else if q.choice != nil { let i = q.choice!; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(q.options[i].name)\" and went on from there." } else { q.base = app.song; offer = q } }
 }

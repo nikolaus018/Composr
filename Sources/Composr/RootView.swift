@@ -20,11 +20,10 @@ struct RootView: View {
                         if app.keysOpen, app.screen == .song, app.isPlayable { Divider(); KeyStrip().transition(.move(edge: .bottom)) }
                     } }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk)
                 }.inspector(isPresented: $app.panelOpen) { SidePanel().inspectorColumnWidth(min: 280, ideal: 320, max: 440) }
-                    .toolbar { MainToolbar() }.navigationTitle(app.head.name).navigationSubtitle(app.history.head == "main" ? "" : app.history.head)
+                    .toolbar { MainToolbar() }.navigationTitle(Binding(get: { app.head.name }, set: { app.rename($0) })).navigationSubtitle(app.history.head == "main" ? "" : app.history.head)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { app.room = $0 }
             } else { StartView().navigationTitle("Composr") }
         }
-        .overlay { if app.palette { Palette() } }
         .overlay(alignment: .bottom) { if let n = app.notice { Notice(text: n).padding(.bottom, app.keysOpen ? 104 : 16) } }.animation(.default, value: app.notice)
         .alert("Rename Song", isPresented: $app.renaming) { TextField("Name", text: $name); Button("Rename") { app.rename(name) }; Button("Cancel", role: .cancel) {} }.onChange(of: app.renaming) { if app.renaming { name = app.song.name } }
         .alert("Move \u{201C}\(app.trashing?.deletingPathExtension().lastPathComponent ?? "")\u{201D} to the Trash?", isPresented: Binding(get: { app.trashing != nil }, set: { if !$0 { app.trashing = nil } })) { Button("Move to Trash", role: .destructive) { if let u = app.trashing { app.trash(u) } }; Button("Cancel", role: .cancel) {} }
@@ -80,11 +79,17 @@ struct MainToolbar: ToolbarContent {
             Button("Go to Beginning", systemImage: "backward.end.fill") { app.rewind() }.help("Go to the beginning (Return)")
             Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }.help("Play or stop (Space)")
             Button(app.recording != nil ? "Finish Recording" : "Record", systemImage: app.recording != nil ? "record.circle.fill" : "record.circle") { app.record() }.foregroundStyle(.red).help("Record on the selected channel (⌘R)")
+            Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help("Loop part of the song (⇧⌘L). Drag across the bar numbers to choose which.")
         }
         ToolbarItem(placement: .principal) { Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) { Text("Pattern").tag(true); Text("Song").tag(false) }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)") }
         ToolbarItem(placement: .principal) {
-            Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); if !app.compact { Text(app.head.key.name).foregroundStyle(.secondary) } }.padding(.horizontal, 6) }.help("Tempo, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
+            Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); if !app.compact { Text(app.head.key.name).foregroundStyle(.secondary) } }.padding(.horizontal, 6) }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
         }
+        // In a small window these two are in the tempo popover only.
+        if !app.compact { ToolbarItemGroup(placement: .principal) {
+            Toggle("Metronome", systemImage: "metronome", isOn: Bindable(app).metronome).help("Metronome (⇧⌘M)")
+            Toggle(isOn: Bindable(app).countIn) { Text("1234").font(.caption.weight(.semibold).monospacedDigit()) }.help("Count-in: one bar of clicks before recording").accessibilityLabel("Count-In")
+        } }
         ToolbarItem(placement: .primaryAction) { Toggle("Mixer", systemImage: "slider.vertical.3", isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })).help(app.screen == .mix ? "Back to the song (⌘3)" : "Mixer (⌘3)") }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) { Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)") }
@@ -108,11 +113,11 @@ struct SongSettings: View {
     var body: some View {
         Form {
             LabeledContent("Tempo") { HStack { Field(value: String(format: "%g", app.song.tempo), width: 64) { t in guard let v = number(t), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }; Stepper("Tempo", value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }), step: 1).labelsHidden() } }
-            Toggle("Metronome", isOn: Bindable(app).metronome); Toggle("Count In Before Recording", isOn: Bindable(app).countIn)
+            Toggle("Metronome", isOn: Bindable(app).metronome); Toggle("Count-In Before Recording", isOn: Bindable(app).countIn)
             LabeledContent("Tap Tempo") { Button("Tap") { let n = Date(); taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]; if taps.count >= 4 { let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0]); app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) } } } }
             Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) { ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) } }
             Picker("Scale", selection: Binding(get: { app.song.key.scale }, set: { s in app.edit { $0.key = Key($0.key.tonic, s) } })) { ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) } }
-            LabeledContent("Not Sure?") { Button("Find the Key") { app.findKey() } }.help("Works out the key from the notes in your song")
+            LabeledContent("From Your Notes") { Button("Detect Key") { app.findKey() } }.help("Works out the key from the notes in your song")
             LabeledContent("Transpose Song") { HStack { ForEach([("Down", "minus", -1), ("Up", "plus", 1)], id: \.0) { n, i, d in Button { app.transposeSong(d) } label: { Image(systemName: i).frame(width: 12, height: 12) }.accessibilityLabel("Transpose \(n)") } } }
             Picker("Time Signature", selection: Binding(get: { "\(app.song.meterTop)/\(app.song.meterBottom)" }, set: { v in let p = v.split(separator: "/").compactMap { Int($0) }; app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1]) } })) { ForEach(["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"], id: \.self) { Text($0).tag($0) } }
         }.formStyle(.grouped)
@@ -185,12 +190,14 @@ struct StartView: View {
     @Environment(AppModel.self) private var app
     @State private var about: [URL: String] = [:]
     @State private var picked: URL?
+    @State private var renaming: URL?
+    @State private var name = ""
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 26) {
                 VStack(spacing: 6) { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84); Text("Composr").font(.largeTitle.weight(.semibold)) }
                 VStack(spacing: 10) {
-                    Button { app.newSong() } label: { Label("New Beat", systemImage: "circle.grid.2x2.fill").frame(width: 220) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    Button { app.newSong() } label: { Label("New Beat", systemImage: "circle.grid.2x2.fill").frame(width: 220) }.buttonStyle(.borderedProminent).keyboardShortcut(picked == nil ? .defaultAction : nil)
                     Button { app.newSong { app.addTrack(.instrument, preset: "Grand Piano"); app.pane = .roll } } label: { Label("Play an Instrument", systemImage: "pianokeys").frame(width: 220) }
                     Button { app.newSong { app.addVoice(); app.pane = .roll } } label: { Label("Record Your Voice", systemImage: "mic.fill").frame(width: 220) }
                     Button { app.openPanel() } label: { Label("Open…", systemImage: "folder").frame(width: 220) }
@@ -199,15 +206,16 @@ struct StartView: View {
             Divider()
             VStack(spacing: 0) {
                 Text("Your Songs").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 44); Divider()
-                if !app.recentsRead { ProgressView().controlSize(.small).frame(maxHeight: .infinity) } else if app.recents.isEmpty { ContentUnavailableView("No Songs Yet", systemImage: "music.note.list", description: Text("Songs are saved by themselves in Music, in the Composr folder.")).frame(maxHeight: .infinity) } else {
+                if !app.recentsRead { ProgressView().controlSize(.small).frame(maxHeight: .infinity) } else if app.recents.isEmpty { ContentUnavailableView("No Songs Yet", systemImage: "music.note.list", description: Text("Your songs are saved automatically, in the Composr folder in Music.")).frame(maxHeight: .infinity) } else {
                     List(app.recents, id: \.self, selection: $picked) { u in
                         VStack(alignment: .leading, spacing: 2) { Text(u.deletingPathExtension().lastPathComponent).lineLimit(1); Text(about[u] ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1) }.padding(.vertical, 3).tag(u)
                     }.listStyle(.inset).scrollContentBackground(.hidden).contextMenu(forSelectionType: URL.self) { s in
-                        if let u = s.first { Button("Open") { app.open(u) }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Divider(); Button("Move to Trash", role: .destructive) { app.trash(u) } }
+                        if let u = s.first { Button("Open") { app.open(u) }; Button("Rename…") { name = u.deletingPathExtension().lastPathComponent; renaming = u }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Divider(); Button("Move to Trash", role: .destructive) { app.trash(u) } }
                     } primaryAction: { s in if let u = s.first { app.open(u) } }
                 }
             }.frame(width: 300).background(Look.panel)
         }.background(Look.desk).toolbar { if app.isOpen { ToolbarItem(placement: .navigation) { Button("Back to Song", systemImage: "chevron.backward") { app.showStart = false } } } }
+            .alert("Rename Song", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) { TextField("Name", text: $name); Button("Rename") { if let u = renaming { app.rename(file: u, to: name) } }; Button("Cancel", role: .cancel) {} }
             .task(id: app.recents) { let l = app.recents; about = await Task.detached { SongNote.read(l) }.value }
     }
 }

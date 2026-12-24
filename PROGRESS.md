@@ -1,6 +1,7 @@
 # Progress
 
 Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, with nothing premade.
+Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
 ## Done and checked
 | Area | How it was checked |
@@ -12,7 +13,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 | Kits and loops from Logic Pro, fitted to the song | Unit tests; self-test in the real app; chords of one loop checked against its spectrum |
 | Web search in the Claude panel | Real run with the app's own settings |
 | Claude writing a beat from an empty song, and offering lyrics | Real runs, read and measured, not heard |
-| Playing, recording, pass choosing, notes-then-tap, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
+| Playing, recording, pass choosing, quantize, loop range, split, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
 | Grid gestures: select, add, delete, move, resize, copy, paste, zoom, edge scrolling | Self-test with real mouse events, and by hand. Pinch itself and haptics need fingers |
 | Beat, takes, tuning and automation: every gesture | Self-test with real mouse events, and by hand |
 | Speed of editing | Measured in the busiest starters while playing: a drag step takes 8 to 15 ms |
@@ -29,6 +30,9 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 | Microphone recording, loop takes | Real recording on this Mac |
 | Comping, tuning, time-stretch, tightening audio to the feel | Tests on generated audio; screens inspected |
 | Mix, automation, limiter, sidechain, buses | Offline render tests; screens inspected |
+| Trimmed and split blocks, solo for one drum, loops in the middle of a song | Unit tests on what the engine plays; self-test with real mouse events |
+| A take survives a crash | A file written the same way was read back after the process was killed; self-test for putting it back. Not with a real recording |
+| MIDI import | Files written by Composr read back note for note; damaged files; self-test. Not with files from other programs |
 | Export: WAV, AIFF, FLAC, AAC, separate tracks, MIDI, loudness targets | Files written and read back |
 | Every screen in light and dark, and at the smallest window size | Photographed, and looked at in the real window |
 | Every panel opened, closed and interrupted over every screen, at three window sizes | 360 checks that nothing leaves the window (`selftest.sh panels`) |
@@ -42,6 +46,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 - **Not everything is a recording.** Some solo instruments, choirs and synths are synthesised. `SOUNDS.md` lists which are recorded.
 - **Sounds were balanced by measurement.** Taste needs ears.
 - Device delay can shift by about 2 ms between sessions.
+- No plug-ins (Audio Units). Everything comes with the app.
 - The time signature is the same for the whole song. Key changes work by transposing sections.
 - Audio is held in memory: about 11 MB per mono minute.
 - The app is signed for development, so it runs on this Mac but can't be handed to others without notarizing.
@@ -50,11 +55,12 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 - A physical MIDI keyboard, and an external audio interface.
 - Hearing yourself through effects while recording (needs headphones).
 - Recording alignment in the latest build: the speakers were muted. It measured 0.0 ms off in an earlier build, and that code hasn't changed.
+- The slide animations of the panels: the display was asleep during the last round, so only the layout at rest was checked.
 - The Connect buttons for Claude Code, Claude and Cursor: they change those apps' settings, so they were left for you.
 - What a beat is worth musically. It's measured, compared with rules of the style and rewritten when it's generic, but taste has no test.
 - Dragging from the browser and from Finder by hand.
 - The save and open dialogs and drag and drop by hand; the code behind them is tested, except for replacing an existing file on export.
 
 ## Continue from here
-`Scripts/test.sh`, `Scripts/selftest.sh`, then `Scripts/app.sh`. After changing sounds, run `composr-cli calibrate` (rebuild and repeat until
+`Scripts/check.sh`. After changing sounds, run `composr-cli calibrate` (rebuild and repeat until
 it settles), then `composr-cli balance`.

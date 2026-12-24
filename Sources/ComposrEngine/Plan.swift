@@ -118,15 +118,19 @@ public final class Plan: @unchecked Sendable {
     let bar: Double
     public let length: Int                   // samples
     let loopStart: Int, loopEnd: Int
+    /// The loop in beats, to tell whether it's still the same one after an edit.
+    let loop: ClosedRange<Double>?
+    /// How many samples later than its place on the timeline everything is heard, because of effects that look ahead.
+    let latency: Int
     /// Which version this is. A different slot means a different set of instruments.
     let slot: Int
     /// Move here when adopted (beats).
     var jump: Double?
-    init(tracks: [PlanTrack], tempo: TempoMap, bar: Double, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int, jump: Double?) {
+    init(tracks: [PlanTrack], tempo: TempoMap, bar: Double, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int, jump: Double?, latency: Int = 0) {
         self.tracks = ContiguousArray(tracks); self.tempo = tempo; self.bar = bar; length = Int(tempo.sample(lengthBeats).rounded())
         segs = Block(tempo.segs.map { TempoSegment(beat: $0.beat, sample: $0.sample, bpm: $0.bpm) })
         loopStart = loop.map { Int(tempo.sample($0.lowerBound).rounded()) } ?? 0; loopEnd = loop.map { Int(tempo.sample($0.upperBound).rounded()) } ?? 0
-        self.slot = slot; self.jump = jump
+        self.slot = slot; self.jump = jump; self.loop = loop; self.latency = latency
     }
     @inline(__always) func seg(sample: Double) -> TempoSegment { var i = segs.count - 1; while i > 0, segs.p[i].sample > sample { i -= 1 }; return segs.p[i] }
     @inline(__always) func beat(_ sample: Double) -> Double { let s = seg(sample: sample); return s.beat + (sample - s.sample) / engineRate * s.bpm / 60 }

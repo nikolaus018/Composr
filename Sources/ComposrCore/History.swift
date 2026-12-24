@@ -76,12 +76,6 @@ public struct History: Codable, Sendable {
     }
     /// Newest first, across all branches.
     public var log: [Commit] { commits.values.sorted { ($0.date, $0.id) > ($1.date, $1.id) } }
-    public func branchNames(at id: String) -> [String] { branches.filter { $0.value == id }.keys.sorted() }
-    public func ancestors(of id: String) -> Set<String> {
-        var seen = Set<String>(), stack = [id]
-        while let c = stack.popLast() { if seen.insert(c).inserted { stack += commits[c]?.parents ?? [] } }
-        return seen
-    }
 }
 
 // MARK: - Comparing
@@ -113,7 +107,7 @@ public enum SongDiff {
             var d: [String] = []
             if o.sound != t.sound { d.append("sound") }
             if o.effects != t.effects { d.append("effects") }
-            if o.volume != t.volume || o.pan != t.pan || o.sends != t.sends || o.mute != t.mute || o.solo != t.solo || o.output != t.output { d.append("mix") }
+            if o.volume != t.volume || o.pan != t.pan || o.sends != t.sends || o.mute != t.mute || o.solo != t.solo || o.soloPads != t.soloPads || o.output != t.output { d.append("mix") }
             if o.name != t.name { d.append("renamed from \(o.name)") }
             if !d.isEmpty { add(.changed, t.name, d.joined(separator: ", "), track: t.id) }
         }

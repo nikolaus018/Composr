@@ -62,31 +62,6 @@ public enum Capture {
 }
 
 extension Capture {
-    /// Shortens a rhythm that merely repeats: four identical bars become one.
-    public static func compact(_ r: Rhythm, bar: Double) -> Rhythm {
-        for n in [1.0, 2, 4] {
-            let len = bar * n
-            guard len < r.length - 0.01, (r.length / len).truncatingRemainder(dividingBy: 1) < 0.01 else { continue }
-            let per = Int((len / r.grid).rounded())
-            var passes: [Int: Set<Int>] = [:]
-            for h in r.hits { let s = Int((h.time / r.grid).rounded()); passes[s / per, default: []].insert(s % per) }
-            let count = Int((r.length / len).rounded())
-            guard passes.count == count, Set(passes.values).count == 1 else { continue }
-            var o = r; o.length = len; o.hits = r.hits.filter { Int(($0.time / r.grid).rounded()) < per }
-            return o
-        }
-        return r
-    }
-    /// Tapped just one or two bars of a longer section, wherever they were? Then those bars are the rhythm.
-    public static func crop(_ r: Rhythm, bar: Double) -> Rhythm {
-        guard let a = r.hits.first?.time, let b = r.hits.last?.time else { return r }
-        let first = ((a + r.grid / 2) / bar).rounded(.down) * bar
-        for n in [1.0, 2] where bar * n < r.length - 0.01 && b < first + bar * n - r.grid / 2 {
-            var o = r; o.length = bar * n; o.hits = r.hits.map { var h = $0; h.time = max(0, h.time - first); return h }
-            return o
-        }
-        return r
-    }
     /// Whether playing falls more naturally on a triplet grid.
     public static func isTriplet(_ times: [Double]) -> Bool {
         guard times.count >= 4 else { return false }

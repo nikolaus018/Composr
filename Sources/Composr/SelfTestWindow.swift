@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ComposrCore
 import ComposrEngine
 import ComposrAssist
@@ -13,17 +14,21 @@ extension SelfTest {
     }
     static var main: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
     /// What sticks out of the window, or nil when everything is in its place.
-    static func broken(_ w: NSWindow, _ size: NSSize) -> String? {
+    /// `still` also looks left and right, once nothing is sliding any more: a panel on its way in is outside for a moment.
+    static func broken(_ w: NSWindow, _ size: NSSize, still: Bool = false) -> String? {
         guard let c = w.contentView else { return "no content" }; let b = c.bounds; var bad: String?
         if abs(w.frame.width - size.width) > 1 || abs(w.frame.height - size.height) > 1 { return "the window became \(Int(w.frame.width))×\(Int(w.frame.height)) instead of \(Int(size.width))×\(Int(size.height))" }
         if w.contentMinSize.height > 660 || w.contentMinSize.width > 1000 { return "the window can't get smaller than \(w.contentMinSize)" }
         func look(_ v: NSView, _ inside: Bool) {
             if bad != nil || v.isHidden { return }; let r = v.convert(v.bounds, to: c), what = String(describing: type(of: v))
             if !inside, v is NSSplitView || v is NSScrollView || v is TimeCanvas || v is NSTextField, r.width > 0, r.minY < b.minY - 1 || r.maxY > b.maxY + 1 { bad = "\(what.prefix(40)) runs from \(Int(r.minY)) to \(Int(r.maxY)) in a window \(Int(b.height)) high" }
+            if still, !inside, !v.visibleRect.isEmpty, v is NSSplitView || v is NSScrollView || v is TimeCanvas || v is NSTextField, r.width > 0, r.height > 0, r.minX < b.minX - 1 || r.maxX > b.maxX + 1 { bad = "\(what.prefix(40)) runs from \(Int(r.minX)) to \(Int(r.maxX)) in a window \(Int(b.width)) wide" }
             for x in v.subviews { look(x, inside || v is NSScrollView) }
         }
         look(c, false); return bad
     }
+    /// Changes something without sliding it into place. Slides stand still while the display is asleep, and then nothing would ever be at rest.
+    static func atOnce(_ f: () -> Void) { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { NSAnimationContext.runAnimationGroup { c in c.duration = 0; c.allowsImplicitAnimation = false; f() } } }
     static func newChat(_ a: AppModel) async {
         print("new chat"); await wait(0.5); a.newSong(named: "New Chat"); let c = a.assistant.chat; a.assistant.open = true; for _ in 0..<60 where c.signedIn == nil { await wait(0.1) }
         for mix in [false, true] { for q in ["hi", "a much longer question that wraps over a few lines so the conversation is taller than one line"] {
@@ -72,11 +77,11 @@ extension SelfTest {
         _ = await a.assistant.handle("change", ["why": "Test", "sure": true, "do": [["op": "add_track", "name": "Keys", "sound": "Grand Piano"], ["op": "notes", "track": "Keys", "notes": "1:1 C4 1, 1:3 G4 1"], ["op": "add_track", "name": "Voice", "kind": "audio"]]], "Claude")
         let chat = a.assistant.chat, all = (NSScreen.main?.visibleFrame.size).map { NSSize(width: $0.width, height: $0.height) } ?? NSSize(width: 1400, height: 850); a.assistant.open = true; for _ in 0..<60 where chat.signedIn == nil { await wait(0.1) }
         var tried = 0, worst: [String] = []
-        // Three copies share the work, one window size each.
+        // Nine copies share the work: one window size each, with and without a conversation, and the sidebar.
         let part = ProcessInfo.processInfo.environment["COMPOSR_PART"].flatMap(Int.init)
-        for talk in [false, true] {
+        for talk in [false, true] where part == nil || part! < 6 && (part! >= 3) == talk {
             if talk { chat.ask("hello there, this is a somewhat longer question so it takes several lines in the panel"); while chat.busy { await wait(0.02) } } else { chat.startOver() }
-            for (k, size) in [NSSize(width: 960, height: 652), NSSize(width: 1180, height: 720), all].enumerated() where part == nil || part == k {
+            for (k, size) in [NSSize(width: 960, height: 652), NSSize(width: 1180, height: 720), all].enumerated() where part == nil || part! % 3 == k {
                 w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true); await wait(0.3); let real = w.frame.size
                 func open(_ n: String?) { if let n { a.panel(n == "Claude" ? .claude : n == "lyrics" ? .lyrics : .channel, true) } else { a.panelOpen = false } }
                 for screen in ["steps", "roll", "voice", "curves", "mixer"] {
@@ -98,9 +103,9 @@ extension SelfTest {
             if worst.count > 5 { break }
         }
         // The sidebar: opened and closed at every size, with and without the panel. The window never changes by itself.
-        for size in [NSSize(width: 960, height: 652), NSSize(width: 1090, height: 700), all] where worst.isEmpty {
-            w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true); a.panelOpen = false; a.browsing = false; await wait(1); w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true); await wait(0.3); let real = w.frame.size
-            for step in 0..<10 { switch step % 5 { case 0, 2: a.browsing = true; case 1: a.browsing = false; case 3: a.panelOpen = true; default: a.panelOpen = false }; await wait(step < 5 ? 1.1 : 0.1); tried += 1; if let x = broken(w, real) { worst.append("sidebar step \(step) at \(Int(size.width)): \(x)") } }; await wait(0.5); if let x = broken(w, real) { worst.append("sidebar at rest at \(Int(size.width)): \(x)") }
+        for (k, size) in [NSSize(width: 960, height: 652), NSSize(width: 1090, height: 700), all].enumerated() where worst.isEmpty && (part == nil || part! - 6 == k) {
+            w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true); atOnce { a.panelOpen = false; a.browsing = false }; await wait(1); w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true); await wait(0.3); let real = w.frame.size
+            for step in 0..<10 { let go = { switch step % 5 { case 0, 2: a.browsing = true; case 1: a.browsing = false; case 3: a.panelOpen = true; default: a.panelOpen = false } }; step < 5 ? atOnce(go) : go(); await wait(step < 5 ? 1.1 : 0.1); tried += 1; if let x = broken(w, real, still: step < 5) { worst.append("sidebar step \(step) at \(Int(size.width)): \(x)") } }; await wait(0.5); if let x = broken(w, real) { worst.append("sidebar at rest at \(Int(size.width)): \(x)") }
         }
         check(worst.isEmpty, "everything stays in the window, \(tried) times", worst.prefix(6).joined(separator: "\n      ")); a.leave(); print(failures == 0 ? "all in place" : "\(failures) failed"); exit(failures == 0 ? 0 : 1)
     }

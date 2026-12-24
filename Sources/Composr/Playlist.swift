@@ -15,13 +15,13 @@ struct PlaylistView: View {
     }
     @MainActor private static var memo: (sections: [SongSection], arrangement: [SectionUse], rhythms: [Rhythm], hues: [String], bar: Double, blocks: [PlaylistState.Block])?
     private var state: PlaylistState {
-        let s = app.song, _ = app.moves; var o = PlaylistState(); o.bar = s.barLength; o.playing = app.playing; o.current = app.sectionID ?? ""; o.pattern = app.loopSection
+        let s = app.song, _ = app.moves; var o = PlaylistState(); o.bar = s.barLength; o.playing = app.playing; o.current = app.sectionID ?? ""; o.pattern = app.loopSection; o.cycle = app.cycle; o.cycling = app.loopRange != nil
         // Volume, sounds and effects don't change what's drawn here, so the blocks are only worked out again when their music did.
         let hues = s.tracks.map { "\($0.id)\($0.color)\($0.kind)" }; if let m = Self.memo, m.sections.same(s.sections), m.arrangement.same(s.arrangement), m.rhythms.same(s.rhythms), m.hues == hues, m.bar == o.bar { o.blocks = m.blocks; return o }
         defer { if NSEvent.pressedMouseButtons == 0 { Self.memo = (s.sections, s.arrangement, s.rhythms, hues, o.bar, o.blocks) } }
         var arts: [ID: PatternArt] = [:]
         func art(_ u: SectionUse, _ x: SongSection) -> PatternArt { guard u.variation.parts.isEmpty else { return PatternArt.of(x, s) }; if let a = arts[x.id] { return a }; let a = PatternArt.of(x, s); arts[x.id] = a; return a }
-        o.blocks = s.placed.compactMap { p in guard let x = s.effective(p.use) else { return nil }; return PlaylistState.Block(id: p.use.id, pattern: p.use.section, name: x.name, hue: x.color, start: p.start, length: p.length, natural: p.natural, row: p.use.row ?? 0, muted: p.use.muted == true, transpose: p.use.variation.transpose, art: art(p.use, x)) }
+        o.blocks = s.placed.compactMap { p in guard let x = s.effective(p.use) else { return nil }; return PlaylistState.Block(id: p.use.id, pattern: p.use.section, name: x.name, hue: x.color, start: p.start, length: p.length, natural: p.natural, skip: p.skip, row: p.use.row ?? 0, muted: p.use.muted == true, transpose: p.use.variation.transpose, art: art(p.use, x)) }
         return o
     }
 }
@@ -30,8 +30,8 @@ extension Array {
     func same(_ o: [Element]) -> Bool { count == o.count && withUnsafeBufferPointer { a in o.withUnsafeBufferPointer { a.baseAddress == $0.baseAddress } } }
 }
 struct PlaylistState: Equatable {
-    struct Block: Equatable { var id: ID, pattern: ID, name: String, hue: Int, start: Double, length: Double, natural: Double, row: Int, muted: Bool, transpose: Int, art: PatternArt }
-    var blocks: [Block] = [], bar = 4.0, playing = false, current = "", pattern = true
+    struct Block: Equatable { var id: ID, pattern: ID, name: String, hue: Int, start: Double, length: Double, natural: Double, skip: Double, row: Int, muted: Bool, transpose: Int, art: PatternArt }
+    var blocks: [Block] = [], bar = 4.0, playing = false, current = "", pattern = true, cycle: ClosedRange<Double>?, cycling = false
 }
 /// A pattern small enough for a block: dots for hits, lines for notes, a wave where there's a recording.
 struct PatternArt: Equatable {
@@ -56,13 +56,13 @@ struct PatternList: View {
     @State private var name = ""
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) { Text("Patterns").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Duplicate Pattern", systemImage: "plus.square.on.square") { app.newPattern(copy: true) }.help("Copy this pattern"); Button("New Vocal Pattern", systemImage: "mic.badge.plus") { app.newVocalPattern() }.help("New pattern to sing in, for all your voices"); Button("New Pattern", systemImage: "plus") { app.newPattern() }.help("New pattern (⌘P)") }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 12).frame(height: 28)
+            HStack(spacing: 4) { Text("Patterns").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("New Vocal Pattern", systemImage: "mic.badge.plus") { app.newVocalPattern() }.help("New vocal pattern: record your voice over the song"); Button("New Pattern", systemImage: "plus") { app.newPattern() }.help("New pattern (⌘P)") }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 12).frame(height: 28)
             // Plain rows on purpose: the system's list can crash when it goes away while its rows are changing, as they do here all the time.
             ScrollViewReader { sv in
                 ScrollView { LazyVStack(spacing: 1) { ForEach(app.song.sections) { s in
                     HStack(spacing: 7) { RoundedRectangle(cornerRadius: 2).fill(Look.hue(s.color)).frame(width: 4, height: 18); if renaming == s.id { Field(value: s.name) { app.rename(pattern: s.id, $0); renaming = nil; return true } } else { Text(s.name).lineLimit(1) }; Spacer(minLength: 0); Text("\(s.bars)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).help("\(s.bars) bar\(s.bars == 1 ? "" : "s")") }
-                        .padding(.horizontal, 8).frame(height: 26).frame(maxWidth: .infinity).background(app.sectionID == s.id ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()).id(s.id).onTapGesture { if s.id != app.sectionID { app.open(pattern: s.id) } }.onDrag { NSItemProvider(object: "composr-pattern:\(s.id)" as NSString) }
-                        .contextMenu { Button("Rename") { app.open(pattern: s.id); renaming = s.id }; Button("Duplicate") { app.open(pattern: s.id); app.newPattern(copy: true) }; Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.color(pattern: s.id, i) } } }; Button("Ask Claude About This…") { app.open(pattern: s.id); app.assistant.point(at: "the pattern \(s.name)") }; Divider(); Button("Delete", role: .destructive) { app.delete(pattern: s.id) }.disabled(app.song.sections.count < 2) }
+                        .padding(.horizontal, 8).frame(height: 26).frame(maxWidth: .infinity).background(app.sectionID == s.id ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()).id(s.id).onTapGesture(count: 2) { app.open(pattern: s.id); renaming = s.id }.simultaneousGesture(TapGesture().onEnded { if s.id != app.sectionID { app.open(pattern: s.id) } }).onDrag { NSItemProvider(object: "composr-pattern:\(s.id)" as NSString) }
+                        .contextMenu { Button("Rename…") { app.open(pattern: s.id); renaming = s.id }; Button("Duplicate") { app.open(pattern: s.id); app.newPattern(copy: true) }; Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.color(pattern: s.id, i) } } }; Button("Ask Claude About This…") { app.open(pattern: s.id); app.assistant.point(at: "the pattern \(s.name)") }; Divider(); Button("Delete", role: .destructive) { app.delete(pattern: s.id) }.disabled(app.song.sections.count < 2) }
                         .accessibilityElement(children: .combine).accessibilityAddTraits(app.sectionID == s.id ? [.isButton, .isSelected] : .isButton).accessibilityAction { app.open(pattern: s.id) }
                 } }.padding(.horizontal, 8) }.onChange(of: app.sectionID) { if let i = app.sectionID { sv.scrollTo(i) } }
             }
@@ -70,17 +70,18 @@ struct PatternList: View {
     }
 }
 
-/// Click selects, double-click places or opens, drag moves, the right edge repeats or cuts, ⌥ copies. The numbers on top set where to play from.
+/// Click selects, double-click places or opens, drag moves, the right edge repeats or cuts, the left edge cuts the front, ⌥ copies.
+/// Click the bar numbers to move the playhead, drag across them to loop.
 final class PlaylistCanvas: TimeCanvas {
     private(set) var s = PlaylistState(); private(set) var picked = Set<ID>()
     static let ruler: CGFloat = 22, row: CGFloat = 46
-    private enum Act { case none, seek, press, move, size, box(Set<ID>) }
+    private enum Act { case none, seek, cycle, cycleEdge(Double), cycleMove(ClosedRange<Double>), press, move, size, front, box(Set<ID>) }
     private var act = Act.none, hit: PlaylistState.Block?, base: [PlaylistState.Block] = [], frameBox: NSRect?, copied = false, clipboard: [Song.Placed] = []
-    override init(app: AppModel) { super.init(app: app); registerForDraggedTypes([.string, .fileURL]) }
+    override init(app: AppModel) { super.init(app: app); app.playlist = self; registerForDraggedTypes([.string, .fileURL]) }
     required init?(coder: NSCoder) { fatalError() }
     func show(_ n: PlaylistState) {
         // Most edits change the picture of a pattern, not the playlist. Then only that pattern's blocks are drawn again.
-        if s.blocks.count == n.blocks.count, s.bar == n.bar, s.current == n.current, s.playing == n.playing, !held, !touched {
+        if s.blocks.count == n.blocks.count, s.bar == n.bar, s.cycle == n.cycle, s.cycling == n.cycling, s.current == n.current, s.playing == n.playing, !held, !touched {
             var changed: [NSRect] = [], still = true
             for (a, b) in zip(s.blocks, n.blocks) where a != b { var c = a; c.art = b.art; if c != b { still = false; break }; changed.append(rect(b).insetBy(dx: -2, dy: -2)) }
             if still { partial = true; changed.forEach { setNeedsDisplay($0) } }
@@ -88,29 +89,38 @@ final class PlaylistCanvas: TimeCanvas {
         s = n; bar = n.bar; snap = n.bar; playing = n.playing; length = max(16 * bar, ((n.blocks.map { $0.start + $0.length }.max() ?? 0) / bar + 8).rounded(.up) * bar); picked.formIntersection(n.blocks.map(\.id)) }
     private var rows: Int { max(5, (s.blocks.map(\.row).max() ?? 0) + 3) }
     override func tall(_ h: CGFloat) -> CGFloat { max(h, Self.ruler + CGFloat(rows) * Self.row + 6) }
-    override var headBeat: Double? { guard let a = app else { return nil }; let b = a.engine.beat(); if !a.loopSection { return b }; guard b >= 0, let u = a.useID, let x = s.blocks.first(where: { $0.id == u && $0.pattern == s.current }) else { return nil }; return x.start + b }
+    override var headBeat: Double? { guard let a = app else { return nil }; let b = a.engine.beat(); if !a.loopSection { return b }; guard b >= 0, let u = a.useID, let x = s.blocks.first(where: { $0.id == u && $0.pattern == s.current }), b >= x.skip else { return nil }; return x.start + b - x.skip }
     private func rect(_ b: PlaylistState.Block) -> NSRect { NSRect(x: b.start * beatW + 0.5, y: Self.ruler + CGFloat(b.row) * Self.row + 2, width: max(8, b.length * beatW - 1.5), height: Self.row - 4) }
     private func block(_ p: CGPoint) -> PlaylistState.Block? { s.blocks.last { rect($0).insetBy(dx: -1, dy: -1).contains(p) } }
     private func onEdge(_ p: CGPoint, _ b: PlaylistState.Block) -> Bool { let r = rect(b); return p.x > r.maxX - min(9, r.width * 0.3) }
+    private func onFront(_ p: CGPoint, _ b: PlaylistState.Block) -> Bool { let r = rect(b); return p.x < r.minX + min(7, r.width * 0.2) }
+    /// The end of the loop under the pointer, and the other end, which stays.
+    private func cycleEnd(_ p: CGPoint) -> Double? { guard let c = s.cycle else { return nil }; if abs(p.x - c.lowerBound * beatW) < 6 { return c.upperBound }; if abs(p.x - c.upperBound * beatW) < 6 { return c.lowerBound }; return nil }
     private func inRuler(_ p: CGPoint) -> Bool { p.y < visibleRect.minY + Self.ruler }
     private func rowAt(_ y: CGFloat) -> Int { max(0, Int((y - Self.ruler) / Self.row)) }
     private func cell(_ x: CGFloat, _ f: NSEvent.ModifierFlags = []) -> Double { let u = f.contains(.command) ? 1 : bar; return max(0, (x / beatW / u).rounded(.down) * u) }
-    override func cursor(at p: CGPoint) -> NSCursor { if inRuler(p) { return .arrow }; return block(p).map { onEdge(p, $0) ? .resizeLeftRight : .arrow } ?? .arrow }
+    override func cursor(at p: CGPoint) -> NSCursor { if inRuler(p) { return cycleEnd(p) != nil ? .resizeLeftRight : .arrow }; return block(p).map { onEdge(p, $0) || onFront(p, $0) ? .resizeLeftRight : .arrow } ?? .arrow }
 
     override func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         guard let app else { return }; app.picked = []; act = .none; frameBox = nil; copied = false; base = s.blocks
-        if inRuler(p) { act = .seek; seek(p, f); return }
+        if inRuler(p) { let b = Double(p.x / beatW); act = cycleEnd(p).map { .cycleEdge($0) } ?? (s.cycling && s.cycle!.contains(b) ? .cycleMove(s.cycle!) : .seek); return }
         if let b = block(p) {
             hit = b; if !f.intersection([.shift, .command]).isEmpty { picked.formSymmetricDifference([b.id]) } else if !picked.contains(b.id) { picked = [b.id] }
-            if app.useID != b.id { app.select(use: b.id) }; act = onEdge(p, b) ? .size : .press
+            if app.useID != b.id { app.select(use: b.id) }; act = onEdge(p, b) ? .size : onFront(p, b) ? .front : .press
         } else if clicks % 2 == 0, let id = app.sectionID { if let u = app.place(pattern: id, at: cell(p.x, f), row: rowAt(p.y)) { picked = [u]; haptic() } } else { act = .box(f.contains(.shift) ? picked : []); if !f.contains(.shift) { picked = [] } }
     }
-    private func seek(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { guard let app, app.recording == nil, app.build == nil else { return }; if app.loopSection { app.loopSection = false; app.reload() }; app.seek(cell(p.x, f)) }
+    private func seek(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { guard let app, app.recording == nil else { return }; if app.loopSection { app.loopSection = false; app.reload() }; app.seek(cell(p.x, f)) }
     override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         guard let app else { return }; let dx = p.x - from.x, u = f.contains(.command) ? 1.0 : bar
         switch act {
         case .none: break
-        case .seek: onStep("\(cell(p.x, f))") { seek(p, f) }
+        // Nobody drags the bar numbers by accident for more than a few points, so a drag means a loop.
+        case .seek: act = .cycle; pull(p, f)
+        case .cycle: let a = cell(min(from.x, p.x), f), b = max(a + u, cell(max(from.x, p.x), f) + u); onStep("\(a) \(b)") { app.loop(a...b) }
+        case .cycleEdge(let other): NSCursor.resizeLeftRight.set(); let b = max(0, (p.x / beatW / u).rounded() * u); onStep("\(b)") { if abs(b - other) > 0.24 { app.loop(min(b, other)...max(b, other)) } }
+        case .cycleMove(let c): let d = max(-c.lowerBound, (dx / beatW / u).rounded() * u); onStep("\(d)") { app.loop(c.lowerBound + d...c.upperBound + d) }
+        case .front:
+            guard let h = hit else { return }; NSCursor.resizeLeftRight.set(); let to = min(h.start + h.length - min(u, h.length), max(0, ((h.start + dx / beatW) / u).rounded() * u)); onStep("\(to)") { app.pullFront(h.id, to: to, key) }
         case .press: act = .move; pull(p, f)
         case .move:
             let mine = base.filter { picked.contains($0.id) }; guard let a = mine.map(\.start).min(), let r = mine.map(\.row).min() else { return }; NSCursor.closedHand.set()
@@ -121,11 +131,11 @@ final class PlaylistCanvas: TimeCanvas {
             }
         case .size:
             guard let h = hit else { return }; NSCursor.resizeLeftRight.set(); let ids = picked.contains(h.id) ? picked : [h.id], d = (((h.start + h.length) + dx / beatW) / u).rounded() * u - (h.start + h.length)
-            onStep("\(d)") { let at = Dictionary(uniqueKeysWithValues: base.map { ($0.id, $0) }); app.change(blocks: ids, key, label: "Change Block Length") { x in if let b = at[x.id] { let l = max(min(u, b.length), b.length + d); x.span = abs(l - b.natural) < 0.01 ? nil : l } } }
+            onStep("\(d)") { let at = Dictionary(uniqueKeysWithValues: base.map { ($0.id, $0) }); app.change(blocks: ids, key, label: "Change Block Length") { x in if let b = at[x.id] { let l = max(min(u, b.length), b.length + d); x.span = abs(l - (b.natural - b.skip)) < 0.01 ? nil : l } } }
         case .box(let kept): let b = NSRect(x: min(from.x, p.x), y: min(from.y, p.y), width: max(1, abs(dx)), height: max(1, abs(p.y - from.y))); frameBox = b; let got = kept.union(s.blocks.filter { rect($0).intersects(b) }.map(\.id)); if got.count > picked.count { haptic() }; picked = got
         }
     }
-    override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { if case .press = act, clicks % 2 == 0 { app?.showEditor() }; act = .none; frameBox = nil; hit = nil }
+    override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { if case .press = act, clicks % 2 == 0 { app?.showEditor() }; switch act { case .seek, .cycleMove, .cycleEdge: if !moved { seek(p, f) }; default: break }; act = .none; frameBox = nil; hit = nil }
     override func dropSelection() -> Bool { guard !picked.isEmpty else { return false }; app?.remove(blocks: picked); picked = []; return true }
     override func erase(at p: CGPoint) { if let b = block(p) { haptic(.levelChange); app?.remove(blocks: [b.id]) } }
     override func letGo() -> Bool { guard !picked.isEmpty else { return false }; picked = []; needsDisplay = true; return true }
@@ -141,12 +151,13 @@ final class PlaylistCanvas: TimeCanvas {
         let at = Dictionary(uniqueKeysWithValues: m.map { ($0.id, $0) }); app.change(blocks: picked, "nudgeblock", label: "Move Block") { x in if let b = at[x.id] { x.at = b.start + d; x.row = b.row - dy } }; return true
     }
     override func fill(_ m: NSMenu, at p: CGPoint) {
-        guard let app, !inRuler(p) else { return }
+        guard let app else { return }
+        if inRuler(p) { let at = cell(p.x); m.add("Play from Here") { if app.loopSection { app.loopSection = false; app.reload() }; app.play(from: at) }; m.add(app.loopRange == nil ? "Loop" : "Turn Loop Off") { app.toggleCycle() }; m.add("Loop Selected Blocks", on: !picked.isEmpty) { app.loop(nil); app.toggleCycle() }; return }
         if let b = block(p) {
             if !picked.contains(b.id) { picked = [b.id]; app.select(use: b.id) }; let many = picked
-            m.add("Edit \(b.name)") { app.select(use: b.id); app.showEditor() }; m.add("Make Unique") { app.makeUnique(b.id) }; m.line(); m.add("Duplicate") { [weak self] in self?.picked = app.duplicate(blocks: many) }; m.add("Fill to the End") { [weak self] in guard let self else { return }; let end = self.s.blocks.map { $0.start + $0.length }.max() ?? 0; app.change(blocks: many, label: "Fill") { x in if let q = self.s.blocks.first(where: { $0.id == x.id }), end > q.start + q.length { x.span = end - q.start } } }
-            m.sub("Transpose") { n in for k in [12, 7, 5, 3, 2, 1, 0, -1, -2, -3, -5, -7, -12] { n.add(k == 0 ? "As Written" : String(format: "%+d", k), check: b.transpose == k) { app.change(blocks: many, label: "Transpose Block") { $0.variation.transpose = k } } } }
-            m.add(b.muted ? "Unmute" : "Mute") { app.change(blocks: many, label: b.muted ? "Unmute" : "Mute") { $0.muted = b.muted ? nil : true } }; m.line(); m.add("Remove") { app.remove(blocks: many) }; m.line(); m.add("Ask Claude About This…") { app.assistant.point(at: many.count > 1 ? "\(many.count) blocks in the playlist" : "the block \(b.name) at bar \(Int(b.start / self.bar) + 1)") }
+            m.add("Edit \(b.name)") { app.select(use: b.id); app.showEditor() }; m.add("Make Unique") { app.makeUnique(b.id) }; let at = cell(p.x, [.command]); m.add("Split Here", on: at > b.start && at < b.start + b.length) { app.split([b.id], at: at) }; m.line(); m.add("Duplicate") { [weak self] in self?.picked = app.duplicate(blocks: many) }; m.add("Fill to the End") { [weak self] in guard let self else { return }; let end = self.s.blocks.map { $0.start + $0.length }.max() ?? 0; app.change(blocks: many, label: "Fill") { x in if let q = self.s.blocks.first(where: { $0.id == x.id }), end > q.start + q.length { x.span = end - q.start } } }
+            m.sub("Transpose") { n in for k in [12, 7, 5, 3, 2, 1, 0, -1, -2, -3, -5, -7, -12] { n.add(k == 0 ? "0" : String(format: "%+d", k), check: b.transpose == k) { app.change(blocks: many, label: "Transpose Block") { $0.variation.transpose = k } } } }
+            m.add(b.muted ? "Unmute" : "Mute") { app.change(blocks: many, label: b.muted ? "Unmute" : "Mute") { $0.muted = b.muted ? nil : true } }; m.line(); m.add("Delete") { app.remove(blocks: many) }; m.line(); m.add("Ask Claude About This…") { app.assistant.point(at: many.count > 1 ? "\(many.count) blocks in the playlist" : "the block \(b.name) at bar \(Int(b.start / self.bar) + 1)") }
         } else {
             let at = cell(p.x), r = rowAt(p.y); for x in app.song.sections.prefix(24) { m.add("Place \(x.name)") { app.place(pattern: x.id, at: at, row: r) } }; m.line(); m.add("Play from Here") { if app.loopSection { app.loopSection = false; app.reload() }; app.play(from: at) }; m.add("Paste", on: !clipboard.isEmpty) { [weak self] in _ = self?.pasteIn() }; m.add("Zoom to Fit") { [weak self] in self?.zoomToFit() }
         }
@@ -157,6 +168,7 @@ final class PlaylistCanvas: TimeCanvas {
     override func performDragOperation(_ d: NSDraggingInfo) -> Bool {
         guard let app else { return false }; let p = convert(d.draggingLocation, from: nil)
         if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-pattern:") { if let u = app.place(pattern: String(t.dropFirst(15)), at: cell(p.x), row: rowAt(p.y)) { picked = [u]; haptic() }; return true }
+        if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-sound:") { app.addSound(Library.preset(String(t.dropFirst(13)))); return true }
         if let u = d.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL], !u.isEmpty { for (i, x) in u.enumerated() { x.pathExtension == "composr" ? app.open(x) : app.placeAudio(x, at: cell(p.x), row: rowAt(p.y) + i) }; return true }
         return false
     }
@@ -170,7 +182,7 @@ final class PlaylistCanvas: TimeCanvas {
             NSGraphicsContext.saveGraphicsState(); path.addClip()
             c.withAlphaComponent(0.55 * dim).setFill(); NSRect(x: r.minX, y: r.minY, width: r.width, height: 14).fill(using: .sourceOver)
             NSAttributedString(string: b.name + (b.transpose == 0 ? "" : String(format: "  %+d", b.transpose)) + (b.muted ? "  muted" : ""), attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor.withAlphaComponent(dim)]).draw(at: NSPoint(x: max(r.minX, v.minX) + 5, y: r.minY + 0.5))
-            let top = r.minY + 16, h = r.height - 19; for k in stride(from: 0, to: b.length - 0.001, by: max(0.25, b.natural)) { if k > 0 { ink.withAlphaComponent(0.3).setFill(); NSRect(x: r.minX + k * beatW, y: r.minY, width: 1, height: r.height).fill(using: .sourceOver) }
+            let top = r.minY + 16, h = r.height - 19; for k in stride(from: -b.skip, to: b.length - 0.001, by: max(0.25, b.natural)) { if k > 0 { ink.withAlphaComponent(0.3).setFill(); NSRect(x: r.minX + k * beatW, y: r.minY, width: 1, height: r.height).fill(using: .sourceOver) }
                 var notes: [NSRect] = []; notes.reserveCapacity(b.art.marks.count)
                 for m in b.art.marks { let x = r.minX + (k + m.x) * beatW; if x > dirty.maxX || x + m.w * beatW < dirty.minX { continue }; if m.hue < 0 { NSColor(Look.hue(-1 - m.hue)).withAlphaComponent(0.5 * dim).setFill(); NSRect(x: x, y: top + 3, width: m.w * beatW - 1, height: h - 6).fill(using: .sourceOver) } else { notes.append(NSRect(x: x, y: top + m.y * (h - 2), width: max(1.5, m.w * beatW), height: 2)) } }
                 ink.withAlphaComponent(0.8 * dim).setFill(); notes.fill(using: .sourceOver) }
@@ -179,7 +191,8 @@ final class PlaylistCanvas: TimeCanvas {
         }
         if let b = frameBox { box(b) }
         // Bar numbers stay on top while the rows scroll under them.
-        NSColor.windowBackgroundColor.setFill(); NSRect(x: dirty.minX, y: v.minY, width: dirty.width, height: Self.ruler).fill(); NSColor.separatorColor.setFill(); NSRect(x: dirty.minX, y: v.minY + Self.ruler - 1, width: dirty.width, height: 1).fill(using: .sourceOver)
+        NSColor.windowBackgroundColor.setFill(); NSRect(x: dirty.minX, y: v.minY, width: dirty.width, height: Self.ruler).fill(); if let c = s.cycle { let r = NSRect(x: c.lowerBound * beatW, y: v.minY + 1.5, width: (c.upperBound - c.lowerBound) * beatW, height: Self.ruler - 4); (s.cycling ? NSColor.controlAccentColor.withAlphaComponent(0.45) : ink.withAlphaComponent(0.09)).setFill(); NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill() }
+        NSColor.separatorColor.setFill(); NSRect(x: dirty.minX, y: v.minY + Self.ruler - 1, width: dirty.width, height: 1).fill(using: .sourceOver)
         let w = bar * beatW, every = [1, 2, 4, 8, 16, 32].first { CGFloat($0) * w >= 34 } ?? 64; var i = max(0, Int(dirty.minX / w) / every * every)
         while CGFloat(i) * w < dirty.maxX, Double(i) * bar < length { NSAttributedString(string: "\(i + 1)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: i % 4 == 0 ? .semibold : .regular), .foregroundColor: i % 4 == 0 ? NSColor.labelColor : .secondaryLabelColor]).draw(at: NSPoint(x: CGFloat(i) * w + 4, y: v.minY + 4)); i += every }
     }

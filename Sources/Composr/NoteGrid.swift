@@ -11,9 +11,9 @@ struct NoteGrid: View {
         GridSurface(app: app, state: GridState(
             notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.song.key, chords: app.context?.chords ?? [],
             length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
-            sounding: Set(app.sounding.keys), playing: app.playing, busy: app.build != nil || app.recording != nil, mark: app.pasteAt, ghosts: app.ghosts ? app.ghostNotes : [],
+            sounding: Set(app.sounding.keys), playing: app.playing, busy: app.recording != nil, mark: app.pasteAt, ghosts: app.ghosts ? app.ghostNotes : [],
             place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.recording == nil)", home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves))
-            .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil, app.build == nil { empty.padding(.leading, KeyNames.width) } }
+            .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil { empty.padding(.leading, KeyNames.width) } }
             .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
     }
     /// The whole keyboard, always: rows must never move under the pointer.
@@ -23,9 +23,9 @@ struct NoteGrid: View {
     }
     private var empty: some View {
         VStack(spacing: 14) {
-            Text("Play something").font(.title2.weight(.semibold))
-            HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Show Keyboard") { app.keysOpen = true } }.controlSize(.large)
-            Text("or double-click in the grid to place notes").font(.callout).foregroundStyle(.secondary)
+            Text("No notes yet").font(.title2.weight(.semibold))
+            HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Musical Typing") { app.keysOpen = true } }.controlSize(.large)
+            Text("Record what you play, or double-click in the grid to add notes.").font(.callout).foregroundStyle(.secondary)
         }.padding(26).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 }
@@ -49,30 +49,30 @@ struct GridSurface: NSViewRepresentable {
 
 /// Key names on the left, the notes in a scroll view beside them.
 final class GridHost: NSView {
-    let canvas: NoteCanvas, scroll = GridScroll(), names: KeyNames, strengths: StrengthLane
+    let canvas: NoteCanvas, scroll = GridScroll(), names: KeyNames, velocities: VelocityLane, ruler: TimeRuler
     /// `mid` is the row in the middle, remembered while you scroll. During a resize the view's own numbers can't be trusted.
     private var size = NSSize.zero, settled = false, mid: CGFloat?, inside = false, laying = false
     init(app: AppModel) {
-        canvas = NoteCanvas(app: app); names = KeyNames(canvas: canvas); strengths = StrengthLane(canvas); super.init(frame: .zero)
+        canvas = NoteCanvas(app: app); names = KeyNames(canvas: canvas); velocities = VelocityLane(canvas); ruler = TimeRuler(app: app, scroll); super.init(frame: .zero); ruler.side = KeyNames.width; ruler.beatW = { [weak canvas] in canvas?.beatW ?? 20 }; canvas.ruler = ruler; addSubview(ruler)
         scroll.documentView = canvas; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         scroll.usesPredominantAxisScrolling = true; scroll.horizontalScrollElasticity = .automatic; scroll.verticalScrollElasticity = .allowed; scroll.automaticallyAdjustsContentInsets = false
-        scroll.canvas = canvas; canvas.names = names; names.scroll = scroll; addSubview(scroll); addSubview(names); addSubview(strengths); app.grid = canvas
+        scroll.canvas = canvas; canvas.names = names; names.scroll = scroll; addSubview(scroll); addSubview(names); addSubview(velocities); app.grid = canvas
         scroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.names.needsDisplay = true; self.strengths.needsDisplay = true; if self.settled, !self.laying { self.remember() } } }
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.names.needsDisplay = true; self.velocities.needsDisplay = true; self.ruler.needsDisplay = true; if self.settled, !self.laying { self.remember() } } }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     func show(_ s: GridState) {
         let old = canvas.state; guard s != old else { return }
-        canvas.app?.grid = canvas; canvas.state = s
+        canvas.app?.grid = canvas; canvas.state = s; ruler.bar = s.bar; ruler.length = s.length
         if s.length != old.length || s.rows != old.rows { canvas.resize() }
         if s.place != old.place { canvas.center(); remember() }
-        canvas.needsDisplay = true; names.needsDisplay = true; strengths.needsDisplay = true; canvas.runHead()
+        canvas.needsDisplay = true; names.needsDisplay = true; velocities.needsDisplay = true; ruler.needsDisplay = true; canvas.runHead()
     }
     private func remember() { let v = scroll.contentView.bounds; guard v.height > 20 else { return }; mid = v.midY / canvas.rowH; inside = canvas.notesInView }
     override func layout() {
         laying = true; defer { laying = false; if settled { remember() } }
-        super.layout(); let w = KeyNames.width, lane = bounds.height > 190 ? StrengthLane.height : 0, h = bounds.height - lane; names.frame = NSRect(x: 0, y: 0, width: w, height: h); scroll.frame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: h); strengths.frame = NSRect(x: 0, y: h, width: bounds.width, height: lane); strengths.isHidden = lane == 0
+        super.layout(); let w = KeyNames.width, lane = bounds.height > 190 ? VelocityLane.height : 0, top = TimeRuler.height, h = max(0, bounds.height - lane - top); ruler.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top); names.frame = NSRect(x: 0, y: top, width: w, height: h); scroll.frame = NSRect(x: w, y: top, width: max(0, bounds.width - w), height: h); velocities.frame = NSRect(x: 0, y: top + h, width: bounds.width, height: lane); velocities.isHidden = lane == 0
         guard bounds.width > w + 20, bounds.height > 20, size != bounds.size else { return }
         // Whatever is in the middle stays in the middle when the space changes, and notes that were all in sight stay in sight.
         size = bounds.size; canvas.resize()
@@ -81,10 +81,10 @@ final class GridHost: NSView {
     }
 }
 /// How hard each note is played. Drag across to draw.
-final class StrengthLane: NSView {
+final class VelocityLane: NSView {
     static let height: CGFloat = 54
     let canvas: NoteCanvas; private var base: [GridNote] = [], serial = 0, last: CGPoint?
-    init(_ c: NoteCanvas) { canvas = c; super.init(frame: .zero); clipsToBounds = true; toolTip = "Strength. Drag to change." }
+    init(_ c: NoteCanvas) { canvas = c; super.init(frame: .zero); clipsToBounds = true; toolTip = "Velocity: how hard each note is played. Drag to change." }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     private var shift: CGFloat { KeyNames.width - (canvas.enclosingScrollView?.contentView.bounds.minX ?? 0) }
@@ -94,18 +94,18 @@ final class StrengthLane: NSView {
         NSColor.windowBackgroundColor.withAlphaComponent(0.6).setFill(); bounds.fill(); NSColor.separatorColor.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill(using: .sourceOver)
         let s = canvas.state, tint = canvas.tint, h = bounds.height - 8; NSGraphicsContext.saveGraphicsState(); NSRect(x: KeyNames.width, y: 0, width: bounds.width, height: bounds.height).clip()
         for n in s.notes { let p = x(n), on = s.picked.contains(NoteKey(n)), t = h * n.velocity; guard p > KeyNames.width - 8, p < bounds.width + 8 else { continue }; (on ? NSColor.controlAccentColor : tint).withAlphaComponent(on || s.picked.isEmpty ? 0.95 : 0.4).setFill(); NSRect(x: p, y: bounds.height - t - 2, width: 3, height: t).fill(using: .sourceOver); NSBezierPath(ovalIn: NSRect(x: p - 2, y: bounds.height - t - 5, width: 7, height: 7)).fill() }
-        NSGraphicsContext.restoreGraphicsState(); NSAttributedString(string: "Strength", attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor]).draw(at: NSPoint(x: 6, y: 6))
+        NSGraphicsContext.restoreGraphicsState(); NSAttributedString(string: "Velocity", attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor]).draw(at: NSPoint(x: 6, y: 6))
     }
     override func mouseDown(with e: NSEvent) { guard let a = canvas.app, !canvas.state.busy else { return }; a.surface = canvas; base = a.solidNotes; serial += 1; last = nil; mouseDragged(with: e) }
     override func mouseDragged(with e: NSEvent) {
         guard let a = canvas.app, !base.isEmpty else { return }; let p = convert(e.locationInWindow, from: nil), v = min(1, max(0.05, (bounds.height - 4 - p.y) / (bounds.height - 8))), q = last ?? p, lo = min(p.x, q.x) - 6, hi = max(p.x, q.x) + 6; last = p
         let under = base.indices.filter { let c = x(base[$0]); return c >= lo && c <= hi }; guard !under.isEmpty else { return }; let chosen = under.filter { a.picked.contains(NoteKey(base[$0])) }
         for i in chosen.isEmpty ? under : chosen { let c = x(base[i]), k = abs(p.x - q.x) < 1 ? 1 : min(1, max(0, (c - q.x) / (p.x - q.x))), from = min(1, max(0.05, (bounds.height - 4 - q.y) / (bounds.height - 8))); base[i].velocity = from + (v - from) * k }
-        a.setNotes(base, key: "gridstrength\(serial)")
+        a.setNotes(base, key: "gridvelocity\(serial)")
     }
     override func mouseUp(with e: NSEvent) { base = []; last = nil; DispatchQueue.main.async { [weak self] in self?.canvas.app?.moves += 1 } }
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityLabel() -> String? { "Note strengths" }
+    override func accessibilityLabel() -> String? { "Note velocities" }
 }
 final class GridScroll: NSScrollView {
     weak var canvas: NoteCanvas?
@@ -129,6 +129,8 @@ final class KeyNames: NSView {
     private var top: CGFloat { scroll?.contentView.bounds.minY ?? 0 }
     override func draw(_ r: NSRect) {
         NSColor.textBackgroundColor.setFill(); bounds.fill(); let s = canvas.state, h = canvas.rowH, tint = canvas.tint, now = canvas.pointedRow
+        // With every note showing it's a keyboard. Folded to a scale, it's a list of names.
+        if s.rows.count == 88 { keyboard(s, h, tint, now); return }
         for (i, p) in s.rows.enumerated() {
             let y = CGFloat(i) * h - top; if y < -h || y > bounds.height { continue }
             let black = [1, 3, 6, 8, 10].contains(mod(p, 12)), root = mod(p - s.key.tonic, 12) == 0
@@ -137,12 +139,28 @@ final class KeyNames: NSView {
             t.draw(at: NSPoint(x: (Self.width - z.width) / 2, y: y + (h - z.height) / 2))
         }
     }
+    private func keyboard(_ s: GridState, _ h: CGFloat, _ tint: NSColor, _ now: Int?) {
+        let w = Self.width - 2, black = w * 0.6; func y(_ i: Int) -> CGFloat { CGFloat(i) * h - top }; func dark(_ p: Int) -> Bool { [1, 3, 6, 8, 10].contains(mod(p, 12)) }; func seen(_ i: Int) -> Bool { y(i) > -h * 2 && y(i) < bounds.height + h }
+        NSColor.white.setFill(); NSRect(x: 0, y: 0, width: w, height: bounds.height).fill()
+        for (i, p) in s.rows.enumerated() where seen(i) && !dark(p) {
+            // White keys reach under the black ones beside them.
+            let a = dark(p + 1) ? y(i) - h / 2 : y(i), b = dark(p - 1) ? y(i) + h * 1.5 : y(i) + h, r = NSRect(x: 0, y: a, width: w, height: b - a)
+            if s.sounding.contains(p) { tint.setFill(); r.fill() } else if now == i { NSColor.black.withAlphaComponent(0.1).setFill(); r.fill(using: .sourceOver) }
+            NSColor.black.withAlphaComponent(0.2).setFill(); NSRect(x: 0, y: b - 0.5, width: w, height: 0.5).fill(using: .sourceOver)
+        }
+        for (i, p) in s.rows.enumerated() where seen(i) {
+            let c = mod(p, 12) == 0, on = now == i || s.sounding.contains(p); if dark(p) { (s.sounding.contains(p) ? tint : NSColor(white: now == i ? 0.35 : 0.13, alpha: 1)).setFill(); NSBezierPath(roundedRect: NSRect(x: -3, y: y(i) + 0.5, width: black + 3, height: h - 1), xRadius: 2, yRadius: 2).fill() }
+            guard c || on || h >= 17 && !dark(p) else { continue }
+            let t = NSAttributedString(string: Pitch.name(p, flats: s.key.prefersFlats), attributes: [.font: NSFont.systemFont(ofSize: min(11, max(8.5, h * 0.5)), weight: c ? .bold : .regular), .foregroundColor: dark(p) ? NSColor.white : NSColor.black.withAlphaComponent(c || on ? 0.85 : 0.4)]), z = t.size()
+            t.draw(at: NSPoint(x: dark(p) ? 4 : w - z.width - 4, y: y(i) + (h - z.height) / 2))
+        }
+    }
     override func mouseDown(with e: NSEvent) { last = nil; mouseDragged(with: e) }
     override func mouseDragged(with e: NSEvent) { let i = Int((convert(e.locationInWindow, from: nil).y + top) / canvas.rowH); if i != last, canvas.state.rows.indices.contains(i) { last = i; canvas.app?.hear([canvas.state.rows[i]]) } }
 }
 
 final class NoteCanvas: NSView {
-    weak var app: AppModel?; weak var names: KeyNames?
+    weak var app: AppModel?; weak var names: KeyNames?; weak var ruler: TimeRuler?
     var state = GridState()
     /// Points per beat and per row.
     private(set) var beatW: CGFloat = 20, rowH: CGFloat = 20
@@ -171,10 +189,10 @@ final class NoteCanvas: NSView {
     // MARK: Size, zoom and scrolling
 
     private var fitX: CGFloat { max(view.width / max(1, state.length), 84 / state.bar) }
-    private var fitY: CGFloat { max(20, view.height / CGFloat(max(1, state.rows.count))) }
+    private var fitY: CGFloat { max(16, view.height / CGFloat(max(1, state.rows.count))) }
     func resize() {
         beatW = min(480, max(fitX, zoomX ?? 0)); rowH = max(view.height / CGFloat(max(1, state.rows.count)), zoomY ?? fitY)
-        setFrameSize(NSSize(width: max(view.width, state.length * beatW), height: max(view.height, CGFloat(state.rows.count) * rowH))); needsDisplay = true; names?.needsDisplay = true
+        setFrameSize(NSSize(width: max(view.width, state.length * beatW), height: max(view.height, CGFloat(state.rows.count) * rowH))); needsDisplay = true; names?.needsDisplay = true; ruler?.needsDisplay = true
     }
     func scrollTo(x: CGFloat? = nil, y: CGFloat? = nil) {
         guard let c = enclosingScrollView?.contentView else { return }; var o = c.bounds.origin
@@ -185,7 +203,7 @@ final class NoteCanvas: NSView {
     func center() {
         guard view.height > 20 else { return }
         let ix = Dictionary(uniqueKeysWithValues: state.rows.enumerated().map { ($1, $0) }), at = state.notes.compactMap { ix[$0.pitch] }.sorted()
-        if zoomY == nil, let a = at.first, let b = at.last { zoomY = min(28, max(20, view.height / CGFloat(b - a + 9))); resize(); zoomY = nil }
+        if zoomY == nil, let a = at.first, let b = at.last { zoomY = min(24, max(13, view.height / CGFloat(b - a + 7))); resize(); zoomY = nil }
         let mid = at.isEmpty ? state.rows.indices.min { abs(state.rows[$0] - state.home) < abs(state.rows[$1] - state.home) } ?? 0 : (at.first! + at.last!) / 2
         scrollTo(x: 0, y: (CGFloat(mid) + 0.5) * rowH - view.height / 2)
     }
@@ -347,11 +365,11 @@ final class NoteCanvas: NSView {
         m.autoenablesItems = false
         if let h = find(p) {
             if !app.picked.contains(NoteKey(h.note)) { app.picked = [NoteKey(h.note)] }
-            add("Delete", "\u{8}", []) { app.deletePicked() }; m.addItem(.separator()); add("Cut", "x") { app.cutPicked() }; add("Copy", "c") { app.copyPicked() }; add("Repeat", "d") { app.duplicatePicked() }; m.addItem(.separator())
+            add("Delete", "\u{8}", []) { app.deletePicked() }; m.addItem(.separator()); add("Cut", "x") { app.cutPicked() }; add("Copy", "c") { app.copyPicked() }; add("Duplicate", "d") { app.duplicatePicked() }; add("Quantize", "u") { app.quantize() }; m.addItem(.separator())
             let l = NSMenu(); l.autoenablesItems = false; for (t, b) in [("1/16 Note", 0.25), ("1/8 Note", 0.5), ("1/4 Note", 1), ("1/2 Note", 2), ("Whole Bar", state.bar)] { add(t, to: l) { app.changePicked { $0.length = b }; app.newLength = b } }
             let li = NSMenuItem(title: "Length", action: nil, keyEquivalent: ""); li.submenu = l; m.addItem(li)
-            let s = NSMenu(); s.autoenablesItems = false; for (t, v) in [("Soft", 0.35), ("Medium", 0.6), ("Strong", 0.8), ("Hardest", 1)] { add(t, to: s) { app.changePicked { $0.velocity = v } } }
-            let si = NSMenuItem(title: "Strength", action: nil, keyEquivalent: ""); si.submenu = s; m.addItem(si)
+            let s = NSMenu(); s.autoenablesItems = false; for (t, v) in [("Soft (45)", 0.35), ("Medium (76)", 0.6), ("Strong (102)", 0.8), ("Full (127)", 1)] { add(t, to: s) { app.changePicked { $0.velocity = v } } }
+            let si = NSMenuItem(title: "Velocity", action: nil, keyEquivalent: ""); si.submenu = s; m.addItem(si)
         } else {
             let i = Int(p.y / rowH), t = beat(p.x); app.pasteAt = t
             if state.rows.indices.contains(i) { let pitch = state.rows[i]; add("Add \(Pitch.name(pitch, flats: state.key.prefersFlats)) Here") { app.addNote(at: t, pitch) } }
@@ -366,7 +384,8 @@ final class NoteCanvas: NSView {
 
     override func draw(_ dirty: NSRect) {
         let s = state, r0 = max(0, Int(dirty.minY / rowH)), r1 = min(s.rows.count - 1, Int(dirty.maxY / rowH)); guard r0 <= r1 else { return }; let ink = NSColor.labelColor, tint = tint, width = s.length * beatW
-        for i in r0...r1 { let p = s.rows[i]; ink.withAlphaComponent((mod(p - s.key.tonic, 12) == 0 ? 0.09 : s.key.contains(p) ? 0.045 : 0.01) + (pointedRow == i && !s.busy ? 0.03 : 0)).setFill(); NSRect(x: dirty.minX, y: CGFloat(i) * rowH, width: min(dirty.width, width - dirty.minX), height: rowH - 1).fill(using: .sourceOver) }
+        for i in r0...r1 { let p = s.rows[i]; ink.withAlphaComponent((s.key.contains(p) ? mod(p - s.key.tonic, 12) == 0 ? 0.0 : 0.02 : 0.075) + (pointedRow == i && !s.busy ? 0.035 : 0)).setFill(); NSRect(x: dirty.minX, y: CGFloat(i) * rowH, width: min(dirty.width, width - dirty.minX), height: rowH - 1).fill(using: .sourceOver) }
+        ink.withAlphaComponent(0.16).setFill(); for i in r0...r1 where mod(s.rows[i], 12) == 0 { NSRect(x: dirty.minX, y: CGFloat(i + 1) * rowH - 1, width: min(dirty.width, width - dirty.minX), height: 1).fill(using: .sourceOver) }
         // Rows belonging to the chord of the moment glow faintly: safe notes, visible at a glance.
         tint.withAlphaComponent(0.085).setFill()
         for (k, e) in s.chords.enumerated() { let end = k + 1 < s.chords.count ? s.chords[k + 1].beat : s.length, pcs = e.chord.pitchClasses; for i in r0...r1 where pcs.contains(mod(s.rows[i], 12)) { NSRect(x: e.beat * beatW, y: CGFloat(i) * rowH, width: (end - e.beat) * beatW, height: rowH - 1).fill(using: .sourceOver) } }

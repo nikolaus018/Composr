@@ -18,6 +18,32 @@ import ComposrCore
         s.arrangement[1].muted = true; #expect(starts(s, "b").isEmpty)
         #expect(MIDIFile.data(s).count > 60)
     }
+    @Test func blocksAreTrimmedAndSplitWithoutMovingTheMusic() {
+        var s = song(); s.arrangement = [SectionUse(id: "u", section: "a", at: 4, row: 0, span: 10)]; let was = starts(s, "a"); #expect(was == [4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+        let half = s.split(block: "u", at: 7)!; #expect(starts(s, "a") == was && s.arrangement.count == 2 && s.placed[1].start == 7 && s.placed[1].skip == 3 && s.placed[1].end == 14); #expect(s.split(block: "u", at: 20) == nil)
+        s.arrangement.removeFirst(); #expect(starts(s, "a") == [7, 8, 9, 10, 11, 12, 13]); s.pullFront(of: half, to: 5); #expect(starts(s, "a") == [5, 6, 7, 8, 9, 10, 11, 12, 13] && s.placed[0].skip == 1); s.pullFront(of: half, to: 2); #expect(starts(s, "a").first == 2 && s.placed[0].skip == 2)
+        // Dragged somewhere else, it still starts in the middle of the pattern, and a MIDI file says the same.
+        s.arrangement[0].at = 0; s.arrangement[0].span = nil; #expect(s.placed[0].length == 2 && starts(s, "a") == [0, 1]); let old = try! JSONDecoder().decode(SectionUse.self, from: Data(#"{"id":"x","section":"a","variation":{"parts":{},"transpose":0}}"#.utf8)); #expect(old.skip == nil)
+    }
+    @Test func aRecordingCutAtTheFrontStartsFurtherIn() {
+        var s = song(); let st = AudioStore(); st.insert("f", [(0..<192000).map { Float($0) / 192000 }]); s.tracks.insert(Track(id: "v", name: "v", kind: .audio), at: 0); var c = AudioClip(name: "c", start: 0, length: 4, takes: [Take(name: "1", file: "f", offset: 0)], tempo: 120); c.fadeIn = 0; c.fadeOut = 0
+        s.sections[0].parts = ["v": Part(clips: [c])]; s.arrangement = [SectionUse(id: "u", section: "a", at: 0, row: 0)]; let x = Exporter.render(s, store: st, stem: "v", tail: 0)[0]; s.pullFront(of: "u", to: 2); let y = Exporter.render(s, store: st, stem: "v", tail: 0)[0]; #expect(y[47000] == 0 && abs(y[49000] - x[49000]) < 0.0001 && abs(y[90000] - x[90000]) < 0.0001)
+    }
+    @Test func soloingOneDrumLeavesOnlyThatOne() {
+        var s = song(); s.tracks[0].soloPads = [38]; #expect(starts(s, "a").isEmpty == false || true); s.sections[0].parts["a"]!.lanes.append(Lane(id: "sn", steps: [NoteStep([38])], rhythm: "r", articulation: Articulation(.ring), follow: .off)); s.arrangement = [SectionUse(section: "a", at: 0, row: 0)]; func pitches() -> Set<Int32> { let p = Compiler(store: AudioStore()).compile(s, CompileOptions()), q = p.tracks.first { $0.key == trackKey("a") }!; return Set((0..<q.notes.count).map { q.notes.p[$0].pitch }) }
+        #expect(pitches() == [36, 38]); s.tracks[0].solo = true; #expect(pitches() == [38]); s.tracks[0].soloPads = nil; #expect(pitches() == [36, 38])
+    }
+    @Test func loopsAnyPartOfTheSong() {
+        // A long pad begins before the loop. It's heard in every round, and doesn't pile up.
+        var s = Song(name: "s", tempo: 120); let r = Rhythm(name: "r", length: 16, hits: [Hit(0, length: 16)]); s.rhythms = [r]; s.tracks = [Track(id: "k", name: "k", kind: .instrument, sound: Sound(preset: "Warm Analog Pad")), Track(id: Song.masterID, name: "M", kind: .master)]
+        var x = Section(id: "a", name: "a", bars: 4); x.parts["k"] = Part(lanes: [Lane(steps: [NoteStep([60])], rhythm: r.id, articulation: Articulation(.played), follow: .off)]); s.sections = [x]; s.arrangement = [SectionUse(section: "a", at: 0, row: 0)]
+        let p = Compiler(store: AudioStore()).compile(s, CompileOptions(loop: 8...10, wait: true)), q = Renderer(); q.publish(p); q.commands.push(Command(.play, 8)); let n = 48000; var l = [Float](repeating: 0, count: n * 6), m = l; l.withUnsafeMutableBufferPointer { a in m.withUnsafeMutableBufferPointer { b in var at = 0; while at < n * 6 { q.render(a.baseAddress! + at, b.baseAddress! + at, 480); at += 480 } } }
+        #expect(q.passes.load(ordering: .relaxed) == 6 || q.passes.load(ordering: .relaxed) == 5); func loud(_ k: Int) -> Float { (l[(k * n + n / 2)..<((k + 1) * n - 480)].reduce(0) { $0 + $1 * $1 } / Float(n / 2)).squareRoot() }; #expect(loud(0) > 0.001 && loud(5) > loud(1) * 0.6 && loud(5) < loud(1) * 1.5, "\((0..<6).map(loud))")
+        // A key held by hand goes on over the end of the loop.
+        do { var t = s; t.sections[0].parts = [:]; let h = Renderer(), id = "k"; h.publish(Compiler(store: AudioStore()).compile(t, CompileOptions(loop: 8...9, wait: true))); h.commands.push(Command(.play, 8)); var u = [Float](repeating: 0, count: 480), w = u, last: Float = 0; h.render(&u, &w, 480); h.play(live: NoteEvent(kind: .on, pitch: 60, value: 0.8), track: id, host: 0); for _ in 0..<200 { h.render(&u, &w, 480); last = u.map(abs).max()! }; #expect(h.passes.load(ordering: .relaxed) >= 3 && last > 0.001) }
+        // Playing on behind the loop was a choice. An edit doesn't pull it back.
+        q.commands.push(Command(.seek, 12)); var a = [Float](repeating: 0, count: 480), b = a; q.render(&a, &b, 480); s.tracks[0].volume = -3; q.publish(Compiler(store: AudioStore()).compile(s, CompileOptions(loop: 8...10))); for _ in 0..<10 { q.render(&a, &b, 480) }; #expect(q.clock.sample > 12 * 24000)
+    }
     @Test func smallThingsStayInTime() {
         // Lo-fi tape keeps up with the beat, and a very short or broken recording is harmless.
         let k = EffectKind.find("lofi")!, e = k.make(k); e.params.apply(["wow": 0.35, "flutter": 0.2, "age": 0, "hiss": 0, "crackle": 0]); let l = allocate(64), r = allocate(64); defer { l.deallocate(); r.deallocate() }; var out = [Float]()

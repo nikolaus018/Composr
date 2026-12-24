@@ -18,8 +18,8 @@ public enum Craft {
     - If `samples` finds real drum kits, use one that suits the style instead of a synthesised kit. Styles built on sampled records or on a played guitar or piano (emo rap, boom bap, lo-fi, soul) come out far more real from a recorded loop: search one or two, prefer those that bend little, then build drums and 808 around it. Take part of it, chop it, or filter it so it becomes yours. Tell the musician which recording it is.
     - Then place it: an EQ low cut at 120–200 Hz on everything except kick and bass, reverb 15–35 on the melodic part, nearly none on drums and bass.
     PLAYING
-    - Strength is what makes it human: strong beats v85–100, notes between v45–70. Chords on guitar and piano aren't struck as one block: start the upper notes 0.02–0.05 beats after the lowest.
-    - Hats need X, x and o. Laid-back styles sit 5–20 ms late with a little looseness; trap and house sit on the grid.
+    - Velocity is what makes it human: strong beats v85–100, notes between v45–70. Chords on guitar and piano aren't struck as one block: start the upper notes 0.02–0.05 beats after the lowest.
+    - Hats need X, x and o. Laid-back styles sit 5–20 ms late with a little humanize; trap and house sit on the grid.
     MIXING
     - Loudest: kick and 808, then snare, then the star, then hats, then the rest. In rap the 808 is about as loud as the kick. Spread layers and percussion left and right; kick, snare and bass stay in the middle.
     - Recorded guitars and most leads are mono. Make the star wide: Chorus with mix 45 and width 100, or play it twice on two tracks panned 50–70 to each side, the second one 0.02–0.03 beats late. Reverb and echo alone stay thin.
@@ -56,7 +56,7 @@ public enum Craft {
         - Melody: 1 or 2 bars, 4 to 8 notes, repeated. Low bell, dark piano, flute, plucked strings or a pad stab, between C3 and C5. Filter it darker than feels right.
         - Snare or clap on 3. Kick on 1, then a pattern that answers it, often steps 1, 4, 11 or 1, 7, 11, 14, the same every bar or every two.
         - 808 with every kick, long, tuned to the root, jumping up an octave or to the fifth at the end of a phrase.
-        - Hats: steady eighths or sixteenths with strength changes, a triplet or 1/32 roll leading into the snare or the next bar.
+        - Hats: steady eighths or sixteenths with velocity changes, a triplet or 1/32 roll leading into the snare or the next bar.
         """),
         Style(name: "Plugg", also: ["pluggnb", "plug", "summrs", "autumn"], text: """
         140–165 bpm, half-time, dreamy. Major 7ths and minor 9ths, two or four chords, held.
@@ -80,7 +80,7 @@ public enum Craft {
         - Upright Bass or Finger Bass follows the kick and walks up into the next chord.
         """),
         Style(name: "Lo-fi", also: ["chill", "study", "lofi", "chillhop"], text: """
-        70–88 bpm, swing 55–60, 10–20 ms late, looseness 8–12. Maj7, m9 and 13 chords in a loop of two or four.
+        70–88 bpm, swing 55–60, 10–20 ms late, humanize 8–12. Maj7, m9 and 13 chords in a loop of two or four.
         - Felt Piano, Lo-fi Piano or a soft guitar plays rolled chords; a short pentatonic answer above. Warm, nothing bright.
         - Soft kick, dull snare or rim on 2 and 4, quiet hats, simple round bass on the roots.
         """),

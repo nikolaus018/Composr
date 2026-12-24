@@ -4,14 +4,14 @@ import ComposrEngine
 
 extension AppModel {
     /// Where the song is, in beats, also while one pattern goes round on its own.
-    var songBeat: Double { let b = engine.beat(); return loopSection ? b + (song.placed.first { $0.use.id == useID }?.start ?? 0) : b }
+    var songBeat: Double { let b = engine.beat(); return loopSection ? b + (useID.flatMap { song.origin(of: $0) } ?? 0) : b }
     var cues: [Lyrics.Cue] { Lyrics.cues(lyrics ?? "", bar: song.barLength) }
     func setCues(_ c: [Int: Double?], label: String = "Time the Lyrics") { edit(label: label) { s in s.lyrics = Lyrics.setting(c, in: s.lyrics ?? "", bar: s.barLength) } }
     /// Plays the song from a bar before a line, so there's time to breathe in.
-    func sing(from beat: Double) { guard recording == nil, build == nil else { return }; let b = max(0, ((beat / song.barLength).rounded(.down) - 1) * song.barLength); if loopSection { loopSection = false }; reload(jump: b); play(from: b) }
+    func sing(from beat: Double) { guard recording == nil else { return }; let b = max(0, ((beat / song.barLength).rounded(.down) - 1) * song.barLength); if loopSection { loopSection = false }; reload(jump: b); play(from: b) }
 
     // Tapping the lines in while the song plays.
-    func startTiming() { guard recording == nil, build == nil else { return }; let l = (lyrics ?? "").components(separatedBy: "\n"); timingLines = l.indices.filter { !Lyrics.isHeading(l[$0]) && !Lyrics.words(l[$0]).trimmingCharacters(in: .whitespaces).isEmpty }; guard !timingLines!.isEmpty else { timingLines = nil; return }; timed = [:]; if loopSection { loopSection = false }; reload(jump: 0); play(from: 0) }
+    func startTiming() { guard recording == nil else { return }; let l = (lyrics ?? "").components(separatedBy: "\n"); timingLines = l.indices.filter { !Lyrics.isHeading(l[$0]) && !Lyrics.words(l[$0]).trimmingCharacters(in: .whitespaces).isEmpty }; guard !timingLines!.isEmpty else { timingLines = nil; return }; timed = [:]; if loopSection { loopSection = false }; reload(jump: 0); play(from: 0) }
     func tapLine() { guard let l = timingLines, timed.count < l.count else { return }; timed[l[timed.count]] = max(0, (songBeat * 2).rounded() / 2); if timed.count == l.count { finishTiming() } }
     func finishTiming() { let t = timed; timingLines = nil; timed = [:]; stop(); if !t.isEmpty { setCues(t.mapValues { $0 }) } }
     /// Has to match what's sung to: the line to sing now, and the next one with the beats left until it.
@@ -95,10 +95,10 @@ struct SungSection: View {
     var clip: AudioClip
     @State private var said: [String] = []
     var body: some View {
-        SwiftUI.Section("How You Sang") {
+        SwiftUI.Section("Vocal Feedback") {
             if said.isEmpty { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Listening…").foregroundStyle(.secondary) } } else { ForEach(said, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }; Button("Ask Claude for Feedback") { app.assistant.open = true; app.assistant.chat.ask("Listen to my singing in \(app.section?.name ?? "this pattern") and give me feedback: what was good, and what to sing again.", shown: "How did I sing?") } }
         }.task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.start)\(app.lyrics ?? "")\(app.head.key)") {
-            let c = clip, s = app.song, st = app.engine.store, at = (app.use.flatMap { u in s.placed.first { $0.use.id == u.id }?.start } ?? 0) + c.start, t = app.section?.tempo; let r = await Task.detached { Singing(c, at: at, song: s, tempo: t, store: st).summary }.value; if !Task.isCancelled { said = r }
+            let c = clip, s = app.song, st = app.engine.store, at = (app.useID.flatMap { s.origin(of: $0) } ?? 0) + c.start, t = app.section?.tempo; let r = await Task.detached { Singing(c, at: at, song: s, tempo: t, store: st).summary }.value; if !Task.isCancelled { said = r }
         }
     }
 }

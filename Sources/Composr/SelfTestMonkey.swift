@@ -30,7 +30,7 @@ extension SelfTest {
         let wav = AppModel.home.appendingPathComponent("m.wav"); try? AudioFiles.write([(0..<30000).map { sin(Float($0) * 0.05) * exp(-Float($0) / 6000) }], to: wav)
         func pick<T>(_ x: [T]) -> T? { x.randomElement(using: &d) }
         func num(_ r: ClosedRange<Double>) -> Double { Double.random(in: r, using: &d) }
-        func canvases() -> [NSView] { var o: [NSView] = []; func go(_ v: NSView) { if v.isHidden { return }; if v is TimeCanvas || v is NoteCanvas || v is StrengthLane || v is KeyNames { o.append(v) }; v.subviews.forEach(go) }; w.contentView.map(go); return o }
+        func canvases() -> [NSView] { var o: [NSView] = []; func go(_ v: NSView) { if v.isHidden { return }; if v is TimeCanvas || v is NoteCanvas || v is VelocityLane || v is KeyNames { o.append(v) }; v.subviews.forEach(go) }; w.contentView.map(go); return o }
         var n = 0
         func ev(_ v: NSView, _ t: NSEvent.EventType, _ p: CGPoint, _ c: Int, _ m: NSEvent.ModifierFlags) -> NSEvent { n += 1; return NSEvent.mouseEvent(with: t, location: v.convert(p, to: nil), modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: n, clickCount: c, pressure: 1)! }
         func gesture() async -> String {
@@ -54,7 +54,7 @@ extension SelfTest {
         }
         func act() -> String {
             let s = a.song, ids = s.tracks.map(\.id), pats = s.sections.map(\.id)
-            switch Int.random(in: 0..<34, using: &d) {
+            switch Int.random(in: 0..<40, using: &d) {
             case 0: a.newPattern(copy: Bool.random(using: &d)); return "new pattern"; case 1: if let p = pick(pats) { a.open(pattern: p) }; return "open a pattern"; case 2: if let p = pick(pats) { a.delete(pattern: p) }; return "delete a pattern"
             case 3: if s.tracks.count < 14, let p = pick(Library.presets) { a.addSound(p) }; return "add a sound"; case 4: if let t = pick(ids), s.tracks.count > 5 { a.deleteTrack(t) }; return "delete a channel"; case 5: if let t = pick(ids), s.tracks.count < 14 { a.duplicateTrack(t) }; return "duplicate a channel"
             case 6: if let t = pick(ids) { a.moveTrack(t, by: Int.random(in: -3...3, using: &d)) }; return "move a channel"; case 7: if let t = pick(ids) { a.trackID = t }; return "pick a channel"; case 8: a.setBars(Int.random(in: 1...9, using: &d)); return "change length"; case 9: a.setGrid(pick([0.5, 0.25, 0.125, 1.0 / 3])!); return "change steps"
@@ -63,8 +63,9 @@ extension SelfTest {
             case 20: a.pane = pick(AppModel.Pane.allCases)!; return "pane"; case 21: a.tab = pick(PartTab.allCases)!; return "tab"; case 22: a.panel = pick(AppModel.Panel.allCases)!; a.panelOpen = Bool.random(using: &d); return "panel"; case 23: a.browsing.toggle(); return "browser"; case 24: a.keysOpen.toggle(); return "keyboard"
             case 25: let m = pick([(3, 4), (4, 4), (5, 4), (7, 8), (6, 8)])!; a.edit { $0.setMeter(m.0, m.1) }; return "meter"; case 26: a.transposeSong(Int.random(in: -3...3, using: &d)); return "transpose"; case 27: a.edit { $0.key = Key(Int.random(in: 0...11, using: &d), Scale.allCases.randomElement(using: &d)!) }; return "key"
             case 28: if let u = pick(s.arrangement.map(\.id)) { a.makeUnique(u) }; return "make unique"; case 29: a.setChords(Progression.parse(pick(["Am | F | C | G", "Dm7 G7 | C", "Eb | Bb/D"])!, barLength: s.barLength)!.filter { $0.beat < a.sectionLength - 0.01 }); return "chords"; case 30: if s.files.count < 6 { a.addSample(wav) }; return "sample"
+            case 33: a.splitAtPlayhead(); return "split"; case 34: a.quantize(); return "quantize"; case 35: a.toggleCycle(); return "loop"; case 36: if let u = pick(s.arrangement.map(\.id)) { a.pullFront(u, to: num(0...40)) }; return "trim the front"; case 37: if let t = pick(ids) { a.solo(t, pad: pick([36, 38, nil])!) }; return "solo"; case 38: a.seek(inPattern: num(0...8)); return "move the playhead"
             case 31: if s.files.count < 6 { a.placeAudio(wav, at: Double(Int.random(in: 0...8, using: &d)) * 4, row: Int.random(in: 0...4, using: &d)) }; return "sound into the playlist"; case 32: a.clearPattern(); return "clear"
-            default: let k = Action.all(a).filter { !$0.title.contains("…") && !["Record", "Versions and Alternates", "Keep What I Just Played", "Tap a New Rhythm", "Notes, Then Rhythm", "Choose a Sound", "Find the Key", "Balance All Levels"].contains($0.title) }; if let x = pick(k) { x.run(a); return "command \(x.title)" }; return ""
+            default: let k = Action.all(a).filter { !$0.title.contains("…") && !["Record", "Show in Finder", "Duplicate Song", "Capture Last Performance", "Detect Key", "Balance Levels"].contains($0.title) && $0.on }; if let x = pick(k) { x.run(); return "command \(x.title)" }; return ""
             }
         }
         let end = Date().addingTimeInterval(secs), was = a.song; var start = was, lost = a.stepMark - a.undoStack.count
@@ -73,12 +74,12 @@ extension SelfTest {
             let t0 = CACurrentMediaTime(); let what: String
             switch Int.random(in: 0..<20, using: &d) { case 0..<9: what = await gesture(); case 9, 10: what = button(); case 11: a.undo(); what = "undo"; case 12: a.redo(); what = "redo"; default: what = act() }
             let ms = (CACurrentMediaTime() - t0) * 1000; if ms > worst.0 { worst = (ms, what) }; steps += 1; last = what; trail.append(what); if trail.count > 8 { trail.removeFirst() }; if env["COMPOSR_TRAIL"] != nil { print(steps, what); fflush(stdout) }
-            a.palette = false; a.exporting = false; a.versions = false; a.showStart = false; a.renaming = false; a.trashing = nil; a.learn = nil
+            a.exporting = false; a.versions = false; a.showStart = false; a.renaming = false; a.trashing = nil; a.learn = nil
             for p in problems(a.song) { bad.append("\(p), after: \(trail.joined(separator: " › "))") }; if bad.isEmpty == false { break }
             if !a.song.parts.isEmpty, a.song.track(a.trackID ?? "") == nil { bad.append("no channel is selected, after \(what)") }; if a.sectionID.flatMap({ a.song.section($0) }) == nil { bad.append("no pattern is open, after \(what)") }
             if steps % 6 == 0 { await wait(0.03); if let x = broken(w, size) { await wait(0.5); if broken(w, size) != nil { bad.append("\(x), after: \(trail.joined(separator: " › "))") } } } else { await Task.yield() }
             if steps % 150 == 0 {
-                if a.build != nil { a.cancelTap() }; a.stop(); a.stop(); let now = a.song; a.saveNow(); if let (b, _) = try? ProjectStore(url: a.store!.url).load() { if b != now { bad.append("saving and opening changed the song") } } else { bad.append("the saved song can't be opened") }
+                a.stop(); a.stop(); let now = a.song; a.saveNow(); if let (b, _) = try? ProjectStore(url: a.store!.url).load() { if b != now { bad.append("saving and opening changed the song") } } else { bad.append("the saved song can't be opened") }
 let many = a.undoStack.count; var k = 0; while a.canUndo, k < 1100 { a.undo(); k += 1 }; _ = many; if a.stepMark - a.undoStack.count == lost, a.song != start { bad.append("undoing \(k) steps didn't lead back to the start: \(differ(start, a.song))") }; for _ in 0..<k { a.redo() }; if a.song != now { bad.append("redoing \(k) steps didn't lead back: \(differ(now, a.song))") }
                 if !a.engine.renderer.peakL.value.isFinite { bad.append("the sound broke") }; _ = a.engine.renderer.peakL.take()
                 if a.song.sections.count > 24 || a.song.arrangement.count > 80 { a.newSong(named: "Careless \(seed) again"); a.keepFresh(); start = a.song; lost = a.stepMark - a.undoStack.count }

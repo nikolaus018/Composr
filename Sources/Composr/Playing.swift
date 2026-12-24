@@ -3,18 +3,18 @@ import ComposrCore
 import ComposrEngine
 import ComposrAssist
 
-// Everything about getting music in: keys, recording, tapping, editing notes, and ready-made parts.
+// Everything about getting music in: keys, recording and editing notes.
 extension AppModel {
     // MARK: Keys
 
     var isDrums: Bool { track?.kind == .drums }
     var isPlayable: Bool { track?.kind == .instrument || track?.kind == .drums }
-    func updateMIDITarget() { midiTarget.set(isPlayable ? trackID : nil, sounds: build != .tap, drums: isDrums, fixed: isDrums && track?.sound?.sampler != nil ? 60 : nil) }
+    func updateMIDITarget() { midiTarget.set(isPlayable ? trackID : nil, drums: isDrums, fixed: isDrums && track?.sound?.sampler != nil ? 60 : nil) }
 
     func midi(_ m: MIDIMessage) {
         switch m.kind {
-        case .on: down(m.a, m.b, host: m.host, sounded: build != .tap)
-        case .off: up(m.a, host: m.host, sounded: build != .tap)
+        case .on: down(m.a, m.b, host: m.host, sounded: true)
+        case .off: up(m.a, host: m.host, sounded: true)
         case .control:
             if m.a == 64 { pedal(m.b > 0.5, m.host); return }
             if let l = learn { controllers[m.a] = l; learn = nil; UserDefaults.standard.set(controllers.reduce(into: [String: String]()) { $0["\($1.key)"] = $1.value }, forKey: "controllers"); return }
@@ -39,23 +39,17 @@ extension AppModel {
         guard let t = track, isPlayable, held[raw] == nil else { return }
         if trackMuted { notice = "\(t.name) is muted, so you won't hear it." }
         let pitch = isDrums ? (track?.sound?.sampler != nil ? 60 : MIDITarget.pad(raw)) : raw
-        var pitches = [pitch]
-        if build == .tap { pitches = nextTap(); for p in pitches { engine.noteOn(t.id, p, velocity, host: host) } } else if !sounded { engine.noteOn(t.id, pitch, velocity, host: host) }
-        held[raw] = (host, velocity, pitches, playing ? engine.beat(at: host) : -1, t.id)
-        for p in pitches { sounding[p, default: 0] += 1 }
-        if build == .notes {
-            // Keys struck within 90 ms belong to one chord.
-            if typedStamp > 0, HostTime.seconds(host) - HostTime.seconds(typedStamp) < 0.09, !typed.isEmpty { typed[typed.count - 1].append(pitch) } else { typed.append([pitch]); typedStamp = host }
-        }
-        liveCount += 1
+        if !sounded { engine.noteOn(t.id, pitch, velocity, host: host) }
+        held[raw] = (host, velocity, pitch, playing ? engine.beat(at: host) : -1, t.id)
+        sounding[pitch, default: 0] += 1; liveCount += 1
     }
     private var trackMuted: Bool { track?.mute == true || (song.tracks.contains { $0.solo } && track?.solo == false) }
     func up(_ raw: Int, host: UInt64 = HostTime.now, sounded: Bool = false) {
         guard let h = held.removeValue(forKey: raw) else { return }; let t = h.track
-        for p in h.pitches { if let n = sounding[p] { sounding[p] = n > 1 ? n - 1 : nil } }
-        if build == .tap || !sounded { for p in h.pitches { engine.noteOff(t, p, host: host) } }
-        let p = Played(pitch: h.pitches.first ?? raw, on: h.host, off: host, velocity: h.velocity, beat: h.beat, tap: build == .tap)
-        if pedalDown, !isDrums, build == nil { pedalled.append(p) } else { keepPlayed(p) }
+        if let n = sounding[h.pitch] { sounding[h.pitch] = n > 1 ? n - 1 : nil }
+        if !sounded { engine.noteOff(t, h.pitch, host: host) }
+        let p = Played(pitch: h.pitch, on: h.host, off: host, velocity: h.velocity, beat: h.beat)
+        if pedalDown, !isDrums { pedalled.append(p) } else { keepPlayed(p) }
         liveCount += 1
     }
     func releaseAll() { for p in Array(held.keys) { up(p) } }
@@ -63,12 +57,12 @@ extension AppModel {
     /// What has been played since recording began, for drawing as it happens.
     var liveNotes: [GridNote] {
         _ = liveCount
-        guard recording == .notes || build == .tap, let id = lane?.id ?? trackID else { return [] }
+        guard recording == .notes, let id = lane?.id ?? trackID else { return [] }
         let k = beatsPerSecond, now = playing ? engine.beat() : 0, len = openEnded ? .infinity : sectionLength
         var o = (Array(recent.dropFirst(mark)) + pedalled).filter { $0.beat >= -0.1 }.map { GridNote(lane: id, time: $0.beat, pitch: $0.pitch, velocity: $0.velocity, length: (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k) }
         // Only the pass being played now; older ones are chosen between afterwards.
         if !isDrums, len.isFinite, let i = o.indices.dropFirst().last(where: { o[$0].time < o[$0 - 1].time - 0.5 }) { o = Array(o[i...]) }
-        for h in held.values where h.beat >= -0.1 { for p in h.pitches { o.append(GridNote(lane: id, time: h.beat, pitch: p, velocity: h.velocity, length: max(0.05, now - h.beat))) } }
+        for h in held.values where h.beat >= -0.1 { o.append(GridNote(lane: id, time: h.beat, pitch: h.pitch, velocity: h.velocity, length: max(0.05, now - h.beat))) }
         return o
     }
     var beatsPerSecond: Double { (section?.tempo ?? song.tempo) / 60 }
@@ -86,7 +80,7 @@ extension AppModel {
         if recording == .audio { stop(); return }
         if recording == .notes { finishNotes(stop: false); return }
         guard isOpen else { return }
-        if build == .tap { finishTap() }; build = nil; review = nil; picked = []
+        review = nil; picked = []
         guard let t = track, t.kind != .bus, t.kind != .master else { notice = "Choose the channel you want to record on."; return }
         if t.kind == .audio { recordAudio(); return }
         releaseAll(); pedalled = []; recording = .notes; recordingTo = trackID; mark = recent.count; tab = .notes; if midiDevices.isEmpty, !keysOpen { keysOpen = true; keysForRecording = true }
@@ -94,15 +88,15 @@ extension AppModel {
         if playing { return }   // join in where the music is
         openEnded = isBlank
         if openEnded { openUp() }
-        engine.play(from: loopSection || openEnded ? 0 : nil, countIn: countIn ? song.barLength : 0); playing = true
+        engine.play(from: loopSection || openEnded ? 0 : loopRange?.lowerBound, countIn: countIn ? song.barLength : 0); playing = true
     }
     func finishNotes(stop: Bool) {
         releaseAll(); if pedalDown { for p in pedalled { keepPlayed(p) } }; pedalled = []
-        let got = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.beat >= -0.2 && !$0.tap }.sorted { $0.on < $1.on }, wasOpen = openEnded
+        let got = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.beat >= -0.2 }.sorted { $0.on < $1.on }, wasOpen = openEnded
         recording = nil; backToRecording(); openEnded = false; engine.metronome(metronome); if keysForRecording { keysOpen = false; keysForRecording = false }
         if stop || got.isEmpty && wasOpen { engine.stop(); playing = false }
         guard !got.isEmpty else { reload(jump: wasOpen ? 0 : nil); return }
-        var offset = 0.0; if !loopSection, !wasOpen, let u = useID { offset = song.startBeat(of: u) ?? 0 }
+        var offset = 0.0; if !loopSection, !wasOpen, let u = useID { offset = song.origin(of: u) ?? 0 }
         write(got.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - offset), length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), velocity: $0.velocity) }, open: wasOpen)
         // You hear what you played straight away.
         if wasOpen { reload(jump: 0); if !stop { engine.play(from: 0); playing = true } }
@@ -111,8 +105,8 @@ extension AppModel {
     func keepRecent() {
         releaseAll()
         var g: [Played] = []
-        for p in recent.reversed() where !p.tap { if let l = g.last, HostTime.seconds(l.on) - HostTime.seconds(p.off) > 3 { break }; g.append(p) }
-        g.reverse(); guard let first = g.first else { notice = "Play something first, then keep it."; return }
+        for p in recent.reversed() { if let l = g.last, HostTime.seconds(l.on) - HostTime.seconds(p.off) > 3 { break }; g.append(p) }
+        g.reverse(); guard let first = g.first else { notice = "Play something first, then capture it."; return }
         let k = beatsPerSecond, loose = g.contains { $0.beat < 0 }
         write(g.sorted { $0.on < $1.on }.map { PlayedNote(pitch: $0.pitch, start: loose ? (HostTime.seconds($0.on) - HostTime.seconds(first.on)) * k : $0.beat, length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k), velocity: $0.velocity) }, open: loose && isBlank)
         if !playing { play(from: 0) }
@@ -176,64 +170,6 @@ extension AppModel {
         if !said.isEmpty { notice = "Heard you playing " + said.joined(separator: ", ") + "." }
     }
 
-    // MARK: Building a line: notes first, then tap
-
-    func beginBuild() { guard track?.kind == .instrument else { return }; if recording != nil { finishNotes(stop: false) }; tab = .notes; keysOpen = true; typed = []; typedStamp = 0; review = nil; build = .notes }
-    /// Taps a new rhythm under the notes already there, or the ones just entered.
-    func beginTap() {
-        guard isPlayable else { return }
-        releaseAll(); if build != .notes || typed.isEmpty { typed = isDrums ? [[lane?.steps.first?.notes.first?.pitch ?? 36]] : grouped() }
-        guard !typed.isEmpty else { notice = "Put some notes in first, then tap their rhythm."; build = nil; return }
-        tapCount = 0; mark = recent.count; build = .tap; engine.metronome(true)
-        // The line goes quiet while it's being tapped, so you hear only yourself against the rest.
-        var s = song; let only = isDrums ? lane?.id : nil
-        if let t = trackID, let id = sectionID, let i = s.sectionIndex(id) {
-            func hush(_ l: inout [Lane]) { for k in l.indices where only == nil || l[k].id == only { l[k].muted = true } }
-            if var p = s.sections[i].parts[t] { hush(&p.lanes); s.sections[i].parts[t] = p }
-            if let u = s.arrangement.firstIndex(where: { $0.id == useID }), var q = s.arrangement[u].variation.parts[t] { hush(&q.added); for k in q.lanes.keys where only == nil || k == only { q.lanes[k]?.muted = true }; s.arrangement[u].variation.parts[t] = q }
-        }
-        if !loopSection { loopSection = true }
-        engine.load(s, CompileOptions(scope: scope, loop: 0...sectionLength, jump: 0)); if playing { return }
-        engine.play(from: 0, countIn: song.barLength); playing = true
-    }
-    private func grouped() -> [[Int]] {
-        var o: [[Int]] = [], at = -1.0; let up = context?.transpose ?? 0
-        for n in gridNotes where laneID == nil || n.lane == laneID { if n.time - at < 0.07, !o.isEmpty { o[o.count - 1].append(n.pitch + up) } else { o.append([n.pitch + up]); at = n.time } }
-        return o
-    }
-    private func nextTap() -> [Int] { defer { tapCount += 1 }; return typed.isEmpty ? [60] : typed[tapCount % typed.count] }
-    func restartTap() { mark = recent.count; tapCount = 0; liveCount += 1 }
-    func finishTap() {
-        guard build == .tap else { build = nil; return }
-        // What was typed is what you heard; a raised or lowered block writes it back at its own pitch.
-        releaseAll(); let up = context?.transpose ?? 0, notes = typed.map { $0.map { $0 - up } }, only = isDrums ? lane?.id : nil
-        let taps = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.tap && $0.beat >= -0.2 }.sorted { $0.on < $1.on }
-        build = nil; engine.metronome(metronome)
-        guard !taps.isEmpty else { reload(); return }
-        var passes: [[Played]] = [[]]
-        for t in taps { if let l = passes.last?.last, t.beat < l.beat - 0.5 { passes.append([]) }; passes[passes.count - 1].append(t) }
-        let most = passes.map(\.count).max()!, pick = passes.last { $0.count * 2 >= most }!, len = sectionLength, bar = song.barLength
-        let hits = pick.map { PlayedNote(pitch: 0, start: max(0, $0.beat), length: (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond, velocity: 0.8) }
-        var r = Capture.rhythm(taps: hits, name: "Tapped", length: len); if Capture.isTriplet(hits.map(\.start)) { r.grid = 1.0 / 3 }
-        r = Capture.crop(Capture.compact(r, bar: bar), bar: bar)
-        guard let cx = context else { return }
-        editPart { p, s in
-            if let only { s.rhythms.append(r); if let i = p.lanes.firstIndex(where: { $0.id == only }) { p.lanes[i].rhythm = r.id }; return }
-            // Notes go to the taps in order. Once they have all been used they come round again, moved to fit the chords.
-            let full = NoteEdit.repeated(r, to: len)
-            var base = p.lanes.first { $0.id == laneID } ?? p.lanes.first ?? Lane(name: "Line", rhythm: "", articulation: Articulation(.legato))
-            var grid: [GridNote] = [], firstChord: [Int: Chord] = [:]
-            for (i, h) in full.hits.enumerated() {
-                let k = i % notes.count, now = cx.chord(at: (h.time * 4).rounded() / 4); if i < notes.count, let now { firstChord[k] = now }
-                for q in notes[k] { grid.append(GridNote(lane: base.id, time: h.time, pitch: i < notes.count ? q : firstChord[k].flatMap { f in now.map { Chord.follow(q, from: f, to: $0, key: cx.key) } } ?? q, velocity: h.velocity, held: h.length)) }
-            }
-            if base.articulation.style == .played { base.articulation = Articulation(.legato) }
-            let (l, r2) = NoteEdit.write(grid, to: base, in: cx, grid: r.grid, name: base.name); s.rhythms.append(r2)
-            if let i = p.lanes.firstIndex(where: { $0.id == l.id }) { p.lanes[i] = l } else { p.lanes.append(l) }
-        }
-        reload()
-    }
-
     // MARK: Notes on the grid
 
     var gridNotes: [GridNote] { guard let p = part, let cx = context else { return [] }; return NoteEdit.notes(p, in: cx, rhythms: song.rhythms) }
@@ -283,6 +219,17 @@ extension AppModel {
     }
     /// Moves the selected notes with the arrow keys.
     func nudgePicked(_ dt: Double, _ pitch: (Int) -> Int) { let s = spans(gridNotes); changePicked("nudge") { n in n = self.moved(n, by: dt, s[NoteKey(n)]); n.pitch = pitch(n.pitch) } }
+    /// Puts notes exactly on the grid: the selected ones, or all of them. On drums, every hit of the channel.
+    func quantize() {
+        let g = snap > 0.03 ? snap : 0.25
+        if track?.kind == .instrument, !gridNotes.isEmpty {
+            let k = picked, all = solidNotes; var now: [GridNote] = []
+            let new = all.map { n -> GridNote in guard k.isEmpty || k.contains(NoteKey(n)) else { return n }; var n = n; n.time = min(sectionLength - g, max(0, (n.time / g).rounded() * g)); n.exact = true; now.append(n); return n }
+            asOne("Quantize Notes") { setNotes(new, select: k.isEmpty ? [] : now) }
+        } else if isDrums, part?.lanes.isEmpty == false {
+            editPart(label: "Quantize Notes") { p, s in for i in p.lanes.indices { guard var r = s.rhythm(p.lanes[i].rhythm) else { continue }; r.id = newID(); for h in r.hits.indices { r.hits[h].time = min(r.length - r.grid, max(0, (r.hits[h].time / r.grid).rounded() * r.grid)); r.hits[h].exact = true }; s.rhythms.append(r); p.lanes[i].rhythm = r.id } }
+        } else { NSSound.beep() }
+    }
     func deletePicked() { let k = picked; guard !k.isEmpty else { return }; setNotes(solidNotes.filter { !k.contains(NoteKey($0)) }, select: []) }
     func pickAll() { if track?.kind == .instrument { picked = Set(gridNotes.map(NoteKey.init)) } }
     var canPaste: Bool { !clipboard.isEmpty && track?.kind == .instrument }
@@ -307,12 +254,9 @@ extension AppModel {
 
     // MARK: Drum patterns
 
-    /// How long the drum pattern is before it repeats.
-    var drumLength: Double { sectionLength }
-    func setDrumLength(_ n: Double) { editPart { p, s in for i in p.lanes.indices { if let r = s.rhythm(p.lanes[i].rhythm) { var q = NoteEdit.repeated(r, to: n); q.id = newID(); s.rhythms.append(q); p.lanes[i].rhythm = q.id } } } }
     /// Changes one drum's hits over the whole visible pattern.
     func editDrum(_ lane: ID, _ key: String? = nil, _ f: @escaping (inout Rhythm) -> Void) {
-        let n = drumLength
+        let n = sectionLength
         editPart(nil, key) { p, s in
             guard let i = p.lanes.firstIndex(where: { $0.id == lane }), let r = s.rhythm(p.lanes[i].rhythm) else { return }
             var q = NoteEdit.repeated(r, to: n); f(&q); if q == r { return }
@@ -330,7 +274,9 @@ extension AppModel {
 extension AppModel {
     // MARK: Whole-song helpers
 
-    var lengthName: String { switch lane?.articulation.style { case .short: "Short"; case .ring: "Ring On"; case .played: "As Played"; default: "Connected" } }
+    static let lengths: [(Articulation.Style, String)] = [(.legato, "Legato"), (.short, "Staccato"), (.ring, "Sustain"), (.played, "As Played")]
+    /// One length for every note of the channel.
+    var lengthStyle: Articulation.Style { lane?.articulation.style == .cut ? .legato : lane?.articulation.style ?? .legato }
     /// Sets every fader from how loud each track really is.
     func balance() {
         guard isOpen, !balancing else { return }; balancing = true; let s = song, st = engine.store
@@ -340,7 +286,7 @@ extension AppModel {
     /// Works out the key from everything that's played.
     func findKey() {
         guard let k = Balancer.key(song) else { notice = "There aren't enough different notes yet to tell the key."; return }
-        if k == song.key { notice = "It's in \(k.name), as set." } else { edit(label: "Change Key") { $0.key = k }; notice = "It sounds like \(k.name)." }
+        if k == song.key { notice = "The key is \(k.name), as set." } else { edit(label: "Change Key") { $0.key = k }; notice = "It sounds like \(k.name)." }
     }
     func trash(_ u: URL) {
         if u.standardizedFileURL == store?.url.standardizedFileURL { stop(); saveNow(); store = nil; showStart = true }
@@ -358,10 +304,9 @@ extension AppModel {
     func readChords() {
         guard let s = section else { return }
         let n = gridNotes.map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.held ?? $0.length ?? 1, velocity: $0.velocity) }, c = Listen.chords(n, length: song.length(of: s), bar: song.barLength, key: song.key)
-        guard !c.isEmpty else { notice = "I couldn't hear clear chords in this channel."; return }
+        guard !c.isEmpty else { notice = "There are no clear chords in this channel."; return }
         setChords(c); notice = "Chords: " + c.map { $0.chord.symbol(flats: song.key.prefersFlats) }.joined(separator: ", ") + "."
     }
-    func cancelTap() { build = nil; typed = []; engine.metronome(metronome); reload() }
     func setBars(_ n: Int) { guard let id = sectionID else { return }; edit("bars", label: "Change Length") { $0.setBars(n, section: id) } }
     func doubleSection() { guard let id = sectionID else { return }; edit(label: "Double the Pattern") { $0.double(section: id) } }
 }

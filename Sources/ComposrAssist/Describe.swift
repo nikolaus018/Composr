@@ -6,12 +6,12 @@ import ComposrEngine
 public enum Describe {
     static func time(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
     static func feel(_ f: Feel) -> String {
-        var d: [String] = []; if f.swing > 50.2 { d.append("swing \(Notation.short(f.swing, 1))%") }; if abs(f.push) >= 1 { d.append("\(Notation.short(abs(f.push), 0)) ms \(f.push < 0 ? "early" : "late")") }; if f.human >= 1 { d.append("loose ±\(Notation.short(f.human, 0)) ms") }; if f.tighten < 0.99 { d.append("\(Int(f.tighten * 100))% tight") }
+        var d: [String] = []; if f.swing > 50.2 { d.append("swing \(Notation.short(f.swing, 1))%") }; if abs(f.push) >= 1 { d.append("\(Notation.short(abs(f.push), 0)) ms \(f.push < 0 ? "early" : "late")") }; if f.human >= 1 { d.append("humanized ±\(Notation.short(f.human, 0)) ms") }; if f.tighten < 0.99 { d.append("\(Int(f.tighten * 100))% quantized") }
         return f.name + (d.isEmpty ? "" : " (\(d.joined(separator: ", ")))")
     }
 
     public static func overview(_ s: Song, _ f: Focus) -> String {
-        var o: [String] = []; let bar = s.barLength, order = s.placed.sorted { ($0.start, $0.use.row ?? 0) < ($1.start, $1.use.row ?? 0) }.map { p in "\(s.effective(p.use)?.name ?? "") \(Int(p.start / bar) + 1)–\(Int((p.end / bar).rounded(.up))) row \((p.use.row ?? 0) + 1)" + (p.use.muted == true ? " muted" : "") + (p.use.variation.parts.isEmpty && p.use.variation.chords == nil ? "" : " (differs from the pattern here)") + (p.use.variation.transpose == 0 ? "" : " \(p.use.variation.transpose > 0 ? "+" : "")\(p.use.variation.transpose) semitones") }
+        var o: [String] = []; let bar = s.barLength, order = s.placed.sorted { ($0.start, $0.use.row ?? 0) < ($1.start, $1.use.row ?? 0) }.map { p in "\(s.effective(p.use)?.name ?? "") \(Int(p.start / bar) + 1)–\(Int((p.end / bar).rounded(.up))) row \((p.use.row ?? 0) + 1)" + (p.skip > 0 ? " (starts \(Notation.short(p.skip / bar)) bars into the pattern)" : "") + (p.use.muted == true ? " muted" : "") + (p.use.variation.parts.isEmpty && p.use.variation.chords == nil ? "" : " (differs from the pattern here)") + (p.use.variation.transpose == 0 ? "" : " \(p.use.variation.transpose > 0 ? "+" : "")\(p.use.variation.transpose) semitones") }
         o.append("Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.totalBeats / bar, 1)) bars, \(time(s.totalBeats * 60 / s.tempo))")
         var see: [String] = []
         if let id = f.section, let p = s.section(id) { see.append("pattern \(p.name)") }
@@ -38,18 +38,18 @@ public enum Describe {
     /// Exactly what one part plays.
     public static func part(_ t: Track, _ at: Place, _ s: Song, notes full: Bool = true) -> String {
         let head = "\(t.name) in \(s.title(at))"; guard let p = s.part(t.id, at), !p.isEmpty, let cx = s.context(at) else { return "\(head): nothing" }
-        var o: [String] = [], info: [String] = []; if p.muted { info.append("muted here") }; if let f = s.feel(p.feel) { info.append("feel: \(feel(f))") }; if abs(p.push) >= 1 { info.append("pushed \(Notation.short(p.push, 0)) ms") }
+        var o: [String] = [], info: [String] = []; if p.muted { info.append("muted here") }; if let f = s.feel(p.feel) { info.append("groove: \(feel(f))") }; if abs(p.push) >= 1 { info.append("delayed \(Notation.short(p.push, 0)) ms") }
         o.append("\(head) (\(info.joined(separator: ", "))):")
         if t.kind == .drums {
             for l in p.lanes { guard let r = s.rhythm(l.rhythm) else { continue }; let n = r.name(8, l.name)
                 o.append("  \(n)\(r.pattern)" + (abs(r.grid - 0.25) > 0.001 ? "  steps \(Notation.gridName(r.grid))" : "") + (r.length < cx.length - 0.01 ? "  (\(Notation.short(r.length / cx.bar)) bar\(r.length == cx.bar ? "" : "s"), repeats)" : "") + (l.muted ? "  MUTED" : "") + (Notation.fits(r) ? "" : "  played freely: \(r.hits.map { Notation.position($0.time, bar: cx.bar) }.joined(separator: " "))")) }
         } else if !p.lanes.isEmpty {
-            for l in p.lanes where l.source != .written { if let r = s.rhythm(l.rhythm) { let w: String = switch l.source { case .chords(let v): "plays the chords, \(v.rawValue) voicing"; case .arp(let a, let n): "arpeggiates the chords, \(a.rawValue), \(n) octave\(n > 1 ? "s" : "")"; default: "plays the root of each chord" }; o.append("  \(w), rhythm \(r.pattern)" + (abs(r.grid - 0.25) > 0.001 ? " steps \(Notation.gridName(r.grid))" : "") + ", \(["legato": "connected", "ring": "ringing on", "cut": "mono"][l.articulation.style.rawValue] ?? l.articulation.style.rawValue)") } }
+            for l in p.lanes where l.source != .written { if let r = s.rhythm(l.rhythm) { let w: String = switch l.source { case .chords(let v): "plays the chords, \(v.rawValue) voicing"; case .arp(let a, let n): "arpeggiates the chords, \(a.rawValue), \(n) octave\(n > 1 ? "s" : "")"; default: "plays the root of each chord" }; o.append("  \(w), rhythm \(r.pattern)" + (abs(r.grid - 0.25) > 0.001 ? " steps \(Notation.gridName(r.grid))" : "") + ", \(["ring": "sustained", "short": "staccato", "cut": "mono"][l.articulation.style.rawValue] ?? l.articulation.style.rawValue)") } }
             let n = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels), text = Notation.text(n, bar: cx.bar, flats: s.key.prefersFlats)
             o.append("  \(n.count) notes\(full ? ": " + text : "")")
         }
         for c in p.clips {
-            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]; if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }; if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }; if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }; if c.useFeel { d.append("timing tightened") }; if c.tuning.on { d.append("pitch corrected \(Int(c.tuning.strength * 100))% to the \(c.tuning.target.rawValue)") }; if c.takes.count > 1 { d.append("takes: \(c.takes.map(\.name).joined(separator: ", ")); used: \(c.compRegions.map { "\($0.take.name) from \(Notation.position($0.start, bar: cx.bar))" }.joined(separator: ", "))") }
+            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]; if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }; if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }; if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }; if c.useFeel { d.append("timing quantized") }; if c.tuning.on { d.append("pitch corrected \(Int(c.tuning.strength * 100))% to the \(c.tuning.target.rawValue)") }; if c.takes.count > 1 { d.append("takes: \(c.takes.map(\.name).joined(separator: ", ")); used: \(c.compRegions.map { "\($0.take.name) from \(Notation.position($0.start, bar: cx.bar))" }.joined(separator: ", "))") }
             o.append("  recording \"\(c.name)\": " + d.joined(separator: ", "))
         }
         for a in p.automation where !a.points.isEmpty { if let g = Controls.title(a.target, t, s) { o.append("  \(g.name) changes: \(a.points.sorted { $0.beat < $1.beat }.map { "\(Notation.position($0.beat, bar: cx.bar)) \(g.show($0.value))" }.joined(separator: ", "))") } }
@@ -70,7 +70,7 @@ private extension Rhythm { func name(_ w: Int, _ n: String) -> String { n.paddin
 
 /// Everything there is to choose from.
 public enum Catalog {
-    public static let kinds = ["craft", "sounds", "feels", "effects", "controls"]
+    public static let kinds = ["craft", "sounds", "grooves", "effects", "controls"]
     public static func find(_ kind: String, _ q: String?, track: Track?, _ s: Song?) throws -> String {
         let words = (q ?? "").lowercased().split(separator: " ").map(String.init); func ok(_ t: String...) -> Bool { let all = t.joined(separator: " ").lowercased(); return words.allSatisfy { all.contains($0) } }
         func list(_ x: [String], _ what: String) -> String { return x.isEmpty ? "No \(what) match \"\(q ?? "")\"." : x.joined(separator: "\n") }
@@ -80,7 +80,7 @@ public enum Catalog {
             let hit = SoundNotes.search(q ?? ""); if hit.isEmpty { return "No sounds match \"\(q ?? "")\". Categories: \(Library.categories.joined(separator: ", "))." }
             if words.isEmpty { return Library.categories.map { c in "\(c): " + hit.filter { $0.category == c }.map(\.name).joined(separator: ", ") }.joined(separator: "\n") + "\nSearch with a word or two to read what they're like." }
             return hit.prefix(24).map { "- \($0.name) (\($0.category)): \(SoundNotes.about($0))" }.joined(separator: "\n") + (hit.count > 24 ? "\nand \(hit.count - 24) more" : "")
-        case "feels": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "feels")
+        case "grooves": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "grooves")
         case "effects": return list(EffectKind.all.filter { ok($0.name, $0.category, $0.about) }.map { "\($0.name) — \($0.about)" + (words.isEmpty ? "" : ". Controls: " + $0.specs.map { "\($0.name) [\(Value.range($0)), normally \($0.text($0.def))]" }.joined(separator: "; ")) }, "effects")
         case "controls": guard let track, let s else { throw AssistError("Say which track's controls you want.") }; return Describe.controls(track, s)
         default: throw AssistError("\"kind\" is one of \(kinds.joined(separator: ", ")).")
@@ -93,7 +93,7 @@ public enum Ear {
     /// What a voice sang, for every recording of it that plays in these patterns.
     static func sung(_ s: Song, _ t: Track, _ secs: Set<ID>, _ store: AudioStore) -> [String] {
         s.sections.filter { secs.contains($0.id) }.flatMap { x in (x.parts[t.id]?.clips ?? []).filter { $0.stretch == .voice }.map { c in
-            let at = s.placed.first { $0.use.section == x.id }?.start ?? 0; return "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). " + Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store).detail } }
+            let at = s.placed.first { $0.use.section == x.id }?.origin ?? 0; return "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). " + Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store).detail } }
     }
     static let names = ["sub and kick (below 120 Hz)", "low mids (120–500)", "mids (500–2k)", "presence (2k–8k)", "air (above 8k)"]
     public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil) -> String {

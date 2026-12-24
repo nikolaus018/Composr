@@ -77,6 +77,7 @@ final class CurveCanvas: TimeCanvas {
     private var act = Act.none, base: [AutomationPoint] = [], area: NSRect?, wasPicked = false
     private static var clipboard: [AutomationPoint] = []
     private let pad: CGFloat = 9
+    override var ruled: Bool { true }
     func show(_ n: CurveState) {
         if n.place != s.place { picked = [] } else if n.points.count != s.points.count, !held { picked = picked.filter { n.points.indices.contains($0) } }
         s = n; length = n.length; bar = n.bar; snap = n.snap; tint = NSColor(Look.hue(n.hue)); playing = n.playing

@@ -66,11 +66,14 @@ class TimeCanvas: NSView, EditSurface {
     func cursor(at p: CGPoint) -> NSCursor { .arrow }
     func erase(at p: CGPoint) {}
     func fill(_ m: NSMenu, at p: CGPoint) {}
+    /// Bar numbers on top, to move the playhead with.
+    var ruled: Bool { false }
     /// Width of a fixed column on the left, and what's in it.
     var side: CGFloat { 0 }
     func drawSide(_ size: NSSize, top: CGFloat) {}
     weak var sideView: NSView?
-    override var needsDisplay: Bool { didSet { sideView?.needsDisplay = true } }
+    weak var ruler: TimeRuler?
+    override var needsDisplay: Bool { didSet { sideView?.needsDisplay = true; ruler?.needsDisplay = true } }
     func dropSelection() -> Bool { false }
     func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { false }
     func copyOut() -> Bool { false }
@@ -178,23 +181,52 @@ final class SideView: NSView {
     override func draw(_ r: NSRect) { canvas.drawSide(bounds.size, top: canvas.enclosingScrollView?.contentView.bounds.minY ?? 0) }
 }
 final class TimeHost<V: TimeCanvas>: NSView {
-    let canvas: V, scroll = TimeScroll(), names: SideView; private var size = NSSize.zero
+    let canvas: V, scroll = TimeScroll(), names: SideView, ruler: TimeRuler; private var size = NSSize.zero
     init(_ c: V) {
-        canvas = c; names = SideView(c); super.init(frame: .zero); c.sideView = names; if c.side > 0 { addSubview(names) }; scroll.documentView = c; scroll.canvas = c; scroll.drawsBackground = false; scroll.hasHorizontalScroller = true; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.usesPredominantAxisScrolling = true; addSubview(scroll)
+        canvas = c; names = SideView(c); ruler = TimeRuler(app: c.app, scroll); super.init(frame: .zero); c.sideView = names; if c.ruled { ruler.beatW = { [weak c] in c?.beatW ?? 20 }; ruler.side = c.side; c.ruler = ruler; addSubview(ruler) }; if c.side > 0 { addSubview(names) }; scroll.documentView = c; scroll.canvas = c; scroll.drawsBackground = false; scroll.hasHorizontalScroller = true; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.usesPredominantAxisScrolling = true; addSubview(scroll)
         scroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.canvas.needsDisplay = true } }
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.canvas.needsDisplay = true; self?.ruler.needsDisplay = true } }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-    override func layout() { super.layout(); names.frame = NSRect(x: 0, y: 0, width: canvas.side, height: bounds.height); scroll.frame = NSRect(x: canvas.side, y: 0, width: max(0, bounds.width - canvas.side), height: bounds.height); if size != bounds.size { size = bounds.size; canvas.resize() } }
+    override func layout() { super.layout(); let top = canvas.ruled ? TimeRuler.height : 0; ruler.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top); names.frame = NSRect(x: 0, y: top, width: canvas.side, height: max(0, bounds.height - top)); scroll.frame = NSRect(x: canvas.side, y: top, width: max(0, bounds.width - canvas.side), height: max(0, bounds.height - top)); if size != bounds.size { size = bounds.size; canvas.resize() } }
+}
+/// Bar numbers above an editor. Click or drag to move the playhead.
+final class TimeRuler: NSView {
+    static let height: CGFloat = 18
+    weak var app: AppModel?; weak var scroll: NSScrollView?
+    /// Where beat 0 is, measured from the left edge when nothing is scrolled.
+    var side: CGFloat = 0
+    var bar = 4.0, length = 16.0, beatW: () -> CGFloat = { 20 }
+    private var last = -1.0
+    init(app: AppModel?, _ s: NSScrollView) { self.app = app; scroll = s; super.init(frame: .zero); clipsToBounds = true; toolTip = "Click to move the playhead"; setAccessibilityElement(false) }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override func scrollWheel(with e: NSEvent) { scroll?.scrollWheel(with: e) }
+    private var zero: CGFloat { side - (scroll?.contentView.bounds.minX ?? 0) }
+    override func draw(_ r: NSRect) {
+        NSColor.windowBackgroundColor.setFill(); bounds.fill(); NSColor.separatorColor.setFill(); NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
+        NSRect(x: side, y: 0, width: bounds.width - side, height: bounds.height).clip()
+        let w = beatW(), per = CGFloat(bar) * w, every = [1, 2, 4, 8, 16, 32].first { CGFloat($0) * per >= 34 } ?? 64, beats = w >= 44 && bar > 1; var i = max(0, Int(-zero / per) / every * every)
+        while Double(i) * bar < length - 0.01 {
+            let x = zero + CGFloat(i) * per; if x > bounds.width { break }
+            NSColor.secondaryLabelColor.setFill(); NSRect(x: x, y: 4, width: 1, height: bounds.height - 5).fill(using: .sourceOver)
+            NSAttributedString(string: "\(i + 1)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor]).draw(at: NSPoint(x: x + 4, y: 2))
+            if beats { for b in 1..<Int(bar.rounded(.up)) { let q = x + CGFloat(b) * w; NSColor.tertiaryLabelColor.setFill(); NSRect(x: q, y: 11, width: 1, height: bounds.height - 12).fill(using: .sourceOver); if w >= 60 { NSAttributedString(string: "\(i + 1).\(b + 1)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: NSPoint(x: q + 4, y: 3)) } } }
+            i += every
+        }
+    }
+    override func mouseDown(with e: NSEvent) { last = -1; mouseDragged(with: e) }
+    override func mouseDragged(with e: NSEvent) { let x = convert(e.locationInWindow, from: nil).x, b = min(length - 0.01, max(0, ((x - zero) / beatW() * 4).rounded(.down) / 4)); if b != last { last = b; app?.seek(inPattern: b) } }
 }
 /// Shows a canvas in SwiftUI. The canvas draws ahead while you drag, so every update puts it back in step with the song.
 struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     var app: AppModel, state: S, make: (AppModel) -> V, show: (V, S) -> Void
     final class Coordinator { var last: S? }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); context.coordinator.last = state; apply(h.canvas); return h }
+    func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); context.coordinator.last = state; apply(h.canvas); h.ruler.bar = h.canvas.bar; h.ruler.length = h.canvas.length; return h }
     /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
-    func updateNSView(_ h: TimeHost<V>, context: Context) { let c = context.coordinator; if c.last == state, !h.canvas.held, !h.canvas.touched { h.canvas.runHead(); return }; c.last = state; if !h.canvas.held { h.canvas.touched = false }; apply(h.canvas) }
+    func updateNSView(_ h: TimeHost<V>, context: Context) { let c = context.coordinator; if c.last == state, !h.canvas.held, !h.canvas.touched { h.canvas.runHead(); return }; c.last = state; if !h.canvas.held { h.canvas.touched = false }; apply(h.canvas); h.ruler.bar = h.canvas.bar; h.ruler.length = h.canvas.length; h.ruler.needsDisplay = true }
     private func apply(_ v: V) { let l = v.length; v.partial = false; show(v, state); if v.length != l || v.view.height > 0 && v.tall(v.view.height) != v.frame.height { v.resize() }; if !v.partial { v.needsDisplay = true }; v.runHead() }
 }

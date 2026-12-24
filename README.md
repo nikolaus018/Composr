@@ -17,12 +17,13 @@ Needs macOS 26 and Xcode's command-line tools. Songs are saved by themselves in 
 - **The playlist** places patterns in the song. They can overlap, repeat, and be cut short.
 - **Pattern / Song** in the toolbar decides what Play plays.
 
-1. **New Beat** gives you four empty drum rows. Click steps. Drag a step up or down for strength.
+1. **New Beat** gives you four empty drum rows. Click steps. Drag a step up or down for velocity. Every drum has its own mute and solo.
 2. **Add sounds** from the browser on the left: click to hear, double-click or drag to use. Under Samples, add your own folders. Drop a
-   file on a drum to replace it, or below the rows to add a channel. If Logic Pro or GarageBand is on this Mac, its drum kits and loops are
+   file on a drum to replace it, or below the rows to add a channel. MIDI files come in as a pattern, with a channel for each part. If Logic Pro or GarageBand is on this Mac, its drum kits and loops are
    there already. A folder of drum hits works as a kit, and loops take the song's tempo and key.
 3. **Write or record notes** in the piano roll. The first recording in an empty song sets its length, then it loops.
-4. **New pattern** (⌘P) for the next idea. Double-click in the playlist to place it, pull its right edge to repeat it.
+4. **New pattern** (⌘P) for the next idea. Double-click in the playlist to place it, pull its right edge to repeat it, its left edge to cut
+   the front, and split it at the playhead (⌘T). Drag across the bar numbers to loop part of the song.
 5. **Mix** (⌘3), then export (⌘E).
 
 All gestures and keys are in the app under Help (⌘?).
@@ -33,7 +34,8 @@ rhymes, a next line, or another way to say one. You click what you like; it neve
 
 ## Singing
 Make a pattern for your voice, open it and press Record: the song plays underneath. Singing again adds a take to the same pattern, and
-only the part you sang again is replaced. Every take comes in equally loud. Channel › **How You Sang** says how close to pitch and how in
+only the part you sang again is replaced. In a loop, every time round is a take. Every take comes in equally loud, and is written to disk
+while you sing, so a crash doesn't cost you one. Channel › **Vocal Feedback** says how close to pitch and how in
 time you were. In Lyrics, **Sing** follows the song and counts you in; tap the lines in once, or let Claude time them.
 
 ## Working with an AI
@@ -73,6 +75,7 @@ Beats are written as `X..x..X.` and notes as `1:2.5 Eb4 0.5` (bar, beat, pitch, 
 - `Resources/Packs`: the recorded instruments. Sources and licences are in `SOUNDS.md`.
 
 ## Checks
+- `Scripts/check.sh`: all of the below that needs no microphone, side by side. `check.sh fast` leaves out the random users and the timed parts.
 - `Scripts/test.sh`: unit tests, and offline renders that measure when notes start.
 - `Scripts/selftest.sh panels`, `monkey`, `quick`, `big`: the window under every panel, careless use, how fast common clicks are, and a very big song.
 - `Scripts/selftest.sh`: plays the real app through its features, silently, and drives it through the AI helper. Add `hands` for only the editing gestures, `speed` to measure dragging, `mic` to test recording (turn the speakers on), or

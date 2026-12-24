@@ -189,9 +189,9 @@ public final class AudioEngine: @unchecked Sendable {
 
     public func play(from beat: Double? = nil, countIn: Double = 0) { flush(); renderer.commands.push(Command(.play, beat ?? .infinity, countIn)) }
     public func stop() { renderer.commands.push(Command(.stop)) }
-    public func seek(_ b: Double) { renderer.commands.push(Command(.seek, b)) }
+    /// An edit on its way may carry a jump of its own. It goes first, so the newest wish wins.
+    public func seek(_ b: Double) { if lock.withLock({ scheduled }) { flush() }; renderer.commands.push(Command(.seek, b)) }
     public func metronome(_ on: Bool) { renderer.commands.push(Command(.metronome, on ? 1 : 0)) }
-    public var isPlaying: Bool { renderer.clock.playing }
     public func currentPlan() -> Plan? { lock.withLock { plan } }
 
     /// The beat being heard at a moment in host time, folded into the loop.
@@ -233,11 +233,16 @@ public final class AudioEngine: @unchecked Sendable {
     }
 
     /// Starts capture, then playback. `loop` is the pass length in beats, or 0 for a single pass.
-    public func record(from beat: Double, countIn: Double, loop: Double) -> Bool {
+    /// `spool` is a file the channels in `channels` are also written to as they come in, so a take survives a crash.
+    public func record(from beat: Double, countIn: Double, loop: Double, spool: URL? = nil, channels: ClosedRange<Int> = 0...0) -> Bool {
         let new = inp == nil; guard openInput() else { return false }; if new { settle() }; guard let i = inp else { return false }; taping = i
         flush()
         tape = Array(repeating: [], count: i.channels); i.tape.clear(); i.firstHost.store(0, ordering: .relaxed); i.dropped.store(0, ordering: .relaxed)
         startHost.store(0, ordering: .relaxed); recStart = (beat, loop, loop > 0)
+        keepsafe = nil; if let u = spool, channels.lowerBound < i.channels {
+            let c = channels.lowerBound...min(channels.upperBound, i.channels - 1); try? FileManager.default.removeItem(at: u)
+            keepsafe = (try? AVAudioFile(forWriting: u, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: i.rate, AVNumberOfChannelsKey: c.count, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true], commonFormat: .pcmFormatFloat32, interleaved: false)).map { ($0, c) }
+        }
         writing.store(true, ordering: .releasing); i.recording.store(true, ordering: .releasing)
         let t = Thread { [weak self] in
             while let self, self.writing.load(ordering: .acquiring) || i.tape.count > 0 {
@@ -252,7 +257,12 @@ public final class AudioEngine: @unchecked Sendable {
     private func pull(_ i: InputUnit) {
         let frames = i.tape.count / i.channels
         guard frames > 0 else { return }
-        tapeLock.withLock { for _ in 0..<frames { for c in 0..<i.channels { tape[c].append(i.tape.pop() ?? 0) } } }
+        var new = Array(repeating: [Float](), count: i.channels); for c in new.indices { new[c].reserveCapacity(frames) }
+        for _ in 0..<frames { for c in 0..<i.channels { new[c].append(i.tape.pop() ?? 0) } }
+        tapeLock.withLock { for c in new.indices where c < tape.count { tape[c] += new[c] } }
+        if let (f, ch) = keepsafe, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(frames)) {
+            b.frameLength = AVAudioFrameCount(frames); for (k, c) in ch.enumerated() { new[c].withUnsafeBufferPointer { b.floatChannelData![k].update(from: $0.baseAddress!, count: frames) } }; try? f.write(from: b)
+        }
         // The clock is read while rolling: it maps the timeline start to when it was heard.
         if startHost.load(ordering: .relaxed) == 0, let r = recStart, let p = currentPlan() {
             let c = renderer.clock
@@ -261,6 +271,13 @@ public final class AudioEngine: @unchecked Sendable {
                 startHost.store(HostTime.host(HostTime.seconds(c.host) - dt), ordering: .relaxed)
             }
         }
+    }
+    /// The file a take is written to while it's recorded, and the input channels in it. Only the writer's thread uses it.
+    private var keepsafe: (file: AVAudioFile, channels: ClosedRange<Int>)?
+    /// Seconds into the take at which the song began to be heard. Known shortly after it starts rolling.
+    public var recordingLead: Double? {
+        guard let i = taping, recStart != nil, let p = currentPlan() else { return nil }; let a = i.firstHost.load(ordering: .acquiring), h = startHost.load(ordering: .relaxed); guard a > 0, h > 0 else { return nil }
+        return HostTime.seconds(h) - HostTime.seconds(a) + Double(p.latency) / engineRate + (settings.trims[devicePair] ?? 0) / 1000
     }
     /// Recent input for drawing while recording: peaks per ~10 ms.
     public func tapePeaks(channel: Int, from: Int) -> [Float] {
@@ -276,7 +293,8 @@ public final class AudioEngine: @unchecked Sendable {
         i.recording.store(false, ordering: .releasing); writing.store(false, ordering: .releasing)
         renderer.commands.push(Command(.stop))
         while i.tape.count >= i.channels { Thread.sleep(forTimeInterval: 0.01) }
-        Thread.sleep(forTimeInterval: 0.03)
+        while writer?.isFinished == false { Thread.sleep(forTimeInterval: 0.005) }
+        writer = nil; keepsafe = nil
         recStart = nil
         let first = i.firstHost.load(ordering: .acquiring), heard = startHost.load(ordering: .relaxed)
         var ch = tapeLock.withLock { () -> [[Float]] in let t = tape; tape = []; return t }
@@ -284,7 +302,7 @@ public final class AudioEngine: @unchecked Sendable {
         ch = stereo && channel + 1 < ch.count ? [ch[channel], ch[channel + 1]] : [ch[channel]]
         if i.rate != engineRate { ch = ch.map { AudioFiles.resample($0, from: i.rate) } }
         let passSec = r.looping ? (p.sample(r.beat + r.loop) - p.sample(r.beat)) / engineRate : 0
-        let ps = Alignment.passes(firstSample: HostTime.seconds(first), heardStart: HostTime.seconds(heard), duration: Double(ch[0].count) / engineRate, passLength: passSec, looping: r.looping, trim: (settings.trims[devicePair] ?? 0) / 1000)
+        let ps = Alignment.passes(firstSample: HostTime.seconds(first), heardStart: HostTime.seconds(heard) + Double(p.latency) / engineRate, duration: Double(ch[0].count) / engineRate, passLength: passSec, looping: r.looping, trim: (settings.trims[devicePair] ?? 0) / 1000)
         return Recording(channels: ch, passes: ps, passLength: r.looping ? passSec : max(0, Double(ch[0].count) / engineRate - ps[0]), startBeat: r.beat, dropped: i.dropped.load(ordering: .relaxed))
     }
 }

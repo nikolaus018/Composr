@@ -95,7 +95,7 @@ public final class Renderer: @unchecked Sendable {
     private func adopt() {
         guard let raw = pending.exchange(nil, ordering: .acquiringAndReleasing) else { return }
         let new = Unmanaged<Plan>.fromOpaque(raw).takeUnretainedValue()
-        let old = plan
+        let old = plan, beyond = old.map { $0.loopEnd > $0.loopStart && pos >= $0.loopEnd && $0.loop == new.loop } ?? false
         if let o = old {
             if o.slot != new.slot { hard = true }
             if new.jump == nil, !sameTempo(o, new) {
@@ -104,7 +104,8 @@ public final class Renderer: @unchecked Sendable {
         }
         plan = new
         if let j = new.jump { pos = Int(new.sample(j).rounded()); if playing { startAt = pos }; release(old ?? new); markJump(new) }
-        if new.loopEnd > new.loopStart, pos >= new.loopEnd, playing { pos = new.loopStart; markJump(new) }
+        // Playing on after the loop was a choice, and an edit doesn't undo it.
+        if new.loopEnd > new.loopStart, pos >= new.loopEnd, playing, !beyond { pos = new.loopStart; markJump(new) }
         for t in new.tracks { t.seek(pos) }
         if playing, new.jump != nil || old?.slot != new.slot { chase(new) }
         if let o = old { retired.push(UnsafeRawPointer(Unmanaged.passUnretained(o).toOpaque())) }
@@ -150,11 +151,14 @@ public final class Renderer: @unchecked Sendable {
             var i = t.cursor - 1, looked = 0
             while i >= 0, looked < 1024 {
                 let n = t.notes.p[i], left = n.start + n.length - startAt
-                if n.start < startAt, left > 4800 { ins.send(NoteEvent(kind: .on, pitch: n.pitch, value: n.velocity, length: left, gated: n.gated)) }
+                if n.start < startAt, left > 4800 { ins.send(NoteEvent(kind: .on, pitch: n.pitch, value: n.velocity, length: held(left, from: startAt, p), gated: n.gated)) }
                 i -= 1; looked += 1
             }
         }
     }
+
+    /// Notes end where a loop in the middle of a song does, or a pad would pile up on itself round after round. Keys held by hand aren't touched.
+    @inline(__always) private func held(_ n: Int, from s: Int, _ p: Plan) -> Int { p.loopStart > 0 && s < p.loopEnd ? max(1, min(n, p.loopEnd - s)) : n }
 
     private func live(_ ring: Ring<LiveEvent>, _ at: Int, _ m: Int, _ frames: Int, _ now: UInt64) {
         while let e = ring.peek() {
@@ -189,7 +193,7 @@ public final class Renderer: @unchecked Sendable {
             if sounding, let ins = t.instrument {
                 while t.cursor < t.notes.count, t.notes.p[t.cursor].start < pos + n {
                     let e = t.notes.p[t.cursor]; t.cursor += 1
-                    ins.send(NoteEvent(kind: .on, pitch: e.pitch, value: e.velocity, length: e.length, offset: Int32(max(0, e.start - pos)), tied: e.tied, gated: e.gated))
+                    ins.send(NoteEvent(kind: .on, pitch: e.pitch, value: e.velocity, length: held(e.length, from: e.start, p), offset: Int32(max(0, e.start - pos)), tied: e.tied, gated: e.gated))
                 }
             }
             t.instrument?.process(l, r, n)
@@ -242,6 +246,8 @@ public final class Renderer: @unchecked Sendable {
                 passes.add(1, ordering: .relaxed)
                 for t in p.tracks { t.seek(pos) }
                 markJump(p)
+                // A loop in the middle of a song: what was already sounding at its start comes in again.
+                if p.loopStart > 0 { startAt = pos; chase(p) }
             }
         }
     }

@@ -5,7 +5,7 @@ import ComposrEngine
 /// Music as short text that people and language models both read easily.
 ///
 ///     1:1 C4 1            bar 1, beat 1, middle C, one beat long
-///     1:2.5 [C3 Eb3] 0.5 v60    two notes together on the "and" of 2, half a beat, 60% strength
+///     1:2.5 [C3 Eb3] 0.5 v60    two notes together on the "and" of 2, half a beat, velocity 60
 public enum Notation {
     // MARK: Positions
 
@@ -58,7 +58,7 @@ public enum Notation {
             guard at < length - 1e-6 else { throw bad("it starts after the pattern ends (\(short(length / bar)) bars)") }
             var len: Double?, vel = 0.8
             for r in rest.dropFirst() {
-                if r.lowercased().hasPrefix("v") { guard let v = Double(r.dropFirst()), v > 0, v <= 127 else { throw bad("strength goes from v1 to v100") }; vel = min(1, v / 100) } else if let l = Double(r), l > 0 { len = tidy(l) } else { throw bad("\"\(r)\" isn't a length in beats") }
+                if r.lowercased().hasPrefix("v") { guard let v = Double(r.dropFirst()), v > 0, v <= 127 else { throw bad("velocity goes from v1 to v100") }; vel = min(1, v / 100) } else if let l = Double(r), l > 0 { len = tidy(l) } else { throw bad("\"\(r)\" isn't a length in beats") }
             }
             guard let len else { throw bad("there's no length in beats") }
             for n in names {

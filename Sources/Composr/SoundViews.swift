@@ -13,7 +13,7 @@ struct EQCurve: View {
         GeometryReader { g in
             Canvas { c, s in draw(&c, s) }.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag($0, g.size) }.onEnded { _ in grab = nil })
-        }.well().accessibilityLabel("EQ curve")
+        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("EQ curve")
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
         let W = s.width, H = s.height
@@ -44,31 +44,31 @@ struct ClipSettings: View {
         if let t = app.track {
             SwiftUI.Section("Input") {
                 Picker("Channel", selection: Binding(get: { t.stereoInput ? t.input + 100 : t.input }, set: { v in app.editTrack { $0.input = v % 100; $0.stereoInput = v >= 100 } })) { ForEach(0..<max(1, app.engine.inputChannels), id: \.self) { i in Text("Input \(i + 1)").tag(i); if i + 1 < app.engine.inputChannels { Text("Inputs \(i + 1) and \(i + 2)").tag(i + 100) } } }
-                Toggle("Hear Yourself", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help("Plays your input through this channel's effects. Use headphones.")
-                Toggle("Count In", isOn: Bindable(app).countIn)
+                Toggle("Input Monitoring", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help("Hear yourself through this channel's effects while you record. Use headphones.")
+                Toggle("Count-In", isOn: Bindable(app).countIn)
             }.id(Side.part)
         }
         if let c = clip {
-            SwiftUI.Section("Recording") {
-                Slide(name: "Level", value: c.gain, range: -24...18, reset: 0, text: dB(c.gain)) { v in change(c, "gain") { $0.gain = v } }
-                Picker("Follow Tempo As", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Don't Follow").tag(AudioClip.Stretch.off) }
-                Toggle("Tighten Timing", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum with the channel's feel")
+            SwiftUI.Section("Audio") {
+                Slide(name: "Gain", value: c.gain, range: -24...18, reset: 0, text: dB(c.gain)) { v in change(c, "gain") { $0.gain = v } }
+                Picker("Time Stretch", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Off").tag(AudioClip.Stretch.off) }
+                Toggle("Quantize Audio", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum to the channel's groove")
                 Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in change(c, "fi") { $0.fadeIn = v } }; Slide(name: "Fade Out", value: c.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", c.fadeOut)) { v in change(c, "fo") { $0.fadeOut = v } }
-                LabeledContent("Starts at Beat") { Field(value: String(format: "%g", c.start + 1), width: 60) { t in guard let v = number(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
-                LabeledContent("Recorded Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = number(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
-                Button("Chop Into Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
+                LabeledContent("Start Beat") { Field(value: String(format: "%g", c.start + 1), width: 60) { t in guard let v = number(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
+                LabeledContent("Original Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = number(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
+                Button("Slice to Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
             }
             if c.stretch == .voice { SungSection(clip: c) }
             let u = c.tuning
-            SwiftUI.Section("Tuning") {
-                Toggle("Correct Pitch", isOn: Binding(get: { u.on }, set: { v in change(c) { $0.tuning.on = v; if v, $0.stretch == .off { $0.stretch = .voice } } }))
+            SwiftUI.Section("Pitch Correction") {
+                Toggle("Pitch Correction", isOn: Binding(get: { u.on }, set: { v in change(c) { $0.tuning.on = v; if v, $0.stretch == .off { $0.stretch = .voice } } }))
                 if u.on {
-                    Picker("Move Notes To", selection: Binding(get: { u.target }, set: { v in change(c) { $0.tuning.target = v } })) { Text("The Key").tag(PitchCorrection.Target.key); Text("The Chords").tag(PitchCorrection.Target.chords); Text("Nearest Note").tag(PitchCorrection.Target.chromatic) }
+                    Picker("Tune To", selection: Binding(get: { u.target }, set: { v in change(c) { $0.tuning.target = v } })) { Text("Scale").tag(PitchCorrection.Target.key); Text("Chords").tag(PitchCorrection.Target.chords); Text("Chromatic").tag(PitchCorrection.Target.chromatic) }
                     Slide(name: "Amount", value: u.strength, range: 0...1, reset: 0.8, text: "\(Int((u.strength * 100).rounded()))%") { v in change(c, "ta") { $0.tuning.strength = v } }
-                    Slide(name: "Glide", value: u.glide, range: 0...300, reset: 60, text: "\(Int(u.glide)) ms") { v in change(c, "tg") { $0.tuning.glide = v } }
-                    Slide(name: "Transpose", value: u.transpose, range: -12...12, reset: 0, text: u.transpose == 0 ? "None" : String(format: "%+.0f semitones", u.transpose)) { v in change(c, "tt") { $0.tuning.transpose = v.rounded() } }
-                    Slide(name: "Character", value: u.formant, range: -6...6, reset: 0, text: abs(u.formant) < 0.05 ? "Natural" : u.formant < 0 ? "Deeper" : "Brighter") { v in change(c, "tf") { $0.tuning.formant = v } }
+                    Slide(name: "Retune Speed", value: u.glide, range: 0...300, reset: 60, text: "\(Int(u.glide)) ms", help: "How quickly a note is pulled in tune. 0 ms is the hard-tuned effect.") { v in change(c, "tg") { $0.tuning.glide = v } }
+                    Slide(name: "Transpose", value: u.transpose, range: -12...12, reset: 0, text: u.transpose == 0 ? "0" : String(format: "%+.0f semitones", u.transpose), neutral: 0) { v in change(c, "tt") { $0.tuning.transpose = v.rounded() } }
+                    Slide(name: "Formant", value: u.formant, range: -6...6, reset: 0, text: abs(u.formant) < 0.05 ? "0" : String(format: "%+.1f", u.formant), neutral: 0, help: "Makes the voice deeper or brighter without changing the notes.") { v in change(c, "tf") { $0.tuning.formant = v } }
                     if !u.edits.isEmpty { Button("Undo \(u.edits.count) Moved Note\(u.edits.count == 1 ? "" : "s")") { change(c) { $0.tuning.edits = [] } } }
                 }
             }

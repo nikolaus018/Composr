@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// Every channel of the pattern under each other: steps for drums and samples, a small picture of the notes for the rest.
 struct RackView: View {
     @Environment(AppModel.self) private var app
-    static let row: CGFloat = 38, gap: CGFloat = 4, names: CGFloat = 214
+    static let row: CGFloat = 38, gap: CGFloat = 4, names: CGFloat = 236
     var body: some View {
         let voices = app.voiceOnly && app.track.map(app.song.isVoice) == true && app.allRowsIn != app.sectionID, rows = rows.filter { r in !voices || app.song.track(r.track).map(app.song.isVoice) == true }, h = CGFloat(rows.count) * (Self.row + Self.gap), _ = app.moves, tracks = Dictionary(app.song.tracks.map { ($0.id, $0) }) { a, _ in a }, kits = app.song.parts.filter { $0.kind == .drums && $0.sound?.sampler == nil }.count
         ScrollView(.vertical) {
@@ -31,44 +31,44 @@ struct RackView: View {
         return "Press the red button next to a voice to sing. The song plays along from bar \(bar)." + (placed ? "" : " This pattern isn't in the playlist yet, so it goes in there.") + " To start somewhere else, click the bar numbers above the playlist."
     }
     private var rows: [RackState.Row] {
-        let s = app.song, len = app.sectionLength; guard let x = app.section else { return [] }; let cx = SectionContext(song: s, section: x)
+        let s = app.song, len = app.sectionLength; guard let x = app.section else { return [] }; let cx = SectionContext(song: s, section: x), soloing = s.tracks.contains { $0.solo }
         return s.parts.flatMap { t -> [RackState.Row] in
             let p = x.parts[t.id]
             if t.kind == .drums {
                 // A drum track with nothing in this pattern still shows its usual rows.
-                let lanes = p?.lanes ?? []; if lanes.isEmpty { return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 36, rhythm: Rhythm(name: "", length: len), muted: t.mute, hue: t.color, kind: .none)] }
-                return lanes.map { l in RackState.Row(id: l.id, track: t.id, lane: l.id, name: l.name, pitch: l.steps.first?.notes.first?.pitch ?? 36, rhythm: s.rhythm(l.rhythm).map { NoteEdit.repeated($0, to: len) } ?? Rhythm(name: "", length: len), muted: l.muted || t.mute, hue: t.color, kind: .steps) }
+                let lanes = p?.lanes ?? []; if lanes.isEmpty { return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 36, rhythm: Rhythm(name: "", length: len), muted: t.mute || soloing && !t.solo, hue: t.color, kind: .none, off: t.mute)] }
+                return lanes.map { l in RackState.Row(id: l.id, track: t.id, lane: l.id, name: l.name, pitch: l.steps.first?.notes.first?.pitch ?? 36, rhythm: s.rhythm(l.rhythm).map { NoteEdit.repeated($0, to: len) } ?? Rhythm(name: "", length: len), muted: l.muted || t.mute || soloing && !app.isSoloed(t, pad: t.sound?.sampler == nil ? l.steps.first?.notes.first?.pitch : nil), hue: t.color, kind: .steps, off: l.muted || t.mute) }
             }
             var m: [RackState.Mini] = []; if let p { var q = p; q.muted = false; let n = Resolver.resolve(q, in: cx, rhythms: s.rhythms, feels: []); if let a = n.map(\.pitch).min(), let b = n.map(\.pitch).max() { let span = Double(max(12, b - a)); m = n.map { RackState.Mini(x: $0.start, w: $0.length, y: 1 - Double($0.pitch - a) / span) } }; m += p.clips.map { RackState.Mini(x: $0.start, w: $0.length, y: -1) } }
-            return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 60, rhythm: Rhythm(name: "", length: len), muted: t.mute, hue: t.color, kind: t.kind == .audio ? .audio : .notes, minis: m, clips: p?.clips ?? [])]
+            return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 60, rhythm: Rhythm(name: "", length: len), muted: t.mute || soloing && !t.solo, hue: t.color, kind: t.kind == .audio ? .audio : .notes, minis: m, clips: p?.clips ?? [], off: t.mute)]
         }
     }
 }
 struct RackState: Equatable {
     enum Kind { case steps, notes, audio, none }
     struct Mini: Equatable { var x: Double, w: Double, y: Double }
-    struct Row: Equatable { var id: ID, track: ID, lane: ID?, name: String, pitch: Int, rhythm: Rhythm, muted: Bool, hue: Int, kind: Kind, minis: [Mini] = [], clips: [AudioClip] = [] }
+    struct Row: Equatable { var id: ID, track: ID, lane: ID?, name: String, pitch: Int, rhythm: Rhythm, muted: Bool, hue: Int, kind: Kind, minis: [Mini] = [], clips: [AudioClip] = [], off = false }
     var rows: [Row] = [], length = 4.0, bar = 4.0, playing = false, live: [GridNote] = [], liveTrack = ""
 }
 
-/// Mute, name and volume. Always the same three things in the same three places.
+/// Mute, solo, name and volume, always in the same places.
 /// Drawn again only when something about this channel changed, not on every edit to the song.
 struct ChannelName: View, @MainActor Equatable {
     @Environment(AppModel.self) private var app
     var row: RackState.Row, t: Track?, on: Bool, kits: Bool
-    static func == (a: ChannelName, b: ChannelName) -> Bool { a.on == b.on && a.kits == b.kits && a.t == b.t && a.row.id == b.row.id && a.row.name == b.row.name && a.row.pitch == b.row.pitch && a.row.lane == b.row.lane && a.row.muted == b.row.muted && a.row.hue == b.row.hue && a.row.kind == b.row.kind }
+    static func == (a: ChannelName, b: ChannelName) -> Bool { a.on == b.on && a.kits == b.kits && a.t == b.t && a.row.id == b.row.id && a.row.name == b.row.name && a.row.pitch == b.row.pitch && a.row.lane == b.row.lane && a.row.muted == b.row.muted && a.row.off == b.row.off && a.row.hue == b.row.hue && a.row.kind == b.row.kind }
     @State private var naming = false
     @State private var over = false
     var body: some View {
-        let kit = t?.kind == .drums && t?.sound?.sampler == nil && row.lane != nil, own = t?.sound?.pads?[row.pitch] != nil
+        let kit = t?.kind == .drums && t?.sound?.sampler == nil && row.lane != nil, own = t?.sound?.pads?[row.pitch] != nil, alone = t.map { app.isSoloed($0, pad: kit ? row.pitch : nil) } == true
         HStack(spacing: 7) {
-            Button(row.muted ? "Unmute" : "Mute", systemImage: row.muted ? "circle" : "circle.fill") { mute(kit) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 9)).foregroundStyle(row.muted ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.green)).help(row.muted ? "Unmute" : "Mute. Right-click to hear only this.").contextMenu { Button("Solo") { app.editTrack(row.track, label: "Solo") { $0.solo.toggle() } } }
             RoundedRectangle(cornerRadius: 2).fill(Look.hue(row.hue)).frame(width: 3, height: 20)
-            VStack(alignment: .leading, spacing: 0) { Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular); if kit, kits, let t { Text(t.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1) } }.foregroundStyle(row.muted ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 3) { LetterToggle(letter: "M", name: "Mute", on: row.off, tint: .red) { mute(kit) }; LetterToggle(letter: "S", name: "Solo", on: alone, tint: .yellow) { app.solo(row.track, pad: kit ? row.pitch : nil) } }
+            VStack(alignment: .leading, spacing: 0) { Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular); if kit, kits, let t { Text(t.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1) } }.foregroundStyle(row.muted ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onDrag { NSItemProvider(object: "composr-channel:\(row.track)" as NSString) }
             if own { Image(systemName: "waveform").font(.caption2).foregroundStyle(.tint).help("Plays your own sound") }
-            if t?.solo == true { Image(systemName: "headphones").font(.caption).foregroundStyle(.yellow) }
             if app.keysOpen || app.recording != nil, kit { Text(Keys.padLabel(row.pitch)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
             if let t, row.kind == .audio {
+                if on, app.engine.inputReady { InputLevel() }
                 let live = app.recording == .audio && app.recordingTo == t.id
                 Button(live ? "Stop" : "Record \(t.name)", systemImage: live ? "stop.circle.fill" : "record.circle") { app.record(on: t.id) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 17)).foregroundStyle(.red).disabled(app.recording != nil && !live).help(live ? "Stop recording" : "Record on this channel")
             }
@@ -76,17 +76,17 @@ struct ChannelName: View, @MainActor Equatable {
         }.padding(.horizontal, 8).frame(height: RackView.row).background(on ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 7)).overlay { if over { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 2) } }.contentShape(Rectangle())
             .onTapGesture(count: 2) { pick(); naming = true }.simultaneousGesture(TapGesture().onEnded { pick(); app.hearRow(row) })
             .onDrop(of: [.fileURL, .plainText], isTargeted: $over) { items in guard let i = items.first else { return false }
-                if !i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: NSString.self) { x, _ in if let x = x as? String, x.hasPrefix("composr-sound:") { let n = String(x.dropFirst(13)); Task { @MainActor in let p = Library.preset(n); if p.isDrums == (t?.kind == .drums), t?.sound?.sampler == nil, t?.kind != .audio { app.swap(row.track, p) } else { app.addSound(p) } } } }; return true }
+                if !i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: NSString.self) { x, _ in if let x = x as? String, x.hasPrefix("composr-channel:") { let id = String(x.dropFirst(15)); Task { @MainActor in app.moveTrack(id, to: row.track) } } else if let x = x as? String, x.hasPrefix("composr-sound:") { let n = String(x.dropFirst(13)); Task { @MainActor in let p = Library.preset(n); if p.isDrums == (t?.kind == .drums), t?.sound?.sampler == nil, t?.kind != .audio { app.swap(row.track, p) } else { app.addSound(p) } } } }; return true }
                  _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if kit, SampleKit(u) != nil { app.use(kit: u, on: row.track) } else if kit { pick(); app.usePad(u, row.pitch, row.name) } else { app.use(sample: u) } } } }; return true }
             .popover(isPresented: $naming, arrowEdge: .bottom) { VStack(alignment: .leading, spacing: 8) { Text("Name").font(.headline); Field(value: row.name, width: 200, big: true) { n in guard !n.isEmpty else { return false }; if let l = row.lane { app.editLane(l) { $0.name = n }; if !kit { app.editTrack(row.track) { $0.name = n } } } else { app.editTrack(row.track) { $0.name = n } }; naming = false; return true } }.padding(14) }
             .contextMenu { menu(t, kit, own) }.accessibilityElement(children: .contain).accessibilityLabel(kit ? "\(row.name), \(t?.name ?? "")" : row.name).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func pick() { if app.trackID != row.track { app.trackID = row.track }; if app.laneID != row.lane { app.laneID = row.lane } }
-    private func mute(_ kit: Bool) { if kit, let l = row.lane { pick(); app.editLane(l) { $0.muted.toggle() } } else { app.editTrack(row.track, label: row.muted ? "Unmute" : "Mute") { $0.mute.toggle() } } }
+    private func mute(_ kit: Bool) { if kit, let l = row.lane, app.song.track(row.track)?.mute != true { pick(); app.editLane(l) { $0.muted.toggle() } } else { app.editTrack(row.track, label: "Mute") { $0.mute.toggle() } } }
     @ViewBuilder private func volume(_ t: Track?, _ kit: Bool) -> some View {
         if kit, let t { let k = "p\(row.pitch).level", v = t.sound?.params[k] ?? 0
             Slider(value: Binding(get: { (v + 24) / 36 }, set: { x in app.editTrack(t.id, k, label: "Change Volume") { $0.sound?.params[k] = abs(x - 2.0 / 3) < 0.02 ? nil : x * 36 - 24 } }), in: 0...1).controlSize(.mini).labelsHidden().help("Volume of this drum: \(dB(v))").accessibilityLabel("\(row.name) volume")
-        } else if let t { Slider(value: Binding(get: { Fader.pos(t.volume) }, set: { v in app.editTrack(t.id, "vol", label: "Change Volume") { $0.volume = Fader.db(v) } }), in: 0...1).controlSize(.mini).labelsHidden().help("Volume: \(t.volume <= -59.5 ? "off" : dB(t.volume))").accessibilityLabel("\(row.name) volume").contextMenu { Button("Set to 0 dB") { app.editTrack(t.id) { $0.volume = 0 } }; Button("Change Over Time…") { app.automate("volume", t.id) } } }
+        } else if let t { Slider(value: Binding(get: { Fader.pos(t.volume) }, set: { v in app.editTrack(t.id, "vol", label: "Change Volume") { $0.volume = Fader.db(v) } }), in: 0...1).controlSize(.mini).labelsHidden().help("Volume: \(t.volume <= -59.5 ? "off" : dB(t.volume))").accessibilityLabel("\(row.name) volume").contextMenu { Button("Set to 0 dB") { app.editTrack(t.id) { $0.volume = 0 } }; Button("Automate…") { app.automate("volume", t.id) } } }
     }
     @ViewBuilder private func menu(_ t: Track?, _ kit: Bool, _ own: Bool) -> some View {
         Button("Rename…") { pick(); naming = true }
@@ -94,21 +94,45 @@ struct ChannelName: View, @MainActor Equatable {
         Button("Ask Claude About This…") { pick(); app.assistant.point(at: "\(row.name) in \(app.section?.name ?? "")") }
         Button("Sound and Effects…") { pick(); app.side = .sound; app.inspecting = true; app.assistant.open = false }
         if kit { Button("Use Your Own Sound…") { pick(); app.pickPad(row.pitch, row.name) }; if own { Button("Back to the Kit's Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } } }; Menu("Change To") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { pick(); if let l = row.lane { app.editLane(l) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } } } }
-        if row.kind == .steps { Divider(); Menu("Fill Every") { ForEach([(1.0, "Beat"), (0.5, "2 Steps"), (0.75, "3 Steps"), (0.25, "Step")], id: \.0) { n in Button(n.1) { fill(n.0) } } }; Button("Shift Right") { shift(1) }; Button("Shift Left") { shift(-1) }; Button("Tap This Rhythm") { pick(); app.beginTap() }; Button("Clear Steps") { edit { $0.hits = [] } } }
-        if t?.sound?.sampler != nil, t?.kind == .drums { Button("Play It on the Keys") { app.playOnKeys(row.track) } }
-        Divider(); if row.lane == nil || !kit { Button("Move Up") { app.moveTrack(row.track, by: -1) }; Button("Move Down") { app.moveTrack(row.track, by: 1) }; Button("Duplicate Channel") { app.duplicateTrack(row.track) }; if let t, app.song.isVoice(t) { Button("Add Another Voice Like This") { app.addVoice(like: t.id) } } }
+        if row.kind == .steps { Divider(); Menu("Fill Every") { ForEach([(1.0, "Beat"), (0.5, "2 Steps"), (0.75, "3 Steps"), (0.25, "Step")], id: \.0) { n in Button(n.1) { fill(n.0) } } }; Button("Shift Right") { shift(1) }; Button("Shift Left") { shift(-1) }; Button("Clear Steps") { edit { $0.hits = [] } } }
+        if t?.sound?.sampler != nil, t?.kind == .drums { Button("Use as Instrument") { app.playOnKeys(row.track) } }
+        Divider(); if row.lane == nil || !kit { Button("Move Up") { app.moveTrack(row.track, by: -1) }; Button("Move Down") { app.moveTrack(row.track, by: 1) }; Button("Duplicate Channel") { app.duplicateTrack(row.track) }; if let t, app.song.isVoice(t) { Button("Add Voice with the Same Sound") { app.addVoice(like: t.id) } } }
         Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.editTrack(row.track) { $0.color = i } } } }
-        Button("Remove \(row.name)", role: .destructive) { if kit, let l = row.lane, app.song.sections.contains(where: { x in x.parts[row.track]?.lanes.contains { x.id != app.sectionID || $0.id != l } == true }) { pick(); app.editPart(row.track, label: "Remove \(row.name)") { p, _ in p.lanes.removeAll { $0.id == l } } } else { app.deleteTrack(row.track) } }
+        Button("Delete \(row.name)", role: .destructive) { if kit, let l = row.lane, app.song.sections.contains(where: { x in x.parts[row.track]?.lanes.contains { x.id != app.sectionID || $0.id != l } == true }) { pick(); app.editPart(row.track, label: "Delete \(row.name)") { p, _ in p.lanes.removeAll { $0.id == l } } } else { app.deleteTrack(row.track) } }
     }
     private func edit(_ f: @escaping (inout Rhythm) -> Void) { pick(); if let l = row.lane { app.editDrum(l) { f(&$0) } } }
     private func fill(_ n: Double) { edit { r in r.hits = stride(from: 0.0, to: r.length - 0.01, by: n).map { t in r.hits.first { abs($0.time - t) < 0.05 } ?? Hit(t) } } }
     private func shift(_ d: Double) { edit { r in for i in r.hits.indices { r.hits[i].time = (r.hits[i].time + d * r.grid + r.length).truncatingRemainder(dividingBy: r.length) }; r.hits.sort { $0.time < $1.time } } }
 }
+/// How loud the microphone is right now, to set it before singing. Green is right, orange is nearly too loud.
+struct InputLevel: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.05)) { t in
+            Canvas { c, s in
+                let v = InputPeak.shared.read(app.engine, t.date), q = CGFloat(max(0, min(1, (20 * log10(max(v, 1e-5)) + 54) / 54))), r = CGRect(origin: .zero, size: s)
+                c.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(.primary.opacity(0.1))); c.fill(Path(roundedRect: CGRect(x: 0, y: s.height * (1 - q), width: s.width, height: s.height * q), cornerRadius: 2), with: .color(v > 0.98 ? .red : v > 0.7 ? .orange : .green))
+            }
+        }.frame(width: 5, height: 24).help("Microphone level. Aim for the upper half, without red.").accessibilityLabel("Microphone level")
+    }
+}
+@MainActor final class InputPeak {
+    static let shared = InputPeak(); private var v: Float = 0, at = Date.distantPast
+    func read(_ e: AudioEngine, _ now: Date) -> Float { let dt = now.timeIntervalSince(at); guard dt > 0.01 else { return v }; at = now; v = max(e.inputLevel, v * Float(pow(0.05, min(1, dt)))); return v }
+}
+/// The M and S every mixer has.
+struct LetterToggle: View {
+    var letter: String, name: String, on: Bool, tint: Color, flip: () -> Void
+    var body: some View {
+        Button(action: flip) { Text(letter).font(.system(size: 10, weight: .bold)).foregroundStyle(on ? AnyShapeStyle(tint == .yellow ? Color.black : .white) : AnyShapeStyle(.secondary)).frame(width: 18, height: 18).background(on ? AnyShapeStyle(tint) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle()) }
+            .buttonStyle(Plain()).help(on ? "Turn \(name.lowercased()) off" : name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
 struct AddChannel: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let have = Set((app.track?.kind == .drums ? app.part?.lanes : nil ?? []) .map { $0.compactMap { $0.steps.first?.notes.first?.pitch } } ?? [])
-        Menu { Menu("Drum") { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrumRow(s.0, s.1) } } }; Button("Sound…") { app.browsing = true; app.browser.kind = .sounds }; Button("Sample from a File…") { app.samplePanel() }; Button("Voice") { app.addVoice() } } label: { Label("Add Channel", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
+        Menu { Menu("Drum") { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrumRow(s.0, s.1) } } }; Button("Sound…") { app.browsing = true; app.browser.kind = .sounds }; Button("Sample from a File…") { app.samplePanel() }; Button("Voice (Microphone)") { app.addVoice() } } label: { Label("Add Channel", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
     }
 }
 
@@ -161,10 +185,10 @@ final class RackCanvas: TimeCanvas {
         func edit(_ t: String, check: Bool = false, to n: NSMenu? = nil, _ g: @escaping (inout [Hit]) -> Void) { (n ?? m).add(t, check: check) { [weak self] in guard let self else { return }; self.serial += 1; self.row = i; var h = self.s.rows[i].rhythm.hits; g(&h); self.put(h.sorted { $0.time < $1.time }); self.needsDisplay = true } }
         if let h = index(i, k) {
             let o = r.hits[h]; edit("Delete") { $0.remove(at: h) }; m.line()
-            m.sub("Strength") { n in for (t, v) in [("Ghost", 0.3), ("Soft", 0.5), ("Normal", 0.8), ("Accent", 1.0)] { edit(t, check: abs(o.velocity - v) < 0.05, to: n) { $0[h].velocity = v } } }
-            m.sub("Roll") { n in for q in [1, 2, 3, 4, 6, 8] { edit(q == 1 ? "Single Hit" : "\(q) Quick Hits", check: o.roll == q, to: n) { $0[h].roll = q } } }
-            m.sub("Plays") { n in for c in [1.0, 0.75, 0.5, 0.25] { edit(c == 1 ? "Every Time" : "\(Int(c * 100))% of the Time", check: o.chance == c, to: n) { $0[h].chance = c } } }
-        } else { edit("Add a Hit") { $0.append(Hit(Double(k) * r.grid)) } }
+            m.sub("Velocity") { n in for (t, v) in [("Ghost", 0.3), ("Soft", 0.5), ("Normal", 0.8), ("Accent", 1.0)] { edit(t, check: abs(o.velocity - v) < 0.05, to: n) { $0[h].velocity = v } } }
+            m.sub("Roll") { n in for q in [1, 2, 3, 4, 6, 8] { edit(q == 1 ? "Off" : "×\(q)", check: o.roll == q, to: n) { $0[h].roll = q } } }
+            m.sub("Probability") { n in for c in [1.0, 0.75, 0.5, 0.25] { edit("\(Int(c * 100))%", check: o.chance == c, to: n) { $0[h].chance = c } } }
+        } else { edit("Add Hit") { $0.append(Hit(Double(k) * r.grid)) } }
         if s.length > s.bar + 0.01 { m.line(); let b = Int(p.x / beatW / s.bar)
             m.add("Copy Bar \(b + 1) of \(s.rows[i].name) to Every Bar") { [weak self] in guard let self else { return }; self.serial += 1; self.row = i; let L = self.s.bar, all = self.s.length, one = self.s.rows[i].rhythm.hits.filter { $0.time >= Double(b) * L - 0.001 && $0.time < Double(b + 1) * L - 0.001 }; self.put((0..<Int((all / L).rounded(.up))).flatMap { n in one.map { var h = $0; h.time += Double(n - b) * L; return h } }.filter { $0.time < all - 0.01 }) } }
     }
@@ -188,7 +212,7 @@ final class RackCanvas: TimeCanvas {
             if let k = over, let h = index(i, k), w > 16 { let b = body(i, q.rhythm.hits[h]); NSColor.white.withAlphaComponent(0.9).setFill(); NSBezierPath(roundedRect: NSRect(x: b.midX - min(9, b.width * 0.3), y: b.minY + 2.5, width: min(18, b.width * 0.6), height: 2.5), xRadius: 1.2, yRadius: 1.2).fill() }
             NSColor.systemRed.setFill(); if q.track == s.liveTrack { for n in s.live where n.pitch == q.pitch { NSBezierPath(roundedRect: NSRect(x: n.time.truncatingRemainder(dividingBy: s.length) * beatW - 2, y: top(i) + 3, width: 5, height: RackView.row - 6), xRadius: 2, yRadius: 2).fill() } }
         }
-        if let v = shown, let p = pointer { bubble("\(Int((v * 100).rounded()))%", at: CGPoint(x: from.x, y: min(p.y, top(row) + RackView.row))) }
+        if let v = shown, let p = pointer { bubble("Velocity \(Int((v * 127).rounded()))", at: CGPoint(x: from.x, y: min(p.y, top(row) + RackView.row))) }
     }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }

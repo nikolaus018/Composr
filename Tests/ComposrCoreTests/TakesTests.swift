@@ -40,6 +40,19 @@ import Testing
         // Somewhere else entirely is something else.
         s.arrangement[0].span = 400; _ = s.keep(take: file("z"), on: v, offset: 0, start: 200, beats: 12, tempo: 120, open: "beat", block: "b"); #expect(s.sections.count == 3 && s.sections[2].name == "Vocals 2")
     }
+    @Test func aSilentTakeIsKeptButDoesntReplaceAnything() {
+        var (s, v) = song(); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 32, tempo: 120, open: "voc", block: "u"); let k = s.keep(take: file("b"), on: v, offset: 0, start: 0, beats: 32, tempo: 120, open: "voc", block: "u", use: false)
+        let c = s.section("voc")!.parts["v"]!.clips[0]; #expect(k.take == 2 && c.takes.count == 2 && c.compRegions.map(\.take.file) == ["a"])
+        // Several rounds of a loop share one file.
+        _ = s.keep(take: file("c"), on: v, offset: 0, start: 8, beats: 8, tempo: 120, open: "voc", block: "u"); _ = s.keep(take: file("c"), on: v, offset: 4, start: 8, beats: 8, tempo: 120, open: "voc", block: "u"); #expect(s.files.filter { $0.id == "c" }.count == 1 && s.section("voc")!.parts["v"]!.clips[0].takes.count == 4)
+    }
+    @Test func singingIntoATrimmedBlockLandsWhereItWasSung() {
+        // The voice pattern's first four bars are cut off in the playlist.
+        var (s, v) = song(); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 48, tempo: 120, open: "voc", block: "u"); s.pullFront(of: "u", to: 16); func clip() -> Double { s.section("voc")!.parts["v"]!.clips[0].start + s.placed.first { $0.use.id == "u" }!.origin }
+        #expect(s.placed.first { $0.use.id == "u" }!.start == 16 && clip() == 0); _ = s.keep(take: file("b"), on: v, offset: 0, start: 24, beats: 8, tempo: 120, open: "voc", block: "u"); var c = s.section("voc")!.parts["v"]!.clips[0]; #expect(c.compRegions[1].take.file == "b" && c.compRegions[1].start + clip() == 24 && s.placed.first { $0.use.id == "u" }!.start == 16)
+        // Sung in the part that was cut off: that much of it comes back.
+        _ = s.keep(take: file("d"), on: v, offset: 0, start: 8, beats: 8, tempo: 120, open: "voc", block: "u"); c = s.section("voc")!.parts["v"]!.clips[0]; #expect(s.placed.first { $0.use.id == "u" }!.start == 8 && clip() == 0 && s.placed.first { $0.use.id == "u" }!.end == 64)
+    }
     @Test func linesKnowWhenTheyreSung() {
         let old = "[Chorus]\n▸ bar 17 · 0:29\nfirst line (echo)\n▸ bar 19, beat 3 · 0:34\nsecond line\nno place", c = Lyrics.cues(old, bar: 4); #expect(c == [.init(line: 2, beat: 64), .init(line: 4, beat: 74)])
         let new = Lyrics.setting([5: 80.5], in: old, bar: 4); #expect(new == "[Chorus]\n▸17.1 first line (echo)\n▸19.3 second line\n▸21.1.5 no place"); #expect(Lyrics.cues(new, bar: 4).map(\.beat) == [64, 74, 80.5]); #expect(Lyrics.setting([1: Double?.none, 2: Double?.none, 3: Double?.none], in: new, bar: 4) == "[Chorus]\nfirst line (echo)\nsecond line\nno place")

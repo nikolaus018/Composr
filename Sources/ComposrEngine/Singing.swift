@@ -70,12 +70,12 @@ public struct Singing: Sendable {
 extension VoiceAnalysis {
     /// The stretch of a recording where someone really sings, in seconds, with a little air on both sides. Nil when nobody does.
     /// Listening to the song before coming in isn't part of a take.
-    public static func voiced(_ x: [Float], from: Double = 0) -> ClosedRange<Double>? {
-        let hop = 960, a = max(0, Int(from * engineRate)), n = (x.count - a) / hop; guard n > 6 else { return nil }
+    public static func voiced(_ x: [Float], from: Double = 0, to: Double? = nil) -> ClosedRange<Double>? {
+        let hop = 960, a = max(0, Int(from * engineRate)), z = min(x.count, to.map { Int($0 * engineRate) } ?? x.count), n = (z - a) / hop; guard n > 6 else { return nil }
         let e = (0..<n).map { k -> Float in var s: Float = 0; for i in (a + k * hop)..<(a + (k + 1) * hop) { s += x[i] * x[i] }; return (s / Float(hop)).squareRoot() }, loud = e.sorted()[Int(Double(n) * 0.95)], floor = max(0.0025, loud * 0.07)
         func on(_ k: Int) -> Bool { (k..<min(n, k + 5)).filter { e[$0] > floor }.count >= 4 }
         guard let first = (0..<n).first(where: on), let last = (0..<n).last(where: { k in e[k] > floor && (max(0, k - 4)...k).filter { e[$0] > floor }.count >= 4 }) else { return nil }
-        let t0 = max(from, Double(a + first * hop) / engineRate - 0.12), t1 = min(Double(x.count) / engineRate, Double(a + (last + 1) * hop) / engineRate + 0.3); return t1 > t0 ? t0...t1 : nil
+        let t0 = max(from, Double(a + first * hop) / engineRate - 0.12), t1 = min(Double(z) / engineRate, Double(a + (last + 1) * hop) / engineRate + 0.3); return t1 > t0 ? t0...t1 : nil
     }
 }
 extension Exporter {

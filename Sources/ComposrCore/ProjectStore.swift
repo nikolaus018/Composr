@@ -79,13 +79,13 @@ public enum MIDIFile {
         var tracks: [ID: [(Int, [UInt8])]] = [:]
         for p in song.placed where p.use.muted != true {
             guard let s = song.effective(p.use), p.natural > 0 else { continue }
-            for k in stride(from: 0, to: p.length - 0.001, by: p.natural) {
-                let at = p.start + k, limit = p.length - k < p.natural - 0.001 ? p.length - k : .infinity
-                meta.append((Int(at * Double(ppq)), text(6, s.name)))
+            for k in stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural) {
+                let at = p.origin + k, skip = max(0, p.start - at), limit = p.end - at < p.natural - 0.001 ? p.end - at : .infinity
+                meta.append((Int((at + skip) * Double(ppq)), text(6, s.name)))
                 for (id, part) in s.parts {
                     let cx = SectionContext(song: song, section: s, transpose: song.transposes(id) ? p.use.variation.transpose : 0)
                     let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
-                    for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) where n.start < limit - 0.001 {
+                    for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) where n.start < limit - 0.001 && (skip == 0 || n.start >= skip - 0.001) {
                         let a = Int(((at + n.start) * Double(ppq)).rounded()), b = max(a + 1, Int(((at + min(n.end, limit)) * Double(ppq)).rounded()))
                         tracks[id, default: []] += [(a, [0x90 | ch, UInt8(n.pitch), UInt8(max(1, min(127, n.velocity * 127)))]), (b, [0x80 | ch, UInt8(n.pitch), 0])]
                     }

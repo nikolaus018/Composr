@@ -26,7 +26,8 @@ public final class Compiler: @unchecked Sendable {
     public init(store: AudioStore) { self.store = store }
 
     /// `limit` is how much of the section plays; less than all of it when a block is cut short.
-    struct Placement { var section: Section, start: Double, transpose: Int, limit = Double.infinity }
+    /// `skip` is how much is left out at its front.
+    struct Placement { var section: Section, start: Double, transpose: Int, limit = Double.infinity, skip = 0.0; var from: Double { start + skip } }
     static func placements(_ song: Song, _ scope: PlayScope) -> [Placement] {
         switch scope {
         case .section(let id, let use):
@@ -36,7 +37,7 @@ public final class Compiler: @unchecked Sendable {
             return song.placed.filter { $0.use.muted != true }.flatMap { p -> [Placement] in
                 guard let s = song.effective(p.use), p.natural > 0 else { return [] }
                 // A stretched block plays its pattern again and again, and stops where it ends.
-                return stride(from: 0, to: p.length - 0.001, by: p.natural).map { k in Placement(section: s, start: p.start + k, transpose: p.use.variation.transpose, limit: p.length - k < p.natural - 0.001 ? p.length - k : .infinity) }
+                return stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural).map { k in let at = p.origin + k, left = p.end - at; return Placement(section: s, start: at, transpose: p.use.variation.transpose, limit: left < p.natural - 0.001 ? left : .infinity, skip: max(0, p.start - at)) }
             }
         }
     }
@@ -45,7 +46,7 @@ public final class Compiler: @unchecked Sendable {
     static func tempoMap(_ song: Song, _ places: [Placement]) -> TempoMap {
         guard places.contains(where: { $0.section.tempo != nil }) else { return TempoMap([(0, song.tempo)]) }
         func end(_ p: Placement) -> Double { p.start + min(p.limit, song.length(of: p.section)) }
-        return TempoMap(Set([0] + places.map(\.start) + places.map(end)).sorted().map { b in (b, places.filter { $0.start <= b + 1e-6 && end($0) > b + 1e-6 }.compactMap(\.section.tempo).first ?? song.tempo) })
+        return TempoMap(Set([0] + places.map(\.from) + places.map(end)).sorted().map { b in (b, places.filter { $0.from <= b + 1e-6 && end($0) > b + 1e-6 }.compactMap(\.section.tempo).first ?? song.tempo) })
     }
     public static func length(_ song: Song, _ scope: PlayScope) -> Double { if case .song = scope { return song.totalBeats }; return placements(song, scope).last.map { $0.start + song.length(of: $0.section) } ?? 0 }
 
@@ -101,41 +102,46 @@ public final class Compiler: @unchecked Sendable {
             if strips[key]?.kind != sk { strips[key] = Held(kind: sk, node: Strip(buses: buses)) }
             let strip = strips[key]!.node
 
+            // Some drums of the kit are soloed, so the others rest.
+            let only = t.solo && t.kind == .drums && o.stem == nil ? t.soloPads.flatMap { $0.isEmpty ? nil : $0 } : nil
             var notes: [TimedNote] = [], regions: [Region] = [], keep: [AnyObject] = [], points: [String: [AutoPoint]] = [:]
             for pl in places {
                 guard let part = pl.section.parts[t.id] else { continue }
                 let cx = SectionContext(song: song, section: pl.section, transpose: song.transposes(t.id) ? pl.transpose : 0)
                 for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) {
-                    guard n.start < pl.limit - 0.001 else { continue }
+                    guard n.start < pl.limit - 0.001, pl.skip == 0 || n.start >= pl.skip - 0.001, only?.contains(n.pitch) != false else { continue }
                     let a = Int(tempo.sample(max(0, pl.start + n.start)).rounded()), b = Int(tempo.sample(pl.start + min(n.end, pl.limit)).rounded())
                     notes.append(TimedNote(start: a, length: max(1, b - a), pitch: Int32(n.pitch), velocity: Float(n.velocity), tied: n.tied, gated: n.gated))
                 }
                 if !part.muted {
                     var feel = song.feel(part.feel); feel?.push += part.push
-                    for c in part.clips where !c.takes.isEmpty && c.start < pl.limit - 0.001 {
+                    for c in part.clips where !c.takes.isEmpty && c.start < pl.limit - 0.001 && c.start + c.length > pl.skip + 0.001 {
                         let bpm = pl.section.tempo ?? song.tempo
                         let job = AudioStore.Job(clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start), own = store.direct(job)
                         guard let d = own?.data ?? store.ready(job, wait: o.wait) else { continue }
                         let source = own?.source ?? 0
                         let push = c.useFeel ? (feel?.push ?? part.push) : part.push, len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
                         let room = pl.limit.isFinite ? Int(tempo.sample(pl.start + pl.limit) - tempo.sample(pl.start + c.start)) : Int.max
-                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + Int(push / 1000 * engineRate), length: min(len, own == nil ? d.count : max(0, d.count - source), room), source: source, gain: dbToGainFine(Float(c.gain + (own == nil ? 0 : c.compRegions.first?.take.gain ?? 0))),
-                                              fadeIn: Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r, count: d.count))
+                        // The block's front may be cut in the middle of a recording. Then it starts further in, with a short fade against the click.
+                        let cut = pl.skip > c.start ? Int(tempo.sample(pl.from) - tempo.sample(pl.start + c.start)) : 0, play = min(len, own == nil ? d.count : max(0, d.count - source), room) - cut; guard play > 0 else { continue }
+                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + cut + Int(push / 1000 * engineRate), length: play, source: source + cut, gain: dbToGainFine(Float(c.gain + (own == nil ? 0 : c.compRegions.first?.take.gain ?? 0))),
+                                              fadeIn: cut > 0 ? 144 : Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r, count: d.count))
                         keep.append(d)
                     }
                 }
                 let end = pl.start + min(cx.length, pl.limit)
                 for a in part.automation where !a.points.isEmpty {
                     // Each section's curve holds to its own edges, then hands over.
-                    let ps = a.points.sorted { $0.beat < $1.beat }.filter { $0.beat <= pl.limit || $0.beat == a.points.map(\.beat).min() }
+                    let sorted = a.points.sorted { $0.beat < $1.beat }, first = pl.skip == 0 ? sorted[0].value : AutomationLane(target: "", points: sorted).value(at: pl.skip) ?? sorted[0].value
+                    let ps = sorted.filter { ($0.beat <= pl.limit || $0.beat == sorted[0].beat) && $0.beat >= pl.skip }
                     func pt(_ b: Double, _ v: Double, _ c: Double, _ h: Bool) -> AutoPoint { AutoPoint(at: tempo.sample(b), value: Float(v), curve: Float(c), hold: h) }
-                    points[a.target, default: []] += [pt(pl.start, ps[0].value, 0, false)] + ps.map { pt(min(end - 0.001, pl.start + $0.beat), $0.value, $0.curve, $0.hold) } + [pt(end - 0.0005, ps.last!.value, 0, true)]
+                    points[a.target, default: []] += [pt(pl.from, first, 0, false)] + ps.map { pt(min(end - 0.001, pl.start + $0.beat), $0.value, $0.curve, $0.hold) } + [pt(end - 0.0005, ps.last?.value ?? first, 0, true)]
                 }
             }
             // Where a control isn't automated, its own setting counts again. Otherwise an intro's fade would hold for the rest of the song.
             for target in points.keys.sorted() {
                 guard let still = Compiler.setting(target, t, preset) else { continue }
-                let busy = places.filter { $0.section.parts[t.id]?.automation.contains { $0.target == target && !$0.points.isEmpty } == true }.map { ($0.start, $0.start + min($0.limit, song.length(of: $0.section))) }.sorted { $0.0 < $1.0 }
+                let busy = places.filter { $0.section.parts[t.id]?.automation.contains { $0.target == target && !$0.points.isEmpty } == true }.map { ($0.from, $0.start + min($0.limit, song.length(of: $0.section))) }.sorted { $0.0 < $1.0 }
                 var free = 0.0, gaps: [(Double, Double)] = []; for (x, y) in busy { if x > free + 0.001 { gaps.append((free, x)) }; free = max(free, y) }; let last = Compiler.length(song, o.scope); if last > free + 0.001 { gaps.append((free, last)) }
                 for (x, y) in gaps { points[target]! += [AutoPoint(at: tempo.sample(x), value: still, curve: 0, hold: true), AutoPoint(at: tempo.sample(y - 0.0005), value: still, curve: 0, hold: true)] }
                 points[target]!.sort { $0.at < $1.at }
@@ -191,7 +197,7 @@ public final class Compiler: @unchecked Sendable {
         for k in strips.keys where k.hasPrefix(prefix) && !live.contains(k + "/strip") { strips[k] = nil }
         for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }
         for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }
-        return Plan(tracks: out, tempo: tempo, bar: song.barLength, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump)
+        return Plan(tracks: out, tempo: tempo, bar: song.barLength, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump, latency: leave[master])
     }
 
     /// What a control is set to when nothing automates it, from 0 to 1 like automation itself.

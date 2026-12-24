@@ -18,7 +18,6 @@ extension AppModel {
 
     // MARK: Patterns
 
-    var patternColor: Int { section?.color ?? 0 }
     private var freeName: String { let used = Set(song.sections.map(\.name)); var k = song.sections.count + 1; while used.contains("Pattern \(k)") { k += 1 }; return "Pattern \(k)" }
     /// A fresh pattern keeps the channels, so there's something to click straight away. A copy keeps everything.
     func newPattern(copy: Bool = false) {
@@ -40,7 +39,7 @@ extension AppModel {
         pane = .steps; tab = .notes
     }
     func open(pattern id: ID) { stopQuietlyIfRecording(); loose(id); chooseVoice(); picked = []; pasteAt = nil; clipID = nil; review = nil; if loopSection || !playing { reload() } }
-    private func stopQuietlyIfRecording() { if recording != nil || build != nil { stop() } }
+    private func stopQuietlyIfRecording() { if recording != nil { stop() } }
     func rename(pattern id: ID, _ n: String) { let n = n.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; edit(label: "Rename Pattern") { s in if let i = s.sectionIndex(id) { s.sections[i].name = n } } }
     func delete(pattern id: ID) {
         guard song.sections.count > 1 else { notice = "A song needs at least one pattern."; return }
@@ -56,7 +55,7 @@ extension AppModel {
         guard song.section(id) != nil else { return nil }; let u = SectionUse(section: id, at: max(0, at), row: max(0, row)); edit(key, label: "Place Pattern") { $0.pin(); $0.arrangement.append(u) }; useID = u.id; return u.id
     }
     func change(blocks ids: Set<ID>, _ key: String? = nil, label: String, _ f: (inout SectionUse) -> Void) { edit(key, label: label) { s in s.pin(); for i in s.arrangement.indices where ids.contains(s.arrangement[i].id) { f(&s.arrangement[i]) } } }
-    func remove(blocks ids: Set<ID>) { guard !ids.isEmpty else { return }; edit(label: ids.count == 1 ? "Remove Block" : "Remove Blocks") { $0.pin(); $0.arrangement.removeAll { ids.contains($0.id) } } }
+    func remove(blocks ids: Set<ID>) { guard !ids.isEmpty else { return }; edit(label: ids.count == 1 ? "Delete Block" : "Delete Blocks") { $0.pin(); $0.arrangement.removeAll { ids.contains($0.id) } } }
     /// Copies blocks, by default right after themselves.
     func duplicate(blocks ids: Set<ID>, by dt: Double? = nil, rows: Int = 0, key: String? = nil) -> Set<ID> {
         let p = song.placed.filter { ids.contains($0.use.id) }; guard let a = p.map(\.start).min(), let b = p.map(\.end).max() else { return [] }; let step = dt ?? b - a
@@ -68,8 +67,24 @@ extension AppModel {
         edit(label: "Make Unique") { d in d.pin(); d.sections.append(s); if let i = d.arrangement.firstIndex(where: { $0.id == use }) { var v = Variation(); v.transpose = u.variation.transpose; d.arrangement[i].section = s.id; d.arrangement[i].variation = v } }; select(use: use)
     }
 
+    /// Cuts the selected blocks where the playhead is, or with nothing selected every block it's in. In the audio editor it cuts the recording.
+    func splitAtPlayhead() {
+        if let c = surface as? ClipCanvas { if let b = local(self), c.split(at: b) { return }; NSSound.beep(); return }
+        let b = (songBeat * 4).rounded() / 4, all = song.placed.filter { b > $0.start + 0.01 && b < $0.end - 0.01 }, mine = all.filter { playlist?.picked.contains($0.use.id) == true }; split(mine.isEmpty ? all.map(\.use.id) : mine.map(\.use.id), at: b)
+    }
+    func pullFront(_ id: ID, to b: Double, _ key: String? = nil) { edit(key, label: "Trim Block") { $0.pullFront(of: id, to: b) } }
+    func split(_ ids: [ID], at b: Double) { guard !ids.isEmpty else { NSSound.beep(); return }; edit(label: ids.count == 1 ? "Split Block" : "Split Blocks") { s in for i in ids { s.split(block: i, at: b) } } }
+
     // MARK: Channels
 
+    /// Solo for a whole channel, or for one drum of a kit.
+    func solo(_ t: ID, pad: Int? = nil) {
+        editTrack(t, label: "Solo") { x in
+            guard let pad else { x.solo.toggle(); x.soloPads = nil; return }
+            var p = x.solo ? x.soloPads ?? [] : []; p.formSymmetricDifference([pad]); x.soloPads = p.isEmpty ? nil : p; x.solo = !p.isEmpty
+        }
+    }
+    func isSoloed(_ t: Track, pad: Int? = nil) -> Bool { t.solo && (pad == nil || t.soloPads == nil || t.soloPads!.contains(pad!)) }
     func addDrumRow(_ pitch: Int, _ name: String) {
         asOne("Add \(name)") {
         if track?.kind != .drums || track?.sound?.sampler != nil { if let t = song.parts.first(where: { $0.kind == .drums && $0.sound?.sampler == nil }) { trackID = t.id } else { addTrack(.drums, preset: "808 Kit"); editTrack { $0.name = "Drums" } } }

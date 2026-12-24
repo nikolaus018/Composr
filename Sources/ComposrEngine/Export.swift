@@ -95,21 +95,20 @@ public enum Exporter {
     }
     /// One file per track, all the same length and start, plus nothing from the master chain.
     public static func stems(_ song: Song, store: AudioStore, to folder: URL, _ o: ExportOptions, progress: ((Double) -> Bool)? = nil) throws -> [URL] {
-        let list = song.tracks.filter { $0.kind != .bus && $0.kind != .master && !$0.mute }
-        var out: [[[Float]]] = Array(repeating: [], count: list.count)
-        // Every track renders at once; the slowest one isn't known ahead, so progress is the furthest any has got.
-        let far = Mutex(0.0); nonisolated(unsafe) let report = progress
-        let tick: (Double) -> Bool = { v in let m = far.withLock { $0 = max($0, v); return $0 }; return report?(m * 0.95) ?? true }
-        nonisolated(unsafe) let step = tick
-        out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let o2 = b; DispatchQueue.concurrentPerform(iterations: list.count) { o2[$0] = render(song, store: store, scope: o.scope, stem: list[$0].id, tail: o.tail, progress: step) } }
-        if progress?(0.95) == false { return [] }
-        let n = out.map { $0[0].count }.max() ?? 0
+        let list = song.tracks.filter { $0.kind != .bus && $0.kind != .master && !$0.mute }; guard !list.isEmpty else { return [] }
+        // A few at a time: every one of them holds the whole song in memory. All get the same length, however long each rings.
+        let n = Compiler(store: store).compile(song, CompileOptions(scope: o.scope, wait: true)).length + Int(min(o.tail, 6) * engineRate), next = Mutex(0), share = Mutex([Double](repeating: 0, count: list.count)), failed = Mutex<Error?>(nil), stopped = Atomic(false); nonisolated(unsafe) let report = progress
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return try list.enumerated().map { i, t in
-            let u = folder.appendingPathComponent(String(format: "%02d ", i + 1) + t.name.replacingOccurrences(of: "/", with: "-") + "." + o.format.ext)
-            try AudioFiles.write(out[i].map { $0 + [Float](repeating: 0, count: n - $0.count) }, to: u, format: o.format)
-            return u
+        let files = list.enumerated().map { i, t in folder.appendingPathComponent(String(format: "%02d ", i + 1) + t.name.replacingOccurrences(of: "/", with: "-") + "." + o.format.ext) }
+        DispatchQueue.concurrentPerform(iterations: min(4, list.count)) { _ in
+            while !stopped.load(ordering: .relaxed), let i = next.withLock({ k -> Int? in guard k < list.count else { return nil }; k += 1; return k - 1 }) {
+                let x = render(song, store: store, scope: o.scope, stem: list[i].id, tail: min(o.tail, 6)) { v in
+                    let all = share.withLock { $0[i] = v; return $0.reduce(0, +) / Double(list.count) }; if report?(all * 0.99) == false { stopped.store(true, ordering: .relaxed) }; return !stopped.load(ordering: .relaxed) }
+                guard !stopped.load(ordering: .relaxed) else { return }; share.withLock { $0[i] = 1 }
+                do { try AudioFiles.write(x.map { Array($0.prefix(n)) + [Float](repeating: 0, count: max(0, n - $0.count)) }, to: files[i], format: o.format) } catch { failed.withLock { $0 = error }; stopped.store(true, ordering: .relaxed) }
+            }
         }
+        if let e = failed.withLock({ $0 }) { throw e }; return stopped.load(ordering: .relaxed) ? [] : files
     }
 }
 
