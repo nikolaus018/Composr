@@ -222,7 +222,7 @@ enum Build: Equatable { case notes, tap }
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
-        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; loopSection = true; review = nil; build = nil; keysOpen = false; choosing = false
+        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; loopSection = true; review = nil; build = nil; keysOpen = false; choosing = false
         reload(jump: 0); Keys.letGo()
         let used = s.audioInUse, gone = s.files.filter { used.contains($0.id) && !FileManager.default.fileExists(atPath: st.audio.appendingPathComponent($0.id + ".wav").path) }.map(\.name)
         if !gone.isEmpty { notice = gone.count == 1 ? "The recording \(gone[0]) is missing from this song's folder, so it stays silent." : "\(gone.count) recordings are missing from this song's folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")" }
@@ -440,7 +440,7 @@ enum Build: Equatable { case notes, tap }
         if loopSection { loopSection = false; reload(jump: playing ? start + max(0, min(b, sectionLength - 0.01)) : start) } else { loopSection = true; reload(jump: 0) }
     }
     func togglePlay() { playing ? stop() : play() }
-    func play(from b: Double? = nil) { guard isOpen else { return }; engine.play(from: b); playing = true }
+    func play(from b: Double? = nil) { guard isOpen else { return }; if b != nil { again = nil }; engine.play(from: b); playing = true }
     func stop() {
         if recording == .audio { finishAudio(); return }
         if recording == .notes { finishNotes(stop: true); return }
@@ -463,12 +463,12 @@ enum Build: Equatable { case notes, tap }
     }
     /// Counts deliberate moves of the playhead, so views can show it while nothing plays.
     var moves = 0
-    func seek(_ b: Double) { guard recording == nil, build == nil else { return }; engine.seek(max(0, b)); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.moves += 1 } }
+    func seek(_ b: Double) { guard recording == nil, build == nil else { return }; again = nil; engine.seek(max(0, b)); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.moves += 1 } }
     private func tick() {
         engine.renderer.collect(); engine.revive()
         let c = engine.renderer.clock.playing
         if playing, !c, recording == nil { playing = false } else if !playing, c { playing = true }
-        if playing, !loopSection, engine.beat() > song.totalBeats + 2, recording == nil { stop(); seek(0) }
+        if playing, !loopSection, engine.beat() > song.totalBeats + 2, recording == nil { stop(); let was = again; seek(0); again = was }
         if recording == .audio { liveTape += engine.tapePeaks(channel: track?.input ?? 0, from: liveTape.count) }
     }
 
@@ -479,6 +479,8 @@ enum Build: Equatable { case notes, tap }
     func readyVoice() -> Double {
         let here = use.flatMap { u in song.placed.first { $0.use.id == u.id } }, alone = voiceOnly, head = songBeat; if loopSection, alone { loopSection = false }
         var from = loopSection || isBlank ? 0 : max(0, head); if !loopSection, !isBlank, alone, let here, head < here.start - 1e-6 || head >= here.end - 0.01 { from = here.start }
+        // Trying again right after a take goes back to where that one began. Otherwise it begins on a bar line, so the count-in fits the beat.
+        if !loopSection, !isBlank { let bar = song.barLength; if let a = again, alone, let here, a < here.start - 4 * bar || a >= here.end { again = nil }; from = again ?? ((from + 0.3) / bar).rounded(.down) * bar }
         recordingInto = (sectionID, useID); openEnded = isBlank; stopQuietly(); if !loopSection, !isBlank { reload(jump: from); engine.flush() }; return from
     }
     private func startAudio(_ allowed: Bool) {
@@ -493,6 +495,8 @@ enum Build: Equatable { case notes, tap }
     @ObservationIgnored var recordingTo: ID?
     /// The pattern that was open when it began.
     @ObservationIgnored private var recordingInto: (section: ID?, use: ID?) = (nil, nil)
+    /// Where the last take began, until you go somewhere else.
+    @ObservationIgnored private var again: Double?
     /// A pattern with nothing in it but this voice. On its own there'd be no music to sing to.
     private var voiceOnly: Bool { !isBlank && track?.kind == .audio && section?.parts.allSatisfy { k, p in k == trackID || p.clips.isEmpty && p.lanes.allSatisfy { song.rhythm($0.rhythm)?.hits.isEmpty != false } } ?? false }
     func backToRecording() { if let t = recordingTo, t != trackID, song.track(t) != nil { trackID = t }; recordingTo = nil }
@@ -505,7 +509,7 @@ enum Build: Equatable { case notes, tap }
     func keepVoice(_ r: Recording) {
         guard let t = track, let folder = store?.audio else { return }
         if r.channels[0].map(abs).max() ?? 0 < 0.0001 { notice = engine.lidMutesInput ? "The recording is silent: a MacBook turns its own microphone off while the lid is closed." : "The recording is silent. Check the input device and level in Settings."; openEnded = false; reload(); return }
-        guard Double(r.channels[0].count) / engineRate > 0.6 else { openEnded = false; reload(); return }   // stopped again at once
+        guard r.passLength > 0.5 else { openEnded = false; reload(); return }   // stopped again before the count-in was over
         if r.dropped > 0 { notice = "Some audio was lost because the Mac was too busy (\(r.dropped) samples)." }
         let id = newID(), file = AudioFile(id: id, name: "\(t.name) take", seconds: Double(r.channels[0].count) / engineRate, channels: r.channels.count)
         do { try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")) } catch { notice = "Couldn't save the recording: \(error.localizedDescription)"; return }
@@ -529,10 +533,12 @@ enum Build: Equatable { case notes, tap }
             clipID = part?.clips.first?.id
         } else {
             // Across the song: another take of what was sung there before, or a pattern of its own.
-            let beats = r.passLength * tempo / 60, into = recordingInto.section, block = recordingInto.use; var kept: Song.Kept?
-            edit(label: "Record") { kept = $0.keep(take: file, on: t, offset: r.passes[0], start: r.startBeat, beats: beats, tempo: tempo, gain: even, open: into, block: block) }; guard let kept else { return }
-            useID = kept.use; looseSection = kept.section; clipID = kept.clip; if kept.take > 1 { notice = "Take \(kept.take) is in. The earlier ones are kept underneath." }; if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }
-            reload(jump: r.startBeat); play(from: r.startBeat); return
+            // Only what was sung counts. Whoever listens to the first part and sings the second keeps the first.
+            guard let sung = VoiceAnalysis.voiced(r.channels[0], from: max(0, r.passes[0])) else { notice = "Nobody sang in that recording, so it wasn't kept."; reload(jump: r.startBeat); return }
+            let start = r.startBeat + (sung.lowerBound - r.passes[0]) * tempo / 60, beats = (sung.upperBound - sung.lowerBound) * tempo / 60, into = recordingInto.section, block = recordingInto.use; var kept: Song.Kept?
+            edit(label: "Record") { kept = $0.keep(take: file, on: t, offset: sung.lowerBound, start: start, beats: beats, tempo: tempo, gain: even, open: into, block: block) }; guard let kept else { return }
+            useID = kept.use; looseSection = kept.section; clipID = kept.clip; if kept.take > 1 { notice = "Added what you sang from bar \(Int(start / song.barLength + 0.05) + 1). Everything before it stays, and earlier takes are kept underneath." }; if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }
+            reload(jump: r.startBeat); play(from: r.startBeat); again = r.startBeat; return
         }
         reload(jump: 0); play(from: 0)
     }

@@ -24,7 +24,8 @@ extension AppModel {
     func newPattern(copy: Bool = false) {
         var n = SongSection(name: freeName, bars: section?.bars ?? 1, color: song.sections.count); if copy, let c = section { n = c; n.id = newID(); n.name = freeName; n.color = song.sections.count }
         let old = section; edit(label: copy ? "Duplicate Pattern" : "New Pattern") { s in
-            if !copy, let old { for (t, p) in old.parts where s.track(t)?.kind == .drums { var q = Part(feel: p.feel); q.lanes = p.lanes.map { l in var x = l; let r = Rhythm(name: l.name, length: s.barLength, grid: s.rhythm(l.rhythm)?.grid ?? 0.25); s.rhythms.append(r); x.id = newID(); x.rhythm = r.id; x.muted = false; x.tweaks = [:]; return x }; n.parts[t] = q } }
+            // A pattern for the voice is just that: no empty drum rows.
+            if !copy, self.track?.kind != .audio, let old { for (t, p) in old.parts where s.track(t)?.kind == .drums { var q = Part(feel: p.feel); q.lanes = p.lanes.map { l in var x = l; let r = Rhythm(name: l.name, length: s.barLength, grid: s.rhythm(l.rhythm)?.grid ?? 0.25); s.rhythms.append(r); x.id = newID(); x.rhythm = r.id; x.muted = false; x.tweaks = [:]; return x }; n.parts[t] = q } }
             s.pin(); s.sections.append(n)
         }
         open(pattern: n.id)

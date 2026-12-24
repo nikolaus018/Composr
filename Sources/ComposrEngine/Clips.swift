@@ -142,7 +142,8 @@ public final class AudioStore: @unchecked Sendable {
     func ready(_ j: Job, wait: Bool) -> AudioData? {
         var c = j.clip; c.gain = 0; c.fadeIn = 0; c.fadeOut = 0; c.name = ""; c.start = 0
         if !c.useFeel && !c.tuning.on { c.tuning = c.tuning.transpose == 0 && c.tuning.formant == 0 ? PitchCorrection() : c.tuning }
-        let key = String(data: (try? JSONEncoder().encode(c)) ?? Data(), encoding: .utf8)! + "|\(AudioStore.plain(j) ? 0 : j.tempo)|\(j.clip.useFeel ? "\(j.feel?.hashValue ?? 0)\(j.startInSection)" : "")|\(c.tuning.on ? "\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")"
+        // The order has to be fixed. Without that the same recording got another name every time, was never found again, and was worked out for ever.
+        let e = JSONEncoder(); e.outputFormatting = .sortedKeys; let key = String(decoding: (try? e.encode(c)) ?? Data(), as: UTF8.self) + "|\(AudioStore.plain(j) ? 0 : j.tempo)|\(j.clip.useFeel ? "\(j.feel?.hashValue ?? 0)\(j.startInSection)" : "")|\(c.tuning.on ? "\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")"
         // What's still in use moves to the back of the line, so a song with many recordings never throws away what it's playing.
         if let d = lock.withLock({ () -> AudioData? in guard let d = done[key] else { return nil }; used[key] = round; if let i = order.lastIndex(of: key), i < order.count - 1 { order.remove(at: i); order.append(key) }; return d }) { return d }
         if wait || AudioStore.plain(j) { let d = render(j); keep(key, d, j.clip.id); return d }
@@ -167,7 +168,11 @@ public final class AudioStore: @unchecked Sendable {
         lock.withLock { done[k] = d; latest[clip] = d; order.removeAll { $0 == k }; order.append(k); used[k] = round; trim() }
     }
 
+    /// How many recordings have been worked out so far, for tests: it has to stand still when nothing changes.
+    public var renders: Int { lock.withLock { made } }
+    private var made = 0
     private func render(_ j: Job) -> AudioData {
+        lock.withLock { made += 1 }
         let flat = flatten(j.clip)
         if AudioStore.plain(j) { return AudioData(l: flat[0], r: flat.last!) }
         let secs = Double(flat[0].count) / engineRate, ratio = j.clip.stretch == .off ? 1 : j.clip.tempo / j.tempo, outLen = Int(secs * ratio * engineRate)

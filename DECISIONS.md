@@ -47,6 +47,8 @@ Each line: the choice, then why.
 
 ## Interface
 - **A recording goes into the pattern that's open.** Then into earlier takes at that place, and only then into a new pattern. Retakes used to pile up as "Vocals take" patterns, and the vocal pattern stayed empty.
+- **Only the stretch that was sung counts as a take.** People listen to the last part and sing the next; their silence once replaced what was already there. A short overlap at a join ends the older part, a longer one is a second voice and stays.
+- **Recording begins on a bar line, and trying again goes back to where the last take began.**
 - **A pattern with only a voice in it records over the whole song,** whatever the Pattern / Song switch says. On its own there'd be nothing to sing to.
 - **When a line is sung is part of the line** (`▸17.3 words`). It survives editing, can be typed, and the Sing view follows it.
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
@@ -93,6 +95,7 @@ Each line: the choice, then why.
 - **Engine runs at a fixed 48 kHz.** The output unit converts for other devices; imported audio is converted once.
 - **Audio thread reads an immutable plan swapped by one atomic pointer.** No locks; old plans are freed on the main side.
 - **Notes carry their length into the voice.** There are no note-off events to lose, so edits during playback can't leave stuck notes.
+- **A processed recording is filed under a name with a fixed key order.** Without it the same clip was never found again and rendered for ever, on every core.
 - **Audio clips are held in RAM.** Keeps file access off the audio thread; costs about 11 MB per mono minute.
 - **Signed with the Apple Development certificate when there is one, ad hoc otherwise.** Permissions then survive rebuilds.
 - **Swift 5 language mode.** Real-time code needs unchecked sharing that strict concurrency can't express usefully.

@@ -11,6 +11,12 @@ extension Song {
     @discardableResult public mutating func keep(take file: AudioFile, on t: Track, offset: Double, start: Double, beats: Double, tempo: Double, gain: Double? = nil, open: ID? = nil, block: ID? = nil) -> Kept {
         pin(); files.append(file); let spb = 60 / tempo, bar = barLength; var one = Take(name: "Take 1", file: file.id, offset: offset); one.gain = gain
         func clip(_ at: Double) -> AudioClip { var c = AudioClip(name: t.name, start: at, length: beats, takes: [one], tempo: tempo, stretch: .voice); c.fadeOut = 0.02; return c }
+        // Going on where the last part ends: a breath of the old one under the new one isn't a second voice, so it stops there.
+        for p in placed where p.use.muted != true && p.use.section != open && arrangement.filter({ $0.section == p.use.section }).count == 1 {
+            guard let i = sectionIndex(p.use.section), var q = sections[i].parts[t.id] else { continue }; var cut = false
+            for k in q.clips.indices { let a = p.start + q.clips[k].start, b = a + q.clips[k].length; if a < start - bar / 2, b > start + 0.02, b - start <= bar, start + beats > b { q.clips[k].trimEnd(to: start - a); q.clips[k].fadeOut = 0.04; cut = true } }
+            if cut { sections[i].parts[t.id] = q }
+        }
         func silent(_ i: Int, but id: ID? = nil) -> Bool { sections[i].parts.allSatisfy { k, q in k == id || q.clips.isEmpty && q.lanes.allSatisfy { rhythm($0.rhythm)?.hits.isEmpty != false } } }
         // The open pattern isn't in the playlist yet: it goes where it was sung.
         if let open, let i = sectionIndex(open), silent(i), !arrangement.contains(where: { $0.section == open }) { let at = (start / bar + 1e-6).rounded(.down) * bar; arrangement.append(SectionUse(section: open, at: at, row: freeRow(at, at + max(length(of: sections[i]), beats)))) }

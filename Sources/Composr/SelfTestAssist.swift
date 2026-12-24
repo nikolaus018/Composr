@@ -16,6 +16,7 @@ extension SelfTest {
     }
     /// The Claude window with a stand-in for Claude: streaming, waiting, stopping, crashing and coming back.
     static func window(_ a: AppModel) async {
+        a.singing = false
         print("window test"); await wait(0.5); let as_ = a.assistant, c = as_.chat; func done(_ s: Double = 6) async { let t = Date(); while c.busy, Date().timeIntervalSince(t) < s { await wait(0.02) } }
         a.newSong(named: "Talk"); let first = a.store!.url; as_.open = true; for _ in 0..<60 where c.signedIn == nil { await wait(0.1) }; check(c.signedIn == true, "it knows Claude is signed in")
         c.ask("hello"); check(c.busy && c.lines.count == 1, "asking shows at once"); var partial = false; while c.busy { if !c.writing.isEmpty, c.writing.count < 20 { partial = true }; await wait(0.01) }; check(partial, "the answer appears word by word"); check(c.lines.last?.text == "turn 1, new, sees the song: hello", "Claude gets the song along with the question", c.lines.last?.text ?? "")
@@ -58,9 +59,9 @@ extension SelfTest {
     /// Someone who sings: a pattern for the voice, takes over takes, words that follow. A made-up voice stands in for the microphone.
     static func voice(_ a: AppModel) async {
         print("voice test"); await wait(0.5); a.newSong(named: "Singer")
-        func sing(_ from: Double, _ beats: Double, gain: Double = 0.3) -> Recording {
+        func sing(_ from: Double, _ beats: Double, gain: Double = 0.3, after quiet: Double = 0) -> Recording {
             let perBeat: Double = 60 / a.song.tempo * engineRate, n = Int(beats * perBeat), tune: [Double] = [59, 60, 57, 55, 59, 62, 59, 54]; var ph = 0.0, x = [Float](); x.reserveCapacity(n)
-            for i in 0..<n { let b = Double(i) / perBeat, k = Int(b), f = b - Double(k), hz = 440 * pow(2, (tune[k % 8] - 69) / 12); ph += 2 * .pi * hz / engineRate; let y: Double = sin(ph) + 0.5 * sin(2 * ph) + 0.25 * sin(3 * ph), e: Double = min(1, f * 30) * min(1, max(0, (0.85 - f) * 30)); x.append(Float(y * gain * e)) }
+            for i in 0..<n { let b = Double(i) / perBeat, k = Int(b), f = b - Double(k), hz = 440 * pow(2, (tune[k % 8] - 69) / 12); ph += 2 * .pi * hz / engineRate; if b < quiet { x.append(0.0002 * Float.random(in: -1...1)); continue }; let y: Double = sin(ph) + 0.5 * sin(2 * ph) + 0.25 * sin(3 * ph), e: Double = min(1, f * 30) * min(1, max(0, (0.85 - f) * 30)); x.append(Float(y * gain * e)) }
             return Recording(channels: [x], passes: [0], passLength: Double(n) / engineRate, startBeat: from, dropped: 0)
         }
         _ = await a.assistant.handle("change", ["sure": true, "why": "Beat", "do": [["op": "song", "tempo": 120, "key": "E minor"], ["op": "edit_pattern", "bars": 4, "name": "Beat"], ["op": "drums", "track": "Drums", "lines": ["Kick": "X...x...X...x..."]], ["op": "add_track", "kind": "audio", "name": "Vocals"], ["op": "add_pattern", "name": "Vocals", "bars": 100], ["op": "playlist", "blocks": [["pattern": "Beat", "bar": 1, "bars": 100], ["pattern": "Vocals", "bar": 1, "row": 2]]], ["op": "lyrics", "mode": "all", "text": "[Verse]\nfirst line here\nsecond line there\nlast one"]]], "Claude")
@@ -74,14 +75,29 @@ extension SelfTest {
         // The same with the switch on Song, and with the beat selected instead.
         a.loopSection = false; a.select(use: a.song.arrangement.first { $0.id != block }!.id); a.trackID = a.song.parts.first { $0.name == "Vocals" }!.id; a.seek(4); await wait(0.1); from = a.readyVoice(); a.keepVoice(sing(from, 16)); a.stop(); check(a.song.sections.count == 2 && a.song.section(voc)?.parts.values.first?.clips.first?.takes.count == 6, "also with another pattern selected", state())
         let c = a.song.section(voc)!.parts.values.first!.clips[0], loud = c.takes.map { t -> Double in var one = c; one.takes = [t]; one.comp = [CompSpan(start: 0, take: t.id)]; let x = a.engine.store.flatten(one)[0]; return Exporter.measure([x, x]).integrated }; check(loud.max()! - loud.min()! < 1.5, "every take is equally loud, also the quiet one", loud.map { String(format: "%.1f", $0) }.joined(separator: " ")); let n0 = a.undoStack.count; a.undo(); check(a.song.section(voc)?.parts.values.first?.clips.first?.takes.count == 5 && a.undoStack.count == n0 - 1, "a take is one undo step")
+        // Part by part, the way songs are really recorded: listen to the first part, then sing the next.
+        let singer = a.store!.url
+        do {
+            _ = await a.assistant.handle("songs", ["action": "new", "name": "Parts"], "Claude"); _ = await a.assistant.handle("change", ["sure": true, "why": "Beat", "do": [["op": "song", "tempo": 120, "key": "E minor"], ["op": "edit_pattern", "bars": 4, "name": "Beat"], ["op": "drums", "track": "Drums", "lines": ["Kick": "X...x...X...x..."]], ["op": "playlist", "blocks": [["pattern": "Beat", "bar": 1, "bars": 40]]]]], "Claude")
+            a.addTrack(.audio); a.editTrack { $0.name = "Voice" }; a.newPattern(); let one = a.sectionID!; check(a.section?.parts.isEmpty != false, "a pattern made for the voice has no drum rows"); a.loopSection = false; a.seek(17.2); await wait(0.1)
+            var at = a.readyVoice(); check(at == 16, "recording begins on a bar line", "\(at)"); a.keepVoice(sing(at, 17)); await wait(0.7); at = a.readyVoice(); check(at == 16, "trying again begins at the same spot", "\(at)"); a.keepVoice(sing(at, 32, after: 16)); a.stop()
+            let c = a.song.section(one)!.parts.values.first!.clips[0]; check(a.song.sections.count == 2 && c.takes.count == 2 && c.compRegions.count == 2 && abs(c.compRegions[1].start - 16) < 0.6 && abs(c.length - 32) < 1, "listening first and singing later keeps the first part", "\(c.compRegions.map { "\($0.take.name) \(String(format: "%.1f", $0.start))" })")
+            // The next part in a pattern of its own: it sits where it's sung, and the two never sing over each other at the join.
+            a.newPattern(); let two = a.sectionID!; a.seek(16); await wait(0.1); at = a.readyVoice(); a.keepVoice(sing(at, 48, after: 31)); a.stop(); let p = a.song.placed.first { $0.use.section == two }!, q = a.song.placed.first { $0.use.section == one }!, n = a.song.section(two)!.parts.values.first!.clips[0], old = a.song.section(one)!.parts.values.first!.clips[0]
+            check(p.start == 44 && abs(p.start + n.start - 47) < 0.5, "a new part sits where it's sung", "\(p.start) \(n.start)"); check(q.start + old.start + old.length <= p.start + n.start + 0.01 && old.length > 30, "and the part before stops there", "\(q.start + old.start + old.length) \(p.start + n.start)")
+            // A second voice over the first is left alone.
+            a.newPattern(); a.seek(16); await wait(0.1); at = a.readyVoice(); a.keepVoice(sing(at, 24)); a.stop(); check(a.song.section(one)!.parts.values.first!.clips[0].length == old.length && a.song.sections.count == 4, "a second voice over it leaves the first alone")
+        }
+        a.leave(); a.open(singer)
         a.keepVoice(Recording(channels: [[Float](repeating: 0, count: 96000)], passes: [0], passLength: 2, startBeat: 0, dropped: 0)); check(a.song.sections.count == 2 && a.notice != nil, "silence isn't kept", a.notice ?? "")
+        a.open(pattern: voc); a.trackID = a.song.parts.first { $0.name == "Vocals" }!.id; a.editPart { p, _ in for i in p.clips.indices { p.clips[i].tuning.on = true } }; await wait(1.5); let n1 = a.engine.store.renders; await wait(1.5); check(a.engine.store.renders == n1, "tuned vocals leave the Mac alone once they're ready", "\(a.engine.store.renders - n1) more in 1.5 s")
         // Hearing it, and words that follow
         var r = await a.assistant.handle("listen", ["track": "Vocals", "pattern": "Vocals"], "Claude"); check(r.text.contains("on the note") && r.text.contains("Notes held"), "Claude hears what was sung", String(r.text.suffix(500))); r = await a.assistant.handle("listen", ["pattern": "song"], "Claude"); check(r.text.contains("while singing"), "and how it sits in the beat")
         r = await a.assistant.handle("change", ["why": "Timed", "do": "[{\"op\": \"lyrics\", \"mode\": \"cues\", \"cues\": {\"2\": \"2:1\", \"3\": \"4:1\"}}]"], "Claude"); check(!r.failed && a.cues.map(\.beat) == [4, 12], "Claude times the lyrics", r.text); a.writing = true; a.singing = true; a.sing(from: 12); await wait(0.5); check(a.playing && !a.loopSection && a.prompt(at: a.songBeat).now == 1 && a.prompt(at: a.songBeat).next == 2, "the words follow the song", "\(a.songBeat)"); a.stop()
         a.startTiming(); await wait(0.6); for _ in 0..<3 { a.tapLine(); await wait(0.6) }; check(a.timingLines == nil && a.cues.count == 3 && a.cues.map(\.beat) == a.cues.map(\.beat).sorted(), "lines can be tapped in", "\(a.cues.map(\.beat))")
         // Choosing in words
         _ = await a.assistant.handle("suggest", ["title": "Key", "options": [["name": "Up 3", "do": [["op": "song", "transpose": 3]]], ["name": "Up 5", "do": [["op": "song", "transpose": 5]]]]], "Claude"); r = await a.assistant.handle("suggest", ["pick": "Up 5"], "Claude"); check(!r.failed && a.assistant.offer == nil && a.song.key == Key(9, .minor) && !a.playing, "an idea chosen in words is kept", r.text)
-        a.saveNow(); let u = a.store!.url, was = a.song; a.leave(); a.open(u); check(a.song == was, "and all of it is saved"); print(failures == 0 ? "all fine" : "\(failures) failed"); a.leave(); exit(failures == 0 ? 0 : 1)
+        a.saveNow(); let u = a.store!.url, was = a.song; a.leave(); a.open(u); check(a.song == was, "and all of it is saved"); a.singing = false; print(failures == 0 ? "all fine" : "\(failures) failed"); a.leave(); exit(failures == 0 ? 0 : 1)
     }
     /// Just stays open, silently and out of the way, for an assistant to connect to.
     static func serve(_ a: AppModel) async { print("ready"); fflush(stdout); await wait(900); a.leave(); exit(0) }

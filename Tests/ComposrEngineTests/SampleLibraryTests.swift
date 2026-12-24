@@ -51,6 +51,14 @@ import ComposrCore
         for f in hz { let moved = power(f * pow(2, -3.0 / 12)); #expect(moved > 0.05 && (abs(f - 277.18) < 0.01 || power(f) < moved * 0.25), "\(f) \(moved)") }
     }
     @Test func heldNotesRingOn() { for n in [45, 50, 60] { let x = Exporter.render(solo("Suitcase EP", n, 3), store: AudioStore(), tail: 0)[0]; func e(_ s: Double) -> Float { let a = Int(s * engineRate); return x[a..<a + 9600].map(abs).max()! }; #expect(e(2.4) > e(0.3) * 0.01, "\(n)") } }
+    /// This once kept every core busy for as long as a song with tuned vocals was open.
+    @Test func aTunedVoiceIsWorkedOutOnce() async throws {
+        let st = AudioStore(); st.insert("f", [(0..<96000).map { Float(sin(Double($0) * 0.03)) * 0.3 }]); var t = Take(name: "Take 1", file: "f", offset: 0.1); t.gain = -2.9; var c = AudioClip(name: "v", start: 0, length: 3, takes: [t], tempo: 120, stretch: .voice); c.tuning.on = true
+        let j = AudioStore.Job(clip: c, tempo: 120, feel: nil, chords: [], key: Key(4, .minor), startInSection: 0); for _ in 0..<60 { _ = st.ready(j, wait: true) }; #expect(st.renders == 1)
+        // The same the way the app does it: every finished one asks again.
+        let live = AudioStore(); live.insert("f", st.channels("f")!); live.onReady = { [unowned live] in _ = live.ready(j, wait: false) }; _ = live.ready(j, wait: false); try await Task.sleep(for: .milliseconds(800)); #expect(live.renders == 1)
+    }
+    @Test func findsWhereSomeoneSings() { func x(_ a: Double, _ b: Double, _ g: Float) -> [Float] { (0..<480_000).map { i in let t = Double(i) / engineRate; return Float.random(in: -0.0003...0.0003) + (t >= a && t < b ? g * Float(sin(t * 1400)) : 0) } }; for g in [Float(0.03), 0.5] { let r = VoiceAnalysis.voiced(x(4, 7, g))!; #expect(abs(r.lowerBound - 3.88) < 0.06 && abs(r.upperBound - 7.3) < 0.06) }; #expect(VoiceAnalysis.voiced(x(0, 0, 0)) == nil); #expect(VoiceAnalysis.voiced(x(1, 9, 0.2), from: 2)!.lowerBound == 2) }
     @Test func lengthShortensRecordings() { func late(_ p: String) -> Float { Exporter.render(solo(p, 36, 3), store: AudioStore(), tail: 0)[0][96000..<105600].map(abs).max()! }; #expect(late("Muted Bass") < late("Finger Bass") * 0.1) }
     private func solo(_ p: String, _ n: Int, _ beats: Double) -> Song {
         var s = Song(name: "x", tempo: 60); let r = Rhythm(name: "r", length: 4, hits: [Hit(0, velocity: 0.7, length: beats)]); s.rhythms = [r]; s.tracks = [Track(id: "t", name: "t", kind: .instrument, sound: Sound(preset: p)), Track(id: Song.masterID, name: "M", kind: .master)]
