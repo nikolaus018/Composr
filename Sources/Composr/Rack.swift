@@ -9,18 +9,26 @@ struct RackView: View {
     @Environment(AppModel.self) private var app
     static let row: CGFloat = 38, gap: CGFloat = 4, names: CGFloat = 214
     var body: some View {
-        let rows = rows, h = CGFloat(rows.count) * (Self.row + Self.gap), _ = app.moves, tracks = Dictionary(app.song.tracks.map { ($0.id, $0) }) { a, _ in a }, kits = app.song.parts.filter { $0.kind == .drums && $0.sound?.sampler == nil }.count
+        let voices = app.voiceOnly && app.track.map(app.song.isVoice) == true && app.allRowsIn != app.sectionID, rows = rows.filter { r in !voices || app.song.track(r.track).map(app.song.isVoice) == true }, h = CGFloat(rows.count) * (Self.row + Self.gap), _ = app.moves, tracks = Dictionary(app.song.tracks.map { ($0.id, $0) }) { a, _ in a }, kits = app.song.parts.filter { $0.kind == .drums && $0.sound?.sampler == nil }.count
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(spacing: Self.gap) { ForEach(rows, id: \.id) { r in ChannelName(row: r, t: tracks[r.track], on: app.trackID == r.track && (r.lane == nil || app.laneID == r.lane), kits: kits > 1).equatable() } }.frame(width: Self.names)
                     Timeline(app: app, state: RackState(rows: rows, length: app.sectionLength, bar: app.song.barLength, playing: app.playing, live: app.recording == .notes && app.isDrums ? app.liveNotes : [], liveTrack: app.trackID ?? ""), make: { RackCanvas(app: $0) }) { $0.show($1) }.frame(height: max(Self.row, h))
                 }
-                HStack(spacing: 14) { AddChannel(); if app.isBlank, app.recording == nil { Text("Click a step to add a hit, then press Space to hear it.").foregroundStyle(.secondary) } }.padding(.top, 8)
+                if app.recording == .audio { LiveTape().frame(height: 90).padding(.horizontal, -16).padding(.top, 8) }
+                HStack(spacing: 14) { if voices { Button("Add Voice", systemImage: "plus") { app.addVoice() }.help("Another voice in this pattern, for ad-libs, doubles or harmonies. It sounds like the one you have."); Button("Show All Channels") { app.allRowsIn = app.sectionID }.buttonStyle(.link) } else { AddChannel() }; if app.isBlank, app.recording == nil { Text("Click a step to add a hit, then press Space to hear it.").foregroundStyle(.secondary) } }.padding(.top, 8)
+                if voices { Text(hint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 8) }
             }.padding(.horizontal, 14).padding(.vertical, 8)
         }.contentShape(Rectangle()).onDrop(of: [.fileURL, .plainText], isTargeted: nil) { items in
             for i in items { if i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in app.use(sample: u) } } } } else { _ = i.loadObject(ofClass: NSString.self) { t, _ in if let t = t as? String, t.hasPrefix("composr-sound:") { Task { @MainActor in app.addSound(Library.preset(String(t.dropFirst(13)))) } } } } }; return true
         }
+    }
+    /// What pressing a red button does right now.
+    private var hint: String {
+        if app.recording == .audio { return "Recording \(app.song.track(app.recordingTo ?? "")?.name ?? "your voice"). Press the red button again when you're done." }
+        let bar = Int(app.voiceStart / app.song.barLength + 0.01) + 1, placed = app.song.arrangement.contains { $0.section == app.sectionID }
+        return "Press the red button next to a voice to sing. The song plays along from bar \(bar)." + (placed ? "" : " This pattern isn't in the playlist yet, so it goes in there.") + " To start somewhere else, click the bar numbers above the playlist."
     }
     private var rows: [RackState.Row] {
         let s = app.song, len = app.sectionLength; guard let x = app.section else { return [] }; let cx = SectionContext(song: s, section: x)
@@ -32,14 +40,14 @@ struct RackView: View {
                 return lanes.map { l in RackState.Row(id: l.id, track: t.id, lane: l.id, name: l.name, pitch: l.steps.first?.notes.first?.pitch ?? 36, rhythm: s.rhythm(l.rhythm).map { NoteEdit.repeated($0, to: len) } ?? Rhythm(name: "", length: len), muted: l.muted || t.mute, hue: t.color, kind: .steps) }
             }
             var m: [RackState.Mini] = []; if let p { var q = p; q.muted = false; let n = Resolver.resolve(q, in: cx, rhythms: s.rhythms, feels: []); if let a = n.map(\.pitch).min(), let b = n.map(\.pitch).max() { let span = Double(max(12, b - a)); m = n.map { RackState.Mini(x: $0.start, w: $0.length, y: 1 - Double($0.pitch - a) / span) } }; m += p.clips.map { RackState.Mini(x: $0.start, w: $0.length, y: -1) } }
-            return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 60, rhythm: Rhythm(name: "", length: len), muted: t.mute, hue: t.color, kind: t.kind == .audio ? .audio : .notes, minis: m)]
+            return [RackState.Row(id: t.id, track: t.id, lane: nil, name: t.name, pitch: 60, rhythm: Rhythm(name: "", length: len), muted: t.mute, hue: t.color, kind: t.kind == .audio ? .audio : .notes, minis: m, clips: p?.clips ?? [])]
         }
     }
 }
 struct RackState: Equatable {
     enum Kind { case steps, notes, audio, none }
     struct Mini: Equatable { var x: Double, w: Double, y: Double }
-    struct Row: Equatable { var id: ID, track: ID, lane: ID?, name: String, pitch: Int, rhythm: Rhythm, muted: Bool, hue: Int, kind: Kind, minis: [Mini] = [] }
+    struct Row: Equatable { var id: ID, track: ID, lane: ID?, name: String, pitch: Int, rhythm: Rhythm, muted: Bool, hue: Int, kind: Kind, minis: [Mini] = [], clips: [AudioClip] = [] }
     var rows: [Row] = [], length = 4.0, bar = 4.0, playing = false, live: [GridNote] = [], liveTrack = ""
 }
 
@@ -60,6 +68,10 @@ struct ChannelName: View, @MainActor Equatable {
             if own { Image(systemName: "waveform").font(.caption2).foregroundStyle(.tint).help("Plays your own sound") }
             if t?.solo == true { Image(systemName: "headphones").font(.caption).foregroundStyle(.yellow) }
             if app.keysOpen || app.recording != nil, kit { Text(Keys.padLabel(row.pitch)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+            if let t, row.kind == .audio {
+                let live = app.recording == .audio && app.recordingTo == t.id
+                Button(live ? "Stop" : "Record \(t.name)", systemImage: live ? "stop.circle.fill" : "record.circle") { app.record(on: t.id) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 17)).foregroundStyle(.red).disabled(app.recording != nil && !live).help(live ? "Stop recording" : "Record on this channel")
+            }
             volume(t, kit).frame(width: 62)
         }.padding(.horizontal, 8).frame(height: RackView.row).background(on ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 7)).overlay { if over { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 2) } }.contentShape(Rectangle())
             .onTapGesture(count: 2) { pick(); naming = true }.simultaneousGesture(TapGesture().onEnded { pick(); app.hearRow(row) })
@@ -84,7 +96,7 @@ struct ChannelName: View, @MainActor Equatable {
         if kit { Button("Use Your Own Sound…") { pick(); app.pickPad(row.pitch, row.name) }; if own { Button("Back to the Kit's Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } } }; Menu("Change To") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { pick(); if let l = row.lane { app.editLane(l) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } } } }
         if row.kind == .steps { Divider(); Menu("Fill Every") { ForEach([(1.0, "Beat"), (0.5, "2 Steps"), (0.75, "3 Steps"), (0.25, "Step")], id: \.0) { n in Button(n.1) { fill(n.0) } } }; Button("Shift Right") { shift(1) }; Button("Shift Left") { shift(-1) }; Button("Tap This Rhythm") { pick(); app.beginTap() }; Button("Clear Steps") { edit { $0.hits = [] } } }
         if t?.sound?.sampler != nil, t?.kind == .drums { Button("Play It on the Keys") { app.playOnKeys(row.track) } }
-        Divider(); if row.lane == nil || !kit { Button("Move Up") { app.moveTrack(row.track, by: -1) }; Button("Move Down") { app.moveTrack(row.track, by: 1) }; Button("Duplicate Channel") { app.duplicateTrack(row.track) } }
+        Divider(); if row.lane == nil || !kit { Button("Move Up") { app.moveTrack(row.track, by: -1) }; Button("Move Down") { app.moveTrack(row.track, by: 1) }; Button("Duplicate Channel") { app.duplicateTrack(row.track) }; if let t, app.song.isVoice(t) { Button("Add Another Voice Like This") { app.addVoice(like: t.id) } } }
         Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.editTrack(row.track) { $0.color = i } } } }
         Button("Remove \(row.name)", role: .destructive) { if kit, let l = row.lane, app.song.sections.contains(where: { x in x.parts[row.track]?.lanes.contains { x.id != app.sectionID || $0.id != l } == true }) { pick(); app.editPart(row.track, label: "Remove \(row.name)") { p, _ in p.lanes.removeAll { $0.id == l } } } else { app.deleteTrack(row.track) } }
     }
@@ -96,7 +108,7 @@ struct AddChannel: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let have = Set((app.track?.kind == .drums ? app.part?.lanes : nil ?? []) .map { $0.compactMap { $0.steps.first?.notes.first?.pitch } } ?? [])
-        Menu { Menu("Drum") { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrumRow(s.0, s.1) } } }; Button("Sound…") { app.browsing = true; app.browser.kind = .sounds }; Button("Sample from a File…") { app.samplePanel() }; Button("Recording") { app.addTrack(.audio); app.editTrack { $0.name = "Voice" }; app.pane = .roll } } label: { Label("Add Channel", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
+        Menu { Menu("Drum") { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrumRow(s.0, s.1) } } }; Button("Sound…") { app.browsing = true; app.browser.kind = .sounds }; Button("Sample from a File…") { app.samplePanel() }; Button("Voice") { app.addVoice() } } label: { Label("Add Channel", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
     }
 }
 
@@ -163,7 +175,11 @@ final class RackCanvas: TimeCanvas {
             guard q.kind == .steps else {
                 let f = NSRect(x: 0, y: top(i) + 2, width: length * beatW, height: RackView.row - 4), path = NSBezierPath(roundedRect: f, xRadius: 6, yRadius: 6); let over = spot.map { rowAt($0.y) == i } ?? false; ink.withAlphaComponent(over ? 0.1 : 0.055).setFill(); path.fill(); NSGraphicsContext.saveGraphicsState(); path.addClip(); grid(r, from: f.minY, to: f.maxY)
                 for m in q.minis { tint.withAlphaComponent((m.y < 0 ? 0.35 : 0.9) * dim).setFill(); (m.y < 0 ? NSRect(x: m.x * beatW, y: f.minY + 5, width: m.w * beatW - 1, height: f.height - 10) : NSRect(x: m.x * beatW, y: f.minY + 4 + m.y * (f.height - 11), width: max(2, m.w * beatW - 1), height: 3)).fill(using: .sourceOver) }
-                if q.minis.isEmpty { NSAttributedString(string: q.kind == .audio ? "Click to record" : q.kind == .none ? "Click for steps" : "Click to write notes", attributes: [.font: NSFont.preferredFont(forTextStyle: .callout), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: NSPoint(x: visibleRect.minX + 12, y: f.midY - 8)) }
+                // What was sung, so you see where the words are and where it's quiet.
+                for c in q.clips { for x in c.compRegions { guard let p = ClipCanvas.wave(x.take.file, app?.engine.store, { [weak self] in self?.needsDisplay = true }), !p.isEmpty else { continue }
+                    let a = max(r.minX.rounded(.down), (c.start + x.start) * beatW), b = min(r.maxX, (c.start + x.end) * beatW), per = 60 / c.tempo * engineRate / 128, g = 1 / max(0.02, p.max() ?? 1), tall = f.height - 12; guard b > a else { continue }; tint.withAlphaComponent(0.95 * dim).setFill()
+                    for px in stride(from: a, to: b, by: 1) { let k0 = Int(x.take.offset * engineRate / 128 + (Double(px / beatW) - c.start) * per), k1 = max(k0 + 1, k0 + Int(per / Double(beatW))); guard k0 < p.count, k1 > 0 else { continue }; let m = CGFloat(min(1, (p[max(0, k0)..<min(p.count, max(1, k1))].max() ?? 0) * g)), h = max(1, m * tall); NSRect(x: px, y: f.midY - h / 2, width: 1, height: h).fill(using: .sourceOver) } } }
+                if q.minis.isEmpty { NSAttributedString(string: q.kind == .audio ? "Nothing recorded yet" : q.kind == .none ? "Click for steps" : "Click to write notes", attributes: [.font: NSFont.preferredFont(forTextStyle: .callout), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: NSPoint(x: visibleRect.minX + 12, y: f.midY - 8)) }
                 NSGraphicsContext.restoreGraphicsState(); continue
             }
             let w = stepW(q.rhythm), per = max(1, Int((1 / q.rhythm.grid).rounded())), inBar = max(1, Int((s.bar / q.rhythm.grid).rounded())), over = spot.flatMap { p in rowAt(p.y) == i ? step(p.x, q.rhythm) : nil }

@@ -20,7 +20,7 @@ struct AudioEditor: View {
             VStack(spacing: 14) {
                 Text("Record your voice or an instrument").font(.title2.weight(.semibold))
                 HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Import Audio…") { app.importPanel() } }.controlSize(.large)
-                Text(app.loopSection ? "The pattern repeats while you record. Each time round is a take, and you keep the best parts." : "Recording starts where the playhead is.").font(.callout).foregroundStyle(.secondary)
+                Text(app.voiceOnly ? "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1). What you sing lands in this pattern." : app.loopSection ? "The pattern repeats while you record. Each time round is a take, and you keep the best parts." : "Recording starts where the playhead is.").font(.callout).foregroundStyle(.secondary)
             }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -51,7 +51,7 @@ final class ClipCanvas: TimeCanvas {
     enum Zone: Equatable { case none, bar, left, right, fadeIn, fadeOut, join(Int), take(Int) }
     private var zone = Zone.none, id: ID = "", base: [AudioClip] = [], sweep: (take: ID, a: Double, b: Double)?, says: String?
     private let strip: CGFloat = 22, top: CGFloat = 27, gap: CGFloat = 6
-    private static var peaks: [ID: [Float]] = [:]; private var loading = Set<ID>()
+    private static var peaks: [ID: [Float]] = [:]
     func show(_ n: ClipState) { if n.place != s.place { range = nil; whole = false }; if n.main != s.main { range = nil }; s = n; length = n.length; bar = n.bar; snap = n.snap; tint = NSColor(Look.hue(n.hue)); playing = n.playing; for c in n.clips { for t in c.takes { load(t.file) } } }
     private var main: AudioClip? { s.clips.first { $0.id == s.main } }
     private func rowH(_ h: CGFloat) -> CGFloat { let n = CGFloat(main?.takes.count ?? 1); return n == 1 ? max(70, h - top - 4) : max(48, min(170, (h - top) / n - gap)) }
@@ -127,9 +127,15 @@ final class ClipCanvas: TimeCanvas {
         m.add("Recording Settings…") { [weak self] in self?.app?.side = .part; self?.app?.inspecting = true }; m.add("Delete Recording") { [weak self] in self?.range = nil; self?.whole = true; _ = self?.dropSelection() }
     }
 
+    /// The outline of a recording, one value for every 128 samples. The first time it's worked out in the background, and `then` is called.
+    static func wave(_ f: ID, _ st: AudioStore?, _ then: @escaping () -> Void) -> [Float]? {
+        if let p = peaks[f] { return p }; guard let st else { return nil }; waiting[f, default: []].append(then); guard waiting[f]!.count == 1 else { return nil }
+        Task { let p = await Task.detached { outline(st.channels(f) ?? [[]]) }.value; peaks[f] = p; let w = waiting.removeValue(forKey: f) ?? []; w.forEach { $0() } }; return nil
+    }
+    private static var waiting: [ID: [() -> Void]] = [:]
+    nonisolated private static func outline(_ c: [[Float]]) -> [Float] { stride(from: 0, to: c[0].count, by: 128).map { i in var m: Float = 0; for ch in c.prefix(2) { for k in i..<min(ch.count, i + 128) { m = max(m, abs(ch[k])) } }; return m } }
     private func load(_ f: ID) {
-        guard Self.peaks[f] == nil, !loading.contains(f), let st = app?.engine.store else { return }; loading.insert(f)
-        Task { let p = await Task.detached { () -> [Float] in let c = st.channels(f) ?? [[]]; return stride(from: 0, to: c[0].count, by: 128).map { i in var m: Float = 0; for ch in c.prefix(2) { for k in i..<min(ch.count, i + 128) { m = max(m, abs(ch[k])) } }; return m } }.value; Self.peaks[f] = p; loading.remove(f); needsDisplay = true }
+        _ = Self.wave(f, app?.engine.store) { [weak self] in self?.needsDisplay = true }
     }
     private func wave(_ c: AudioClip, _ t: Take, _ a: Double, _ b: Double, _ y: CGFloat, _ h: CGFloat, _ dirty: NSRect, _ color: NSColor) {
         guard let p = Self.peaks[t.file], !p.isEmpty else { return }; let x0 = max(dirty.minX.rounded(.down), (c.start + a) * beatW), x1 = min(dirty.maxX, (c.start + b) * beatW), g = Float(pow(10, (c.gain + (t.gain ?? 0)) / 20)), k = spb(c) / Double(beatW) * engineRate / 128, o = t.offset * engineRate / 128, mid = y + h / 2; guard x1 > x0 else { return }

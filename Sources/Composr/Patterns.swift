@@ -30,7 +30,16 @@ extension AppModel {
         }
         open(pattern: n.id)
     }
-    func open(pattern id: ID) { stopQuietlyIfRecording(); loose(id); picked = []; pasteAt = nil; clipID = nil; review = nil; if loopSection || !playing { reload() } }
+    /// An empty pattern for singing, with a voice ready in it. It goes into the playlist where you start to sing, and grows with what you sing.
+    func newVocalPattern() {
+        asOne("New Vocal Pattern") {
+            if track.map(song.isVoice) != true { if let v = song.parts.first(where: song.isVoice) { trackID = v.id } else { addVoice() } }
+            let used = Set(song.sections.map { $0.name.lowercased() }); var n = "Vocals", k = 2; while used.contains(n.lowercased()) { n = "Vocals \(k)"; k += 1 }
+            let x = SongSection(name: n, bars: 8, color: song.sections.count); edit { $0.pin(); $0.sections.append(x) }; open(pattern: x.id)
+        }
+        pane = .steps; tab = .notes
+    }
+    func open(pattern id: ID) { stopQuietlyIfRecording(); loose(id); chooseVoice(); picked = []; pasteAt = nil; clipID = nil; review = nil; if loopSection || !playing { reload() } }
     private func stopQuietlyIfRecording() { if recording != nil || build != nil { stop() } }
     func rename(pattern id: ID, _ n: String) { let n = n.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; edit(label: "Rename Pattern") { s in if let i = s.sectionIndex(id) { s.sections[i].name = n } } }
     func delete(pattern id: ID) {

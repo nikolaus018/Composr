@@ -56,7 +56,7 @@ struct PatternList: View {
     @State private var name = ""
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) { Text("Patterns").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Duplicate Pattern", systemImage: "plus.square.on.square") { app.newPattern(copy: true) }.help("Copy this pattern"); Button("New Pattern", systemImage: "plus") { app.newPattern() }.help("New pattern (⌘P)") }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 12).frame(height: 28)
+            HStack(spacing: 4) { Text("Patterns").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Duplicate Pattern", systemImage: "plus.square.on.square") { app.newPattern(copy: true) }.help("Copy this pattern"); Button("New Vocal Pattern", systemImage: "mic.badge.plus") { app.newVocalPattern() }.help("New pattern to sing in, for all your voices"); Button("New Pattern", systemImage: "plus") { app.newPattern() }.help("New pattern (⌘P)") }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 12).frame(height: 28)
             // Plain rows on purpose: the system's list can crash when it goes away while its rows are changing, as they do here all the time.
             ScrollViewReader { sv in
                 ScrollView { LazyVStack(spacing: 1) { ForEach(app.song.sections) { s in

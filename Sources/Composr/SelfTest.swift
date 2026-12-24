@@ -234,6 +234,17 @@ import ComposrEngine
     }
 
     /// Photographs every screen, in light and dark.
+    /// Photographs a vocal pattern of a given song, for looking at how singing works on screen.
+    static func look(_ a: AppModel) async {
+        let dir = AppModel.home.appendingPathComponent("shots"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); await wait(1)
+        func shot(_ n: String) async { await wait(0.5); guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), let v = w.contentView?.superview ?? w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { print("no window"); return }; v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(n + ".png")); print("shot", n); fflush(stdout) }
+        if let u = ProcessInfo.processInfo.environment["COMPOSR_OPEN"] { a.open(URL(fileURLWithPath: u)) }; await wait(1); a.assistant.open = false
+        if let x = a.song.sections.first(where: { $0.parts.values.contains { !$0.clips.isEmpty } }) { a.open(pattern: x.id) }
+        if !a.song.arrangement.contains(where: { $0.section == a.sectionID }) { a.place(pattern: a.sectionID!, at: 64, row: 1); a.open(pattern: a.sectionID!) }
+        a.addVoice(); a.pane = .steps; await wait(1); await shot("a-voices"); NSApp.appearance = NSAppearance(named: .aqua); await shot("b-light"); NSApp.appearance = NSAppearance(named: .darkAqua)
+        a.recordingTo = a.trackID; a.liveTape = (0..<900).map { Float(abs(sin(Double($0) / 9)) * abs(sin(Double($0) / 70)) * 0.4) }; a.recording = .audio; await shot("c-singing"); a.recording = nil; a.pane = .roll; await shot("d-empty-voice"); a.pane = .steps
+        if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) { w.setContentSize(NSSize(width: 960, height: 600)); await shot("e-small") ; w.setContentSize(NSSize(width: 1180, height: 720)) }; a.newVocalPattern(); await shot("f-vocal-pattern"); exit(0)
+    }
     static func shots(_ a: AppModel) async {
         let dir = AppModel.home.appendingPathComponent("shots"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let only = ProcessInfo.processInfo.environment["COMPOSR_LOOK"]

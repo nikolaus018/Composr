@@ -192,7 +192,7 @@ struct StartView: View {
                 VStack(spacing: 10) {
                     Button { app.newSong() } label: { Label("New Beat", systemImage: "circle.grid.2x2.fill").frame(width: 220) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     Button { app.newSong { app.addTrack(.instrument, preset: "Grand Piano"); app.pane = .roll } } label: { Label("Play an Instrument", systemImage: "pianokeys").frame(width: 220) }
-                    Button { app.newSong { app.addTrack(.audio); app.editTrack { $0.name = "Voice" }; app.pane = .roll } } label: { Label("Record Your Voice", systemImage: "mic.fill").frame(width: 220) }
+                    Button { app.newSong { app.addVoice(); app.pane = .roll } } label: { Label("Record Your Voice", systemImage: "mic.fill").frame(width: 220) }
                     Button { app.openPanel() } label: { Label("Open…", systemImage: "folder").frame(width: 220) }
                 }.controlSize(.extraLarge)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -19,6 +19,18 @@ import Testing
         // Then only one line of it: the rest of the take before stays.
         _ = s.keep(take: file("c"), on: v, offset: 0, start: 16, beats: 8, tempo: 120, open: "voc", block: "u"); c = s.section("voc")!.parts["v"]!.clips[0]; #expect(c.compRegions.map { [$0.start, $0.end] } == [[0, 16], [16, 24], [24, 40]] && c.compRegions.map(\.take.file) == ["b", "c", "b"]); #expect(c.takes[2].offset == -8)
     }
+    @Test func severalVoicesShareAPattern() {
+        var (s, v) = song(); let bar = 4.0; s.arrangement[1].at = 16; _ = s.keep(take: file("a"), on: v, offset: 0, start: 16, beats: 24, tempo: 120, open: "voc", block: "u"); let w = s.voice(like: s.tracks[1]); s.tracks.append(w); #expect(w.name == "Vocals 2" && s.voice(like: w).name == "Vocals 3" && s.isVoice(w) && s.forVoices(s.section("voc")!))
+        let b = s.keep(take: file("b"), on: w, offset: 0, start: 20, beats: 8, tempo: 120, open: "voc", block: "u"); #expect(b.section == "voc" && s.sections.count == 2 && s.section("voc")!.parts[w.id]!.clips[0].start == 4)
+        // With the beat open instead, it still finds the pattern the voices are in.
+        let x = s.voice(like: w); s.tracks.append(x); let c = s.keep(take: file("c"), on: x, offset: 0, start: 24, beats: 8, tempo: 120, open: "beat", block: "b"); #expect(c.section == "voc" && s.sections.count == 2)
+        // Earlier than everything: the pattern grows to the front and the others stay where they are in the song.
+        _ = s.keep(take: file("d"), on: w, offset: 0, start: 16 - bar, beats: 12, tempo: 120, open: "voc", block: "u"); let p = s.placed.first { $0.use.id == "u" }!; #expect(p.start == 12 && p.start + s.section("voc")!.parts["v"]!.clips[0].start == 16 && p.start + s.section("voc")!.parts[x.id]!.clips[0].start == 24)
+        // A new voice that comes in before everyone else.
+        let y = s.voice(like: v); s.tracks.append(y); let e = s.keep(take: file("e"), on: y, offset: 0, start: 4, beats: 16, tempo: 120, open: "voc", block: "u"), q = s.placed.first { $0.use.id == "u" }!; #expect(e.section == "voc" && s.sections.count == 2 && q.start == 4 && q.start + s.section("voc")!.parts["v"]!.clips[0].start == 16 && s.section("voc")!.parts[y.id]!.clips[0].start == 0)
+        // A beat is never a place for a take across the song.
+        #expect(!s.forVoices(s.section("beat")!) && s.section("beat")!.parts["v"] == nil)
+    }
     @Test func aLongTakeMakesThePatternLonger() { var (s, v) = song(vocalBars: 4); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 62, tempo: 120, open: "voc", block: "u"); #expect(s.section("voc")!.bars == 16 && s.placed.first { $0.use.id == "u" }!.length == 64) }
     @Test func anOpenPatternThatIsntPlacedIsPutWhereYouSang() { var (s, v) = song(placed: false); let k = s.keep(take: file("a"), on: v, offset: 0, start: 17, beats: 12, tempo: 120, open: "voc"); #expect(k.section == "voc" && s.sections.count == 2); let p = s.placed.first { $0.use.section == "voc" }!; #expect(p.start == 16 && p.use.row == 1 && s.section("voc")!.parts["v"]!.clips[0].start == 1) }
     @Test func neverMixesWithTheBeat() {

@@ -334,7 +334,7 @@ enum Build: Equatable { case notes, tap }
     /// The editor that fits what's selected.
     func showEditor() { screen = .song; pane = isDrums ? .steps : .roll }
     func hearRow(_ r: RackState.Row) { guard !playing, r.kind == .steps else { return }; engine.audition(r.track, r.pitch, 0.9) }
-    func select(use id: ID?) { useID = id; if let s = use?.section { looseSection = s }; picked = []; pasteAt = nil; clipID = nil; review = nil; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
+    func select(use id: ID?) { useID = id; if let s = use?.section { looseSection = s }; chooseVoice(); picked = []; pasteAt = nil; clipID = nil; review = nil; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
 
     /// Changes one track's part: in the section itself, or only in the selected block.
     func editPart(_ track: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Part, inout Song) -> Void) {
@@ -391,6 +391,14 @@ enum Build: Equatable { case notes, tap }
         edit(label: "Add \(t.name)") { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
         trackID = t.id; tab = .notes; if kind == .bus { side = .effects }
     }
+    /// Another voice, on a channel of its own. It sounds like the one you have, and nothing is sung on it yet.
+    func addVoice(like id: ID? = nil) {
+        let voices = song.parts.filter(song.isVoice), t = song.voice(like: id.flatMap { song.track($0) } ?? track.flatMap { song.isVoice($0) ? $0 : nil } ?? voices.first { section?.parts[$0.id]?.clips.isEmpty == false } ?? voices.first)
+        edit(label: "Add \(t.name)") { s in let end = s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count; s.tracks.insert(t, at: voices.last.flatMap { s.trackIndex($0.id) }.map { $0 + 1 } ?? end) }
+        trackID = t.id; tab = .notes
+    }
+    /// Someone who opens a pattern for singing wants to sing, so a voice is chosen.
+    func chooseVoice() { guard let x = section, song.forVoices(x), x.parts[trackID ?? ""]?.clips.isEmpty != false, track.map(song.isVoice) != true, let t = song.parts.first(where: { x.parts[$0.id]?.clips.isEmpty == false }) else { return }; trackID = t.id }
     /// Two channels with the same name can't be told apart in the mixer.
     func freeName(_ n: String) -> String { let used = Set(song.tracks.map { $0.name.lowercased() }); guard used.contains(n.lowercased()) else { return n }; var k = 2; while used.contains("\(n) \(k)".lowercased()) { k += 1 }; return "\(n) \(k)" }
     func freshEffects(_ p: Preset) -> [EffectSlot] { p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) } }
@@ -475,12 +483,20 @@ enum Build: Equatable { case notes, tap }
     func recordAudio() {
         AudioEngine.requestMicrophone { ok in Task { @MainActor in AppModel.shared?.startAudio(ok) } }
     }
+    /// The beat of the song where Record would begin, if you pressed it now.
+    var voiceStart: Double {
+        if isBlank || loopSection && !voiceOnly { return 0 }
+        let here = use.flatMap { u in song.placed.first { $0.use.id == u.id } }, alone = voiceOnly, head = songBeat, bar = song.barLength
+        // Trying again right after a take goes back to where that one began. Otherwise it begins on a bar line, so the count-in fits the beat.
+        if let a = again, !(alone && here.map { a < $0.start - 4 * bar || a >= $0.end } ?? false) { return a }
+        var from = max(0, head); if alone, let here, head < here.start - 1e-6 || head >= here.end - 0.01 { from = here.start }
+        return ((from + 0.3) / bar).rounded(.down) * bar
+    }
+    /// Sings on this channel, or stops if something is recording already.
+    func record(on id: ID) { if recording == nil, trackID != id { trackID = id }; record() }
     /// Gets everything in place for singing, and says where it begins. In a pattern for the voice, the song plays underneath, from where that pattern sits.
     func readyVoice() -> Double {
-        let here = use.flatMap { u in song.placed.first { $0.use.id == u.id } }, alone = voiceOnly, head = songBeat; if loopSection, alone { loopSection = false }
-        var from = loopSection || isBlank ? 0 : max(0, head); if !loopSection, !isBlank, alone, let here, head < here.start - 1e-6 || head >= here.end - 0.01 { from = here.start }
-        // Trying again right after a take goes back to where that one began. Otherwise it begins on a bar line, so the count-in fits the beat.
-        if !loopSection, !isBlank { let bar = song.barLength; if let a = again, alone, let here, a < here.start - 4 * bar || a >= here.end { again = nil }; from = again ?? ((from + 0.3) / bar).rounded(.down) * bar }
+        if loopSection, voiceOnly { loopSection = false }; let from = voiceStart
         recordingInto = (sectionID, useID); openEnded = isBlank; stopQuietly(); if !loopSection, !isBlank { reload(jump: from); engine.flush() }; return from
     }
     private func startAudio(_ allowed: Bool) {
@@ -495,10 +511,12 @@ enum Build: Equatable { case notes, tap }
     @ObservationIgnored var recordingTo: ID?
     /// The pattern that was open when it began.
     @ObservationIgnored private var recordingInto: (section: ID?, use: ID?) = (nil, nil)
+    /// The pattern for singing in which you asked to see the other channels too.
+    var allRowsIn: ID?
     /// Where the last take began, until you go somewhere else.
     @ObservationIgnored private var again: Double?
-    /// A pattern with nothing in it but this voice. On its own there'd be no music to sing to.
-    private var voiceOnly: Bool { !isBlank && track?.kind == .audio && section?.parts.allSatisfy { k, p in k == trackID || p.clips.isEmpty && p.lanes.allSatisfy { song.rhythm($0.rhythm)?.hits.isEmpty != false } } ?? false }
+    /// The open pattern is for singing, and a voice is chosen. On its own there'd be no music to sing to, so the song plays along.
+    var voiceOnly: Bool { !isBlank && track?.kind == .audio && section.map { song.forVoices($0, on: trackID) } == true }
     func backToRecording() { if let t = recordingTo, t != trackID, song.track(t) != nil { trackID = t }; recordingTo = nil }
     private func finishAudio() {
         recording = nil; backToRecording(); playing = false; engine.metronome(metronome)

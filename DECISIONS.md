@@ -47,6 +47,8 @@ Each line: the choice, then why.
 
 ## Interface
 - **A recording goes into the pattern that's open.** Then into earlier takes at that place, and only then into a new pattern. Retakes used to pile up as "Vocals take" patterns, and the vocal pattern stayed empty.
+- **One pattern holds all the voices of a song, each on its own channel.** A pattern is for singing when it has nothing but voices in it; then the song plays along, the rack shows only the voices with a record button each, and it grows to the front or the back as needed. A second voice once turned it into an ordinary pattern: the beat went silent and the next take made a new pattern.
+- **Add Voice copies the sound, not the singing.** Duplicate Channel copies both.
 - **Only the stretch that was sung counts as a take.** People listen to the last part and sing the next; their silence once replaced what was already there. A short overlap at a join ends the older part, a longer one is a second voice and stays.
 - **Recording begins on a bar line, and trying again goes back to where the last take began.**
 - **A pattern with only a voice in it records over the whole song,** whatever the Pattern / Song switch says. On its own there'd be nothing to sing to.

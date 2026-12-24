@@ -32,6 +32,7 @@ public enum Craft {
         - Clean base: low cut 90–110 Hz, -2 to -3 dB at 250–350 Hz, +2 at 3–4 kHz, +2 above 10 kHz. Compressor ratio 3–4, fast enough to hold 4–6 dB. Takes come in equally loud by themselves.
         - Emo rap: pitch correction to the key, amount 70–90, glide 10–30 for the audible edge. Drive (Tape) 20–35, a little chorus or a quiet double, reverb 25–35 and echo 15–25. Dark rather than crisp. Two more takes, quiet, panned 40 left and right in the hook.
         - Pop rap: tighter and brighter, less reverb (10–18), echo only at line ends. Rap, dry: reverb 5–10.
+        - One pattern holds all the voices of a song, each on its own channel: lead, doubles, ad-libs, harmonies. Add one with add_track like the lead. No pattern per voice.
         - Ad-libs: low cut 300 Hz, high cut 5 kHz, more echo, off to a side, 6–9 dB quieter.
         - Level against the whole beat while singing: -3 to +1 dB. If words get lost, take 2–3 dB out of the guitar or keys at 2–4 kHz before turning the voice up.
         """),
