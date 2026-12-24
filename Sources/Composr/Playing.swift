@@ -80,7 +80,7 @@ extension AppModel {
         if recording == .audio { stop(); return }
         if recording == .notes { finishNotes(stop: false); return }
         guard isOpen else { return }
-        review = nil; picked = []
+        review = nil; picked = []; Preview.shared.stop()
         guard let t = track, t.kind != .bus, t.kind != .master else { notice = "Choose the channel you want to record on."; return }
         if t.kind == .audio { recordAudio(); return }
         releaseAll(); pedalled = []; recording = .notes; recordingTo = trackID; mark = recent.count; tab = .notes; if midiDevices.isEmpty, !keysOpen { keysOpen = true; keysForRecording = true }

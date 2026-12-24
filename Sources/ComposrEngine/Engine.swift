@@ -189,6 +189,8 @@ public final class AudioEngine: @unchecked Sendable {
 
     public func play(from beat: Double? = nil, countIn: Double = 0) { flush(); renderer.commands.push(Command(.play, beat ?? .infinity, countIn)) }
     public func stop() { renderer.commands.push(Command(.stop)) }
+    /// Cuts off everything that still rings, also sounds that would play to their end.
+    public func silence() { renderer.commands.push(Command(.silence)) }
     /// An edit on its way may carry a jump of its own. It goes first, so the newest wish wins.
     public func seek(_ b: Double) { if lock.withLock({ scheduled }) { flush() }; renderer.commands.push(Command(.seek, b)) }
     public func metronome(_ on: Bool) { renderer.commands.push(Command(.metronome, on ? 1 : 0)) }

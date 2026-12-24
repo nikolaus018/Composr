@@ -135,17 +135,30 @@ extension AppModel {
     func setSwing(_ v: Double) { guard let id = sectionID else { return }; edit("swing", label: "Change Swing") { $0.setSwing(v < 50.5 ? 50 : v, section: id) } }
 }
 
-/// Plays a sound from the browser without touching the song.
-@MainActor final class Preview {
-    static let shared = Preview(); private var player: AVAudioPlayer?, job: Task<Void, Never>?
+/// Plays a sound from the browser without touching the song. Whatever it plays can be stopped at any moment.
+@MainActor @Observable final class Preview {
+    static let shared = Preview()
+    /// The last sound clicked: a sound's name, or the path of a file or kit.
+    private(set) var what: String?
+    private(set) var playing = false
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var job: Task<Void, Never>?
     private var silent: Bool { ProcessInfo.processInfo.environment["COMPOSR_SILENT"] != nil }
-    func stop() { job?.cancel(); player?.stop(); player = nil }
-    func play(_ u: URL) {
+    var name: String { what.map { $0.hasPrefix("/") ? (SampleFile.types.contains(($0 as NSString).pathExtension.lowercased()) ? (($0 as NSString).lastPathComponent as NSString).deletingPathExtension : ($0 as NSString).lastPathComponent) : $0 } ?? "" }
+    /// How far it is and how long it lasts, in seconds.
+    var time: (now: Double, all: Double) { player.map { ($0.currentTime, $0.duration) } ?? (0, 0) }
+    func stop() { job?.cancel(); job = nil; player?.stop(); player = nil; if playing { playing = false } }
+    func close() { stop(); what = nil }
+    func toggle() { playing ? stop() : what.map(play) }
+    func play(_ x: String) {
+        stop(); what = x; if Library.exists(x) { play(Library.preset(x)); return }; let u = URL(fileURLWithPath: x)
         // A kit is heard as a few hits in a row.
-        if let k = SampleKit(u) { stop(); guard !silent else { return }; job = Task { for q in [36, 38, 42, 42] { guard !Task.isCancelled, let f = k.pads[q] ?? k.pads[39], let p = try? AVAudioPlayer(contentsOf: f) else { continue }; p.volume = Float(0.8 * pow(10, SampleKit.level(q) / 20)); p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p; try? await Task.sleep(for: .milliseconds(q == 38 ? 380 : 260)) } }; return }
-        stop(); guard !silent, let p = try? AVAudioPlayer(contentsOf: u) else { return }; p.volume = 0.8; p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p }
-    func play(_ p: Preset) {
-        stop(); guard !silent else { return }
+        if let k = SampleKit(u) { playing = true; job = Task { for q in [36, 38, 42, 42] { guard !Task.isCancelled else { return }; guard let f = k.pads[q] ?? k.pads[39], let p = try? AVAudioPlayer(contentsOf: f) else { continue }; start(p, 0.8 * pow(10, SampleKit.level(q) / 20)); try? await Task.sleep(for: .milliseconds(q == 38 ? 380 : 260)) }; await finish() } } else if let p = try? AVAudioPlayer(contentsOf: u) { playing = true; start(p, 0.8); job = Task { await finish() } } else { what = nil }
+    }
+    private func start(_ p: AVAudioPlayer, _ v: Double) { p.volume = silent ? 0 : Float(v); p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p }
+    private func finish() async { while !Task.isCancelled, player?.isPlaying == true { try? await Task.sleep(for: .milliseconds(80)) }; if !Task.isCancelled { stop() } }
+    private func play(_ p: Preset) {
+        playing = true
         job = Task {
             let d = await Task.detached { () -> Data? in
                 var s = Song(name: "p", tempo: 120, key: Key(0, .minor)); let t = Track(id: "t", name: "t", kind: p.isDrums ? .drums : .instrument, sound: Sound(preset: p.name), effects: p.effects.map { EffectSlot($0.type, $0.params) }, volume: -4); s.tracks = [t, Track(id: Song.masterID, name: "M", kind: .master)]
@@ -154,7 +167,7 @@ extension AppModel {
                 let a = Exporter.render(s, store: AudioStore(), tail: 1).map { Array($0.prefix(Int(2.2 * engineRate))) }, f = FileManager.default.temporaryDirectory.appendingPathComponent("composr-preview-\(newID()).wav"); defer { try? FileManager.default.removeItem(at: f) }
                 try? AudioFiles.write(a, to: f, format: .wav16); return try? Data(contentsOf: f)
             }.value
-            guard !Task.isCancelled, let d, let q = try? AVAudioPlayer(data: d) else { return }; q.volume = 0.8; q.currentDevice = AppModel.shared?.audio.output; q.play(); player = q
+            guard !Task.isCancelled else { return }; guard let d, let q = try? AVAudioPlayer(data: d) else { stop(); return }; start(q, 0.8); await finish()
         }
     }
 }

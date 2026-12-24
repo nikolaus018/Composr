@@ -142,13 +142,17 @@ struct MenuItems: View {
             return true
         }
         if a.isPlayable, !a.isDrums { if k == 6 { a.octave = max(24, a.octave - 12); return true }; if k == 7 { a.octave = min(84, a.octave + 12); return true } }
-        if k == 49 { if !e.isARepeat { a.togglePlay() }; return true }
+        // Space stops whatever is sounding. A sound from the browser counts.
+        if k == 49 { if !e.isARepeat { if !a.playing, a.recording == nil, Preview.shared.playing { Preview.shared.stop() } else { a.togglePlay() } }; return true }
         if k == 36 { a.rewind(); return true }
         if k == 51 || k == 117 { remove(a, again: e.isARepeat); return true }
         if [123, 124, 125, 126].contains(k) { return arrow(k, a, shift, opt) }
         return false
     }
-    private static func escape(_ a: AppModel) { if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.assistant.offer != nil { a.assistant.dismiss() } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
+    private static func escape(_ a: AppModel) {
+        // Quiet first: a long sound shouldn't have to be waited out.
+        if !a.playing, a.recording == nil { a.engine.silence() }; if Preview.shared.playing { Preview.shared.stop(); return }
+        if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.assistant.offer != nil { a.assistant.dismiss() } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
     /// Home row first: kick, snare, clap, hats. The row above holds the extras.
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
     private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }

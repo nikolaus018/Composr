@@ -452,13 +452,13 @@ enum PartTab: String, CaseIterable { case notes, automation
     }
     func togglePlay() { playing ? stop() : play() }
     func play(from b: Double? = nil) {
-        guard isOpen else { return }; var b = b; if b != nil { again = nil }
+        guard isOpen else { return }; Preview.shared.stop(); var b = b; if b != nil { again = nil }
         if b == nil, let r = loopRange { let now = engine.beat(); if now < r.lowerBound - 0.001 || now > r.upperBound - 0.01 { b = r.lowerBound } }; engine.play(from: b); playing = true
     }
     func stop() {
         if recording == .audio { finishAudio(); return }
         if recording == .notes { finishNotes(stop: true); return }
-        engine.stop(); playing = false
+        engine.stop(); if !playing { engine.silence() }; playing = false; Preview.shared.stop()
     }
     /// Where the letter keys play best for this sound: a bass starts low, a flute high.
     var homeOctave: Int { guard track?.kind == .instrument, let s = track?.sound else { return 60 }; if s.sampler != nil { return s.sampler!.slices.isEmpty ? min(84, max(24, (s.sampler!.root + 3) / 12 * 12)) : 36 }; return min(84, max(24, (Library.preset(s.preset).center + 3) / 12 * 12)) }

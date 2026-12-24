@@ -39,9 +39,10 @@ struct BrowserView: View {
             Picker("Browse", selection: $b.kind) { ForEach(Browser.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.bottom, 8)
             List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).searchable(text: $b.query, placement: .sidebar, prompt: b.kind == .sounds ? "Search Sounds" : "Search Samples")
                 .contextMenu(forSelectionType: String.self) { s in if let x = s.first { if Library.exists(x) { if app.isPlayable, Library.preset(x).isDrums == app.isDrums { Button("Use for \(app.track?.name ?? "")") { app.swap(app.trackID ?? "", Library.preset(x)) } }; Button("Add as New Channel") { app.addSound(Library.preset(x)) }; Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") { b.stars.formSymmetricDifference([x]) } } else { let u = URL(fileURLWithPath: x); if SampleKit(u) != nil { Button("Use as Drum Kit") { app.use(sample: u) } } else if !u.hasDirectoryPath { if SampleTags.read(u).isLoop { Button("Add Loop to Pattern") { app.use(sample: u) } }; Button("Add as Channel") { app.addSample(u) }; Button("Use as Instrument") { app.asOne("Add \(u.deletingPathExtension().lastPathComponent)") { app.addSample(u); if let t = app.trackID { app.playOnKeys(t) } } }; Button("Slice to Instrument") { app.chop(u) } }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x)]) } } } } primaryAction: { s in if let x = s.first { use(x) } }
-                .onChange(of: pick) { if let x = pick { Library.exists(x) ? Preview.shared.play(Library.preset(x)) : Preview.shared.play(URL(fileURLWithPath: x)) } }
+                .onChange(of: pick) { if let x = pick { Preview.shared.play(x) } else { Preview.shared.close() } }.onChange(of: b.kind) { pick = nil; Preview.shared.close() }.background(ClickAgain { if pick != nil { Preview.shared.toggle() } })
+            PreviewBar()
             if b.kind == .samples { Divider(); HStack { Button("Add Folder…", systemImage: "folder.badge.plus") { b.addFolder() }; Spacer(); if b.hidesMac, !SampleIndex.onThisMac.isEmpty { Button("Show Logic Sounds") { b.hidesMac = false } } }.buttonStyle(.borderless).padding(10) }
-        }.task(id: "\(b.kind)\(b.query)\(b.folders)\(b.hidesMac)") { guard b.kind == .samples, !b.query.isEmpty else { found = []; return }; try? await Task.sleep(for: .milliseconds(200)); if Task.isCancelled { return }; let q = b.query, r = app.sampleRoots; found = await Task.detached { SampleFile.search(q, r) }.value }
+        }.task(id: "\(b.kind)\(b.query)\(b.folders)\(b.hidesMac)") { guard b.kind == .samples, !b.query.isEmpty else { found = []; return }; try? await Task.sleep(for: .milliseconds(200)); if Task.isCancelled { return }; let q = b.query, r = app.sampleRoots; found = await Task.detached { SampleFile.search(q, r) }.value }.onDisappear { Preview.shared.close() }
     }
     @ViewBuilder private func sounds(_ b: Browser) -> some View {
         if !b.query.isEmpty { let l = Library.search(b.query); if l.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }; ForEach(l) { sound($0) } } else {
@@ -58,5 +59,45 @@ struct BrowserView: View {
         }
     }
     private func file(_ f: SampleFile) -> some View { HStack(spacing: 6) { Label(f.name, systemImage: f.folder ? "folder" : "waveform").lineLimit(1); if !f.folder { let i = SampleInfo.line(f.url); if !i.isEmpty { Spacer(minLength: 4); Text(i).font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize() } } }.tag(f.url.path).onDrag { NSItemProvider(object: f.url as NSURL) } }
-    private func use(_ x: String) { if Library.exists(x) { app.use(sound: Library.preset(x)) } else { app.use(sample: URL(fileURLWithPath: x)) } }
+    private func use(_ x: String) { Preview.shared.stop(); if Library.exists(x) { app.use(sound: Library.preset(x)) } else { app.use(sample: URL(fileURLWithPath: x)) } }
 }
+/// What's being heard from the list above, with a way to stop it.
+private struct PreviewBar: View {
+    var body: some View {
+        let p = Preview.shared
+        if p.what != nil {
+            Divider()
+            HStack(spacing: 8) {
+                Button(p.playing ? "Stop" : "Play", systemImage: p.playing ? "stop.fill" : "play.fill") { p.toggle() }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 16).help(p.playing ? "Stop (Space)" : "Play again")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(p.name).font(.callout).lineLimit(1).truncationMode(.middle)
+                    TimelineView(.periodic(from: .now, by: 0.1)) { _ in let t = p.time; ProgressView(value: min(1, t.all > 0 ? t.now / t.all : 0)).controlSize(.mini) }
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 8).accessibilityElement(children: .contain).accessibilityLabel("Preview")
+        }
+    }
+}
+/// A click on the row that's already selected, which a list itself says nothing about.
+private struct ClickAgain: NSViewRepresentable {
+    var act: () -> Void
+    final class Spot: NSView {
+        var act: () -> Void = {}; private var watch: Any?
+        override func viewDidMoveToWindow() {
+            if let w = watch { NSEvent.removeMonitor(w); watch = nil }; guard window != nil else { return }
+            watch = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in MainActor.assumeIsolated { self?.look(e) }; return e }
+        }
+        private func look(_ e: NSEvent) {
+            guard e.clickCount == 1, e.window === window, e.modifierFlags.intersection([.command, .shift, .control]).isEmpty, bounds.contains(convert(e.locationInWindow, from: nil)), let c = window?.contentView else { return }
+            var v = c.hitTest(c.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow); while let x = v, !(x is NSTableView) { if x is NSButton { return }; v = x.superview }
+            guard let t = v as? NSTableView, t.selectedRow >= 0, t.row(at: t.convert(e.locationInWindow, from: nil)) == t.selectedRow else { return }
+            if Preview.shared.playing { act() } else {
+                // Not while it's being dragged, and not when a second click is about to use it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak self] in if NSEvent.pressedMouseButtons == 0, !Preview.shared.playing, NSApp.currentEvent.map({ $0.clickCountIfClick < 2 }) ?? true { self?.act() } }
+            }
+        }
+        override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> Spot { let v = Spot(); v.act = act; return v }
+    func updateNSView(_ v: Spot, context: Context) { v.act = act }
+}
+private extension NSEvent { var clickCountIfClick: Int { [.leftMouseDown, .leftMouseUp].contains(type) ? clickCount : 0 } }
