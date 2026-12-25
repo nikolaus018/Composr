@@ -152,7 +152,7 @@ struct MenuItems: View {
     private static func escape(_ a: AppModel) {
         // Quiet first: a long sound shouldn't have to be waited out.
         if !a.playing, a.recording == nil { a.engine.silence() }; if Preview.shared.playing { Preview.shared.stop(); return }
-        if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.assistant.offer != nil { a.assistant.dismiss() } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
+        if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.overlap != nil { a.overlap = nil } else if a.assistant.offer != nil { a.assistant.dismiss() } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
     /// Home row first: kick, snare, clap, hats. The row above holds the extras.
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
     private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }

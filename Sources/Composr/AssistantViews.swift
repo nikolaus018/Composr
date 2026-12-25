@@ -51,7 +51,7 @@ struct AssistantPanel: View {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(items) { i in switch i { case .line(let l): bubble(l, last: l.id == chat.lines.last?.id); case .done(let e): done(e, last: e.id == a.log.last?.id) } }
                             if !chat.writing.isEmpty { words(chat.writing) }
-                            if chat.busy, chat.writing.isEmpty || !chat.doing.isEmpty { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(chat.doing).foregroundStyle(.secondary) } }
+                            if chat.busy { Working() }
                             if let o = a.offer { offer(o) }
                             ForEach(Array(chat.waiting.enumerated()), id: \.0) { i, q in HStack(spacing: 6) { Text(q.shown ?? q.q).lineLimit(2); Button("Remove", systemImage: "xmark.circle.fill") { chat.unqueue(i) }.labelStyle(.iconOnly).buttonStyle(.borderless) }.foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 7).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.line) }.frame(maxWidth: .infinity, alignment: .trailing).help("Sent when Claude is done") }
                             Color.clear.frame(height: 1).id("end")
@@ -113,6 +113,14 @@ struct AssistantPanel: View {
     }
 }
 
+/// Always there while Claude works, also between two steps, with the time it has taken. Without it a long think looks like it got stuck.
+struct Working: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let c = app.assistant.chat
+        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(c.doing.isEmpty ? "Answering…" : c.doing); TimelineView(.periodic(from: c.began, by: 1)) { t in let s = max(0, Int(t.date.timeIntervalSince(c.began))); if s >= 5 { Text("\(s / 60):\(String(format: "%02d", s % 60))").monospacedDigit().foregroundStyle(.tertiary) } } }.foregroundStyle(.secondary).help("Big changes can take a few minutes. You can go on working, or press Stop.")
+    }
+}
 /// The line above the message box. On its own, so moving notes doesn't redraw the conversation.
 private struct Sees: View {
     @Environment(AppModel.self) private var app
@@ -200,6 +208,7 @@ struct HelpView: View {
         ("Steps", [("Click", "Add or remove a step. Drag to paint a row"), ("Drag a step", "Up and down for velocity, sideways to move it"), ("Two-finger click", "Velocity, roll and probability"), ("M and S", "Mute and solo, for each drum too"), ("Drop a sound file", "On a drum to replace it, or below to add a channel"), ("Drag a name", "Put the channel somewhere else")]),
         ("Piano Roll", [("Double-click", "Add a note, or delete one. Keep holding and drag to set its length"), ("Drag", "Move a note, or pull either end. ⌥ copies, ⌘ ignores the grid"), ("⌘U", "Quantize: put notes exactly on the grid"), ("Velocity", "Drag across the bars at the bottom"), ("Arrow keys", "Move selected notes. ⇧ moves by an octave or a bar"), ("Delete", "Remove what's selected, or what's under the pointer"), ("Pinch", "Zoom")]),
         ("Playlist", [("Double-click", "Place the open pattern, or open a block"), ("Drag", "Move a block. ⌥ copies"), ("Pull the right edge", "Repeat a pattern, or cut it short"), ("Pull the left edge", "Cut off the front. The music stays in place"), ("⌘T", "Split at the playhead"), ("⌘D", "Duplicate"), ("Bar numbers", "Click to move the playhead, drag to loop")]),
+        ("Singing", [("Red button", "Record that voice. The song plays along"), ("Sing it again", "Adds a take. Choose whether you hear the new one, the earlier one, or both at once"), ("Level and tuning", "Set once for a voice. Every later take has them"), ("Microphone", "Choose it and check its level under the voices"), ("Click a take", "Use that take there. Drag across it to use only a part"), ("Save as Sample", "Two-finger click a block or a recording to have it in every song, like a producer tag")]),
         ("Everything Else", [("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘6, ⌘7", "Automation, channel settings"), ("⌘P, ⇧⌘P", "New pattern, duplicate this pattern"), ("⌘B, ⌘[ and ⌘]", "Choose a sound, previous and next sound"), ("⌘K", "Musical typing: a keyboard on screen"), ("⌘I", "Import audio or MIDI"), ("⌘J", "Ask Claude"), ("Two-finger click a slider", "Automate it, or assign a MIDI controller"), ("⌘S", "Save a version you can come back to. The song itself is always saved")]),
     ]
     var body: some View { Form { ForEach(groups, id: \.0) { g in SwiftUI.Section(g.0) { ForEach(g.1, id: \.0) { r in LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) } } } } }.formStyle(.grouped).frame(width: 680).frame(minHeight: 420, idealHeight: 640) }

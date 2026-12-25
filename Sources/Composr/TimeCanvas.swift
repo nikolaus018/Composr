@@ -130,7 +130,7 @@ class TimeCanvas: NSView, EditSurface {
 
     // MARK: Drawing helpers
     func grid(_ dirty: NSRect, from y0: CGFloat = 0, to y1: CGFloat? = nil) {
-        let ink = NSColor.labelColor, h = (y1 ?? bounds.height) - y0, fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 13 ? bar : bar * 4); var k = Int((dirty.minX / beatW / fine).rounded(.down)); let last = Int(min(dirty.maxX / beatW, length) / fine) + 1
+        let ink = NSColor.labelColor, h = (y1 ?? bounds.height) - y0, fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 20 ? bar : bar * 4); var k = Int((dirty.minX / beatW / fine).rounded(.down)); let last = Int(min(dirty.maxX / beatW, length) / fine) + 1
         while k <= last { let x = Double(k) * fine, b = abs(x / bar - (x / bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= length { ink.withAlphaComponent(b ? 0.17 : one ? 0.075 : 0.035).setFill(); NSRect(x: x * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver) }; k += 1 }
     }
     /// A small label that stays inside what you can see.
@@ -153,8 +153,10 @@ class TimeCanvas: NSView, EditSurface {
     // MARK: Playhead
     func runHead() { if playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; tick() } }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { link?.invalidate(); link = nil; timer?.invalidate(); timer = nil; if app?.surface === self { app?.surface = nil } } else { app?.surface = self; runHead() } }
+    /// Called whenever the playhead moved, for what else moves with it.
+    func headMoved(_ b: Double?) {}
     @objc private func tick() {
-        guard let b = headBeat, b >= 0, b <= length, playing || b > 0.01 else { head.isHidden = true; return }
+        headMoved(headBeat); guard let b = headBeat, b >= 0, b <= length, playing || b > 0.01 else { head.isHidden = true; return }
         let x = b * beatW, v = visibleRect; effectiveAppearance.performAsCurrentDrawingAppearance { head.backgroundColor = NSColor.labelColor.cgColor }
         head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: v.minY, width: 1.5, height: v.height)
         if playing, frame.width > view.width + 2, !held, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }

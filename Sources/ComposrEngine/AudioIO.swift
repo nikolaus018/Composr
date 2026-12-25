@@ -35,6 +35,8 @@ public enum Devices {
         }.filter { $0.inputs + $0.outputs > 0 }
     }
     public static func defaultID(input: Bool) -> AudioDeviceID? { get(AudioObjectID(kAudioObjectSystemObject), input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, AudioDeviceID(0)).flatMap { $0 == 0 ? nil : $0 } }
+    /// A microphone that isn't wired up as an audio device: an iPhone, a Bluetooth headset, AirPlay.
+    public static func wireless(_ d: AudioDeviceID) -> Bool { let t = get(d, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, UInt32(0)); return [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE, kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless, kAudioDeviceTransportTypeAirPlay].contains(t) }
     /// Converter and driver delay in frames, beyond what buffer timestamps already include.
     static func latency(_ d: AudioDeviceID, input: Bool) -> Int {
         let sc = input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput
@@ -107,17 +109,22 @@ final class OutputUnit: @unchecked Sendable {
 final class InputUnit: @unchecked Sendable {
     let unit: AudioUnit, device: AudioDeviceID, channels: Int, rate: Double, feed: InputFeed
     let tape: Ring<Float>                      // frames, channels adjacent
+    /// Which frame of the tape was captured when, once for every block. A block that never came shows up as a jump.
+    struct Mark: BitwiseCopyable { var frame: Int, host: UInt64 }
+    let marks = Ring<Mark>(capacity: 8192)
+    private var taped = 0
     let recording = Atomic<Bool>(false), firstHost = Atomic<UInt64>(0), dropped = Atomic<Int>(0)
-    let level = RTFloat()
+    let levels: [RTFloat]
     private let extra: UInt64, bufs: [Buf], list: UnsafeMutableAudioBufferListPointer
     init(_ dev: AudioDeviceID, buffer: Int) throws {
         device = dev; channels = min(8, max(1, Devices.channels(dev, kAudioObjectPropertyScopeInput)))
         rate = Devices.get(dev, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, Float64(48000)) ?? 48000
         extra = HostTime.host(Double(Devices.latency(dev, input: true)) / max(8000, rate))
-        feed = InputFeed(channels: channels, rate: rate); tape = Ring(capacity: Int(rate) * channels * 4)
+        levels = (0..<channels).map { _ in RTFloat() }; feed = InputFeed(channels: channels, rate: rate); tape = Ring(capacity: Int(rate) * channels * 4)
         bufs = (0..<channels).map { _ in allocate(8192) }
         list = AudioBufferList.allocate(maximumBuffers: channels)
-        setBuffer(dev, buffer)
+        // A phone or a headset sends its sound in bursts. Asking for tiny pieces only makes gaps.
+        setBuffer(dev, Devices.wireless(dev) ? max(1024, buffer) : buffer)
         unit = try hal(dev, input: true)
         var f = format(rate, channels)
         try check(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &f, UInt32(MemoryLayout.size(ofValue: f))), "Setting the input format")
@@ -135,13 +142,12 @@ final class InputUnit: @unchecked Sendable {
         let e = AudioUnitRender(unit, flags, ts, bus, n, list.unsafeMutablePointer)
         guard e == noErr else { return e }
         let m = Int(n)
-        var pk: Float = 0
-        for c in 0..<channels { feed.write(c, bufs[c], m); for i in 0..<m { pk = max(pk, abs(bufs[c][i])) } }
-        feed.advance(m); level.peak(pk)
+        for c in 0..<channels { feed.write(c, bufs[c], m); var pk: Float = 0; for i in 0..<m { pk = max(pk, abs(bufs[c][i])) }; levels[c].peak(pk) }
+        feed.advance(m)
         if recording.load(ordering: .acquiring) {
-            if firstHost.load(ordering: .relaxed) == 0 { firstHost.store(ts.pointee.mHostTime &- extra, ordering: .releasing) }
+            if firstHost.load(ordering: .relaxed) == 0 { firstHost.store(ts.pointee.mHostTime &- extra, ordering: .releasing); taped = 0 }; marks.push(Mark(frame: taped, host: ts.pointee.mHostTime &- extra))
             // Whole frames only: half of one would swap the channels for the rest of the take.
-            for i in 0..<m { if tape.room >= channels { for c in 0..<channels { tape.push(bufs[c][i]) } } else { dropped.add(1, ordering: .relaxed) } }
+            for i in 0..<m { if tape.room >= channels { taped += 1; for c in 0..<channels { tape.push(bufs[c][i]) } } else { dropped.add(1, ordering: .relaxed) } }
         }
         return noErr
     }

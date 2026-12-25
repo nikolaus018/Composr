@@ -8,7 +8,7 @@ import ComposrAssist
 extension SelfTest {
     static func start(_ t: String, _ a: AppModel) async {
         switch t {
-        case "mic": await microphone(a); case "shots": await shots(a); case "look": await look(a); case "hands": await hands(a); case "assist": await assist(a); case "window": await window(a); case "chat": await chat(a); case "voice": await voice(a); case "beat": await beat(a)
+        case "mic": await microphone(a); case "clock": await clock(a); case "shots": await shots(a); case "look": await look(a); case "hands": await hands(a); case "assist": await assist(a); case "window": await window(a); case "chat": await chat(a); case "voice": await voice(a); case "beat": await beat(a)
         case "serve": await serve(a); case "speed": await speed(a); case "panels": await panels(a); case "organ": await organ(a); case "newchat": await newChat(a); case "monkey": await monkey(a); case "big": await big(a); case "quick": await pickTimes(a); default: await run(a)
         }
     }

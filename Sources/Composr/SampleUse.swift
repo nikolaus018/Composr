@@ -6,7 +6,7 @@ import ComposrAssist
 /// Bringing sound files into a song: whole folders as drum kits, loops in the song's own tempo and key, single hits as channels.
 extension AppModel {
     /// Your folders, and what Logic Pro and GarageBand have already put on this Mac.
-    var sampleRoots: [String] { browser.folders + (browser.hidesMac ? [] : SampleIndex.onThisMac.map(\.path)) }
+    var sampleRoots: [String] { (AppModel.hasSamples ? [AppModel.mySamples.path] : []) + browser.folders + (browser.hidesMac ? [] : SampleIndex.onThisMac.map(\.path)) }
 
     /// A MIDI file becomes a pattern with a channel for each of its parts. Into an empty song it brings its tempo and time signature too.
     func importMIDI(_ u: URL, at: Double? = nil, row: Int? = nil) {

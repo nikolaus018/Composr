@@ -129,6 +129,9 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// After recording several times round, lets you pick which pass to keep.
     var review: Review?
     struct Review { var passes: [[PlayedNote]], choice: Int?, before: Song }
+    /// A take was just sung over an earlier one. You choose which of them is heard, or both.
+    var overlap: Overlap?
+    struct Overlap { enum Keep: String, CaseIterable { case new = "New", old = "Earlier", both = "Both" }; var after: Song, section: ID, use: ID, track: ID, clip: ID, take: ID, was: [CompSpan], length: Double, from: Int, to: Int, keep = Keep.new }
     /// Counts live notes so views refresh while you play.
     var liveCount = 0
     // Panels
@@ -161,6 +164,7 @@ enum PartTab: String, CaseIterable { case notes, automation
                 case .control where m.a == 64: e.pedal(t, m.b, midi: true); case .control where m.a == 1: e.mod(t, m.b, midi: true); default: break } }
             Task { @MainActor in AppModel.shared?.midi(m) }
         }
+        engine.onDevicesChanged = { Task { @MainActor in NotificationCenter.default.post(name: AppModel.devicesChanged, object: nil) } }
         AppModel.shared = self
         engine.start(audio); assistant.start()
         // In every mode, so nothing waits while a menu is open or something is dragged.
@@ -170,6 +174,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         DispatchQueue.global(qos: .utility).async { _ = Library.presets.count; Exporter.warmUp() }
     }
     static weak var shared: AppModel?
+    static let devicesChanged = Notification.Name("composr.devices")
 
     // MARK: Files
 
@@ -212,15 +217,15 @@ enum PartTab: String, CaseIterable { case notes, automation
     func open(_ url: URL) {
         if url.standardizedFileURL == store?.url.standardizedFileURL { showStart = false; return }
         leave()
-        do { let st = try ProjectStore(url: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; adopt(st, s, h) } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
+        do { let st = try ProjectStore(url: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = "Where you left off on \(when.formatted(.dateTime.day().month(.wide)))" } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
-        store = st; fresh = nil; notice = nil; assistant.songChanged(); history = h; song = s; engine.store.reset(folder: st.audio)
+        marked = true; store = st; fresh = nil; notice = nil; assistant.songChanged(); history = h; song = s; engine.store.reset(folder: st.audio)
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
-        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; loopSection = true; cycle = nil; cycling = false; review = nil; keysOpen = false; choosing = false
+        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; loopSection = s.arrangement.count <= 1; cycle = nil; cycling = false; review = nil; overlap = nil; keysOpen = false; choosing = false
         reload(jump: 0); Keys.letGo(); recoverTake()
         let used = s.audioInUse, gone = s.files.filter { used.contains($0.id) && !FileManager.default.fileExists(atPath: st.audio.appendingPathComponent($0.id + ".wav").path) }.map(\.name)
         if !gone.isEmpty { notice = gone.count == 1 ? "The recording \(gone[0]) is missing from this song's folder, so it stays silent." : "\(gone.count) recordings are missing from this song's folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")" }
@@ -281,11 +286,11 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// Every change to the song goes through here. Repeats of the same `key` in quick succession undo as one.
     func edit(_ key: String? = nil, label: String? = nil, by: String? = nil, _ f: (inout Song) -> Void) {
         var s = song; f(&s); s.prune()
-        guard s != song else { return }
+        guard s != song else { return }; if !marked { marked = true; if !history.isClean(song) { try? history.commit(song, message: opened) } }
         // A drag, a sweep and trying out ideas are one step each, however long they take.
         let whole = ["grid", "erase", "offer"].contains { key?.hasPrefix($0) == true }
         if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && !whole { undoStack.append(Step(song: song, label: label, by: by)); if undoStack.count > 1000 { undoStack.removeFirst(); forgotten += 1 } } else if let label, !undoStack.isEmpty { undoStack[undoStack.count - 1].label = label }
-        if review != nil, key != "record" { review = nil }   // choosing another pass now would take this change back
+        if key != "record" { if review != nil { review = nil }; if overlap != nil { overlap = nil } }   // choosing another pass now would take this change back
         lastKey = key; lastEdit = Date(); redoStack = []
         song = s; hearingOther = false; if key != "offer" { assistant.edited() }
         settle(); reload(); saveSoon()
@@ -299,6 +304,9 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// How many steps there have been, counting the oldest ones that were let go.
     var stepMark: Int { forgotten + undoStack.count }
     @ObservationIgnored private var forgotten = 0
+    /// Undo ends when a song is closed. So the way it was when you came back is kept as a version, once you change something.
+    @ObservationIgnored private var marked = true
+    @ObservationIgnored private var opened = ""
     /// Makes everything since `n` one step, with an assistant's name on it if one did it.
     func markSteps(from n: Int, by: String?, label: String) { let n = max(0, n - forgotten); guard undoStack.count > n else { return }; undoStack.removeSubrange((n + 1)...); undoStack[n].by = by; undoStack[n].label = label; lastKey = nil }
     /// Several changes that are one thing to the person making them.
@@ -309,7 +317,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     func endStep() { lastKey = nil }
     private func restore(_ s: Song) {
         song = s; lastKey = nil; hearingOther = false; assistant.edited(undone: true)
-        picked = []; review = nil; settle(); reload(); saveSoon()
+        picked = []; review = nil; overlap = nil; settle(); reload(); saveSoon()
     }
     /// Keeps the selection pointing at things that exist.
     private func settle() {
@@ -338,7 +346,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// The editor that fits what's selected.
     func showEditor() { screen = .song; pane = isDrums ? .steps : .roll }
     func hearRow(_ r: RackState.Row) { guard !playing, r.kind == .steps else { return }; engine.audition(r.track, r.pitch, 0.9) }
-    func select(use id: ID?) { useID = id; if let s = use?.section { looseSection = s }; chooseVoice(); picked = []; pasteAt = nil; clipID = nil; review = nil; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
+    func select(use id: ID?) { let was = sectionID; useID = id; if let s = use?.section { looseSection = s }; chooseVoice(from: was); picked = []; pasteAt = nil; clipID = nil; review = nil; overlap = nil; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
 
     /// Changes one track's part: in the section itself, or only in the selected block.
     func editPart(_ track: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Part, inout Song) -> Void) {
@@ -382,7 +390,8 @@ enum PartTab: String, CaseIterable { case notes, automation
         trackID = t.id; tab = .notes
     }
     /// Someone who opens a pattern for singing wants to sing, so a voice is chosen.
-    func chooseVoice() { guard let x = section, song.forVoices(x), x.parts[trackID ?? ""]?.clips.isEmpty != false, track.map(song.isVoice) != true, let t = song.parts.first(where: { x.parts[$0.id]?.clips.isEmpty == false }) else { return }; trackID = t.id }
+    /// In another pattern than before, it's the one that's heard there.
+    func chooseVoice(from was: ID?) { guard let x = section, song.forVoices(x), x.parts[trackID ?? ""]?.clips.isEmpty != false, was != sectionID || track.map(song.isVoice) != true, let t = song.parts.first(where: { x.parts[$0.id]?.clips.isEmpty == false }) else { return }; trackID = t.id }
     /// Two channels with the same name can't be told apart in the mixer.
     func freeName(_ n: String) -> String { let used = Set(song.tracks.map { $0.name.lowercased() }); guard used.contains(n.lowercased()) else { return n }; var k = 2; while used.contains("\(n) \(k)".lowercased()) { k += 1 }; return "\(n) \(k)" }
     func freshEffects(_ p: Preset) -> [EffectSlot] { p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) } }
@@ -517,14 +526,14 @@ enum PartTab: String, CaseIterable { case notes, automation
         let from = readyVoice(); if openEnded { openUp() }
         engine.metronome(metronome || countIn && song.tracks.allSatisfy { $0.kind == .audio })
         let round = openEnded ? 0 : loopSection ? sectionLength : loopRange.map { $0.upperBound - $0.lowerBound } ?? 0, input = track?.input ?? 0
-        guard engine.record(from: from, countIn: countIn ? song.barLength : 0, loop: round, spool: unfinished("caf"), channels: track?.stereoInput == true ? input...input + 1 : input...input) else { return }
+        guard engine.record(from: from, countIn: countIn ? song.barLength : 0, loop: round, spool: unfinished("caf"), channels: track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input) else { return }
         liveTape = []; recording = .audio; recordingTo = trackID; playing = true; placed = false; recordingFrom = from + (loopSection ? useID.flatMap { song.origin(of: $0) } ?? 0 : 0); note(lead: nil)
     }
     // While you record, the take is also written to the song's folder, with a note of where it belongs. If Composr or the Mac goes down, it's put back when the song is opened again.
     private struct Unfinished: Codable { var track: ID, section: ID?, use: ID?, beat: Double, lead: Double? }
     private func unfinished(_ ext: String) -> URL? { store?.url.appendingPathComponent("unfinished." + ext) }
     @ObservationIgnored private var placed = false
-    @ObservationIgnored private var recordingFrom = 0.0
+    @ObservationIgnored private(set) var recordingFrom = 0.0
     private func note(lead: Double?) { guard let t = recordingTo, let u = unfinished("json") else { return }; try? JSONEncoder().encode(Unfinished(track: t, section: recordingInto.section, use: recordingInto.use, beat: recordingFrom, lead: lead)).write(to: u, options: .atomic) }
     private func forgetUnfinished() { for e in ["caf", "json"] { if let u = unfinished(e) { try? FileManager.default.removeItem(at: u) } } }
     /// Brings back a take that was cut off by a crash.
@@ -534,8 +543,8 @@ enum PartTab: String, CaseIterable { case notes, automation
         // Without the note, or with its channel gone, the take still comes back: on a voice, at the start of the song.
         let u = unfinished("json").flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Unfinished.self, from: $0) }
         if let t = u?.track, song.track(t)?.kind == .audio { trackID = t } else if let v = song.parts.first(where: song.isVoice) { trackID = v.id } else { addVoice() }
-        recordingInto = (u?.section, u?.use); loopSection = false; let lead = min(max(0, u?.lead ?? 0), r.seconds - 0.5)
-        if keepVoice(Recording(channels: r.channels, passes: [lead], passLength: r.seconds - lead, startBeat: u?.beat ?? 0, dropped: 0), play: false), saveError == nil { forgetUnfinished() }; notice = "Composr closed while you were recording. The take is back, on \(track?.name ?? "a voice")."
+        recordingInto = (u?.section, u?.use); loopSection = false; let lead = min(max(0, u?.lead ?? 0), r.seconds - 0.5), one = track?.stereoInput == true || r.channels.count < 2 ? nil : AudioEngine.pick(track?.input ?? 0, r.channels), chans = one.map { [r.channels[$0]] } ?? r.channels
+        if keepVoice(Recording(channels: chans, passes: [lead], passLength: r.seconds - lead, startBeat: u?.beat ?? 0, dropped: 0), play: false), saveError == nil { forgetUnfinished() }; notice = "Composr closed while you were recording. The take is back, on \(track?.name ?? "a voice")."
     }
     func stopQuietly() { engine.stop(); playing = false }
     /// The channel a recording began on. It goes there even if you looked at another one meanwhile.
@@ -552,8 +561,11 @@ enum PartTab: String, CaseIterable { case notes, automation
     private func finishAudio() {
         recording = nil; backToRecording(); playing = false; engine.metronome(metronome)
         guard let t = track, let r = engine.finishRecording(channel: t.input, stereo: t.stereoInput) else { forgetUnfinished(); notice = "Nothing was recorded. Check the input in Settings."; return }
-        if keepVoice(r), saveError == nil { forgetUnfinished() }
+        let n = stepMark, kept = keepVoice(r); if kept, saveError == nil { forgetUnfinished() }
+        if kept, r.channel != t.input { let was = overlap; edit("record") { s in if let i = s.trackIndex(t.id) { s.tracks[i].input = r.channel } }; joinSteps(from: max(n + 1, stepMark - 1)); if var o = was { if let i = o.after.trackIndex(t.id) { o.after.tracks[i].input = r.channel }; overlap = o }; notice = "Your microphone is on input \(r.channel + 1) of \(inputName), so \(t.name) records from there now." }
     }
+    /// The microphone or interface recordings come from.
+    var inputName: String { let all = Devices.all(), id = audio.input.flatMap { u in all.first { $0.uid == u && $0.inputs > 0 } } ?? Devices.defaultID(input: true).flatMap { d in all.first { $0.id == d } }; return id?.name ?? "No Microphone" }
     /// Puts a finished recording where it belongs.
     /// - Returns: false when it couldn't be written to disk, so the copy made while recording has to stay.
     @discardableResult func keepVoice(_ r: Recording, play hear: Bool = true) -> Bool {
@@ -561,7 +573,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         guard let t = track, let folder = store?.audio else { return false }
         if r.channels[0].map(abs).max() ?? 0 < 0.0001 { notice = engine.lidMutesInput ? "The recording is silent: a MacBook turns its own microphone off while the lid is closed." : "The recording is silent. Check the input device and level in Settings."; openEnded = false; reload(); return true }
         guard r.passLength > 0.5 else { openEnded = false; reload(); return true }   // stopped again before the count-in was over
-        if r.dropped > 0 { notice = "Some audio was lost because the Mac was too busy (\(r.dropped) samples)." }
+        defer { mended(r) }
         let id = newID(), file = AudioFile(id: id, name: "\(t.name) take", seconds: Double(r.channels[0].count) / engineRate, channels: r.channels.count)
         do { try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")) } catch { notice = "Couldn't save the recording: \(error.localizedDescription) It comes back when you open the song again."; openEnded = false; reload(); return false }
         engine.store.insert(id, r.channels)
@@ -571,7 +583,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         if openEnded {
             // The first thing in a song sets how long its section is.
             openEnded = false; let beats = r.passLength * tempo / 60, bars = max(1, Int((beats / song.barLength - 0.15).rounded(.up))), sid = sectionID
-            edit(label: "Record") { s in s.files.append(file); if let i = s.sections.firstIndex(where: { $0.id == sid }) { s.sections[i].bars = bars; s.sections[i].parts[t.id] = Part(clips: [AudioClip(name: t.name, start: 0, length: beats, takes: [levelled(Take(name: "Take 1", file: id, offset: r.passes[0]))], tempo: tempo, stretch: .voice)]) } }
+            edit(label: "Record") { s in s.files.append(file); if let i = s.sections.firstIndex(where: { $0.id == sid }) { s.sections[i].bars = bars; s.sections[i].parts[t.id] = Part(clips: [AudioClip(name: t.name, start: 0, length: beats, takes: [levelled(Take(name: "Take 1", file: id, offset: r.passes[0]))], tempo: tempo, stretch: .voice).styled(s.takeStyle(of: t.id))]) } }
             clipID = part?.clips.first?.id
         } else if loopSection {
             let len = sectionLength
@@ -579,7 +591,7 @@ enum PartTab: String, CaseIterable { case notes, automation
                 s.files.append(file)
                 let i = p.clips.firstIndex { $0.start == 0 && $0.length == len && $0.tempo == tempo }, n = i.map { p.clips[$0].takes.count } ?? 0
                 let takes = r.passes.enumerated().map { levelled(Take(name: "Take \(n + $0 + 1)", file: id, offset: $1)) }
-                if let i { p.clips[i].takes += takes; p.clips[i].comp = [CompSpan(start: 0, take: takes.last!.id)] } else { p.clips = [AudioClip(name: t.name, start: 0, length: len, takes: takes, tempo: tempo, stretch: .voice)] }
+                if let i { p.clips[i].takes += takes; p.clips[i].comp = [CompSpan(start: 0, take: takes.last!.id)] } else { p.clips = [AudioClip(name: t.name, start: 0, length: len, takes: takes, tempo: tempo, stretch: .voice).styled(s.takeStyle(of: t.id))] }
             }
             clipID = part?.clips.first?.id
         } else {
@@ -589,11 +601,47 @@ enum PartTab: String, CaseIterable { case notes, automation
             // Too quiet to tell. It's kept all the same, but it doesn't push aside what's already there.
             let faint = sung.isEmpty; if faint { sung = [(r.passes[0], max(0, r.passes[0])...max(long, r.passes[0] + 0.1))] }
             let start = r.startBeat + (sung[0].part.lowerBound - sung[0].pass) * tempo / 60, into = recordingInto.section, block = recordingInto.use; var kept: Song.Kept?
+            let earlier = song
             edit(label: "Record") { s in for q in sung { kept = s.keep(take: file, on: t, offset: q.part.lowerBound, start: r.startBeat + (q.part.lowerBound - q.pass) * tempo / 60, beats: (q.part.upperBound - q.part.lowerBound) * tempo / 60, tempo: tempo, gain: even, open: into, block: block, use: !faint) } }; guard let kept else { return false }
-            useID = kept.use; looseSection = kept.section; clipID = kept.clip; if faint { notice = kept.take > 1 ? "That take is almost silent, so you still hear the one before. Turn the microphone up a little." : "That take is almost silent. Turn the microphone up a little." } else if sung.count > 1 { notice = "Kept \(sung.count) takes. You hear the last one; pick the best parts of each below." } else if kept.take > 1 { notice = "Added what you sang from bar \(Int(start / song.barLength + 0.05) + 1). Everything before it stays, and earlier takes are kept underneath." }; if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }
+            useID = kept.use; looseSection = kept.section; clipID = kept.clip; if !faint, earlier.takeStyle(of: t.id) == nil { place(kept, t.id, from: start, beats: (sung[0].part.upperBound - sung[0].part.lowerBound) * tempo / 60) }
+            if faint { notice = kept.take > 1 ? "That take is almost silent, so you still hear the one before. Turn the microphone up a little." : "That take is almost silent. Turn the microphone up a little." } else if sung.count > 1 { notice = "Kept \(sung.count) takes. You hear the last one; pick the best parts of each below." } else if kept.take > 1 { offerOverlap(kept, t.id, earlier, start) }
+            if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }
             reload(jump: r.startBeat); if hear { play(from: r.startBeat); again = r.startBeat }; return true
         }
         reload(jump: 0); play(from: 0); return true
+    }
+    /// The first take of a voice is put at a level where it sits in the beat. Later ones have the same level, so it's only worked out once, and it never touches a level somebody chose.
+    private func place(_ k: Song.Kept, _ t: ID, from a: Double, beats: Double) {
+        let s = song, st = engine.store, url = store?.url
+        Task {
+            guard let g = await Task.detached(priority: .utility, operation: { Exporter.placing(voice: t, from: a, to: a + beats, in: s, store: st) }).value, abs(g) >= 1 else { return }
+            while recording != nil { try? await Task.sleep(for: .milliseconds(200)) }
+            guard store?.url == url, let i = song.sectionIndex(k.section), let c = song.sections[i].parts[t]?.clips.firstIndex(where: { $0.id == k.clip }), song.sections[i].parts[t]!.clips[c].gain == s.section(k.section)?.parts[t]?.clips.first(where: { $0.id == k.clip })?.gain, song.track(t)?.volume == s.track(t)?.volume else { return }
+            let n = stepMark; edit("record") { $0.sections[i].parts[t]!.clips[c].gain = min(18, max(-24, $0.sections[i].parts[t]!.clips[c].gain + g)) }; joinSteps(from: n); if var o = overlap { o.after = song; overlap = o }
+        }
+    }
+    /// Says what went wrong while recording, once the take itself is safe. After a stumble the next take gets a bigger buffer, so it doesn't happen again.
+    private func mended(_ r: Recording) {
+        guard r.lost > 0.02 || r.moved > 0.03 || r.dropped > 200 else { return }; let sizes = [32, 64, 128, 256, 512, 1024], roomy = track?.monitor == true ? 256 : 512, next = r.stalls > 0 || r.dropped > 0 ? sizes.first { $0 > audio.buffer && $0 <= roomy } : nil
+        notice = (r.lost > 0.02 ? "The microphone dropped out for \(String(format: "%.1f", max(0.1, r.lost))) seconds. That moment is silent, and everything after it is still in time." : r.moved > 0.03 ? "Playback stumbled for a moment. What you sang is back in time with the song." : "The Mac was too busy for a moment, so a little of the take is missing.") + (next.map { " The buffer is \($0) samples now, to prevent that." } ?? "")
+        if let next { var a = audio; a.buffer = next; use(audio: a) }
+    }
+    /// Asks which take should be heard, if the new one really covers something that was sung before. Going on where the last part ended needs no question.
+    private func offerOverlap(_ k: Song.Kept, _ t: ID, _ before: Song, _ start: Double) {
+        let bar = song.barLength; guard let c = song.section(k.section)?.parts[t]?.clips.first(where: { $0.id == k.clip }), let new = c.takes.last, let old = before.sections.lazy.compactMap({ $0.parts[t]?.clips.first { $0.id == k.clip } }).first, let origin = song.origin(of: k.use), let mine = c.compRegions.first(where: { $0.take.id == new.id }) else { return }
+        // Earlier takes moved along if the pattern grew to the front.
+        let shift = (old.takes.first?.offset ?? 0) - (c.takes.first?.offset ?? 0), beats = shift * c.tempo / 60, was = old.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + beats, take: $0.element.take) }, end = beats + old.length, at = origin + c.start + mine.start, over = min(end, mine.end) - max(beats, mine.start)
+        guard over > 1 else { notice = "Added what you sang from bar \(Int(start / bar + 0.05) + 1). Everything before it stays."; return }
+        overlap = Overlap(after: song, section: k.section, use: k.use, track: t, clip: k.clip, take: new.id, was: was, length: end, from: Int(at / bar + 0.05) + 1, to: max(1, Int(((origin + c.start + mine.end) / bar - 0.05).rounded(.up))))
+    }
+    /// Hears the new take, the one before it, or both at once. It all belongs to the recording's own undo step.
+    func keep(_ k: Overlap.Keep) {
+        guard var o = overlap, recording == nil else { return }; o.keep = k; let n = stepMark
+        edit("record") { s in
+            s = o.after; guard k != .new, let i = s.sectionIndex(o.section), let c = s.sections[i].parts[o.track]?.clips.firstIndex(where: { $0.id == o.clip }) else { return }
+            if k == .both { s.layer(take: o.take, of: o.clip, on: o.track, in: o.section, was: o.was, length: o.length) } else { s.sections[i].parts[o.track]!.clips[c].comp = o.was; s.sections[i].parts[o.track]!.clips[c].length = o.length }
+        }
+        joinSteps(from: n); overlap = o; useID = o.use; if track?.id != o.track { trackID = o.track }; clipID = o.clip
     }
     /// Plays clicks through the speakers, records them back and stores the remaining delay. Returns milliseconds, or nil if the clicks weren't heard.
     /// With `checking`, the stored correction stays on, so the result is what's left over.

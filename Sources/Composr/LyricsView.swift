@@ -16,7 +16,7 @@ struct LyricsPanel: View {
             if app.singing { SingView() } else {
             LyricsText(text: words, line: $line) { t in app.edit("lyrics", label: "Edit Lyrics") { $0.lyrics = t.isEmpty ? nil : t } }.overlay(alignment: .topLeading) { if words.isEmpty { Text("Write your lyrics here.\n\nThe number beside a line is its syllables. Lines with the same color rhyme.").foregroundStyle(.tertiary).padding(.leading, 47).padding(.top, 8).padding(.trailing, 14).allowsHitTesting(false) } }
             Divider()
-            if let o = a.words { offers(o) }
+            if !a.words.isEmpty { ViewThatFits(in: .vertical) { sets(a.words); ScrollView { sets(a.words) } }.frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true).background(Look.panel) }
             if chat.busy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Thinking…").foregroundStyle(.secondary); Spacer(); Button("Stop") { chat.cancel() }.controlSize(.small) }.padding(.horizontal, 14).padding(.vertical, 8) }
             if ready {
                 HStack(spacing: 6) {
@@ -30,22 +30,34 @@ struct LyricsPanel: View {
             }
         }.onAppear { chat.checkSignIn() }
     }
-    private func ask(_ t: String, _ help: String, _ now: String, _ q: @escaping () -> String) -> some View { Button { app.assistant.words = nil; asked = true; app.assistant.chat.ask(q(), shown: "\(t): \(now)") } label: { Text(t).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(now.isEmpty || Lyrics.isHeading(now)).help(help) }
+    private func ask(_ t: String, _ help: String, _ now: String, _ q: @escaping () -> String) -> some View { Button { app.assistant.words = []; asked = true; app.assistant.chat.ask(q(), shown: "\(t): \(now)") } label: { Text(t).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(now.isEmpty || Lyrics.isHeading(now)).help(help) }
+    private func sets(_ l: [Assistant.Words]) -> some View { VStack(spacing: 0) { ForEach(Array(l.enumerated()), id: \.1.id) { i, o in if i > 0 { Divider().padding(.horizontal, 14) }; offers(o) } } }
     private func offers(_ o: Assistant.Words) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack { Text(["words": "Rhymes", "next": "Next line", "replace": "Instead of line \(o.line + 1)"][o.kind] ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button("Close", systemImage: "xmark") { app.assistant.words = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
-            if o.kind == "words" { Wrap(spacing: 6) { ForEach(o.items, id: \.self) { w in Button(w) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(w, forType: .string); app.notice = "Copied \u{201C}\(w)\u{201D}." }.buttonStyle(.bordered).controlSize(.small).help("Copy") } } } else {
-                ForEach(o.items, id: \.self) { l in Button { use(l, o) } label: { HStack(alignment: .firstTextBaseline) { Text(l).multilineTextAlignment(.leading); Spacer(minLength: 6); Text("\(Lyrics.syllables(l))").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }.padding(.horizontal, 10).padding(.vertical, 6).background(.quinary, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }.buttonStyle(Plain()).help(o.kind == "next" ? "Put this under line \(o.line + 1)" : "Use this instead") }
+            HStack(alignment: .firstTextBaseline) { Text(["words": "Rhymes for", "next": "After", "replace": "Instead of"][o.kind] ?? "").font(.subheadline.weight(.semibold)) + Text(" \u{201C}\(Lyrics.words(o.about).trimmingCharacters(in: .whitespaces))\u{201D}").font(.subheadline); Spacer(); Button("Close", systemImage: "xmark") { app.assistant.words.removeAll { $0.id == o.id } }.labelStyle(.iconOnly).buttonStyle(.borderless) }.foregroundStyle(.secondary).lineLimit(1)
+            if o.kind == "words" { Wrap(spacing: 6) { ForEach(o.items, id: \.self) { w in Button(w) { LyricsText.insert(w) }.buttonStyle(.bordered).controlSize(.small).help("Put this where the cursor is") } } } else {
+                ForEach(o.items, id: \.self) { l in Button { use(l, o) } label: { HStack(alignment: .firstTextBaseline) { Text(l).multilineTextAlignment(.leading); Spacer(minLength: 6); Text("\(Lyrics.syllables(l))").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }.padding(.horizontal, 10).padding(.vertical, 6).background(.quinary, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }.buttonStyle(Plain()).help(o.kind == "next" ? "Put this under that line" : "Use this instead") }
             }
-        }.padding(14).background(Look.panel)
+        }.padding(14)
     }
-    private func use(_ l: String, _ o: Assistant.Words) { var x = (app.song.lyrics ?? "").components(separatedBy: "\n"); guard x.indices.contains(o.line) else { return }; if o.kind == "next" { x.insert(l, at: o.line + 1) } else { x[o.line] = l }; app.edit(label: "Use Line") { $0.lyrics = x.joined(separator: "\n") }; if o.kind == "next" { line = o.line + 1 }; app.assistant.words = nil }
+    private func use(_ l: String, _ o: Assistant.Words) {
+        var x = (app.song.lyrics ?? "").components(separatedBy: "\n"); let a = app.assistant
+        // The line may have moved since, or be gone.
+        guard let at = x.indices.contains(o.line) && (o.about.isEmpty || x[o.line] == o.about) ? o.line : x.indices.filter({ x[$0] == o.about }).min(by: { abs($0 - o.line) < abs($1 - o.line) }) else { app.notice = "That line has changed since, so there's nothing to replace."; a.words.removeAll { $0.id == o.id }; return }
+        if o.kind == "next" { x.insert(l, at: at + 1) } else { let cue = x[at].dropLast(Lyrics.words(x[at]).count); x[at] = cue + l }
+        app.edit(label: "Use Line") { $0.lyrics = x.joined(separator: "\n") }; if o.kind == "next" { line = at + 1 }
+        a.words = a.words.filter { $0.id != o.id }.map { w in var w = w; if o.kind == "next", w.line > at { w.line += 1 }; if o.kind != "next", w.line == at { w.about = x[at] }; return w }
+    }
     private func heading(_ h: String) { let t = app.song.lyrics ?? ""; app.edit(label: "Add Heading") { $0.lyrics = t + (t.isEmpty ? "" : t.hasSuffix("\n\n") ? "" : t.hasSuffix("\n") ? "\n" : "\n\n") + "[\(h)]\n" } }
 }
 
 /// A plain text editor with a margin for syllables and rhymes.
 struct LyricsText: NSViewRepresentable {
     var text: String, line: Binding<Int>, set: (String) -> Void
+    /// The editor on screen, for words that are clicked beside it.
+    @MainActor private static weak var editor: NSTextView?
+    /// Puts a word where the cursor is, with a space before it if it needs one. Its own undo takes it back.
+    @MainActor static func insert(_ w: String) { guard let v = editor else { return }; let s = v.string as NSString, r = v.selectedRange(), gap = r.location > 0 && !(s.substring(with: NSRange(location: r.location - 1, length: 1)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty); v.window?.makeFirstResponder(v); v.insertText((gap ? " " : "") + w, replacementRange: r) }
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: LyricsText; weak var margin: Margin?; init(_ p: LyricsText) { parent = p }
         /// The words have an undo of their own. Shared with the window, steps from an earlier text could be applied to this one and eat it.
@@ -59,7 +71,7 @@ struct LyricsText: NSViewRepresentable {
         let s = NSScrollView(); s.hasVerticalScroller = true; s.scrollerStyle = .overlay; s.drawsBackground = false; let store = NSTextStorage(), lm = NSLayoutManager(), box = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)); store.addLayoutManager(lm); box.widthTracksTextView = true; lm.addTextContainer(box)
         let v = NSTextView(frame: .zero, textContainer: box); v.isVerticallyResizable = true; v.isHorizontallyResizable = false; v.autoresizingMask = [.width]; v.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude); v.isRichText = false; v.allowsUndo = true; v.font = .systemFont(ofSize: 14); v.textColor = .labelColor; v.drawsBackground = false; v.textContainerInset = NSSize(width: 0, height: 8); v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false; v.delegate = context.coordinator
         let p = NSMutableParagraphStyle(); p.lineSpacing = 4; v.defaultParagraphStyle = p; v.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor, .paragraphStyle: p]; v.string = text
-        s.documentView = v; let m = Margin(s, v); s.verticalRulerView = m; s.hasVerticalRuler = true; s.rulersVisible = true; context.coordinator.margin = m; return s
+        LyricsText.editor = v; s.documentView = v; let m = Margin(s, v); s.verticalRulerView = m; s.hasVerticalRuler = true; s.rulersVisible = true; context.coordinator.margin = m; return s
     }
     /// Places in the song are written smaller than the words they belong to.
     static func quieten(_ v: NSTextView) {

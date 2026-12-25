@@ -93,7 +93,7 @@ public enum Ear {
     /// What a voice sang, for every recording of it that plays in these patterns.
     static func sung(_ s: Song, _ t: Track, _ secs: Set<ID>, _ store: AudioStore) -> [String] {
         s.sections.filter { secs.contains($0.id) }.flatMap { x in (x.parts[t.id]?.clips ?? []).filter { $0.stretch == .voice }.map { c in
-            let at = s.placed.first { $0.use.section == x.id }?.origin ?? 0; return "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). " + Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store).detail } }
+            let q = s.placed.first { $0.use.section == x.id }, at = q?.origin ?? 0; return "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). " + Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store, within: q.map { $0.start...$0.end }).detail } }
     }
     static let names = ["sub and kick (below 120 Hz)", "low mids (120–500)", "mids (500–2k)", "presence (2k–8k)", "air (above 8k)"]
     public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil) -> String {

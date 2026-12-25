@@ -97,8 +97,8 @@ struct SungSection: View {
     var body: some View {
         SwiftUI.Section("Vocal Feedback") {
             if said.isEmpty { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Listening…").foregroundStyle(.secondary) } } else { ForEach(said, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }; Button("Ask Claude for Feedback") { app.assistant.open = true; app.assistant.chat.ask("Listen to my singing in \(app.section?.name ?? "this pattern") and give me feedback: what was good, and what to sing again.", shown: "How did I sing?") } }
-        }.task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.start)\(app.lyrics ?? "")\(app.head.key)") {
-            let c = clip, s = app.song, st = app.engine.store, at = (app.useID.flatMap { s.origin(of: $0) } ?? 0) + c.start, t = app.section?.tempo; let r = await Task.detached { Singing(c, at: at, song: s, tempo: t, store: st).summary }.value; if !Task.isCancelled { said = r }
+        }.task(id: "\(app.useID ?? "")\(app.use?.skip ?? 0)\(app.use?.span ?? 0)\(clip.id)\(clip.comp)\(clip.takes)\(clip.start)\(app.lyrics ?? "")\(app.head.key)") {
+            let c = clip, s = app.song, st = app.engine.store, at = (app.useID.flatMap { s.origin(of: $0) } ?? 0) + c.start, t = app.section?.tempo, here = s.placed.first { $0.use.id == app.useID && $0.use.section == app.sectionID }.map { $0.start...$0.end }; let r = await Task.detached { Singing(c, at: at, song: s, tempo: t, store: st, within: here).summary }.value; if !Task.isCancelled { said = r }
         }
     }
 }

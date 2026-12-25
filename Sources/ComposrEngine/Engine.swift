@@ -27,6 +27,12 @@ public struct Recording: Sendable {
     /// Timeline beat of the first pass.
     public var startBeat: Double
     public var dropped: Int
+    /// The input this really came from.
+    public var channel = 0
+    /// Seconds that never arrived and are silent now, and how far the rest had slipped before it was put back in time.
+    public var lost = 0.0, moved = 0.0
+    /// How often the Mac was too busy to play while this was recorded.
+    public var stalls = 0
     public init(channels: [[Float]], passes: [Double], passLength: Double, startBeat: Double, dropped: Int) { self.channels = channels; self.passes = passes; self.passLength = passLength; self.startBeat = startBeat; self.dropped = dropped }
 }
 
@@ -146,7 +152,12 @@ public final class AudioEngine: @unchecked Sendable {
     /// For tests: the output stops the way a stalled device does.
     public func stall(gone: Bool = false) { if gone { out?.stop(); out = nil } else if let u = out { AudioOutputUnitStop(u.unit) } }
     public var inputReady: Bool { inp != nil }
-    public var inputLevel: Float { inp?.level.take() ?? 0 }
+    /// How loud one input is right now. Other inputs of the same interface may carry something else, even the song itself.
+    public func inputLevel(_ c: Int) -> Float { guard let l = inp?.levels, !l.isEmpty else { return 0 }; return l[min(max(0, c), l.count - 1)].take() }
+    /// Which of the first two inputs somebody really sang into: the chosen one, unless it's silent and the other isn't. Further ones are often a loopback of the song.
+    public static func pick(_ c: Int, _ x: [[Float]]) -> Int {
+        guard c < 2, x.count > 1 else { return c }; func top(_ v: [Float]) -> Float { v.reduce(0) { max($0, abs($1)) } }; let a = top(x[c]), b = top(x[1 - c]); return a < 0.003 && b > 0.02 ? 1 - c : c
+    }
     public var inputChannels: Int { inp?.channels ?? resolve(settings.input, input: true).map { Devices.channels($0, kAudioObjectPropertyScopeInput) } ?? 0 }
     /// Opens the microphone or interface. Call after permission is granted.
     @discardableResult public func openInput() -> Bool {
@@ -224,6 +235,7 @@ public final class AudioEngine: @unchecked Sendable {
     // MARK: Recording
 
     private var writer: Thread?, tape: [[Float]] = [], recStart: (beat: Double, loop: Double, looping: Bool)?
+    private var heardAt: [Mending.Stamp] = [], tapedAt: [Mending.Stamp] = [], stalls = 0
     private let tapeLock = NSLock(), writing = Atomic<Bool>(false), startHost = Atomic<UInt64>(0)
     public var isRecording: Bool { recStart != nil }
     /// The input being recorded. It stays here if it's unplugged, so the take survives.
@@ -239,7 +251,7 @@ public final class AudioEngine: @unchecked Sendable {
     public func record(from beat: Double, countIn: Double, loop: Double, spool: URL? = nil, channels: ClosedRange<Int> = 0...0) -> Bool {
         let new = inp == nil; guard openInput() else { return false }; if new { settle() }; guard let i = inp else { return false }; taping = i
         flush()
-        tape = Array(repeating: [], count: i.channels); i.tape.clear(); i.firstHost.store(0, ordering: .relaxed); i.dropped.store(0, ordering: .relaxed)
+        tape = Array(repeating: [], count: i.channels); i.tape.clear(); while i.marks.pop() != nil {}; heardAt = []; tapedAt = []; stalls = renderer.overloads.load(ordering: .relaxed); i.firstHost.store(0, ordering: .relaxed); i.dropped.store(0, ordering: .relaxed)
         startHost.store(0, ordering: .relaxed); recStart = (beat, loop, loop > 0)
         keepsafe = nil; if let u = spool, channels.lowerBound < i.channels {
             let c = channels.lowerBound...min(channels.upperBound, i.channels - 1); try? FileManager.default.removeItem(at: u)
@@ -257,6 +269,7 @@ public final class AudioEngine: @unchecked Sendable {
         return true
     }
     private func pull(_ i: InputUnit) {
+        while let m = i.marks.pop() { tapedAt.append(Mending.Stamp(frame: Double(m.frame), at: HostTime.seconds(m.host))) }; stampSong()
         let frames = i.tape.count / i.channels
         guard frames > 0 else { return }
         var new = Array(repeating: [Float](), count: i.channels); for c in new.indices { new[c].reserveCapacity(frames) }
@@ -273,6 +286,12 @@ public final class AudioEngine: @unchecked Sendable {
                 startHost.store(HostTime.host(HostTime.seconds(c.host) - dt), ordering: .relaxed)
             }
         }
+    }
+    /// Notes which moment of the song is being heard right now. Rounds of a loop are counted on.
+    private func stampSong() {
+        let c = renderer.clock; guard c.playing, c.host > 0, startHost.load(ordering: .relaxed) != 0, let r = recStart, let p = currentPlan() else { return }; var s = Double(c.sample) - p.sample(r.beat); let at = HostTime.seconds(c.host)
+        if let l = heardAt.last { guard at > l.at else { return }; let round = Double(p.loopEnd - p.loopStart); if round > 0 { s += ((l.frame + (at - l.at) * engineRate - s) / round).rounded() * round }; guard s >= l.frame else { return } }
+        heardAt.append(Mending.Stamp(frame: s, at: at))
     }
     /// The file a take is written to while it's recorded, and the input channels in it. Only the writer's thread uses it.
     private var keepsafe: (file: AVAudioFile, channels: ClosedRange<Int>)?
@@ -301,11 +320,14 @@ public final class AudioEngine: @unchecked Sendable {
         let first = i.firstHost.load(ordering: .acquiring), heard = startHost.load(ordering: .relaxed)
         var ch = tapeLock.withLock { () -> [[Float]] in let t = tape; tape = []; return t }
         guard first > 0, heard > 0, channel < ch.count, !ch[channel].isEmpty, let p = currentPlan() else { return nil }
-        ch = stereo && channel + 1 < ch.count ? [ch[channel], ch[channel + 1]] : [ch[channel]]
+        let real = stereo ? channel : AudioEngine.pick(channel, ch); ch = stereo && channel + 1 < ch.count ? [ch[channel], ch[channel + 1]] : [ch[real]]
         if i.rate != engineRate { ch = ch.map { AudioFiles.resample($0, from: i.rate) } }
+        // Both devices run on clocks of their own. Where one of them stumbled or drifted, the take is put back in time with the song.
+        let lead = HostTime.seconds(heard) - HostTime.seconds(first), fixed = Mending.mend(ch, input: tapedAt.map { Mending.Stamp(frame: $0.frame * engineRate / i.rate, at: $0.at) }, song: heardAt, lead: lead); ch = fixed.channels; tapedAt = []; heardAt = []
         let passSec = r.looping ? (p.sample(r.beat + r.loop) - p.sample(r.beat)) / engineRate : 0
         let ps = Alignment.passes(firstSample: HostTime.seconds(first), heardStart: HostTime.seconds(heard) + Double(p.latency) / engineRate, duration: Double(ch[0].count) / engineRate, passLength: passSec, looping: r.looping, trim: (settings.trims[devicePair] ?? 0) / 1000)
-        return Recording(channels: ch, passes: ps, passLength: r.looping ? passSec : max(0, Double(ch[0].count) / engineRate - ps[0]), startBeat: r.beat, dropped: i.dropped.load(ordering: .relaxed))
+        var rec = Recording(channels: ch, passes: ps, passLength: r.looping ? passSec : max(0, Double(ch[0].count) / engineRate - ps[0]), startBeat: r.beat, dropped: i.dropped.load(ordering: .relaxed))
+        rec.channel = real; rec.lost = fixed.lost; rec.moved = fixed.moved; rec.stalls = renderer.overloads.load(ordering: .relaxed) - stalls; return rec
     }
 }
 

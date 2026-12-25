@@ -9,6 +9,8 @@ import ComposrEngine
     var kind = Kind.sounds
     var query = ""
     var open: Set<String> = []
+    /// Counts samples saved from songs, so the list shows them.
+    var saved = 0
     var folders: [String] = UserDefaults.standard.stringArray(forKey: "sampleFolders") ?? [] { didSet { UserDefaults.standard.set(folders, forKey: "sampleFolders") } }
     /// Leaves out the sounds that came with Logic Pro and GarageBand.
     var hidesMac = UserDefaults.standard.bool(forKey: "hidesMacSounds") { didSet { UserDefaults.standard.set(hidesMac, forKey: "hidesMacSounds") } }
@@ -52,8 +54,9 @@ struct BrowserView: View {
     }
     private func sound(_ p: Preset) -> some View { Text(p.name).lineLimit(1).tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) } }
     @ViewBuilder private func samples(_ b: Browser) -> some View {
-        let mac = b.hidesMac ? [] : SampleIndex.onThisMac
-        if b.folders.isEmpty, mac.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout).lineLimit(nil).fixedSize(horizontal: false, vertical: true) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {
+        let mac = b.hidesMac ? [] : SampleIndex.onThisMac, _ = b.saved, mine = AppModel.hasSamples ? SampleFile.list(AppModel.mySamples) : []
+        if b.folders.isEmpty, mac.isEmpty, mine.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout).lineLimit(nil).fixedSize(horizontal: false, vertical: true) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {
+            if !mine.isEmpty { SwiftUI.Section("My Samples") { OutlineGroup(mine, children: \.children) { file($0) } } }
             ForEach(b.folders, id: \.self) { f in SwiftUI.Section { OutlineGroup(SampleFile.list(URL(fileURLWithPath: f)), children: \.children) { file($0) } } header: { Text((f as NSString).lastPathComponent).contextMenu { Button("Remove This Folder") { b.folders.removeAll { $0 == f } } } } }
             if !mac.isEmpty { SwiftUI.Section { ForEach(mac, id: \.path) { m in DisclosureGroup { OutlineGroup(SampleFile.list(URL(fileURLWithPath: m.path)), children: \.children) { file($0) } } label: { Label(m.name, systemImage: m.name == "Drum Kits" ? "square.grid.2x2" : m.name == "Loops" ? "repeat" : "waveform") } } } header: { Text("From Logic and GarageBand").contextMenu { Button("Hide These Sounds") { b.hidesMac = true } } } }
         }

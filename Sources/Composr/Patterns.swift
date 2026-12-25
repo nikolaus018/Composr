@@ -38,7 +38,7 @@ extension AppModel {
         }
         pane = .steps; tab = .notes
     }
-    func open(pattern id: ID) { stopQuietlyIfRecording(); loose(id); chooseVoice(); picked = []; pasteAt = nil; clipID = nil; review = nil; if loopSection || !playing { reload() } }
+    func open(pattern id: ID) { stopQuietlyIfRecording(); let was = sectionID; loose(id); chooseVoice(from: was); picked = []; pasteAt = nil; clipID = nil; review = nil; overlap = nil; if loopSection || !playing { reload() } }
     private func stopQuietlyIfRecording() { if recording != nil { stop() } }
     func rename(pattern id: ID, _ n: String) { let n = n.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; edit(label: "Rename Pattern") { s in if let i = s.sectionIndex(id) { s.sections[i].name = n } } }
     func delete(pattern id: ID) {
@@ -46,6 +46,12 @@ extension AppModel {
         edit(label: "Delete Pattern") { s in s.pin(); s.sections.removeAll { $0.id == id }; s.arrangement.removeAll { $0.section == id } }; if sectionID == nil || song.section(sectionID!) == nil || song.sections.contains(where: { $0.id == sectionID }) == false { open(pattern: song.sections[0].id) }
     }
     func color(pattern id: ID, _ c: Int) { edit(label: "Change Color") { s in if let i = s.sectionIndex(id) { s.sections[i].color = c } } }
+
+    /// Moves a take to a voice of its own, so it's heard together with what it covered.
+    func separate(_ take: ID, of clip: ID) {
+        guard let t = trackID, let x = sectionID else { return }; var made: ID?; edit(label: "Play Takes Together") { made = $0.layer(take: take, of: clip, on: t, in: x) }
+        if let made, let n = song.track(made)?.name { pane = .steps; notice = "That take is on \(n) now, so both are heard. Turn one down, or pan them apart." }
+    }
 
     // MARK: Playlist
 

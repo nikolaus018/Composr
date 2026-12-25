@@ -40,7 +40,9 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | A song with 40 channels, 40 patterns and 240 blocks | Opens in 0.2 s, plays at 20% of one core, edits stay quick (`selftest.sh big`) |
 | Selecting notes and moving between screens | Timed (`selftest.sh quick`) |
 | Recording into the open pattern, retakes, equal loudness, words that follow | `selftest.sh voice`, with a made-up voice; unit tests. Not with a real microphone |
-| Singing feedback | The made-up voice's melody is read back note for note; real takes and real Claude tried |
+| Singing feedback | The made-up voice's melody is read back note for note; slides, timing, vibrato and cut parts unit tested; compared on real takes |
+| Recordings that stay in time | Simulated dropouts, stalls and drifting clocks: at most a few ms off afterwards (unit tests). Not with a real dropout |
+| New, earlier or both takes; settings that carry over; saved samples | `selftest.sh voice`; unit tests |
 
 ## Falls short
 - **Not everything is a recording.** Some solo instruments, choirs and synths are synthesised. `SOUNDS.md` lists which are recorded.

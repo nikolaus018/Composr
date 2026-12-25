@@ -98,9 +98,9 @@ public enum Changes {
             c.said = "Playlist: " + c.song.placed.sorted { $0.start < $1.start }.map { "\(c.song.section($0.use.section)?.name ?? "") \(Int($0.start / bar) + 1)–\(Int(($0.end / bar).rounded(.up)))" }.joined(separator: ", ")
         },
         "add_track": Op(keys: ["name", "sound", "kind", "like", "volume", "pan", "reverb", "echo", "color"]) { c in
-            let kind = c.text("kind") ?? "sound"; guard ["sound", "audio", "bus"].contains(kind) else { throw AssistError("\"kind\" is sound (the default), audio for recordings, or bus for shared effects.") }
+            let kind = c.text("kind") ?? "sound"; guard ["sound", "voice", "audio", "bus"].contains(kind) else { throw AssistError("\"kind\" is sound (the default), voice for singing, audio for other recordings, or bus for shared effects.") }
             var t: Track
-            if let l = c.text("like") { let o = try c.song.find(track: l, c.focus, any: true); guard o.kind == .audio else { throw AssistError("\"like\" is for another voice. \(o.name) isn't a recording.") }; t = c.song.voice(like: o, named: c.text("name")) } else if kind == "sound" {
+            if let l = c.text("like") { let o = try c.song.find(track: l, c.focus, any: true); guard o.kind == .audio else { throw AssistError("\"like\" is for another voice. \(o.name) isn't a recording.") }; t = c.song.voice(like: o, named: c.text("name")) } else if kind == "voice" { t = c.song.voice(like: c.song.tracks.first(where: c.song.isVoice), named: c.text("name")) } else if kind == "sound" {
                 let p = try sound(c.need("sound")); t = Track(name: c.text("name") ?? p.name, kind: p.isDrums ? .drums : .instrument, color: c.song.parts.count % 10, sound: Sound(preset: p.name), volume: -6)
                 t.effects = p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass) }; if c.song.track("reverb") != nil, p.category != "Bass" { t.sends["reverb"] = p.isDrums ? -30 : -18 }
             } else { t = Track(name: c.text("name") ?? (kind == "bus" ? "Bus" : "Audio"), kind: kind == "bus" ? .bus : .audio, color: c.song.parts.count % 10, volume: kind == "bus" ? 0 : -6) }

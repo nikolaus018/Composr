@@ -194,7 +194,11 @@ case "part":
 case "sung":
     // What was sung in a recording: sung <song.composr>
     let at = URL(fileURLWithPath: Array(args)[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), st = AudioStore(folder: at.appendingPathComponent("audio"))
-    for x in s.sections { for (_, p) in x.parts { for c in p.clips { let at = s.placed.first { $0.use.section == x.id }?.origin ?? 0; print("== \(x.name)\n" + Singing(c, at: at + c.start, song: s, store: st).detail) } } }
+    for x in s.sections { for (_, p) in x.parts { for c in p.clips { let q = s.placed.first { $0.use.section == x.id }, at = q?.origin ?? 0; print("== \(x.name)\n" + Singing(c, at: at + c.start, song: s, store: st, within: q.map { $0.start...$0.end }).detail) } } }
+case "place":
+    // How much louder or quieter a voice would have to be to sit in its beat: place <song.composr>
+    let at = URL(fileURLWithPath: Array(args)[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), st = AudioStore(folder: at.appendingPathComponent("audio"))
+    for q in s.placed where q.use.muted != true { for t in s.parts where s.isVoice(t) { for c in s.section(q.use.section)?.parts[t.id]?.clips ?? [] { let t0 = Date(); print("\(s.section(q.use.section)!.name) \(t.name), gain \(c.gain):", Exporter.placing(voice: t.id, from: max(q.start, q.origin + c.start), to: min(q.end, q.origin + c.start + c.length), in: s, store: st).map { "\($0) dB" } ?? "nothing to compare", String(format: "%.1f s", -t0.timeIntervalSinceNow)) } } }
 case "envelope":
     // Loudness every 100 ms: envelope <sound> [note] [beats at 60 bpm] [strength]
     let a = Array(args), p = Library.preset(a[1]); guard Library.exists(a[1]) else { print("no such sound"); break }

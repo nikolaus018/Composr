@@ -7,7 +7,7 @@ struct Editor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         VStack(spacing: 0) {
-            Group { if app.review != nil { ReviewBar() } else { EditorBar() } }.frame(height: 42)
+            Group { if app.review != nil { ReviewBar() } else if app.overlap != nil { OverlapBar() } else { EditorBar() } }.frame(height: 42)
             if app.tab == .automation, let t = app.track { AutomationEditor(track: t) } else if app.pane == .steps { RackView() } else if let t = app.track, t.kind == .audio { AudioEditor() } else if let t = app.track, t.kind == .instrument { NoteGrid().padding(.horizontal, 14).padding(.bottom, 12) } else {
                 VStack(spacing: 12) { Text("Nothing to write notes for yet").font(.title3.weight(.semibold)); Text("Pick a sound from the browser, or record something.").foregroundStyle(.secondary); HStack { Button("Show Sounds") { app.browsing = true; app.browser.kind = .sounds }.buttonStyle(.borderedProminent); Button("Add Voice") { app.addVoice() } } }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -135,6 +135,19 @@ struct ReviewBar: View {
                 Text("\(r.passes.count) takes. Keep:").font(.headline)
                 Picker("Take", selection: Binding(get: { r.choice }, set: { app.choosePass($0) })) { ForEach(r.passes.indices, id: \.self) { Text($0 == r.passes.count - 1 ? "Last" : "\($0 + 1)").tag(Int?.some($0)) }; Text("Merge All").tag(Int?.none) }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer(); Button("Done") { app.review = nil }.buttonStyle(.borderedProminent)
+            }.padding(.horizontal, 16)
+        }
+    }
+}
+/// A new take covers an earlier one: hear the new one, the earlier one, or both at once.
+struct OverlapBar: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        if let o = app.overlap {
+            HStack(spacing: 8) {
+                ViewThatFits(in: .horizontal) { Text("You sang over an earlier take in \(o.from == o.to ? "bar \(o.from)" : "bars \(o.from) to \(o.to)"). Hear:").font(.headline).fixedSize(); Text("Hear:").font(.headline).fixedSize() }
+                Picker("Take", selection: Binding(get: { o.keep }, set: { app.keep($0) })) { ForEach(AppModel.Overlap.Keep.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Both puts the new take on a voice of its own, so they play together. All takes are kept either way.")
+                Spacer(); Button("Done") { app.overlap = nil }.buttonStyle(.borderedProminent)
             }.padding(.horizontal, 16)
         }
     }

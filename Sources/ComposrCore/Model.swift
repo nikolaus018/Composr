@@ -336,6 +336,16 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// What was set up on a recording and belongs to the voice rather than to one take: its level, pitch correction, and how it follows the tempo.
+public struct TakeStyle: Codable, Hashable, Sendable {
+    public var gain: Double, tuning: PitchCorrection, stretch: AudioClip.Stretch, useFeel: Bool
+    public init(_ c: AudioClip) { gain = c.gain; tuning = c.tuning; tuning.edits = []; stretch = c.stretch; useFeel = c.useFeel }
+}
+public extension AudioClip {
+    /// The same recording, sounding like the ones before it on its channel.
+    func styled(_ s: TakeStyle?) -> AudioClip { guard let s else { return self }; var c = self; c.gain = s.gain; c.tuning = s.tuning; c.stretch = s.stretch; c.useFeel = s.useFeel; return c }
+}
+
 // MARK: - Sections and arrangement
 
 public struct ChordEvent: Codable, Hashable, Sendable {
@@ -427,6 +437,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var input: Int            // first hardware channel, 0-based
     public var stereoInput: Bool
     public var monitor: Bool
+    /// How the next recording on this channel starts out, while there's none on it to follow.
+    public var takes: TakeStyle?
     public init(id: ID = newID(), name: String, kind: TrackKind, color: Int = 0, sound: Sound? = nil, effects: [EffectSlot] = [],
                 volume: Double = 0, pan: Double = 0, sends: [ID: Double] = [:]) {
         self.id = id; self.name = name; self.kind = kind; self.color = color; self.sound = sound; self.effects = effects

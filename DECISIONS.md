@@ -21,6 +21,7 @@ Each line: the choice, then why.
 - **Section uses store a typed patch against the section.** Editing the section still updates every use except the fields that use changed.
 - **Automation and audio live inside section parts, on every track including buses and master.** One mechanism covers loops, one-off changes and song-length moves. Sections without automation use the control's own setting.
 - **Letters always play notes, and nothing else is ever on a letter.** One rule is easier to trust than modes; shortcuts use ⌘.
+- **The song as it was when you came back is kept as a version.** Undo ends when a song closes, and nobody remembers to save versions.
 - **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
 
 ## The workflow (rebuilt 2026-12-23)
@@ -31,6 +32,7 @@ Each line: the choice, then why.
 - **No modes of its own.** Entering notes first and tapping their rhythm afterwards, and a command palette, were clever and unlike any other DAW. Both are gone. ⌘K is musical typing, as in Logic and GarageBand.
 - **The piano roll shows every key.** Folding to the scale is an option. Rows that were missing made people look for them.
 - **A block can be cut at the front as well** (`skip`), and split. The music stays where it is; only the edge moves.
+- **A song with a playlist opens in Song mode.** Pressing Play on a finished song played its first four bars.
 - **A drag across the bar numbers loops, a click moves the playhead.** Looping belongs to Song mode, because a pattern repeats anyway.
 - **A pattern is still a `Section`, a block is still a `SectionUse`** in the code, with a place, a row and a length. Older songs open unchanged and sound the same.
 - **Blocks without a place follow each other,** as before. Moving one writes every place down first.
@@ -59,12 +61,21 @@ Each line: the choice, then why.
 - **Music is text a musician could read.** `X..x` and `1:2.5 Eb4 0.5` take little space, and what is read can be written back.
 - **Errors say what would have worked,** so an assistant can correct itself without asking.
 - **Edits wait while you record, tap or drag.** Otherwise one of you loses work.
+- **The panel always shows that Claude is working, and for how long.** Between two steps it showed nothing, which looked stuck.
+- **Claude stays with the music.** It once asked personal questions in a chat about a song. It's told the musician's country, for prices and phone numbers that fit.
 - **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
 
 ## Interface
 - **A recording goes into the pattern that's open.** Then into earlier takes at that place, and only then into a new pattern. Retakes used to pile up as "Vocals take" patterns, and the vocal pattern stayed empty.
 - **One pattern holds all the voices of a song, each on its own channel.** A pattern is for singing when it has nothing but voices in it; then the song plays along, the rack shows only the voices with a record button each, and it grows to the front or the back as needed. A second voice once turned it into an ordinary pattern: the beat went silent and the next take made a new pattern.
 - **Add Voice copies the sound, not the singing.** Duplicate Channel copies both.
+- **Level and tuning belong to the voice, not to the take.** They sat on each recording, so every new part came in raw and quiet and had to be fixed again. New recordings start like the newest one on their channel.
+- **The first take is put at the level of the beat.** Measured over the moments with singing in them. It matched mixes that were already found good to within 1.5 dB.
+- **Covering an earlier take asks: new, earlier or both.** A canon was cut off, because takes on one channel replace each other as in every DAW. Both moves the take to a voice of its own.
+- **A recording is put back in time from timestamps.** Both devices note when each block came. A gap becomes silence, a stall and drifting clocks are taken out. A phone as microphone once dropped out and shifted the rest of a take.
+- **A silent input is checked against its neighbour.** On some interfaces the microphone is input 2. Only the first two count, because later ones may loop the song back.
+- **Being in time is judged by the beat, never by lyric cues.** Those are a rough reading guide, and judging by them called good timing late.
+- **A note's pitch is where it settles.** Slides into it used to count as flat. Only the part of a recording you can hear is judged.
 - **A take is never thrown away for being quiet.** It used to be, with "Nobody sang". Now it's kept, and only doesn't replace what was already there.
 - **A take is on disk while it's being recorded** (`unfinished.caf`, a format that can be read even when it was never closed), and comes back if Composr or the Mac goes down.
 - **Only the stretch that was sung counts as a take.** People listen to the last part and sing the next; their silence once replaced what was already there. A short overlap at a join ends the older part, a longer one is a second voice and stays.

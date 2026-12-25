@@ -14,6 +14,10 @@ extension Assistant {
         switch a["action"].text {
         case "folders": return b.folders.isEmpty ? "The musician hasn't added any sample folders yet. They can do that in the browser, or name a folder for you to add." : b.folders.joined(separator: "\n")
         case "add_folder", "remove_folder": guard let p = a["path"].text.map({ ($0 as NSString).expandingTildeInPath }) else { throw AssistError("Which folder?") }; if a["action"].text == "remove_folder" { b.folders.removeAll { $0 == p }; return "Removed from the browser. The files are untouched." }; var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: p, isDirectory: &d), d.boolValue else { throw AssistError("There's no folder at \(p).") }; if !b.folders.contains(p) { b.folders.append(p) }; return "Added \(p) to the browser."
+        case "save":
+            guard app.isOpen else { throw AssistError("No song is open.") }; let p = try app.song.find(section: a["pattern"].text, focus), n = a["name"].text, all = app.song.placed.filter { $0.use.section == p.section }, L = app.song.barLength; var u: URL?; app.notice = nil
+            if let b = a["bar"].number { guard let q = all.first(where: { $0.start <= (b - 1) * L + 0.01 && $0.end > (b - 1) * L + 0.01 }) else { throw AssistError("That pattern isn't in the playlist at bar \(Notation.short(b)).") }; u = await app.saveSample(block: q.use.id, named: n) } else if let q = all.first(where: { $0.use.id == p.use }) ?? all.first { u = await app.saveSample(block: q.use.id, named: n) } else { u = await app.saveSample(pattern: p.section, named: n) }
+            guard let u else { throw AssistError(app.notice ?? "That couldn't be saved.") }; return "Saved as the sample \"\(u.deletingPathExtension().lastPathComponent)\". It's under My Samples in the browser, for every song."
         case "find":
             let roots = app.sampleRoots; guard !roots.isEmpty else { throw AssistError("There are no sample folders yet. Ask the musician where their samples are.") }
             let kind = a["kind"].text.flatMap(SampleIndex.Kind.init), tempo = a["tempo"].number ?? (app.isOpen ? app.song.tempo : nil), key = a["key"].text.flatMap(Key.parse) ?? (app.isOpen ? app.song.key : nil)
@@ -38,7 +42,7 @@ extension Assistant {
             guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }; app.markSteps(from: n, by: who, label: "Added \(name)"); wrote(who, "Added \(name)", old, app.song)
             // What the musician was looking at stays where it was.
             if let s = was.4 { app.loose(s) }; app.useID = was.3; if let t = was.0, app.song.track(t) != nil { app.trackID = t; app.laneID = was.1 }; app.pane = was.2; return said
-        default: throw AssistError("\"action\" is find, use, folders, add_folder or remove_folder.")
+        default: throw AssistError("\"action\" is find, use, save, folders, add_folder or remove_folder.")
         }
     }
 

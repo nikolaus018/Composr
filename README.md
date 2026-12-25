@@ -20,7 +20,7 @@ Needs macOS 26 and Xcode's command-line tools. Songs are saved by themselves in 
 1. **New Beat** gives you four empty drum rows. Click steps. Drag a step up or down for velocity. Every drum has its own mute and solo.
 2. **Add sounds** from the browser on the left: click to hear, double-click or drag to use. Under Samples, add your own folders. Drop a
    file on a drum to replace it, or below the rows to add a channel. MIDI files come in as a pattern, with a channel for each part. If Logic Pro or GarageBand is on this Mac, its drum kits and loops are
-   there already. A folder of drum hits works as a kit, and loops take the song's tempo and key.
+   there already. **Save as Sample** in the menu of a block or a recording puts it under My Samples for every song, like a producer tag. A folder of drum hits works as a kit, and loops take the song's tempo and key.
 3. **Write or record notes** in the piano roll. The first recording in an empty song sets its length, then it loops.
 4. **New pattern** (⌘P) for the next idea. Double-click in the playlist to place it, pull its right edge to repeat it, its left edge to cut
    the front, and split it at the playhead (⌘T). Drag across the bar numbers to loop part of the song.
@@ -33,10 +33,12 @@ All gestures and keys are in the app under Help (⌘?).
 rhymes, a next line, or another way to say one. You click what you like; it never writes in your lyrics.
 
 ## Singing
-Make a pattern for your voice, open it and press Record: the song plays underneath. Singing again adds a take to the same pattern, and
-only the part you sang again is replaced. In a loop, every time round is a take. Every take comes in equally loud, and is written to disk
-while you sing, so a crash doesn't cost you one. Channel › **Vocal Feedback** says how close to pitch and how in
-time you were. In Lyrics, **Sing** follows the song and counts you in; tap the lines in once, or let Claude time them.
+Make a pattern for your voice, open it and press Record: the song plays underneath. Choose the microphone and check its level right there.
+Singing again adds a take to the same pattern. Where it covers an earlier one you pick which you hear: the new one, the earlier one, or both
+at once on two voices. In a loop, every time round is a take. A voice is set up once: level, pitch correction and effects carry over to every
+later take. If the microphone or the Mac stumbles, that moment is silent and the rest stays in time. Every take is written to disk while you
+sing, so a crash doesn't cost you one. Channel › **Vocal Feedback** says how close to pitch and how in
+time you were, measured against the beat itself. In Lyrics, **Sing** follows the song and counts you in; tap the lines in once, or let Claude time them.
 
 ## Working with an AI
 Claude, or any assistant that speaks MCP, can work in the song you have open. It never touches your screen: Composr listens on a private

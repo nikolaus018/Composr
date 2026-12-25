@@ -53,7 +53,21 @@ public enum VoiceAnalysis {
             let w = midi[i - 2...i + 2].filter { $0 > 0 }.sorted()
             if w.count >= 3 { let md = w[w.count / 2]; if abs(md - midi[i]) > 3 { out[i] = md } } else { out[i] = 0 }
         }
-        return PitchTrack(midi: out, level: level)
+        return PitchTrack(midi: steadied(out), level: level)
+    }
+    /// A detector sometimes hears a voice an octave too low or too high for a moment, most of all on creaky or breathy sounds. Short leaps of exactly an octave, away from everything sung around them, are put back.
+    static func steadied(_ m: [Float]) -> [Float] {
+        let n = m.count, near = 110, long = 60; guard n > near else { return m }; var out = m, i = 0
+        // What's sung around each moment, every 16 frames.
+        let around = stride(from: 0, to: n, by: 16).map { c -> Float in let w = m[max(0, c - near)..<min(n, c + near)].filter { $0 > 0 }.sorted(); return w.count > 30 ? w[w.count / 2] : 0 }
+        func leap(_ k: Int) -> Float { let r = around[min(around.count - 1, k / 16)]; guard m[k] > 0, r > 0 else { return 0 }; let d = m[k] - r; for o in [Float(12), 24] where abs(abs(d) - o) < 4.5 { return d > 0 ? -o : o }; return 0 }
+        while i < n {
+            let o = leap(i); guard o != 0 else { i += 1; continue }; var j = i; while j < n, leap(j) == o { j += 1 }
+            // Shifted back it has to join on to what comes before or after; otherwise it was really sung there.
+            let before = i > 0 ? out[i - 1] : 0, after = j < n ? m[j] : 0, a = m[i] + o, b = m[j - 1] + o
+            if j - i <= long, before > 0 && abs(before - a) < 3.5 || after > 0 && abs(after - b) < 3.5 { for k in i..<j { out[k] = m[k] + o } }; i = j
+        }
+        return out
     }
     public static func notes(_ t: PitchTrack) -> [SungNote] {
         let h = Double(PitchTrack.hop) / engineRate

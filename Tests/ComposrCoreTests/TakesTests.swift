@@ -31,6 +31,27 @@ import Testing
         // A beat is never a place for a take across the song.
         #expect(!s.forVoices(s.section("beat")!) && s.section("beat")!.parts["v"] == nil)
     }
+    @Test func aVoiceIsSetUpOnce() {
+        var (s, v) = song(); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u")
+        s.sections[1].parts["v"]!.clips[0].gain = 10; s.sections[1].parts["v"]!.clips[0].tuning.on = true; s.sections[1].parts["v"]!.clips[0].tuning.strength = 0.6; s.sections[1].parts["v"]!.clips[0].tuning.edits = [PitchEdit(time: 1, pitch: 60)]
+        // In a pattern of its own, and on another voice made from this one: same level, same tuning, but no single notes pinned.
+        s.sections.append(Section(id: "two", name: "Vocals 2", bars: 8)); let k = s.keep(take: file("b"), on: v, offset: 0, start: 32, beats: 16, tempo: 120, open: "two"), c = s.section(k.section)!.parts["v"]!.clips[0]
+        #expect(k.section == "two" && c.gain == 10 && c.tuning.on && c.tuning.strength == 0.6 && c.tuning.edits.isEmpty)
+        let w = s.voice(like: s.track("v")); s.tracks.append(w); let q = s.keep(take: file("c"), on: w, offset: 0, start: 32, beats: 8, tempo: 120, open: "two"), d = s.section(q.section)!.parts[w.id]!.clips[0]; #expect(d.gain == 10 && d.tuning.on)
+        // The newest one counts.
+        s.sections[2].parts[w.id]!.clips[0].gain = 3; let e = s.voice(like: w); #expect(e.takes?.gain == 3 && s.takeStyle(of: "v")?.gain == 10)
+    }
+    @Test func twoTakesCanPlayTogether() {
+        var (s, v) = song(); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 40, tempo: 120, open: "voc", block: "u"); let was = s.section("voc")!.parts["v"]!.clips[0].comp
+        let k = s.keep(take: file("b"), on: v, offset: 1, start: 24, beats: 24, tempo: 120, open: "voc", block: "u"); var c = s.section("voc")!.parts["v"]!.clips[0]; let id = c.takes[1].id; #expect(c.compRegions.count == 2 && c.length == 48)
+        var q = s; let n = q.layer(take: id, of: k.clip, on: "v", in: "voc", was: was, length: 40); c = q.section("voc")!.parts["v"]!.clips[0]; let o = q.section("voc")!.parts[n ?? ""]?.clips.first
+        #expect(n != nil && c.takes.count == 1 && c.length == 40 && c.compRegions.map(\.take.file) == ["a"] && q.tracks.map(\.name) == ["Drums", "Vocals", "Vocals 2"])
+        #expect(o?.start == 24 && o?.length == 24 && o?.takes[0].offset == 1 && o?.compRegions.count == 1 && q.sections.count == 2)
+        // Later on, without knowing what it covered: the takes that have something there fill the hole.
+        _ = s.keep(take: file("c"), on: v, offset: 0, start: 8, beats: 8, tempo: 120, open: "voc", block: "u"); c = s.section("voc")!.parts["v"]!.clips[0]; let m = s.layer(take: c.takes[2].id, of: c.id, on: "v", in: "voc"); c = s.section("voc")!.parts["v"]!.clips[0]
+        #expect(m != nil && c.compRegions.map { [$0.start, $0.end] } == [[0, 24], [24, 48]] && c.compRegions.map(\.take.file) == ["a", "b"] && s.section("voc")!.parts[m!]!.clips[0].start == 8)
+        #expect(s.layer(take: "nothing", of: c.id, on: "v", in: "voc") == nil)
+    }
     @Test func aLongTakeMakesThePatternLonger() { var (s, v) = song(vocalBars: 4); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 62, tempo: 120, open: "voc", block: "u"); #expect(s.section("voc")!.bars == 16 && s.placed.first { $0.use.id == "u" }!.length == 64) }
     @Test func anOpenPatternThatIsntPlacedIsPutWhereYouSang() { var (s, v) = song(placed: false); let k = s.keep(take: file("a"), on: v, offset: 0, start: 17, beats: 12, tempo: 120, open: "voc"); #expect(k.section == "voc" && s.sections.count == 2); let p = s.placed.first { $0.use.section == "voc" }!; #expect(p.start == 16 && p.use.row == 1 && s.section("voc")!.parts["v"]!.clips[0].start == 1) }
     @Test func neverMixesWithTheBeat() {

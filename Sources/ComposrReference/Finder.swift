@@ -11,7 +11,7 @@ public struct Found: Codable, Sendable, Identifiable, Hashable {
 }
 /// A site that wants to know who's asking. Composr never signs in, borrows a browser's cookies or tries to look like someone else: it goes to another site or says so.
 struct Refused: Error { var site: String, locked = false
-    var words: AssistError { AssistError(locked ? "This upload is copy-protected, so it can't be listened to here. Try another upload of the song, or a sound file on this Mac." : "\(site) wants a sign-in before it hands this song out, and Composr doesn't sign in anywhere. Updating yt-dlp sometimes helps (brew upgrade yt-dlp). Otherwise try a \(site == "SoundCloud" ? "YouTube" : "SoundCloud") link, or a sound file on this Mac.") }
+    var words: AssistError { AssistError(locked ? "This upload is copy-protected, so it can't be listened to here. Try another upload of the song, or a sound file: the musician can drop one into the chat." : "\(site) wants a sign-in before it hands this song out, and Composr doesn't sign in anywhere. Updating yt-dlp sometimes helps (brew upgrade yt-dlp). Otherwise try a \(site == "SoundCloud" ? "YouTube" : "SoundCloud") link, or a sound file: the musician can drop one into the chat.") }
 }
 /// Finds and fetches songs with yt-dlp and ffmpeg from Homebrew, the way Passable does. They run directly, never through a shell, and with no settings of their own.
 public enum Finder {

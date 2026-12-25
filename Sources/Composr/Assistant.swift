@@ -16,9 +16,10 @@ import ComposrReference
     private(set) var busyElsewhere = false
     private(set) var log: [Entry] = []
     private(set) var offer: Offer?
-    struct Words { var kind: String, line: Int, items: [String] }
+    /// `about` is the line as it was, to find it again when lines above it come or go.
+    struct Words: Identifiable { let id = UUID(); var kind: String, line: Int, items: [String], about = "" }
     /// Words or lines on offer beside the lyrics.
-    var words: Words?
+    var words: [Words] = []
     /// Who asked for something, and when.
     private(set) var last: (name: String, at: Date)?
     private(set) var working: String?
@@ -46,7 +47,7 @@ import ComposrReference
     }
     func stop() { server?.stop(); server = nil }
     /// Another song is open now, so everything here belongs to the past.
-    func songChanged() { log = []; words = nil; offer = nil; glow = []; outcome = nil; guarded = false; if chat.busy, working != nil { chat.carry(to: app.store?.url) } else { chat.open(app.store?.url) } }
+    func songChanged() { log = []; words = []; offer = nil; glow = []; outcome = nil; guarded = false; if chat.busy, working != nil { chat.carry(to: app.store?.url) } else { chat.open(app.store?.url) } }
 
     // MARK: Requests
 
@@ -135,7 +136,7 @@ import ComposrReference
             if a["action"].text == "read" { guard app.song.lyrics?.isEmpty == false else { return "There are no lyrics yet." }; let r = Lyrics.rhymes(all), s = app.song; return "\(Notation.short(s.tempo)) bpm, a bar lasts \(Notation.short(s.barLength * 60 / s.tempo, 1)) seconds.\n" + all.enumerated().map { i, l in "\(i + 1). \(Lyrics.cue(l, bar: s.barLength).map { "(sung at \(Notation.position($0.beat, bar: s.barLength))) \($0.words)" } ?? l)" + (Lyrics.syllables(l) > 0 ? "  (\(Lyrics.syllables(l)) syllables\(r[i].map { ", rhyme \(String(UnicodeScalar(65 + UInt8($0 % 26))))" } ?? ""))" : "") }.joined(separator: "\n") }
             guard a["action"].text == "offer", let k = a["kind"].text, ["words", "next", "replace"].contains(k), let n = a["line"].number.map({ Int($0) - 1 }), all.indices.contains(n) else { throw AssistError("To offer, give kind (words, next or replace), a line from 1 to \(all.count), and items.") }
             let items = (a["items"].list ?? []).compactMap(\.text).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }; guard !items.isEmpty, items.count <= (k == "words" ? 14 : 6) else { throw AssistError("Give up to 12 words, or up to 5 lines.") }; guard !items.contains(where: { $0.contains("\n") }) else { throw AssistError("One line at a time. This is for ideas, not whole verses.") }
-            words = Words(kind: k, line: n, items: items.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }); app.writing = true; open = false; return "They're beside the lyrics now, for the musician to pick from. Don't repeat them in your answer."
+            let new = Words(kind: k, line: n, items: items.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }, about: all[n]); words = Array((words.filter { $0.kind != k || $0.line != n } + [new]).suffix(6)); app.writing = true; open = false; return "They're beside the lyrics now, for the musician to pick from." + (words.count > 1 ? " \(words.count) sets are there together, each under its line." : "") + " Don't repeat them in your answer."
         case "export": return try await export(a)
         default: throw AssistError("Composr has no tool called \(tool).")
         }

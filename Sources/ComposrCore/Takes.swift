@@ -12,9 +12,41 @@ extension Song {
     public func isVoice(_ t: Track) -> Bool { guard t.kind == .audio else { return false }; let c = sections.flatMap { $0.parts[t.id]?.clips ?? [] }; return c.isEmpty || c.contains { $0.stretch == .voice || $0.takes.contains { $0.name.hasPrefix("Take ") } } }
     /// A channel for another voice that sounds like this one: same effects, level and input, nothing sung on it yet.
     public func voice(like t: Track?, named n: String? = nil) -> Track {
-        var v = t ?? Track(name: "Voice", kind: .audio, volume: -6); if t == nil, track("reverb") != nil { v.sends = ["reverb": -20] }
+        var v = t ?? Track(name: "Voice", kind: .audio, effects: Song.vocalChain, volume: 0); if t == nil, track("reverb") != nil { v.sends = ["reverb": -20] }
         let base = n ?? t.map { x in let w = x.name.split(separator: " "); return w.count > 1 && Int(w.last!) != nil ? w.dropLast().joined(separator: " ") : x.name } ?? "Voice", used = Set(tracks.map { $0.name.lowercased() })
-        v.id = newID(); v.mute = false; v.solo = false; v.color = tracks.count % 10; v.name = base; var k = 2; while used.contains(v.name.lowercased()) { v.name = "\(base) \(k)"; k += 1 }; return v
+        v.id = newID(); v.takes = t.flatMap { takeStyle(of: $0.id) }; v.mute = false; v.solo = false; v.color = tracks.count % 10; v.name = base; var k = 2; while used.contains(v.name.lowercased()) { v.name = "\(base) \(k)"; k += 1 }; return v
+    }
+    /// What every recorded voice needs before anything else: no rumble, no boxiness, a steady level and soft S sounds. Plain on purpose.
+    public static var vocalChain: [EffectSlot] { [EffectSlot("eq", ["lowCut": 90, "midF": 300, "midG": -2, "mid2F": 3500, "mid2G": 2]), EffectSlot("comp", ["threshold": -20, "ratio": 3]), EffectSlot("deess")] }
+    /// How recordings on this channel sound: like the newest one on it. Setting up a voice once is enough, also for the parts sung next.
+    public func takeStyle(of t: ID) -> TakeStyle? {
+        let order = Dictionary(files.enumerated().map { ($1.id, $0) }) { a, _ in a }, mine = sections.flatMap { $0.parts[t]?.clips ?? [] }.filter { $0.stretch == .voice }
+        return mine.max { a, b in (a.takes.compactMap { order[$0.file] }.max() ?? -1) < (b.takes.compactMap { order[$0.file] }.max() ?? -1) }.map(TakeStyle.init) ?? track(t)?.takes
+    }
+    /// Two takes that should be heard together, like a canon or a double. The newer one moves to a voice of its own, and what it covered is heard again.
+    /// - Parameter was: which takes were heard before this one came, if that's still known.
+    /// - Returns: the new channel, or nil when there's nothing to separate.
+    @discardableResult public mutating func layer(take id: ID, of clip: ID, on t: ID, in section: ID, was: [CompSpan]? = nil, length: Double? = nil) -> ID? {
+        guard let i = sectionIndex(section), let ti = trackIndex(t), let k = sections[i].parts[t]?.clips.firstIndex(where: { $0.id == clip }), let c = sections[i].parts[t]?.clips[k], c.takes.count > 1, let take = c.takes.first(where: { $0.id == id }) else { return nil }
+        let spb = 60 / c.tempo, secs = Dictionary(files.map { ($0.id, $0.seconds) }) { a, _ in a }
+        func reach(_ q: Take) -> ClosedRange<Double> { let a = max(0, -q.offset / spb); return a...max(a, min(c.length, ((secs[q.file] ?? .infinity) - q.offset) / spb)) }
+        let mine = c.compRegions.filter { $0.take.id == id }, lo = mine.map(\.start).min() ?? reach(take).lowerBound, hi = mine.map(\.end).max() ?? reach(take).upperBound; guard hi - lo > 0.05 else { return nil }
+        // The new voice plays just the stretch this take was heard in.
+        var own = c; own.id = newID(); own.takes = [take]; own.takes[0].name = "Take 1"; own.comp = [CompSpan(start: 0, take: id)]; own.trimEnd(to: hi); own.trimStart(by: lo); own.fadeOut = max(own.fadeOut, 0.02)
+        var v = voice(like: tracks[ti]); own.name = v.name; v.mute = tracks[ti].mute; tracks.insert(v, at: ti + 1); sections[i].parts[v.id] = Part(clips: [own])
+        var rest = c; rest.takes.removeAll { $0.id == id }; let left = Set(rest.takes.map(\.id))
+        if let was, !was.isEmpty, was.allSatisfy({ left.contains($0.take) }) { rest.comp = was } else {
+            rest.comp.removeAll { $0.take == id }
+            for m in mine {
+                // The newest take that has something there fills the hole, then the one before it, and so on.
+                var at = m.start; while at < m.end - 0.01 { guard let q = rest.takes.last(where: { reach($0).contains(at + 0.005) }) else { break }; let to = min(m.end, reach(q).upperBound); rest.comp.append(CompSpan(start: at, take: q.id)); if to <= at + 0.005 { break }; at = to }
+            }
+            rest.comp.sort { $0.start < $1.start }; if rest.comp.isEmpty { rest.comp = [CompSpan(start: 0, take: rest.takes.last!.id)] }; rest.comp[0].start = 0
+            rest.comp = rest.comp.reduce(into: []) { if $0.last?.take != $1.take { $0.append($1) } }
+        }
+        // It ends where the takes left in it end.
+        rest.length = min(length ?? rest.length, max(0.1, rest.takes.map { reach($0).upperBound }.max() ?? rest.length)); rest.comp = rest.comp.enumerated().filter { $0.offset == 0 || $0.element.start < rest.length - 0.01 }.map(\.element)
+        sections[i].parts[t]!.clips[k] = rest; return v.id
     }
     /// The first row under the beat with nothing in the way.
     func freeRow(_ a: Double, _ b: Double) -> Int { let busy = placed; var row = 1; while busy.contains(where: { ($0.use.row ?? 0) == row && $0.start < b - 0.01 && $0.end > a + 0.01 }) { row += 1 }; return row }
@@ -22,8 +54,8 @@ extension Song {
     /// It goes into the pattern that's open, if that one is for this voice. Then into another take that's there, then into an empty pattern waiting there. Only then is a new one made.
     /// - Parameters: `open` is the pattern being looked at, `block` its place in the playlist. `offset` is where in the file, in seconds, `start` was heard. `start` and `beats` are places in the song. Without `use` the take is kept, but earlier ones go on playing.
     @discardableResult public mutating func keep(take file: AudioFile, on t: Track, offset: Double, start: Double, beats: Double, tempo: Double, gain: Double? = nil, open: ID? = nil, block: ID? = nil, use choose: Bool = true) -> Kept {
-        pin(); if !files.contains(where: { $0.id == file.id }) { files.append(file) }; let spb = 60 / tempo, bar = barLength; var one = Take(name: "Take 1", file: file.id, offset: offset); one.gain = gain
-        func clip(_ at: Double) -> AudioClip { var c = AudioClip(name: t.name, start: at, length: beats, takes: [one], tempo: tempo, stretch: .voice); c.fadeOut = 0.02; return c }
+        pin(); if !files.contains(where: { $0.id == file.id }) { files.append(file) }; let spb = 60 / tempo, bar = barLength, style = takeStyle(of: t.id); var one = Take(name: "Take 1", file: file.id, offset: offset); one.gain = gain
+        func clip(_ at: Double) -> AudioClip { var c = AudioClip(name: t.name, start: at, length: beats, takes: [one], tempo: tempo, stretch: .voice).styled(style); c.fadeOut = 0.02; return c }
         // Going on where the last part ends: a breath of the old one under the new one isn't a second voice, so it stops there.
         for p in placed where p.use.muted != true && p.use.section != open && arrangement.filter({ $0.section == p.use.section }).count == 1 {
             guard let i = sectionIndex(p.use.section), var q = sections[i].parts[t.id] else { continue }; var cut = false

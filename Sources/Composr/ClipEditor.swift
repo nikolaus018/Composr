@@ -21,6 +21,7 @@ struct AudioEditor: View {
                 Text("Record your voice or an instrument").font(.title2.weight(.semibold))
                 HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Import Audio…") { app.importPanel() } }.controlSize(.large)
                 Text(app.voiceOnly ? "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1). What you sing lands in this pattern." : app.loopSection ? "The pattern repeats while you record. Each time round is a take, and you keep the best parts." : "Recording starts where the playhead is.").font(.callout).foregroundStyle(.secondary)
+                MicChoice()
             }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -125,10 +126,11 @@ final class ClipCanvas: TimeCanvas {
     override func fill(_ m: NSMenu, at p: CGPoint) {
         guard let (c, z) = find(p) else { m.add("Import Audio…") { [weak self] in self?.app?.importPanel() }; return }; if app?.clipID != c.id { app?.clipID = c.id; s.main = c.id }; id = c.id; let b = rel(p, c, [])
         func edit(_ t: String, on: Bool = true, _ g: @escaping (inout AudioClip) -> Void) { m.add(t, on: on) { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change(g) } }
-        if case .take(let i) = z, c.takes.count > 1 { let t = c.takes[i]; edit("Use All of \(t.name)") { $0.comp = [CompSpan(start: 0, take: t.id)] }; edit("Delete \(t.name)") { $0.removeTake(t.id) }; m.line() }
+        if case .take(let i) = z, c.takes.count > 1 { let t = c.takes[i]; edit("Use All of \(t.name)") { $0.comp = [CompSpan(start: 0, take: t.id)] }; m.add("Play \(t.name) Together with the Others") { [weak self] in self?.app?.separate(t.id, of: c.id) }; edit("Delete \(t.name)") { $0.removeTake(t.id) }; m.line() }
         if range != nil { m.add("Cut This Out") { [weak self] in _ = self?.dropSelection() } }
         m.add("Split Here", on: b > 0.05 && b < c.length - 0.05) { [weak self] in _ = self?.split(at: c.start + b) }
         m.add("Duplicate", on: c.start + c.length < length - 0.1) { [weak self] in guard let self else { return }; self.serial += 1; var n = c; n.id = newID(); n.start += (c.length / self.snap - 0.01).rounded(.up) * self.snap; self.commit(self.s.clips + [n]) }
+        let part = range; m.add(part == nil ? "Save as Sample" : "Save Selection as Sample") { [weak self] in guard let a = self?.app else { return }; a.keepSample { await a.saveSample(clip: c.id, range: part) } }
         edit("Remove Fades", on: c.fadeIn > 0.03 || c.fadeOut > 0.03) { $0.fadeIn = 0.005; $0.fadeOut = 0.01 }; m.line()
         m.add("Audio Settings…") { [weak self] in self?.app?.side = .part; self?.app?.inspecting = true }; m.add("Delete Recording") { [weak self] in self?.range = nil; self?.whole = true; _ = self?.dropSelection() }
     }
@@ -210,7 +212,8 @@ final class TuneCanvas: TimeCanvas {
     override func tall(_ h: CGFloat) -> CGFloat { max(h, CGFloat(span.hi - span.lo) * max(18, h / CGFloat(span.hi - span.lo))) }
     private func y(_ m: Double) -> CGFloat { CGFloat(span.hi - m) * rowH - rowH / 2 }
     private func x(_ sec: Double) -> CGFloat { (s.clip.start + sec * s.clip.tempo / 60) * beatW }
-    private func settle() { guard let a = s.goals.min(), let b = s.goals.max() else { return }; resize(); scrollTo(y: y((a + b) / 2) - view.height / 2) }
+    /// Opens where the singing begins, close enough to see single notes. A whole song at once would only be dots.
+    private func settle() { guard let a = s.goals.min(), let b = s.goals.max() else { return }; resize(); let want = view.width / min(length, bar * 8); if beatW < want * 0.99 { zoom(want / beatW, at: .zero); scrollTo(x: x(s.notes[0].start) - 30) }; scrollTo(y: y((a + b) / 2) - view.height / 2) }
     private func rect(_ i: Int) -> NSRect { let n = s.notes[i], h = rowH * 0.74; return NSRect(x: x(n.start), y: y(s.goals[i]) - h / 2, width: max(8, x(n.end) - x(n.start) - 1), height: h) }
     func find(_ p: CGPoint) -> Int? { s.notes.indices.filter { rect($0).insetBy(dx: -4, dy: -5).contains(p) }.min { abs(rect($0).midX - p.x) < abs(rect($1).midX - p.x) } }
     override var ruled: Bool { true }
@@ -259,8 +262,8 @@ final class TuneCanvas: TimeCanvas {
         grid(r)
         let hot = held ? grab : pointer.flatMap { find($0) }
         for i in s.notes.indices { let q = rect(i), on = picked.contains(s.notes[i].start); guard q.intersects(r) else { continue }; let b = NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5); (edited(i) ? NSColor.controlAccentColor : tint).withAlphaComponent(s.clip.tuning.on || on ? 0.7 : 0.35).setFill(); b.fill(); if on || hot == i { b.lineWidth = on ? 2 : 1.5; ink.withAlphaComponent(on ? 1 : 0.6).setStroke(); b.stroke() } }
-        let hop = Double(PitchTrack.hop) / engineRate, p = NSBezierPath(), i0 = max(0, Int(((Double(r.minX) / Double(beatW)) - s.clip.start) * 60 / s.clip.tempo / hop) - 1); var pen = false
-        for i in i0..<max(i0, s.midi.count) { let X = x(Double(i) * hop); if X > r.maxX + 4 { break }; let m = s.midi[i]; if m > 0 { let q = CGPoint(x: X, y: y(Double(m))); pen ? p.line(to: q) : p.move(to: q); pen = true } else { pen = false } }
+        let hop = Double(PitchTrack.hop) / engineRate, p = NSBezierPath(), i0 = max(0, Int(((Double(r.minX) / Double(beatW)) - s.clip.start) * 60 / s.clip.tempo / hop) - 1); var pen = false, was: Float = 0
+        for i in i0..<max(i0, s.midi.count) { let X = x(Double(i) * hop); if X > r.maxX + 4 { break }; let m = s.midi[i]; if m > 0 { let q = CGPoint(x: X, y: y(Double(m))); pen && abs(m - was) < 5 ? p.line(to: q) : p.move(to: q); pen = true; was = m } else { pen = false } }
         p.lineWidth = 1.5; ink.withAlphaComponent(0.85).setStroke(); p.stroke()
         if let a = area { box(a) }
         if let i = hot, s.goals.indices.contains(i) { let g = s.goals[i], c = Int(((g - g.rounded()) * 100).rounded()); bubble(Pitch.name(Int(g.rounded()), flats: s.key.prefersFlats) + (c == 0 ? "" : String(format: " %+d cents", c)), at: CGPoint(x: rect(i).midX, y: rect(i).minY + 8)) }
