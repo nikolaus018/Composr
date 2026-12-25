@@ -49,10 +49,14 @@ extension Changes {
             if c.o["unique"].bool == true, var s = c.song.effective(c.song.arrangement[i]) { s.id = newID(); var k = c.song.sections.count + 1; while c.song.sections.contains(where: { $0.name == "Pattern \(k)" }) { k += 1 }; s.name = "Pattern \(k)"; s.color = c.song.sections.count; c.song.sections.append(s); c.song.arrangement[i].section = s.id; var v = Variation(); v.transpose = c.song.arrangement[i].variation.transpose; c.song.arrangement[i].variation = v; did.append("now its own pattern, \(s.name)") }
             guard !did.isEmpty else { throw AssistError("Say what to change about the block.") }; c.said = "\(c.song.section(p.section)?.name ?? "") at bar \(Notation.short(b.start / L + 1)): " + did.joined(separator: ", ")
         },
-        "recording": Op(keys: ["track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "quantize", "use_takes", "layer", "tune", "remove"]) { c in
+        "recording": Op(keys: ["track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "quantize", "use_takes", "layer", "into", "tune", "remove"]) { c in
             let t = try c.track(), at = try c.place(), L = c.song.barLength; guard let clips = c.song.part(t.id, at)?.clips, !clips.isEmpty else { throw AssistError("\(t.name) has no recording in \(c.song.title(at)).") }
             let q = c.text("recording"), hit = q.map { q in clips.filter { $0.name.lowercased() == q.lowercased() || $0.id == q } } ?? (clips.count == 1 ? clips : []); guard var x = hit.first, hit.count == 1 else { throw AssistError("Say which recording: \(clips.map { "\($0.name) at \(Notation.position($0.start, bar: L)) (id \($0.id))" }.joined(separator: ", ")).") }; var did: [String] = []
             if c.o["remove"].bool == true { c.song.editPart(t.id, at) { p, _ in p.clips.removeAll { $0.id == x.id } }; c.said = "Removed the recording \(x.name)"; return }
+            if let n = c.text("into") {
+                guard let w = c.song.tracks.first(where: { $0.name.lowercased() == n.lowercased() || $0.id == n }), w.kind == .audio, w.id != t.id else { throw AssistError("\"into\" is another recording channel.") }
+                guard c.song.join(clip: x.id, of: t.id, into: w.id, in: at.section) else { throw AssistError("\(x.name) can't move there.") }; c.said = "\(x.name) from \(t.name) is a take on \(w.name) now, heard where it was"; return
+            }
             if let n = c.text("layer") {
                 guard x.takes.count > 1, let k = x.takes.first(where: { $0.name.lowercased() == n.lowercased() || $0.name.lowercased() == "take \(n)" }) else { throw AssistError(x.takes.count > 1 ? "Takes: \(x.takes.map(\.name).joined(separator: ", ")). Say which one should play together with the others." : "There's only one take here, so nothing to layer.") }
                 guard let v = c.song.layer(take: k.id, of: x.id, on: t.id, in: at.section), let w = c.song.track(v) else { throw AssistError("\(k.name) has nothing to separate.") }; c.said = "\(k.name) plays together with the other takes now, on its own channel \(w.name)"; return

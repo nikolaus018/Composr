@@ -57,6 +57,16 @@ extension AppModel {
         if let made, let n = song.track(made)?.name { pane = .steps; notice = "That take is on \(n) now, so both are heard. Turn one down, or pan them apart." }
     }
 
+    /// The other voices a recording could become a take of: those singing over the same stretch of this pattern.
+    func joinTargets(_ clip: ID) -> [Track] {
+        guard let t = trackID, let x = section, let own = x.parts[t]?.clips.first(where: { $0.id == clip }) else { return [] }
+        return song.tracks.filter { w in w.id != t && x.parts[w.id]?.clips.contains { $0.start < own.start + own.length && own.start < $0.start + $0.length } == true }
+    }
+    func join(_ clip: ID, into w: ID) {
+        guard let t = trackID, let x = sectionID, let n = song.track(w)?.name else { return }; var done = false; edit(label: "Move Into \(n)") { done = $0.join(clip: clip, of: t, into: w, in: x) }
+        if done { trackID = w; clipID = nil }
+    }
+
     // MARK: Playlist
 
     /// The lowest row with nothing in the way.

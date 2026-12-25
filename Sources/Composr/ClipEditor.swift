@@ -127,6 +127,7 @@ final class ClipCanvas: TimeCanvas {
         guard let (c, z) = find(p) else { m.add("Import Audio…") { [weak self] in self?.app?.importPanel() }; return }; if app?.clipID != c.id { app?.clipID = c.id; s.main = c.id }; id = c.id; let b = rel(p, c, [])
         func edit(_ t: String, on: Bool = true, _ g: @escaping (inout AudioClip) -> Void) { m.add(t, on: on) { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change(g) } }
         if case .take(let i) = z, c.takes.count > 1 { let t = c.takes[i]; edit("Use All of \(t.name)") { $0.comp = [CompSpan(start: 0, take: t.id)] }; m.add("Play \(t.name) Together with the Others") { [weak self] in self?.app?.separate(t.id, of: c.id) }; edit("Delete \(t.name)") { $0.removeTake(t.id) }; m.line() }
+        for w in app?.joinTargets(c.id) ?? [] { m.add("Move Into \(w.name) as a Take") { [weak self] in self?.app?.join(c.id, into: w.id) } }
         if range != nil { m.add("Cut This Out") { [weak self] in _ = self?.dropSelection() } }
         m.add("Split Here", on: b > 0.05 && b < c.length - 0.05) { [weak self] in _ = self?.split(at: c.start + b) }
         m.add("Duplicate", on: c.start + c.length < length - 0.1) { [weak self] in guard let self else { return }; self.serial += 1; var n = c; n.id = newID(); n.start += (c.length / self.snap - 0.01).rounded(.up) * self.snap; self.commit(self.s.clips + [n]) }

@@ -48,6 +48,36 @@ extension Song {
         rest.length = min(length ?? rest.length, max(0.1, rest.takes.map { reach($0).upperBound }.max() ?? rest.length)); rest.comp = rest.comp.enumerated().filter { $0.offset == 0 || $0.element.start < rest.length - 0.01 }.map(\.element)
         sections[i].parts[t]!.clips[k] = rest; return v.id
     }
+    /// The other way round from `layer`: a recording on one channel becomes takes of the recording on another, and is heard where it was. A channel left with nothing goes.
+    /// - Returns: false when there's nothing to move.
+    @discardableResult public mutating func join(clip id: ID, of from: ID, into t: ID, in section: ID) -> Bool {
+        guard from != t, track(t)?.kind == .audio, let i = sectionIndex(section), var source = sections[i].parts[from], let n = source.clips.firstIndex(where: { $0.id == id }) else { return false }
+        let own = source.clips.remove(at: n); var part = sections[i].parts[t] ?? Part()
+        func shared(_ c: AudioClip) -> Double { min(c.start + c.length, own.start + own.length) - max(c.start, own.start) }
+        if let k = part.clips.indices.filter({ abs(part.clips[$0].tempo - own.tempo) < 1e-6 && shared(part.clips[$0]) > 0 }).max(by: { shared(part.clips[$0]) < shared(part.clips[$1]) }) {
+            var c = part.clips[k]; let spb = 60 / c.tempo
+            // Sung before the other one began: that one now starts earlier, with everything in it left where it is.
+            if own.start < c.start {
+                let more = c.start - own.start; c.start -= more; c.length += more; for q in c.takes.indices { c.takes[q].offset -= more * spb }
+                c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
+            }
+            let at = own.start - c.start; c.length = max(c.length, at + own.length)
+            var ids: [ID: ID] = [:]
+            for var take in own.takes {
+                let old = take.id; if c.takes.contains(where: { $0.id == take.id }) { take.id = newID() }; ids[old] = take.id
+                if c.takes.contains(where: { $0.name == take.name }) { take.name = "Take \(c.nextTake)" }
+                take.offset -= at * spb; let gain = (take.gain ?? 0) + own.gain - c.gain; take.gain = abs(gain) < 1e-9 ? nil : gain; c.takes.append(take)
+            }
+            for r in own.compRegions { c.choose(take: ids[r.take.id]!, from: at + r.start, to: at + r.end) }
+            // Notes pinned by hand come along for the stretch that's moved.
+            c.tuning.edits.removeAll { $0.time >= at * spb && $0.time <= (at + own.length) * spb }
+            c.tuning.edits += own.tuning.edits.map { PitchEdit(time: $0.time + at * spb, pitch: $0.pitch) }; c.tuning.edits.sort { $0.time < $1.time }
+            part.clips[k] = c
+        } else { part.clips.append(own) }
+        sections[i].parts[t] = part; sections[i].parts[from] = source
+        if sections.allSatisfy({ $0.parts[from]?.isEmpty != false }) { remove(track: from) }
+        return true
+    }
     /// The first row under the beat with nothing in the way.
     func freeRow(_ a: Double, _ b: Double) -> Int { let busy = placed; var row = 1; while busy.contains(where: { ($0.use.row ?? 0) == row && $0.start < b - 0.01 && $0.end > a + 0.01 }) { row += 1 }; return row }
     /// Keeps something recorded across the song. Singing over an earlier take adds another take to it, and only the part that was sung again is replaced.

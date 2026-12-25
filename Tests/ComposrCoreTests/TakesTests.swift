@@ -52,6 +52,16 @@ import Testing
         #expect(m != nil && c.compRegions.map { [$0.start, $0.end] } == [[0, 24], [24, 48]] && c.compRegions.map(\.take.file) == ["a", "b"] && s.section("voc")!.parts[m!]!.clips[0].start == 8)
         #expect(s.layer(take: "nothing", of: c.id, on: "v", in: "voc") == nil)
     }
+    @Test func aSeparatedTakeCanGoBack() {
+        var (s, v) = song(); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 40, tempo: 120, open: "voc", block: "u")
+        let k = s.keep(take: file("b"), on: v, offset: 1, start: 24, beats: 24, tempo: 120, open: "voc", block: "u")
+        let old = s.section("voc")!.parts["v"]!.clips[0].takes[0].id, w = s.layer(take: old, of: k.clip, on: "v", in: "voc")!, own = s.section("voc")!.parts[w]!.clips[0]
+        let moved = s.join(clip: own.id, of: w, into: "v", in: "voc"), c = s.section("voc")!.parts["v"]!.clips[0]
+        #expect(moved && s.track(w) == nil && c.takes.count == 2 && Set(c.takes.map(\.name)).count == 2)
+        // Heard where it was on its own channel, the other take after it, each at the same place in its file.
+        #expect(c.compRegions.map(\.take.file) == ["a", "b"] && abs(c.compRegions[0].end - own.length) < 1e-9 && c.takes.first { $0.file == "a" }!.offset == 0)
+        let none = s.join(clip: "nothing", of: "v", into: "v", in: "voc"); #expect(!none)
+    }
     @Test func noTwoTakesShareAName() {
         var (s, v) = song(); var k = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u")
         for f in ["b", "c"] { k = s.keep(take: file(f), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u") }
