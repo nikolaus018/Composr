@@ -18,7 +18,7 @@ import ComposrAssist
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         signal(SIGPIPE, SIG_IGN)   // writing to a helper that just quit is an error to handle, not a reason to quit too
-        NSApp.setActivationPolicy(ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil ? .accessory : .regular)
+        NSApp.setActivationPolicy(ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil && ProcessInfo.processInfo.environment["COMPOSR_MENUS"] == nil ? .accessory : .regular)
         NSWindow.allowsAutomaticWindowTabbing = false }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ n: Notification) { MainActor.assumeIsolated { AppModel.shared?.leave(); AppModel.shared?.assistant.stop() } }
@@ -60,8 +60,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         [Action("Duplicate Channel", ai: "change duplicate_track", on: plays) { if let t = a.trackID { a.duplicateTrack(t) } }, Action("Delete Channel", ai: "change delete_track", on: plays) { if let t = a.trackID { a.deleteTrack(t) } }],
     ] }
     static func view(_ a: AppModel) -> [[Action]] { [
-        [Action("Steps", "1", ai: "show steps") { a.screen = .song; a.tab = .notes; a.pane = .steps }, Action("Piano Roll", "2", ai: "show piano roll") { a.screen = .song; a.tab = .notes; a.pane = .roll }, Action("Mixer", "3", ai: "show mixer") { a.screen = a.screen == .mix ? .song : .mix }, Action("Lyrics", "4", ai: "show lyrics") { a.writing.toggle() }, Action("Automation", "6", ai: "show automation", on: a.track != nil) { a.screen = .song; a.tab = a.tab == .automation ? .notes : .automation }, Action("Channel Settings", "7", ai: "show sound") { a.inspecting.toggle() }],
-        [Action("Zoom In", "=", ai: "show steps") { a.surface?.zoomStep(1.4) }, Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) }, Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() }],
+        [Action("Steps", "1", ai: "show steps") { a.screen = .song; a.tab = .notes; a.pane = .steps }, Action("Piano Roll", "2", ai: "show piano roll") { a.screen = .song; a.tab = .notes; a.pane = .roll }, Action("Mixer", "3", ai: "show mixer") { a.screen = a.screen == .mix ? .song : .mix }, Action("Lyrics", "4", ai: "show lyrics") { if a.writing, Keys.typing || a.singing { a.writing = false } else { a.writing = true; LyricsText.focus() } }, Action("Automation", "6", ai: "show automation", on: a.track != nil) { a.screen = .song; a.tab = a.tab == .automation ? .notes : .automation }, Action("Channel Settings", "7", ai: "show sound") { a.inspecting.toggle() }],
+        [Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) }, Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) }, Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() }],
         [Action(a.keysOpen ? "Hide Musical Typing" : "Show Musical Typing", id: "Keyboard", "k", ai: "settings keyboard") { a.keysOpen.toggle() }, Action(a.browsing ? "Hide Browser" : "Show Browser", id: "Browser", "s", [.command, .option], ai: "settings browser") { a.browsing.toggle() }, Action(a.panelOpen ? "Hide Panel" : "Show Panel", id: "Panel", "i", [.command, .option], ai: "show sound") { a.panelOpen.toggle() }],
     ] }
 }
@@ -106,7 +106,15 @@ struct MenuItems: View {
 /// Plain-key shortcuts, and the computer keyboard as a piano.
 @MainActor enum Keys {
     static let piano: [UInt16: Int] = [0: 0, 13: 1, 1: 2, 14: 3, 2: 4, 3: 5, 17: 6, 5: 7, 16: 8, 4: 9, 32: 10, 38: 11, 40: 12, 31: 13, 37: 14, 35: 15, 41: 16, 39: 17]   // A W S E D F T G Y H U J K O L P ; '
-    static let labels = ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K", "O", "L", "P", ";", "'"]
+    /// What's printed on the keys that play, from the lowest up. On a German keyboard Z and Y are the other way round, and Ö and Ä follow the L.
+    static var labels: [String] { if let k = printed { return k }; let k = piano.sorted { $0.value < $1.value }.map { Keyboard.name($0.key) }; printed = k; return k }
+    private static var printed: [String]?
+    /// The keys that move an octave down and up.
+    static var octaveKeys: (down: String, up: String) { (Keyboard.name(6), Keyboard.name(7)) }
+    /// The cursor is in a text.
+    static var typing: Bool { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.firstResponder is NSTextView }
+    /// Someone was typing when the window stopped being the active one.
+    private static var writing = false
     private static var pressed: [UInt16: Int] = [:], installed = false, eraser = false
     static func install(_ app: AppModel) {
         if installed { return }; installed = true
@@ -121,8 +129,11 @@ struct MenuItems: View {
             }
             return e
         }
-        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if (n.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { letGo() } } }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if (n.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { if writing { writing = false } else { letGo() } } } }
+        // Coming back from another app, a popover or a sheet, the cursor is where it was. It was cleared once, and the next words played the drums.
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if let w = n.object as? NSWindow, w.identifier?.rawValue.hasPrefix("main") == true { writing = w.firstResponder is NSTextView } } }
         NotificationCenter.default.addObserver(forName: NSPopover.willCloseNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { app.popoverClosed = ProcessInfo.processInfo.systemUptime } }
+        DistributedNotificationCenter.default().addObserver(forName: Keyboard.changed, object: nil, queue: .main) { _ in MainActor.assumeIsolated { printed = nil; app.liveCount += 1 } }
         letGo()
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { pressed = [:]; app.releaseAll() } }
     }

@@ -38,6 +38,12 @@ Each line: the choice, then why.
 - **Arrow keys never open another pattern.** With nothing selected, left and right move the playhead.
 - **Steps, Piano Roll and Automation are three tabs.** Automation was hidden in a menu, and the lit tab beside it did nothing.
 - **The editor bar leaves things out instead of pushing.** In a small window it shifted the whole view aside.
+- **Key labels follow the keyboard layout.** Musical typing goes by where a key is, but showed the letters of a US keyboard: Y for Z, and ; for Ö.
+- **The cursor stays where it was** when you come back from another app. It was cleared, and the next words played the drums. ⌘4 and ⌘J put it into the lyrics and the message box.
+- **The clicked effect opens and the others fold up.** The mixer's panel shows the effects first. Scrolling to one inside a form didn't work reliably.
+- **A step is at least thirteen points wide,** with bar numbers on top. Longer patterns scroll instead of shrinking to slivers.
+- **Nothing covers an empty piano roll.** The hint sat where the first note goes.
+- **A new song that was only talked about is kept.** It was removed together with its chat.
 - **Signing out of Claude says what else it does.** Composr uses Claude Code's login, so signing out counts for the whole Mac.
 - **A song with a playlist opens in Song mode.** Pressing Play on a finished song played its first four bars.
 - **A drag across the bar numbers loops, a click moves the playhead.** Looping belongs to Song mode, because a pattern repeats anyway.

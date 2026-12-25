@@ -78,6 +78,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     var side = Side.sound { didSet { sideWanted = side } }
     /// Asked for, and not yet shown.
     var sideWanted: Side?
+    /// The effect that was clicked in the mixer. It's unfolded and the others are folded up, so it's in view whatever else the channel has.
+    var effectOpen: ID?
     @ObservationIgnored var keysForRecording = false
     var choosing = false
     var useID: ID?
@@ -203,7 +205,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         do {
             let st = try ProjectStore(url: AppModel.home.appendingPathComponent(name + ".composr")), song = Library.song(s, named: name)
             var h = History(); try h.commit(song, message: "Started")
-            try st.save(song, h); adopt(st, song, h); fill?(); undoStack = []; fresh = named == nil ? self.song : nil
+            try st.save(song, h); adopt(st, song, h); fill?(); if fill != nil { var g = History(); try g.commit(self.song, message: "Started"); history = g }; undoStack = []; fresh = named == nil ? self.song : nil
         } catch { notice = "Couldn't create the song: \(error.localizedDescription)" }
     }
     /// This song was asked for, so it stays even if nothing is written in it.
@@ -213,7 +215,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     func leave() {
         guard let st = store else { return }
         if recording != nil { stop() }
-        let untouched = fresh.map { $0 == song } == true && history.commits.count <= 1 && ((try? FileManager.default.contentsOfDirectory(atPath: st.audio.path))?.isEmpty ?? true)
+        let untouched = fresh.map { $0 == song } == true && assistant.chat.lines.isEmpty && assistant.chat.past.isEmpty && history.commits.count <= 1 && ((try? FileManager.default.contentsOfDirectory(atPath: st.audio.path))?.isEmpty ?? true)
         fresh = nil; guard untouched else { saveNow(); return }
         stopQuietly(); saveTask?.cancel(); st.finish(); store = nil; try? FileManager.default.removeItem(at: st.url)
     }
@@ -473,7 +475,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         if recording == .notes { finishNotes(stop: true); return }
         let was = playing; engine.stop(); if !playing { engine.silence() }; playing = false; Preview.shared.stop()
         // A pattern starts from its top every time, or from where you put the playhead. Going on from the middle of a bar is never what a beat needs.
-        if was, loopSection { engine.seek(min(patternHome, max(0, sectionLength - 0.01))); moves += 1 }
+        if was, loopSection { engine.seek(min(patternHome, max(0, sectionLength - 0.01))); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.moves += 1 } }   // drawn once the engine is there
     }
     /// Where the letter keys play best for this sound: a bass starts low, a flute high.
     var homeOctave: Int { guard track?.kind == .instrument, let s = track?.sound else { return 60 }; if s.sampler != nil { return s.sampler!.slices.isEmpty ? min(84, max(24, (s.sampler!.root + 3) / 12 * 12)) : 36 }; return min(84, max(24, (Library.preset(s.preset).center + 3) / 12 * 12)) }

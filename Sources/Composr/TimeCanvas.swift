@@ -90,7 +90,9 @@ class TimeCanvas: NSView, EditSurface {
     var key: String { "grid-\(ObjectIdentifier(self).hashValue)-\(serial)" }
 
     // MARK: Size
-    private var fit: CGFloat { view.width / max(0.25, length) }
+    /// Points a beat needs at least, so what's in it can still be hit. Longer patterns scroll.
+    var least: CGFloat { 0 }
+    private var fit: CGFloat { max(least, view.width / max(0.25, length)) }
     func resize() { beatW = min(960, max(fit, zoomX ?? 0)); setFrameSize(NSSize(width: max(view.width, length * beatW), height: max(view.height, tall(view.height)))); needsDisplay = true }
     func scrollTo(x: CGFloat? = nil, y: CGFloat? = nil) {
         guard let c = enclosingScrollView?.contentView else { return }; var o = c.bounds.origin
@@ -151,7 +153,7 @@ class TimeCanvas: NSView, EditSurface {
     struct Spot { var r: NSRect, label: String, on: Bool, press: () -> Void; init(_ r: NSRect, _ l: String, _ on: Bool = false, _ f: @escaping () -> Void) { self.r = r; label = l; self.on = on; press = f } }
     var spots: [Spot] { [] }
     private final class SpotElement: NSAccessibilityElement { var press: (() -> Void)?; override func accessibilityPerformPress() -> Bool { press?(); return true } }
-    override func accessibilityChildren() -> [Any]? { spots.map { q in let e = SpotElement(); let mark = { [weak self] in self?.touched = true }; e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityLabel(q.label); e.setAccessibilitySelected(q.on); e.setAccessibilityFrameInParentSpace(NSRect(x: q.r.minX, y: q.r.minY, width: q.r.width, height: q.r.height)); e.press = { mark(); q.press() }; return e } }
+    override func accessibilityChildren() -> [Any]? { spots.map { q in let e = SpotElement(); let mark = { [weak self] in self?.touched = true }; e.setAccessibilityRole(.button); e.setAccessibilityEnabled(true); e.setAccessibilityParent(self); e.setAccessibilityLabel(q.label); e.setAccessibilitySelected(q.on); e.setAccessibilityFrameInParentSpace(NSRect(x: q.r.minX, y: q.r.minY, width: q.r.width, height: q.r.height)); e.press = { mark(); q.press() }; return e } }
 
     // MARK: Playhead
     func runHead() { if playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; tick() } }

@@ -20,7 +20,7 @@ struct AudioEditor: View {
             VStack(spacing: 14) {
                 Text("Record your voice or an instrument").font(.title2.weight(.semibold))
                 HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Import Audio…") { app.importPanel() } }.controlSize(.large)
-                Text(app.voiceOnly ? "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1). What you sing lands in this pattern." : app.loopSection ? "The pattern repeats while you record. Each time round is a take, and you keep the best parts." : "Recording starts where the playhead is.").font(.callout).foregroundStyle(.secondary)
+                Text(app.isBlank ? "Sing or play as long as you like. The song starts with what you record." : app.voiceOnly ? "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1). What you sing lands in this pattern." : app.loopSection ? "The pattern repeats while you record. Each time round is a take, and you keep the best parts." : "Recording starts where the playhead is.").font(.callout).foregroundStyle(.secondary)
                 MicChoice()
             }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
         }

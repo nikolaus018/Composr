@@ -32,11 +32,13 @@ struct Inspector: View {
             ScrollViewReader { sv in
                 Form {
                     TrackSettings(track: t)
+                    // In the mixer it's the effects you came for, beside a pattern it's the sound.
+                    if app.screen == .mix { EffectSettings(track: t) }
                     if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
                     if app.screen == .song { if t.kind == .audio { ClipSettings() } else if app.isPlayable { PartSettings() } }
                     if app.screen == .song, app.pane == .roll, t.kind == .instrument { SelectedNotes() }
-                    EffectSettings(track: t)
-                }.formStyle(.grouped).onChange(of: app.sideWanted, initial: true) { guard let s = app.sideWanted else { return }; app.sideWanted = nil; DispatchQueue.main.async { withAnimation { sv.scrollTo(s, anchor: .top) } } }
+                    if app.screen != .mix { EffectSettings(track: t) }
+                }.formStyle(.grouped).onChange(of: app.sideWanted, initial: true) { guard let s = app.sideWanted else { return }; app.sideWanted = nil; if app.screen == .mix { return }; DispatchQueue.main.async { withAnimation { sv.scrollTo(s, anchor: .top) } } }
             }
         } else { ContentUnavailableView("No Channel Selected", systemImage: "slider.horizontal.3", description: Text("Click a channel to see its settings.")) }
     }
@@ -159,8 +161,10 @@ struct EffectSettings: View {
 struct EffectSection: View {
     @Environment(AppModel.self) private var app
     var track: Track, slot: EffectSlot, index: Int
-    @State private var open = true
+    /// Folded or unfolded by hand. Otherwise the effect that was clicked is open, and without one all of them are.
+    @State private var byHand: Bool?
     var body: some View {
+        let open = byHand ?? (app.effectOpen == nil || app.effectOpen == slot.id || !track.effects.contains { $0.id == app.effectOpen })
         if let k = EffectKind.find(slot.type) {
             SwiftUI.Section {
                 if open, !slot.bypass {
@@ -170,12 +174,12 @@ struct EffectSection: View {
                 }
             } header: {
                 HStack {
-                    Button { open.toggle() } label: { Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 12) }.buttonStyle(.borderless).accessibilityLabel(open ? "Collapse" : "Expand")
+                    Button { byHand = !open } label: { Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 12) }.buttonStyle(.borderless).accessibilityLabel(open ? "Collapse" : "Expand")
                     Text(k.name); Spacer()
                     Menu("Options", systemImage: "ellipsis.circle") { Button("Move Up") { move(-1) }.disabled(index == 0); Button("Move Down") { move(1) }.disabled(index == track.effects.count - 1); Button("Reset") { change { $0.params = [:] } }; Divider(); Button("Remove", role: .destructive) { app.editTrack(track.id) { $0.effects.removeAll { $0.id == slot.id } } } }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     Toggle(k.name, isOn: Binding(get: { !slot.bypass }, set: { v in change { $0.bypass = !v } })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 }
-            } footer: { if open, slot.bypass { Text(k.about + ".") } }
+            } footer: { if open, slot.bypass { Text(k.about + ".") } }.onChange(of: app.effectOpen) { byHand = nil }
         }
     }
     private func change(_ key: String? = nil, _ f: @escaping (inout EffectSlot) -> Void) { app.editTrack(track.id, key.map { slot.id + $0 }) { t in if let i = t.effects.firstIndex(where: { $0.id == slot.id }) { f(&t.effects[i]) } } }

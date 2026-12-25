@@ -21,12 +21,9 @@ struct NoteGrid: View {
         let used = Set(notes.map(\.pitch)), key = app.song.key, all = key.scale == .chromatic || !app.onlyKeyNotes
         return (21...108).reversed().filter { all || key.contains($0) || used.contains($0) }
     }
+    /// Below the middle and out of the way: the first note is written right here, so nothing but the two buttons may catch a click.
     private var empty: some View {
-        VStack(spacing: 14) {
-            Text("No notes yet").font(.title2.weight(.semibold))
-            HStack(spacing: 10) { Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.buttonStyle(.borderedProminent).tint(.red); Button("Musical Typing") { app.keysOpen = true } }.controlSize(.large)
-            Text("Record what you play, or double-click in the grid to add notes.").font(.callout).foregroundStyle(.secondary)
-        }.padding(26).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        VStack { Spacer(); HStack(spacing: 10) { Text("Double-click to add a note").foregroundStyle(.secondary).allowsHitTesting(false); Button { app.record() } label: { Label("Record", systemImage: "record.circle.fill") }.tint(.red).help("Record what you play (⌘R)"); Button("Musical Typing", systemImage: "keyboard") { app.keysOpen = true }.help("Play with the letters on your keyboard (⌘K)") }.buttonStyle(.bordered).padding(.bottom, VelocityLane.height + 12) }
     }
 }
 
@@ -439,7 +436,7 @@ final class NoteCanvas: NSView {
     override func accessibilityLabel() -> String? { "Note grid, \(state.notes.count) notes" }
     override func accessibilityChildren() -> [Any]? {
         state.notes.compactMap { n in guard let r = rect(n) else { return nil }
-            let e = NoteElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height)); e.setAccessibilitySelected(state.picked.contains(NoteKey(n)))
+            let e = NoteElement(); e.setAccessibilityRole(.button); e.setAccessibilityEnabled(true); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height)); e.setAccessibilitySelected(state.picked.contains(NoteKey(n)))
             e.setAccessibilityLabel("\(Pitch.name(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) * 100).rounded() / 100 + 1))"); e.press = { [weak self] in self?.app?.picked = [NoteKey(n)] }; return e }
     }
     private final class NoteElement: NSAccessibilityElement { var press: (() -> Void)?; override func accessibilityPerformPress() -> Bool { press?(); return true } }

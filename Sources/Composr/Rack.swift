@@ -10,12 +10,12 @@ struct RackView: View {
     static let row: CGFloat = 38, gap: CGFloat = 4, names: CGFloat = 236
     @State private var room: CGFloat = 0
     var body: some View {
-        let voices = app.voiceOnly && app.track.map(app.song.isVoice) == true && app.allRowsIn != app.sectionID, rows = rows.filter { r in !voices || app.song.track(r.track).map(app.song.isVoice) == true }, tall: CGFloat = voices ? min(66, max(Self.row, ((room - 150) / CGFloat(max(1, rows.count)) - Self.gap).rounded(.down))) : Self.row, h = CGFloat(rows.count) * (tall + Self.gap), _ = app.moves, tracks = Dictionary(app.song.tracks.map { ($0.id, $0) }) { a, _ in a }, kits = app.song.parts.filter { $0.kind == .drums && $0.sound?.sampler == nil }.count
+        let voices = app.voiceOnly && app.track.map(app.song.isVoice) == true && app.allRowsIn != app.sectionID, rows = rows.filter { r in !voices || app.song.track(r.track).map(app.song.isVoice) == true }, tall: CGFloat = voices ? min(66, max(Self.row, ((room - 150 - TimeRuler.height) / CGFloat(max(1, rows.count)) - Self.gap).rounded(.down))) : Self.row, h = CGFloat(rows.count) * (tall + Self.gap), _ = app.moves, tracks = Dictionary(app.song.tracks.map { ($0.id, $0) }) { a, _ in a }, kits = app.song.parts.filter { $0.kind == .drums && $0.sound?.sampler == nil }.count
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
-                    VStack(spacing: Self.gap) { ForEach(rows, id: \.id) { r in ChannelName(row: r, t: tracks[r.track], on: app.trackID == r.track && (r.lane == nil || app.laneID == r.lane), kits: kits > 1, tall: tall).equatable() } }.frame(width: Self.names)
-                    Timeline(app: app, state: RackState(rows: rows, length: app.sectionLength, bar: app.song.barLength, playing: app.playing, live: app.recording == .notes && app.isDrums ? app.liveNotes : [], liveTrack: app.trackID ?? "", tall: tall), make: { RackCanvas(app: $0) }) { $0.show($1) }.frame(height: max(Self.row, h))
+                    VStack(spacing: Self.gap) { ForEach(rows, id: \.id) { r in ChannelName(row: r, t: tracks[r.track], on: app.trackID == r.track && (r.lane == nil || app.laneID == r.lane), kits: kits > 1, tall: tall).equatable() } }.frame(width: Self.names).padding(.top, TimeRuler.height)
+                    Timeline(app: app, state: RackState(rows: rows, length: app.sectionLength, bar: app.song.barLength, playing: app.playing, live: app.recording == .notes && app.isDrums ? app.liveNotes : [], liveTrack: app.trackID ?? "", tall: tall), make: { RackCanvas(app: $0) }) { $0.show($1) }.frame(height: max(Self.row, h) + TimeRuler.height)
                 }
                 if app.recording == .audio { LiveTape().frame(height: 90).padding(.horizontal, -16).padding(.top, 8) }
                 HStack(spacing: 14) { if voices { Button("Add Voice", systemImage: "plus") { app.addVoice() }.help("Another voice in this pattern, for ad-libs, doubles or harmonies. It sounds like the one you have."); Button("Show All Channels") { app.allRowsIn = app.sectionID }.buttonStyle(.link) } else { AddChannel() }; if app.isBlank, app.recording == nil { Text("Click a step to add a hit, then press Space to hear it.").foregroundStyle(.secondary) } }.padding(.top, 8)
@@ -178,6 +178,10 @@ final class RackCanvas: TimeCanvas {
     private var act = Act.none, row = 0, hit = 0, base: [Hit] = [], last = 0, seen = Set<Int>(), shown: Double?
     func show(_ n: RackState) { s = n; length = n.length; bar = n.bar; snap = 0.25; playing = n.playing }
     override var headBeat: Double? { super.headBeat.map { $0.truncatingRemainder(dividingBy: max(0.25, length)) } }
+    /// Bar numbers on top, as in the other editors: a long pattern scrolls, and a click there moves the playhead.
+    override var ruled: Bool { true }
+    /// Thirteen points a step: comfortable on a trackpad.
+    override var least: CGFloat { guard let g = s.rows.filter({ $0.kind == .steps }).map(\.rhythm.grid).min() else { return 0 }; return min(80, 13 / max(0.1, g)) }
     private var pitchY: CGFloat { s.tall + RackView.gap }
     private func top(_ i: Int) -> CGFloat { CGFloat(i) * pitchY }
     private func stepW(_ r: Rhythm) -> CGFloat { r.grid * beatW }

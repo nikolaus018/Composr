@@ -1,0 +1,51 @@
+import AppKit
+import SwiftUI
+import ComposrCore
+import ComposrEngine
+
+/// A remote control for a test copy: clicks, drags, scrolls and types at real places in the real window, one line at a time from a file, and answers with a picture.
+/// It's how the program gets used by hand without taking anybody's screen or pointer. Points are counted from the top left of the window.
+extension SelfTest {
+    static func drive(_ a: AppModel) async {
+        let env = ProcessInfo.processInfo.environment, dir = URL(fileURLWithPath: env["COMPOSR_DRIVE"] ?? AppModel.home.path), ask = dir.appendingPathComponent("ask"), answer = dir.appendingPathComponent("answer"); var n = 0, idle = 0; await wait(0.8); guard main != nil else { exit(1) }
+        try? "ready".write(to: answer, atomically: true, encoding: .utf8)
+        while idle < 6000 {
+            guard let t = try? String(contentsOf: ask, encoding: .utf8), !t.isEmpty else { idle += 1; await wait(0.05); continue }; idle = 0; try? FileManager.default.removeItem(at: ask); var said: [String] = []
+            for l in t.split(separator: "\n") { said.append(await act(String(l), a, dir, &n)) }; try? said.joined(separator: "\n").write(to: answer, atomically: true, encoding: .utf8)
+        }
+        a.leave(); exit(0)
+    }
+    /// A shortcut with every field filled in the way the keyboard does it. Events put together by hand differ in small things that menus look at.
+    static func shortcut(_ c: String, _ m: NSEvent.ModifierFlags) async {
+        var f: CGEventFlags = []; if m.contains(.command) { f.insert(.maskCommand) }; if m.contains(.shift) { f.insert(.maskShift) }; if m.contains(.option) { f.insert(.maskAlternate) }
+        guard let k = (0..<51).map(CGKeyCode.init).first(where: { q in CGEvent(keyboardEventSource: nil, virtualKey: q, keyDown: true).flatMap { e in e.flags = []; return NSEvent(cgEvent: e) }?.charactersIgnoringModifiers?.lowercased() == c }) else { return }
+        for down in [true, false] { if let e = CGEvent(keyboardEventSource: nil, virtualKey: k, keyDown: down) { e.flags = f; if let x = NSEvent(cgEvent: e) { NSApp.sendEvent(x) } }; await wait(0.05) }
+    }
+    /// The window on top: a popover, a sheet or an extra window if there is one.
+    private static var front: NSWindow? { NSApp.windows.filter { $0.isVisible && $0.frame.width > 40 && !$0.className.contains("StatusBar") && !$0.className.contains("ToolTip") }.sorted { ($0.className.contains("Popover") ? 3 : $0.sheetParent != nil ? 2 : $0 === main ? 0 : 1) > ($1.className.contains("Popover") ? 3 : $1.sheetParent != nil ? 2 : $1 === main ? 0 : 1) }.first }
+    private static func act(_ l: String, _ a: AppModel, _ dir: URL, _ n: inout Int) async -> String {
+        let p = l.split(separator: " ").map(String.init), on = p.first?.hasPrefix("+") == true, c = on ? String(p[0].dropFirst()) : p.first ?? ""; guard let w = on ? front : main else { return "no window" }; func f(_ i: Int) -> CGFloat { p.indices.contains(i) ? CGFloat(Double(p[i]) ?? 0) : 0 }
+        func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: w.frame.height - y) }
+        func ev(_ k: NSEvent.EventType, _ q: NSPoint, _ clicks: Int = 1) -> NSEvent { n += 1; return NSEvent.mouseEvent(with: k, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: 1)! }
+        switch c {
+        case "click", "double": let q = at(f(1), f(2)); for k in 1...(c == "double" ? 2 : 1) { NSApp.postEvent(ev(.leftMouseUp, q, k), atStart: false); NSApp.sendEvent(ev(.leftMouseDown, q, k)); await wait(0.03); NSApp.sendEvent(ev(.leftMouseUp, q, k)); await wait(0.05) }
+        case "drag": let q = at(f(1), f(2)), z = at(f(3), f(4)); NSApp.sendEvent(ev(.leftMouseDown, q)); for i in 1...10 { let k = CGFloat(i) / 10; NSApp.sendEvent(ev(.leftMouseDragged, NSPoint(x: q.x + (z.x - q.x) * k, y: q.y + (z.y - q.y) * k))); await wait(0.015) }; NSApp.sendEvent(ev(.leftMouseUp, z))
+        case "scroll": if let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-f(3)), wheel2: 0, wheel3: 0) { let s = w.convertPoint(toScreen: at(f(1), f(2))); e.location = CGPoint(x: s.x, y: (NSScreen.screens.first?.frame.height ?? 0) - s.y); if let x = NSEvent(cgEvent: e) { w.contentView?.hitTest(at(f(1), f(2)))?.scrollWheel(with: x) } }
+        case "key": var m: NSEvent.ModifierFlags = []; for x in p.dropFirst(2) { switch x { case "cmd": m.insert(.command); case "shift": m.insert(.shift); case "opt": m.insert(.option); default: break } }; let named: [String: (UInt16, String)] = ["space": (49, " "), "esc": (53, "\u{1b}"), "return": (36, "\r"), "delete": (51, "\u{7f}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "tab": (48, "\t")], k = named[p[1]] ?? (0, p[1])
+            if m.contains(.command) { await shortcut(p[1].lowercased(), m); break }
+            for t in [NSEvent.EventType.keyDown, .keyUp] { let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: k.1, charactersIgnoringModifiers: k.1, isARepeat: false, keyCode: k.0)!; NSApp.sendEvent(e); await wait(0.03) }
+        case "type": (w.firstResponder as? NSTextView)?.insertText(p.dropFirst().joined(separator: " "), replacementRange: NSRange(location: NSNotFound, length: 0)); if !(w.firstResponder is NSTextView) { return "nothing to type in" }
+        case "size": w.setContentSize(NSSize(width: f(1), height: f(2)))
+        case "wait": await wait(f(1))
+        case "open": if let id = a.song.sections.first(where: { $0.name == p.dropFirst().joined(separator: " ") })?.id { a.open(pattern: id) } else { a.open(URL(fileURLWithPath: p.dropFirst().joined(separator: " "))) }
+        case "menu": let want = l.dropFirst(5).components(separatedBy: " > "); var m = NSApp.mainMenu; for (i, t) in want.enumerated() { guard let j = m?.items.firstIndex(where: { $0.title == t }) else { return "no menu item \(t): \(m?.items.map(\.title) ?? [])" }; if i == want.count - 1 { m?.update(); if m?.items[j].isEnabled != true { return "\(t) is off" }; m?.performActionForItem(at: j) } else { m = m?.items[j].submenu; m?.update() } }
+        case "keys": return "\(Keys.labels.joined(separator: " ")) | octave \(Keys.octaveKeys)"
+        case "say": break
+        case "menus": var o: [String] = []; for i in NSApp.mainMenu?.items ?? [] { guard let m = i.submenu else { continue }; m.delegate?.menuNeedsUpdate?(m); m.update(); o.append("\(i.title): " + m.items.filter { !$0.isSeparatorItem }.map { "\($0.title)\($0.isEnabled ? "" : " (off)") \($0.keyEquivalent.isEmpty ? "" : "<\($0.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "")\($0.keyEquivalentModifierMask.contains(.option) ? "⌥" : "")⌘\($0.keyEquivalent)>")" }.joined(separator: ", ")) }; return o.joined(separator: "\n")
+        default: return "unknown: \(l)"
+        }
+        await wait(0.3); let s = front ?? w; if c == "say" || p.last == "shot" { }
+        if let v = s.contentView?.superview ?? s.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("now.png")) }
+        return "\(l) -> \(s === main ? "main" : s.className.prefix(30)) \(Int(s.frame.width))x\(Int(s.frame.height)) | \(a.section?.name ?? "-") / \(a.track?.name ?? "-") | \(a.screen) \(a.tab) \(a.pane) | \(a.playing ? "playing" : "stopped") \(a.loopSection ? "pattern" : "song") \(String(format: "%.2f", a.engine.beat())) | steps \(a.undoStack.count) | \(a.notice ?? "")"
+    }
+}

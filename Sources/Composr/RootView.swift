@@ -84,7 +84,7 @@ struct MainToolbar: ToolbarContent {
         }
         ToolbarItem(placement: .principal) { Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) { Text("Pattern").tag(true); Text("Song").tag(false) }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)") }
         ToolbarItem(placement: .principal) {
-            Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); if !app.compact { Text(app.head.key.name).foregroundStyle(.secondary) } }.padding(.horizontal, 6) }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings().frame(width: 320) }
+            Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); if !app.compact { Text(app.head.key.name).foregroundStyle(.secondary) } }.padding(.horizontal, 6) }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings { settings = false }.frame(width: 320) }
         }
         // In a small window these two are in the tempo popover only.
         if !app.compact { ToolbarItemGroup(placement: .principal) {
@@ -110,10 +110,12 @@ struct Position: View {
 }
 struct SongSettings: View {
     @Environment(AppModel.self) private var app
+    /// Return after typing the tempo is all it takes, so that closes the popover.
+    var close: (() -> Void)? = nil
     @State private var taps: [Date] = []
     var body: some View {
         Form {
-            LabeledContent("Tempo") { HStack { Field(value: String(format: "%g", app.song.tempo), width: 64, first: true) { t in guard let v = number(t), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }; Stepper("Tempo", value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }), step: 1).labelsHidden() } }
+            LabeledContent("Tempo") { HStack { Field(value: String(format: "%g", app.song.tempo), width: 64, first: true, done: close) { t in guard let v = number(t), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }; Stepper("Tempo", value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }), step: 1).labelsHidden() } }
             Toggle("Metronome", isOn: Bindable(app).metronome); Toggle("Count-In Before Recording", isOn: Bindable(app).countIn)
             LabeledContent("Tap Tempo") { Button("Tap") { let n = Date(); taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]; if taps.count >= 4 { let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0]); app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) } } } }
             Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) { ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) } }
@@ -149,7 +151,7 @@ struct KeyStrip: View {
     var body: some View {
         HStack(spacing: 12) {
             if app.isDrums { pads } else {
-                VStack(spacing: 4) { Text(Pitch.name(app.octave, flats: app.song.key.prefersFlats)).font(.caption.monospacedDigit()).foregroundStyle(.secondary); ControlGroup { Button("Octave Down", systemImage: "chevron.left") { app.octave = max(24, app.octave - 12) }; Button("Octave Up", systemImage: "chevron.right") { app.octave = min(84, app.octave + 12) } }.labelStyle(.iconOnly).controlSize(.small).fixedSize().help("Change octave (Z and X)") }.frame(width: 70)
+                VStack(spacing: 4) { Text(Pitch.name(app.octave, flats: app.song.key.prefersFlats)).font(.caption.monospacedDigit()).foregroundStyle(.secondary); ControlGroup { Button("Octave Down", systemImage: "chevron.left") { app.octave = max(24, app.octave - 12) }; Button("Octave Up", systemImage: "chevron.right") { app.octave = min(84, app.octave + 12) } }.labelStyle(.iconOnly).controlSize(.small).fixedSize().help("Change octave (\(Keys.octaveKeys.down) and \(Keys.octaveKeys.up))") }.frame(width: 70)
                 piano
             }
         }.padding(.horizontal, 12).padding(.vertical, 8).frame(height: 90).background(.bar)

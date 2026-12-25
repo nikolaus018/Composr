@@ -96,4 +96,5 @@ the first time. Only the notes are kept, in `~/Library/Application Support/Compo
   `shots` to photograph every screen, `chat` for the lyrics helper and `beat` for a whole beat
   with the real Claude (these use a little of your plan).
 - `Scripts/selftest.sh byhand`: makes a beat from a blank song with real clicks and keys, and photographs every step.
+- `COMPOSR_SELFTEST=drive`: a remote control for a test copy. It clicks, drags and types at real places in the window, line by line from a file, and answers with a picture.
 - `Scripts/try.sh loud`: opens a separate copy with its own songs, for trying things out.
