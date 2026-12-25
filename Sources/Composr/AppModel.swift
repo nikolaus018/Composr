@@ -65,7 +65,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     var panel = Panel(rawValue: UserDefaults.standard.string(forKey: "panel") ?? "") ?? .claude { didSet { UserDefaults.standard.set(panel.rawValue, forKey: "panel") } }
     var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true { willSet { if newValue != panelOpen { WindowHold.shared.hold() } } didSet { UserDefaults.standard.set(panelOpen, forKey: "panelOpen"); if panelOpen, !oldValue, room < 1080, browsing { browsing = false } } }
     func panel(_ p: Panel, _ on: Bool) { if on { panel = p; panelOpen = true } else if panelOpen, panel == p { panelOpen = false } }
-    var writing: Bool { get { panelOpen && panel == .lyrics } set { panel(.lyrics, newValue) } }
+    var writing: Bool { get { panelOpen && panel == .lyrics } set { if newValue, (lyrics ?? "").isEmpty { singing = false }; panel(.lyrics, newValue) } }
     /// The lyrics follow the song instead of being written.
     var singing = UserDefaults.standard.bool(forKey: "singing") { didSet { UserDefaults.standard.set(singing, forKey: "singing"); if !singing, timingLines != nil { timingLines = nil; timed = [:]; stop() } } }
     /// Lines still to be tapped in, and the ones that are.
@@ -233,7 +233,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
-        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; loopSection = s.arrangement.count <= 1; cycle = nil; cycling = false; review = nil; overlap = nil; keysOpen = false; choosing = false
+        findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; if (s.lyrics ?? "").isEmpty { singing = false }; loopSection = s.arrangement.count <= 1; cycle = nil; cycling = false; review = nil; overlap = nil; keysOpen = false; choosing = false
         reload(jump: 0); Keys.letGo(); recoverTake()
         let used = s.audioInUse, gone = s.files.filter { used.contains($0.id) && !FileManager.default.fileExists(atPath: st.audio.appendingPathComponent($0.id + ".wav").path) }.map(\.name)
         if !gone.isEmpty { notice = gone.count == 1 ? "The recording \(gone[0]) is missing from this song's folder, so it stays silent." : "\(gone.count) recordings are missing from this song's folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")" }

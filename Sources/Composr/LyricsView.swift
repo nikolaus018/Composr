@@ -10,9 +10,9 @@ struct LyricsPanel: View {
     /// Something was asked from here, so the answer belongs here too.
     @State private var asked = false
     var body: some View {
-        let a = app.assistant, chat = a.chat, words = app.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? Lyrics.words(lines[line]).trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn == true, sings = app.singing && !words.isEmpty   // without words there's nothing to sing, only something to write
+        let a = app.assistant, chat = a.chat, words = app.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? Lyrics.words(lines[line]).trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn != false, sings = app.singing && !words.isEmpty   // without words there's nothing to sing, only something to write
         VStack(spacing: 0) {
-            HStack { Picker("Lyrics", selection: Binding(get: { sings }, set: { app.singing = $0 })) { Text("Write").tag(false); Text("Sing").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(words.isEmpty).help("Write the words, or follow them while the song plays"); Spacer(); if sings { SingTools() } else { Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("Add a heading like Verse or Hook") } }.padding(.horizontal, 14).padding(.bottom, 8)
+            HStack { Picker("Lyrics", selection: Binding(get: { sings }, set: { app.singing = $0 })) { Text("Write").tag(false); Text("Sing").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(words.isEmpty).help("Write the words, or follow them while the song plays"); Spacer(); if sings { SingTools() } else { Menu("Add Heading") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.controlSize(.small).fixedSize().help("Add a heading like Verse or Hook") } }.padding(.horizontal, 14).padding(.bottom, 8)
             if sings { SingView() } else {
             LyricsText(text: words, line: $line) { t in app.edit("lyrics", label: "Edit Lyrics") { $0.lyrics = t.isEmpty ? nil : t } }.overlay(alignment: .topLeading) { if words.isEmpty { Text("Write your lyrics here.\n\nThe number beside a line is its syllables. Lines with the same color rhyme.").foregroundStyle(.tertiary).padding(.leading, 47).padding(.top, 8).padding(.trailing, 14).allowsHitTesting(false) } }
             Divider()
@@ -24,7 +24,7 @@ struct LyricsPanel: View {
                     ask("Next Line", "Ideas for what comes after this line", now) { "Offer 4 possible next lines after line \(line + 1) of my lyrics (\"\(now)\"). Match my voice, language and the syllable count nearby. Each should take the thought somewhere different. Use the lyrics tool with kind next." }
                     ask("Rework", "Other ways to say this line", now) { "Offer 4 other ways to say line \(line + 1) of my lyrics (\"\(now)\"): same meaning, same rhyme, about the same syllables, more concrete and less expected. Use the lyrics tool with kind replace." }
                     ask("Flow", "Does this line fit the beat?", now) { "Check how line \(line + 1) of my lyrics (\"\(now)\") sits on my beat: tempo, bars, syllables against the lines around it. If it's too full or too empty, offer 3 versions that sit better with the lyrics tool and kind replace. Say in one short sentence what was off." }
-                }.controlSize(.small).disabled(chat.busy).padding(.horizontal, 14).padding(.vertical, 10)
+                }.controlSize(.small).disabled(chat.busy || chat.signedIn != true).padding(.horizontal, 14).padding(.vertical, 10)
                 if asked, !chat.busy, let l = chat.lines.last, !l.mine { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
             } else { Text(Chat.claude == nil ? "Install Claude Code to get rhymes and line ideas here." : "Sign in to Claude to get rhymes and line ideas here.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
             }
@@ -48,7 +48,7 @@ struct LyricsPanel: View {
         app.edit(label: "Use Line") { $0.lyrics = x.joined(separator: "\n") }; if o.kind == "next" { line = at + 1 }
         a.words = a.words.filter { $0.id != o.id }.map { w in var w = w; if o.kind == "next", w.line > at { w.line += 1 }; if o.kind != "next", w.line == at { w.about = x[at] }; return w }
     }
-    private func heading(_ h: String) { let t = app.song.lyrics ?? ""; app.edit(label: "Add Heading") { $0.lyrics = t + (t.isEmpty ? "" : t.hasSuffix("\n\n") ? "" : t.hasSuffix("\n") ? "\n" : "\n\n") + "[\(h)]\n" } }
+    private func heading(_ h: String) { let t = app.song.lyrics ?? ""; app.edit(label: "Add Heading") { $0.lyrics = t + (t.isEmpty ? "" : t.hasSuffix("\n\n") ? "" : t.hasSuffix("\n") ? "\n" : "\n\n") + "[\(h)]\n" }; LyricsText.focus(atEnd: true) }
 }
 
 /// A plain text editor with a margin for syllables and rhymes.
@@ -57,7 +57,7 @@ struct LyricsText: NSViewRepresentable {
     /// The editor on screen, for words that are clicked beside it.
     @MainActor private static weak var editor: NSTextView?
     /// Whoever opens the lyrics by key wants to write. Without this the letters would play the drums.
-    @MainActor static func focus() { Task { for _ in 0..<12 { if let v = editor, let w = v.window { w.makeFirstResponder(v); return }; try? await Task.sleep(for: .milliseconds(50)) } } }
+    @MainActor static func focus(atEnd: Bool = false) { Task { for _ in 0..<12 { if let v = editor, let w = v.window { w.makeFirstResponder(v); if atEnd { let n = (v.string as NSString).length; v.setSelectedRange(NSRange(location: n, length: 0)); v.scrollRangeToVisible(NSRange(location: n, length: 0)) }; return }; try? await Task.sleep(for: .milliseconds(50)) } } }
     /// Puts a word where the cursor is, with a space before it if it needs one. Its own undo takes it back.
     @MainActor static func insert(_ w: String) { guard let v = editor else { return }; let s = v.string as NSString, r = v.selectedRange(), gap = r.location > 0 && !(s.substring(with: NSRange(location: r.location - 1, length: 1)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty); v.window?.makeFirstResponder(v); v.insertText((gap ? " " : "") + w, replacementRange: r) }
     final class Coordinator: NSObject, NSTextViewDelegate {

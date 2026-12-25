@@ -34,12 +34,12 @@ struct RootView: View {
         .onDrop(of: [.fileURL], isTargeted: nil) { items in for i in items { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if Folders.isSong(u) { app.open(u) } else if app.isOpen, !app.showStart { app.importAudio(u) } else { app.newSong(named: u.deletingPathExtension().lastPathComponent) { app.importAudio(u) } } } } } }; return true }
     }
 }
-/// A brief message that doesn't interrupt, on the system's glass material.
+/// A brief message that doesn't interrupt, on the system's material.
 struct Notice: View {
     @Environment(AppModel.self) private var app
     var text: String
     var body: some View {
-        HStack(spacing: 10) { Text(text).font(.callout).fixedSize(horizontal: false, vertical: true); Button("Dismiss", systemImage: "xmark") { app.notice = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 560).fixedSize(horizontal: true, vertical: false).glassEffect(in: .capsule).transition(.move(edge: .bottom).combined(with: .opacity))
+        HStack(spacing: 10) { Text(text).font(.callout).fixedSize(horizontal: false, vertical: true); Button("Dismiss", systemImage: "xmark") { app.notice = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 560).fixedSize(horizontal: true, vertical: false).background(.regularMaterial, in: Capsule()).overlay { Capsule().strokeBorder(Look.line) }.shadow(color: .black.opacity(0.14), radius: 8, y: 2).transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: text) { try? await Task.sleep(for: .seconds(7)); if app.notice == text { app.notice = nil } }.accessibilityAddTraits(.updatesFrequently)
     }
 }
@@ -82,7 +82,10 @@ struct MainToolbar: ToolbarContent {
             Button(app.recording != nil ? "Finish Recording" : "Record", systemImage: app.recording != nil ? "record.circle.fill" : "record.circle") { app.record() }.foregroundStyle(.red).help("Record on the selected channel (⌘R)")
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help("Loop part of the song (⇧⌘L). Drag across the bar numbers to choose which.")
         }
-        ToolbarItem(placement: .principal) { Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) { Text("Pattern").tag(true); Text("Song").tag(false) }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)") }
+        ToolbarItemGroup(placement: .principal) {
+            Toggle("Pattern", isOn: Binding(get: { app.loopSection }, set: { if $0, !app.loopSection { app.toggleLoop() } })).help("Play the open pattern on repeat (⌘L)")
+            Toggle("Song", isOn: Binding(get: { !app.loopSection }, set: { if $0, app.loopSection { app.toggleLoop() } })).help("Play the whole playlist (⌘L)")
+        }
         ToolbarItem(placement: .principal) {
             Button { settings.toggle() } label: { HStack(spacing: 10) { Position(); Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit(); if !app.compact { Text(app.head.key.name).foregroundStyle(.secondary) } }.padding(.horizontal, 6) }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) { SongSettings { settings = false }.frame(width: 320) }
         }

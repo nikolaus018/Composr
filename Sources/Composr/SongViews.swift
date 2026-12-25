@@ -26,7 +26,7 @@ struct ChannelStrip: View {
         VStack(spacing: 10) {
             ScrollView(showsIndicators: false) { VStack(spacing: 4) {
                 ForEach(track.effects) { e in Button { open(e.id) } label: { Text(EffectKind.find(e.type)?.name ?? "").font(.caption).lineLimit(1).frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.small).opacity(e.bypass ? 0.45 : 1).help("Open this effect's controls").contextMenu { Button(e.bypass ? "Turn On" : "Bypass") { app.editTrack(track.id, label: "Bypass Effect") { t in if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() } } }; Button("Remove", role: .destructive) { app.editTrack(track.id, label: "Remove Effect") { $0.effects.removeAll { $0.id == e.id } } } } }
-                AddEffect(track: track, compact: true) { open(app.song.track(track.id)?.effects.last { $0.type != "limiter" }?.id) }
+                AddEffect(track: track, compact: true) { open($0) }
             } }.frame(minHeight: 72, maxHeight: 132)
             if !app.song.buses.isEmpty { VStack(spacing: 5) { ForEach(buses) { b in let db = track.sends[b.id] ?? -60; HStack(spacing: 5) { Text(b.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(width: 36, alignment: .leading); Slider(value: Binding(get: { Send.percent(db) / 100 }, set: { n in app.editTrack(track.id, "send" + b.id, label: "Change Send") { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } }), in: 0...1).controlSize(.mini).labelsHidden().accessibilityLabel("Send to \(b.name)") }.help("Send to \(b.name): \(Send.text(db))").contextMenu { Button("Turn Off") { app.editTrack(track.id) { $0.sends[b.id] = nil } }; Button("Automate…") { app.automate("send.\(b.id)", track.id) } } } }.frame(height: CGFloat(min(3, app.song.buses.count)) * 19, alignment: .bottom) }   // the same height everywhere, so the faders line up
             HStack(spacing: 5) { Text("Pan").font(.caption2).foregroundStyle(.secondary).frame(width: 36, alignment: .leading); Slider(value: Binding(get: { track.pan }, set: { v in app.editTrack(track.id, "pan", label: "Change Pan") { $0.pan = abs(v) < 0.04 ? 0 : v } }), in: -1...1, neutralValue: 0) { Text("Pan") }.controlSize(.mini).labelsHidden() }.help("Pan").contextMenu { Button("Center") { app.editTrack(track.id) { $0.pan = 0 } }; Button("Automate…") { app.automate("pan", track.id) } }
@@ -86,7 +86,8 @@ struct Loud: View {
     @State private var value: Double?
     @State private var busy = false
     var body: some View {
-        Button { busy = true; let s = app.song, st = app.engine.store, sc = app.scope; Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption).lineLimit(1).minimumScaleFactor(0.8) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help(app.loopSection ? "Measures how loud this pattern is, in LUFS. Streaming services play at about −14." : "Measures how loud the whole song is, in LUFS. Streaming services play at about −14.")
+        Button { busy = true; let s = app.song, st = app.engine.store, sc = app.scope; Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { $0 <= -90 ? "Silent" : String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption).lineLimit(1).minimumScaleFactor(0.8) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help(app.loopSection ? "Measures how loud this pattern is, in LUFS. Streaming services play at about −14." : "Measures how loud the whole song is, in LUFS. Streaming services play at about −14.")
+            .onChange(of: app.loopSection) { value = nil }.onChange(of: app.sectionID) { if app.loopSection { value = nil } }
     }
 }
 
@@ -148,17 +149,23 @@ struct ExportView: View {
                     Picker("Export", selection: $what) { Text("Whole Song").tag(What.song); Text("This Pattern").tag(What.section); Text("Stems (One File per Channel)").tag(What.stems); Text("MIDI File").tag(What.midi) }.onChange(of: what) { done = nil }
                     if what != .midi { Picker("Format", selection: $o.format) { ForEach(AudioFiles.Format.allCases, id: \.self) { Text($0.title).tag($0) } } }
                     if what == .song || what == .section { Picker("Loudness", selection: $loud) { ForEach(Loudest.allCases, id: \.self) { Text($0.rawValue).tag($0) } } }
-                } footer: { if silent { Text(what == .section ? "Nothing plays in this pattern yet." : "Nothing plays in the playlist yet. Place your patterns there, or export just this pattern.") } else if what == .stems { Text("All files start together, without the master effects, so they line up in any other program.") } else if what == .midi { Text("Every channel exactly as it plays.") } }
+                } footer: { if silent { Text(what == .section ? "Nothing plays in this pattern yet." : what == .midi ? "There are no notes or drum hits in the playlist yet." : "Nothing plays in the playlist yet. Place your patterns there, or export just this pattern.") } else if what == .stems { Text("All files start together, without the master effects, so they line up in any other program.") } else if what == .midi { Text("Every channel exactly as it plays.") } }
                 if busy || done != nil || failed != nil { SwiftUI.Section { if busy { ProgressView(value: progress) }; if let d = done { LabeledContent { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) } } label: { Label(d.0, systemImage: "checkmark.circle.fill").foregroundStyle(.green, .primary) } }; if let f = failed { Label(f, systemImage: "exclamationmark.triangle.fill") } } }
             }.formStyle(.grouped).scrollDisabled(true)
             HStack { Spacer(); Button(done == nil ? "Cancel" : "Done") { if busy { cancel.on = true } else { app.exporting = false } }.keyboardShortcut(.cancelAction); Button("Export…") { go() }.disabled(busy || silent).keyboardShortcut(.defaultAction) }.padding(16)
-        }.frame(width: 440).fixedSize(horizontal: false, vertical: true)
+        }.frame(width: 440).fixedSize(horizontal: false, vertical: true).onAppear { if silent, hasSound(in: .section) { what = .section } }
     }
     /// There'd be nothing to hear in the file.
-    private var silent: Bool { let s = app.song; func plays(_ x: SongSection) -> Bool { x.parts.contains { k, p in !p.muted && s.track(k)?.mute != true && (!p.clips.isEmpty || p.lanes.contains { l in !l.muted && (l.source != .written || !l.steps.isEmpty && s.rhythm(l.rhythm)?.hits.isEmpty == false) }) } }; return what == .section ? app.section.map(plays) != true : !s.arrangement.contains { $0.muted != true && s.effective($0).map(plays) == true } }
+    private var silent: Bool { !hasSound(in: what) }
+    private func hasSound(in w: What) -> Bool {
+        let s = app.song
+        func plays(_ x: SongSection) -> Bool { x.parts.contains { k, p in !p.muted && s.track(k)?.mute != true && (w != .midi && !p.clips.isEmpty || p.lanes.contains { l in !l.muted && (l.source != .written || !l.steps.isEmpty && s.rhythm(l.rhythm)?.hits.isEmpty == false) }) } }
+        return w == .section ? app.section.map(plays) == true : s.arrangement.contains { $0.muted != true && s.effective($0).map(plays) == true }
+    }
     private func go() {
         failed = nil; done = nil
         let p = NSSavePanel(); p.canCreateDirectories = true; let base = what == .section ? "\(app.song.name) \(app.section?.name ?? "")" : app.song.name
+        if what != .stems, let ut = UTType(filenameExtension: what == .midi ? "mid" : o.format.ext) { p.allowedContentTypes = [ut] }
         p.nameFieldStringValue = what == .midi ? base + ".mid" : what == .stems ? base + " stems" : base + "." + o.format.ext
         guard p.runModal() == .OK, let u = p.url else { return }
         let song = app.song, st = app.engine.store, w = what, flag = Flag(); cancel = flag; var x = o; x.loudness = loud.target; x.scope = w == .section ? .section(app.sectionID ?? "", use: app.useID) : .song
@@ -168,7 +175,12 @@ struct ExportView: View {
             let r: Result<(String, URL), Error> = await Task.detached { [x] in Result {
                 switch w {
                 case .midi: try MIDIFile.data(song).write(to: u, options: .atomic); return ("Saved.", u)
-                case .stems: let f = try Exporter.stems(song, store: st, to: u, x, progress: tick); return ("Saved \(f.count) stems.", u)
+                case .stems:
+                    let dir = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: u, create: true); defer { try? FileManager.default.removeItem(at: dir) }
+                    let t = dir.appendingPathComponent(u.lastPathComponent), f = try Exporter.stems(song, store: st, to: t, x, progress: tick)
+                    if flag.on { return ("", u) }
+                    if FileManager.default.fileExists(atPath: u.path) { _ = try FileManager.default.replaceItemAt(u, withItemAt: t) } else { try FileManager.default.moveItem(at: t, to: u) }
+                    return ("Saved \(f.count) stems.", u)
                 default:
                     // Written next to the song's place and moved in when complete, so an older file survives a cancelled export.
                     let dir = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: u, create: true); defer { try? FileManager.default.removeItem(at: dir) }

@@ -41,11 +41,11 @@ struct AssistantPanel: View {
         let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.filter { $0.at >= chat.since }.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn != false
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; if chat.past.isEmpty { Text("No Earlier Chats") } else { Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }; Divider(); SettingsLink { Text("Claude Account…") } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Earlier chats about this song, and your Claude account")
+                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; if chat.past.isEmpty { Text("No Earlier Chats") } else { Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }; Divider(); SettingsLink { Text("Claude Account…") } }.menuStyle(.borderlessButton).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Earlier chats about this song, and your Claude account")
                 Spacer()
-                Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
-            }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
-            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { Suggestions(text: $text) { focus = true } } } else {
+                Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).buttonStyle(.bordered).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
+            }.controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
+            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { Suggestions(text: $text) { toEnd() } } } else {
                 ScrollViewReader { sv in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -62,9 +62,21 @@ struct AssistantPanel: View {
                 if !ready { Divider(); setup(chat) }
             }
             if ready { input(chat) }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { chat.checkSignIn(); focus = ready }.onChange(of: chat.focus) { focus = true }.onChange(of: ready) { focus = ready }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { chat.checkSignIn(); if ready { toEnd() } }.onChange(of: chat.focus) { toEnd() }.onChange(of: ready) { if ready { toEnd() } else { focus = false } }
             .overlay { if over { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2).padding(4) } }
-            .onDrop(of: [.fileURL], isTargeted: $over) { l in for i in l { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in text += (text.isEmpty ? "" : " ") + "\"\(u.path)\" "; focus = true } } } }; return true }
+            .onDrop(of: [.fileURL], isTargeted: $over) { l in for i in l { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in text += (text.isEmpty ? "" : " ") + "\"\(u.path)\" "; toEnd() } } } }; return true }
+    }
+    private func toEnd() {
+        focus = true
+        Task {
+            for d in [0.02, 0.08] {
+                try? await Task.sleep(for: .seconds(d))
+                if let v = (NSApp.keyWindow ?? NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true })?.firstResponder as? NSTextView, v.isFieldEditor {
+                    let n = (v.string as NSString).length
+                    if n > 0, v.selectedRange() == NSRange(location: 0, length: n) { v.setSelectedRange(NSRange(location: n, length: 0)) }
+                }
+            }
+        }
     }
     private func input(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -198,7 +210,7 @@ struct AssistantSettings: View {
                 } header: { Text("Account") } footer: { Text("Composr uses the Claude Code login on this Mac.") }
                     .confirmationDialog("Sign out of Claude?", isPresented: $leaving) { Button("Sign Out", role: .destructive) { chat.signOut() } } message: { Text("This also signs you out of Claude Code in the terminal and your editor, because they share one login. Your songs and chats stay.") }
             }
-            SwiftUI.Section { TextEditor(text: $you).font(.body).frame(minHeight: 72, maxHeight: 160).accessibilityLabel("What Claude knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } } } header: { Text("What Claude Knows About You") } footer: { Text("One note per line. Claude reads this in every song and adds what it learns about your voice, your taste and your gear.") }
+            SwiftUI.Section { TextEditor(text: $you).font(.body).scrollContentBackground(.hidden).padding(.vertical, 2).frame(minHeight: 72, maxHeight: 160).accessibilityLabel("What Claude knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } } } header: { Text("What Claude Knows About You") } footer: { Text("One note per line. Claude reads this in every song and adds what it learns about your voice, your taste and your gear.") }
             SwiftUI.Section { LabeledContent { if YouTube.shared.signedIn { Button("Sign Out") { YouTube.shared.signOut() } } else { Button("Sign In…") { YouTube.shared.signIn() } } } label: { Text("YouTube"); Text(YouTube.shared.signedIn ? "Signed in" : "Not signed in") } } footer: { Text("Used only to fetch songs you want Composr to listen to.") }
             SwiftUI.Section { Toggle("Let AI Assistants Help", isOn: Binding(get: { a.on }, set: { a.on = $0 })); if a.busyElsewhere { Label("Another copy of Composr is open, and assistants are talking to that one.", systemImage: "info.circle").foregroundStyle(.secondary) } } footer: { Text("Assistants on this Mac can read and change the open song while you work. They can't see your screen or move your pointer. Every change can be undone, and nothing changes while you're recording.") }
             SwiftUI.Section {

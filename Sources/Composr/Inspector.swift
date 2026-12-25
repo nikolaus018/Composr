@@ -187,11 +187,11 @@ struct EffectSection: View {
 }
 struct AddEffect: View {
     @Environment(AppModel.self) private var app
-    var track: Track, compact = false, added: () -> Void = {}
+    var track: Track, compact = false, added: (ID) -> Void = { _ in }
     var body: some View {
         if compact { menu.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 18).help("Add an effect") } else { menu.fixedSize() }
     }
-    private var menu: some View { Menu("Add Effect", systemImage: "plus") { ForEach(["Tone", "Dynamics", "Space", "Colour", "Movement"], id: \.self) { c in Menu(c == "Colour" ? "Color" : c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { app.editTrack(track.id, label: "Add \(k.name)") { t in let e = EffectSlot(k.id); if t.kind == .master, k.id != "limiter", let i = t.effects.firstIndex(where: { $0.type == "limiter" }) { t.effects.insert(e, at: i) } else { t.effects.append(e) } }; added() } } } } } }
+    private var menu: some View { Menu("Add Effect", systemImage: "plus") { ForEach(["Tone", "Dynamics", "Space", "Colour", "Movement"], id: \.self) { c in Menu(c == "Colour" ? "Color" : c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { let e = EffectSlot(k.id); app.editTrack(track.id, label: "Add \(k.name)") { t in if t.kind == .master, k.id != "limiter", let i = t.effects.firstIndex(where: { $0.type == "limiter" }) { t.effects.insert(e, at: i) } else { t.effects.append(e) } }; added(e.id) } } } } } }
 }
 extension AppModel {
     /// The drum whose row was clicked last.

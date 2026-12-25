@@ -12,14 +12,15 @@ import ComposrReference
     var problem: String?
     private(set) var working = false
     @ObservationIgnored private var window: NSWindow?
+    @ObservationIgnored private var watching: NSObjectProtocol?
     @ObservationIgnored private var after: (() -> Void)?
 
     /// `then` runs once you're signed in.
     func signIn(then: (() -> Void)? = nil) {
-        after = then ?? after; problem = nil; if let w = window { w.makeKeyAndOrderFront(nil); return }
+        after = then; problem = nil; if let w = window { w.makeKeyAndOrderFront(nil); return }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         w.title = "Sign In to YouTube"; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 420, height: 520); w.contentView = NSHostingView(rootView: SignInPage()); w.center(); window = w
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.window = nil } }
+        watching = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let o = self?.watching { NotificationCenter.default.removeObserver(o); self?.watching = nil }; self?.window = nil; self?.after = nil } }
         w.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func signOut() { Login.keep(nil); signedIn = false }
@@ -30,7 +31,7 @@ import ComposrReference
         guard !working else { return }; working = true; problem = nil
         Task { let e = await Task.detached { () -> String? in do { try Login.borrow(from: browser); return nil } catch { return error.localizedDescription } }.value; working = false; if let e { problem = e } else { finish() } }
     }
-    private func finish() { signedIn = true; wanted = false; problem = nil; window?.close(); let f = after; after = nil; f?() }
+    private func finish() { signedIn = true; wanted = false; problem = nil; let f = after; after = nil; window?.close(); f?() }
     /// A song couldn't be fetched because YouTube wants to know who's asking.
     func refused(_ r: Refused) { if r.wantsLogin { wanted = true; if r.expired { Login.keep(nil); signedIn = false } } }
 }
@@ -64,7 +65,7 @@ private struct SignInPage: View {
         let at: (String) -> Void; init(_ at: @escaping (String) -> Void) { self.at = at }
         func webView(_ v: WKWebView, didCommit n: WKNavigation!) { at(v.url?.host ?? "") }
         func webView(_ v: WKWebView, didFinish n: WKNavigation!) {
-            guard let h = v.url?.host, h == "youtube.com" || h.hasSuffix(".youtube.com") else { return }
+            guard let u = v.url, let h = u.host, h == "youtube.com" || h.hasSuffix(".youtube.com"), h != "consent.youtube.com", !u.path.hasPrefix("/signin") else { return }
             v.configuration.websiteDataStore.httpCookieStore.getAllCookies { c in MainActor.assumeIsolated { YouTube.shared.done(c) } }
         }
         func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { if (e as NSError).code != NSURLErrorCancelled { YouTube.shared.problem = "The page couldn't be opened. \(e.localizedDescription)" } }
