@@ -76,7 +76,7 @@ struct Menus: Commands {
         CommandGroup(replacing: .saveItem) { MenuItems(groups: Action.save(app), live: live) }
         CommandGroup(replacing: .undoRedo) { Button(app.undoName) { typing(false) { app.undo() } }.keyboardShortcut("z").disabled(!app.writing && (!live || !app.canUndo)); Button(app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.writing && (!live || !app.canRedo)) }
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.copyOut() == true { _ = app.surface?.dropSelection() } else { app.cutPicked() } } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut("c")
+            Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.cutOut() != true { app.cutPicked() } } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut("c")
             Button("Paste") { text(#selector(NSText.paste(_:))) { if app.surface?.pasteIn() != true { app.pasteNotes() } } }.keyboardShortcut("v"); Button("Delete") { text(#selector(NSText.delete(_:))) { if app.surface?.dropSelection() != true { app.deletePicked() } } }; Button("Select All") { text(#selector(NSText.selectAll(_:))) { if app.surface?.pickEverything() != true { app.pickAll() } } }.keyboardShortcut("a"); Divider()
             Group { Button("Duplicate") { if app.picked.isEmpty { _ = app.surface?.duplicateSelection() } else { app.duplicatePicked() } }.keyboardShortcut("d"); Button("Split at Playhead") { app.splitAtPlayhead() }.keyboardShortcut("t"); Button("Quantize Notes") { app.quantize() }.keyboardShortcut("u") }.disabled(!live)
         }
@@ -173,7 +173,8 @@ struct MenuItems: View {
             return true
         }
         if dy != 0 { let list = a.song.tracks.filter { $0.kind != .master && $0.kind != .bus }; if let i = list.firstIndex(where: { $0.id == a.trackID }), list.indices.contains(i - dy) { a.trackID = list[i - dy].id }; return true }
-        if dx != 0 { if let i = a.song.sections.firstIndex(where: { $0.id == a.sectionID }), a.song.sections.indices.contains(i + dx) { a.open(pattern: a.song.sections[i + dx].id) }; return true }
+        // Left and right move the playhead by a bar, or a beat with ⌥. They never take what you're working on away.
+        if dx != 0 { guard a.recording == nil else { return true }; let one = opt ? 1 : a.song.barLength, b = a.engine.beat(), to = max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one); if a.loopSection { a.seek(inPattern: min(to, max(0, a.sectionLength - one))) } else { a.seek(to) }; return true }
         return false
     }
 }

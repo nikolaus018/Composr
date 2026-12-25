@@ -75,7 +75,7 @@ final class GridHost: NSView {
         super.layout(); let w = KeyNames.width, lane = bounds.height > 190 ? VelocityLane.height : 0, top = TimeRuler.height, h = max(0, bounds.height - lane - top); ruler.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top); names.frame = NSRect(x: 0, y: top, width: w, height: h); scroll.frame = NSRect(x: w, y: top, width: max(0, bounds.width - w), height: h); velocities.frame = NSRect(x: 0, y: top + h, width: bounds.width, height: lane); velocities.isHidden = lane == 0
         guard bounds.width > w + 20, bounds.height > 20, size != bounds.size else { return }
         // Whatever is in the middle stays in the middle when the space changes, and notes that were all in sight stay in sight.
-        size = bounds.size; canvas.resize()
+        let taller = size.height != bounds.height; size = bounds.size; if settled, taller, inside { canvas.fitRows() }; canvas.resize()
         if settled, let mid { canvas.scrollTo(y: mid * canvas.rowH - scroll.contentView.bounds.height / 2); if inside, !canvas.notesInView { canvas.centerRows() } } else { settled = true; canvas.center() }
         names.needsDisplay = true
     }
@@ -165,6 +165,8 @@ final class NoteCanvas: NSView {
     /// Points per beat and per row.
     private(set) var beatW: CGFloat = 20, rowH: CGFloat = 20
     private var zoomX: CGFloat?, zoomY: CGFloat?
+    /// The row height at which every note fits, until you zoom yourself.
+    private var autoY: CGFloat?
     var lastScroll = 0.0
     private let head = CALayer()
     private var link: CADisplayLink?
@@ -191,7 +193,7 @@ final class NoteCanvas: NSView {
     private var fitX: CGFloat { max(view.width / max(1, state.length), 84 / state.bar) }
     private var fitY: CGFloat { max(16, view.height / CGFloat(max(1, state.rows.count))) }
     func resize() {
-        beatW = min(480, max(fitX, zoomX ?? 0)); rowH = max(view.height / CGFloat(max(1, state.rows.count)), zoomY ?? fitY)
+        beatW = min(480, max(fitX, zoomX ?? 0)); rowH = max(view.height / CGFloat(max(1, state.rows.count)), zoomY ?? autoY ?? fitY)
         setFrameSize(NSSize(width: max(view.width, state.length * beatW), height: max(view.height, CGFloat(state.rows.count) * rowH))); needsDisplay = true; names?.needsDisplay = true; ruler?.needsDisplay = true
     }
     func scrollTo(x: CGFloat? = nil, y: CGFloat? = nil) {
@@ -203,10 +205,12 @@ final class NoteCanvas: NSView {
     func center() {
         guard view.height > 20 else { return }
         let ix = Dictionary(uniqueKeysWithValues: state.rows.enumerated().map { ($1, $0) }), at = state.notes.compactMap { ix[$0.pitch] }.sorted()
-        if zoomY == nil, let a = at.first, let b = at.last { zoomY = min(24, max(13, view.height / CGFloat(b - a + 7))); resize(); zoomY = nil }
+        if zoomY == nil { fitRows(); resize() }
         let mid = at.isEmpty ? state.rows.indices.min { abs(state.rows[$0] - state.home) < abs(state.rows[$1] - state.home) } ?? 0 : (at.first! + at.last!) / 2
         scrollTo(x: 0, y: (CGFloat(mid) + 0.5) * rowH - view.height / 2)
     }
+    /// Rows just tall enough to see all the notes with some room around them. Without notes, the usual size.
+    func fitRows() { guard zoomY == nil else { return }; let ix = Dictionary(uniqueKeysWithValues: state.rows.enumerated().map { ($1, $0) }), at = state.notes.compactMap { ix[$0.pitch] }; autoY = at.min().map { min(24, max(10, view.height / CGFloat(at.max()! - $0 + 4))) } }
     private var noteRows: ClosedRange<CGFloat>? { let r = state.notes.compactMap { n in state.rows.firstIndex(of: n.pitch) }; return r.min().map { CGFloat($0) * rowH ... CGFloat(r.max()! + 1) * rowH } }
     var notesInView: Bool { guard let r = noteRows else { return false }; let v = enclosingScrollView?.contentView.bounds ?? visibleRect; return r.lowerBound >= v.minY - 1 && r.upperBound <= v.maxY + 1 }
     func centerRows() { if let r = noteRows { scrollTo(y: (r.lowerBound + r.upperBound) / 2 - view.height / 2) } }
@@ -217,7 +221,7 @@ final class NoteCanvas: NSView {
         resize(); scrollTo(x: b * beatW - dx, y: r * rowH - dy); pointerMoved()
     }
     func zoomStep(_ k: CGFloat) { let v = visibleRect; zoom(k, 1, at: pointer.flatMap { v.contains($0) ? $0 : nil } ?? CGPoint(x: v.midX, y: v.midY)) }
-    func zoomToFit() { zoomX = nil; zoomY = nil; resize(); center() }
+    func zoomToFit() { zoomX = nil; zoomY = nil; autoY = nil; resize(); center() }
     private var pinch = (x: true, y: true)
     override func magnify(with e: NSEvent) {
         if e.phase.contains(.began) {

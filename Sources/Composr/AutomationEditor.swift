@@ -62,6 +62,7 @@ struct AutomationEditor: View {
     }
     private func ghosts() -> [Ghost] {
         if track.kind == .instrument { let n = app.gridNotes, s = app.spans(n); return n.compactMap { x in s[NoteKey(x)].map { Ghost(start: $0.start, length: $0.length, pitch: x.pitch) } } }
+        if track.kind == .drums { let len = app.sectionLength; return (app.section?.parts[track.id]?.lanes ?? []).flatMap { l in app.song.rhythm(l.rhythm).map { NoteEdit.repeated($0, to: len).hits.map { Ghost(start: $0.time, length: 0.2, pitch: l.steps.first?.notes.first?.pitch ?? 36) } } ?? [] } }
         return (app.section?.parts[track.id]?.clips ?? []).map { Ghost(start: $0.start, length: $0.length, pitch: 0) }
     }
     private func put(_ p: [AutomationPoint], _ key: String? = nil) { let t = target; app.editPart(track.id, key) { q, _ in if p.isEmpty { q.automation.removeAll { $0.target == t } } else if let i = q.automation.firstIndex(where: { $0.target == t }) { q.automation[i].points = p } else { q.automation.append(AutomationLane(target: t, points: p)) } } }

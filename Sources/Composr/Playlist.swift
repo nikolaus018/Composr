@@ -47,10 +47,12 @@ struct PatternArt: Equatable {
         var waves: [Wave] = [], lanes: [ID: Int] = [:], busy: [[ClosedRange<Double>]] = []
         // Voices that take turns share the height; only those that sing at once are drawn above each other.
         for t in on { let c = (x.parts[t.id]?.clips ?? []).map { $0.start...($0.start + max(0.01, $0.length)) }; guard !c.isEmpty else { continue }; let i = busy.firstIndex { b in !b.contains { r in c.contains { $0.overlaps(r) } } } ?? busy.count; if i == busy.count { busy.append([]) }; busy[i] += c; lanes[t.id] = i }
+        // With notes in the same pattern, recordings get the upper part and the notes the rest.
+        let room = rest.contains { x.parts[$0.id]?.lanes.contains { !$0.steps.isEmpty } == true } ? split * 0.45 : split
         let rows = drums.flatMap { t in (x.parts[t.id]?.lanes ?? []).map { (t, $0.id) } }
-        for t in on { guard let p = x.parts[t.id], !p.muted else { continue }; let n = Resolver.resolve(p, in: cx, rhythms: s.rhythms, feels: [])
-            if t.kind == .drums { for h in n { if let i = rows.firstIndex(where: { $0.1 == h.lane }) { o.append(Mark(x: h.start, w: 0.12, y: split + (1 - split) * (Double(i) + 0.5) / Double(max(1, rows.count)), hue: t.color)) } } } else if let a = n.map(\.pitch).min(), let b = n.map(\.pitch).max() { let span = Double(max(14, b - a)); for h in n { o.append(Mark(x: h.start, w: max(0.1, h.length * 0.94), y: split * (0.94 - 0.88 * (Double(h.pitch - a) / span)), hue: t.color)) } }
-            if !p.clips.isEmpty, let i = lanes[t.id] { let one = split / Double(max(1, busy.count)); for c in p.clips { for r in c.compRegions { waves.append(Wave(x: c.start + r.start, w: r.end - r.start, file: r.take.file, from: r.take.offset + r.start * 60 / c.tempo, tempo: c.tempo, gain: c.gain + (r.take.gain ?? 0), y: one * Double(i), h: one, hue: t.color)) } } } }
+        for t in on { guard let p = x.parts[t.id], !p.muted else { continue }; let n = Resolver.resolve(p, in: cx, rhythms: s.rhythms, feels: []); let up = busy.isEmpty ? 0 : room
+            if t.kind == .drums { for h in n { if let i = rows.firstIndex(where: { $0.1 == h.lane }) { o.append(Mark(x: h.start, w: 0.12, y: split + (1 - split) * (Double(i) + 0.5) / Double(max(1, rows.count)), hue: t.color)) } } } else if let a = n.map(\.pitch).min(), let b = n.map(\.pitch).max() { let span = Double(max(14, b - a)); for h in n { o.append(Mark(x: h.start, w: max(0.1, h.length * 0.94), y: up + (split - up) * (0.94 - 0.88 * (Double(h.pitch - a) / span)), hue: t.color)) } }
+            if !p.clips.isEmpty, let i = lanes[t.id] { let one = room / Double(max(1, busy.count)); for c in p.clips { for r in c.compRegions { waves.append(Wave(x: c.start + r.start, w: r.end - r.start, file: r.take.file, from: r.take.offset + r.start * 60 / c.tempo, tempo: c.tempo, gain: c.gain + (r.take.gain ?? 0), y: one * Double(i), h: one, hue: t.color)) } } } }
         let a = PatternArt(marks: Array(o.prefix(1200)), waves: waves); memo[x.id] = (x, rs, hues, a); if memo.count > 200 { memo = [:] }; return a
     }
 }

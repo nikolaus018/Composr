@@ -43,9 +43,21 @@ import ComposrAssist
 
     // MARK: Signing in
 
-    func checkSignIn() {
-        guard let exe = Chat.claude, signedIn != true else { return }; let env = Chat.clean
-        Task { signedIn = await Task.detached { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = ["auth", "status"]; p.environment = env; p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice; do { try p.run() } catch { return false }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return JSON.parse(d)?["loggedIn"].bool ?? (p.terminationStatus == 0) }.value }
+    /// Whose account it is, for the settings.
+    private(set) var account: String?
+    private(set) var signingOut = false
+    func checkSignIn(again: Bool = false) {
+        guard let exe = Chat.claude, signedIn != true || again else { return }
+        Task { let r = await Task.detached { Chat.auth(exe, "status") }.value, j = JSON.parse(r.out); guard !signingOut else { return }; signedIn = j?["loggedIn"].bool ?? r.ok; account = signedIn == true ? j?["email"].text : nil }
+    }
+    nonisolated private static func auth(_ exe: URL, _ what: String) -> (ok: Bool, out: Data) {
+        let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = ["auth", what]; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }; p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+        do { try p.run() } catch { return (false, Data()) }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return (p.terminationStatus == 0, d)
+    }
+    /// Signs out of Claude Code, which is the same login everywhere on this Mac. Chats stay with their songs.
+    func signOut() {
+        guard let exe = Chat.claude, !signingOut else { return }; signingOut = true; if busy { cancel() }; quit()
+        Task { let ok = await Task.detached { Chat.auth(exe, "logout").ok }.value; signingOut = false; if ok { signedIn = false; account = nil } else { AppModel.shared?.notice = "Couldn't sign out. Try claude auth logout in Terminal."; checkSignIn(again: true) } }
     }
     /// Signing in is between you and Claude, so it happens in a Terminal window of its own.
     func signIn() {

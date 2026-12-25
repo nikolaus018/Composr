@@ -92,6 +92,9 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// New notes are as long as the last one you shaped.
     @ObservationIgnored var newLength = 1.0
     var clipboard: [GridNote] = []
+    /// A copied row of the steps view, with the rhythms it needs in case they're gone from the song by the time it's pasted.
+    var rowClip: RowClip? { didSet { if case .part(let p, _) = rowClip { rowRhythms = Dictionary(p.lanes.compactMap { l in song.rhythm(l.rhythm).map { (l.rhythm, $0) } }) { a, _ in a } } } }
+    @ObservationIgnored var rowRhythms: [ID: Rhythm] = [:]
     @ObservationIgnored weak var grid: NoteCanvas? { didSet { surface = grid } }
     /// The editor that keys and menus act on.
     @ObservationIgnored weak var surface: EditSurface?
@@ -221,6 +224,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
+        if case .part(_, .audio) = rowClip { rowClip = nil }; patternHome = 0   // a recording belongs to its song's folder
         marked = true; store = st; fresh = nil; notice = nil; assistant.songChanged(); history = h; song = s; engine.store.reset(folder: st.audio)
         undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
@@ -346,7 +350,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// The editor that fits what's selected.
     func showEditor() { screen = .song; pane = isDrums ? .steps : .roll }
     func hearRow(_ r: RackState.Row) { guard !playing, r.kind == .steps else { return }; engine.audition(r.track, r.pitch, 0.9) }
-    func select(use id: ID?) { let was = sectionID; useID = id; if let s = use?.section { looseSection = s }; chooseVoice(from: was); picked = []; pasteAt = nil; clipID = nil; review = nil; overlap = nil; if loopSection || !playing { reload(jump: loopSection ? nil : id.flatMap { song.startBeat(of: $0) }) } }
+    func select(use id: ID?) { let was = sectionID; useID = id; if let s = use?.section { looseSection = s }; if sectionID != was { patternHome = 0 }; chooseVoice(from: was); picked = []; pasteAt = nil; clipID = nil; review = nil; overlap = nil; if loopSection || !playing { reload() } }
 
     /// Changes one track's part: in the section itself, or only in the selected block.
     func editPart(_ track: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Part, inout Song) -> Void) {
@@ -467,11 +471,13 @@ enum PartTab: String, CaseIterable { case notes, automation
     func stop() {
         if recording == .audio { finishAudio(); return }
         if recording == .notes { finishNotes(stop: true); return }
-        engine.stop(); if !playing { engine.silence() }; playing = false; Preview.shared.stop()
+        let was = playing; engine.stop(); if !playing { engine.silence() }; playing = false; Preview.shared.stop()
+        // A pattern starts from its top every time, or from where you put the playhead. Going on from the middle of a bar is never what a beat needs.
+        if was, loopSection { engine.seek(min(patternHome, max(0, sectionLength - 0.01))); moves += 1 }
     }
     /// Where the letter keys play best for this sound: a bass starts low, a flute high.
     var homeOctave: Int { guard track?.kind == .instrument, let s = track?.sound else { return 60 }; if s.sampler != nil { return s.sampler!.slices.isEmpty ? min(84, max(24, (s.sampler!.root + 3) / 12 * 12)) : 36 }; return min(84, max(24, (Library.preset(s.preset).center + 3) / 12 * 12)) }
-    func rewind() { seek(loopRange?.lowerBound ?? 0) }
+    func rewind() { patternHome = 0; seek(loopRange?.lowerBound ?? 0) }
     /// Every beat where something starts, for jumping around the song.
     private var stops: [Double] { Array(Set([0] + song.placed.map(\.start))).sorted() }
     /// The previous key. Paused, it plays from the top. Playing, it goes to where this part began, or to the one before if it only just started.
@@ -483,12 +489,14 @@ enum PartTab: String, CaseIterable { case notes, automation
         guard isOpen, recording == nil else { return }
         if loopSection { if let i = song.sections.firstIndex(where: { $0.id == sectionID }), song.sections.indices.contains(i + 1) { open(pattern: song.sections[i + 1].id) } } else { let b = engine.beat(); if let n = stops.first(where: { $0 > b + 0.05 }) { seek(n) } }
     }
+    /// Where the open pattern starts when you press Play.
+    @ObservationIgnored var patternHome = 0.0
     /// Counts deliberate moves of the playhead, so views can show it while nothing plays.
     var moves = 0
     func seek(_ b: Double) { guard recording == nil else { return }; again = nil; engine.seek(max(0, b)); DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.moves += 1 } }
     /// Moves the playhead to a beat of the open pattern, wherever that is in the song.
     func seek(inPattern b: Double) {
-        guard recording == nil else { return }; if loopSection { seek(b); return }
+        guard recording == nil else { return }; if loopSection { patternHome = b; seek(b); return }
         let head = engine.beat(), all = song.placed.filter { $0.use.section == sectionID }
         guard let p = all.first(where: { head >= $0.start && head < $0.end }) ?? all.first(where: { $0.use.id == useID }) ?? all.first else { loopSection = true; reload(jump: b); moves += 1; return }
         seek(min(p.end - 0.01, max(p.start, p.origin + b)))

@@ -32,6 +32,13 @@ Each line: the choice, then why.
 - **No modes of its own.** Entering notes first and tapping their rhythm afterwards, and a command palette, were clever and unlike any other DAW. Both are gone. ⌘K is musical typing, as in Logic and GarageBand.
 - **The piano roll shows every key.** Folding to the scale is an option. Rows that were missing made people look for them.
 - **A block can be cut at the front as well** (`skip`), and split. The music stays where it is; only the edge moves.
+- **A pattern plays from its top every time,** or from where you put the playhead. It went on from where it had been stopped, so a beat started on a random step.
+- **Choosing a block never moves the playhead.** Editing and listening are separate things.
+- **A pattern that isn't in the playlist is played on its own,** also when Song was chosen. Otherwise a new pattern was silent.
+- **Arrow keys never open another pattern.** With nothing selected, left and right move the playhead.
+- **Steps, Piano Roll and Automation are three tabs.** Automation was hidden in a menu, and the lit tab beside it did nothing.
+- **The editor bar leaves things out instead of pushing.** In a small window it shifted the whole view aside.
+- **Signing out of Claude says what else it does.** Composr uses Claude Code's login, so signing out counts for the whole Mac.
 - **A song with a playlist opens in Song mode.** Pressing Play on a finished song played its first four bars.
 - **A drag across the bar numbers loops, a click moves the playhead.** Looping belongs to Song mode, because a pattern repeats anyway.
 - **A pattern is still a `Section`, a block is still a `SectionUse`** in the code, with a place, a row and a length. Older songs open unchanged and sound the same.

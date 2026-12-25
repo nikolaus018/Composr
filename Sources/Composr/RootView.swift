@@ -113,7 +113,7 @@ struct SongSettings: View {
     @State private var taps: [Date] = []
     var body: some View {
         Form {
-            LabeledContent("Tempo") { HStack { Field(value: String(format: "%g", app.song.tempo), width: 64) { t in guard let v = number(t), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }; Stepper("Tempo", value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }), step: 1).labelsHidden() } }
+            LabeledContent("Tempo") { HStack { Field(value: String(format: "%g", app.song.tempo), width: 64, first: true) { t in guard let v = number(t), (20...300).contains(v) else { return false }; app.edit("tempo") { $0.tempo = v }; return true }; Stepper("Tempo", value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }), step: 1).labelsHidden() } }
             Toggle("Metronome", isOn: Bindable(app).metronome); Toggle("Count-In Before Recording", isOn: Bindable(app).countIn)
             LabeledContent("Tap Tempo") { Button("Tap") { let n = Date(); taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]; if taps.count >= 4 { let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0]); app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) } } } }
             Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) { ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) } }
@@ -193,7 +193,9 @@ struct StartView: View {
     @State private var picked: URL?
     @State private var renaming: URL?
     @State private var name = ""
+    @State private var query = ""
     var body: some View {
+        let songs = query.isEmpty ? app.recents : app.recents.filter { $0.deletingPathExtension().lastPathComponent.localizedCaseInsensitiveContains(query) }
         HStack(spacing: 0) {
             VStack(spacing: 26) {
                 VStack(spacing: 6) { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84); Text("Composr").font(.largeTitle.weight(.semibold)) }
@@ -206,9 +208,9 @@ struct StartView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             VStack(spacing: 0) {
-                Text("Your Songs").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 44); Divider()
+                HStack { Text("Your Songs").font(.headline).fixedSize(); if app.recents.count > 6 { TextField("Search", text: $query).textFieldStyle(.roundedBorder).onExitCommand { query = "" } } else { Spacer() } }.padding(.horizontal, 16).frame(height: 44); Divider()
                 if !app.recentsRead { ProgressView().controlSize(.small).frame(maxHeight: .infinity) } else if app.recents.isEmpty { ContentUnavailableView("No Songs Yet", systemImage: "music.note.list", description: Text("Your songs are saved automatically, in the Composr folder in Music.")).frame(maxHeight: .infinity) } else {
-                    List(app.recents, id: \.self, selection: $picked) { u in
+                    List(songs, id: \.self, selection: $picked) { u in
                         VStack(alignment: .leading, spacing: 2) { Text(u.deletingPathExtension().lastPathComponent).lineLimit(1); Text(about[u] ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1) }.padding(.vertical, 3).tag(u)
                     }.listStyle(.inset).scrollContentBackground(.hidden).contextMenu(forSelectionType: URL.self) { s in
                         if let u = s.first { Button("Open") { app.open(u) }; Button("Rename…") { name = u.deletingPathExtension().lastPathComponent; renaming = u }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Divider(); Button("Move to Trash", role: .destructive) { app.trash(u) } }

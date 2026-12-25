@@ -2,7 +2,8 @@
 """Stands in for Claude in the self-test: speaks the same protocol, costs nothing, and misbehaves on request."""
 import json, sys, threading, time, queue
 a = sys.argv[1:]
-if a[:2] == ["auth", "status"]: print(json.dumps({"loggedIn": True})); sys.exit(0)
+if a[:2] == ["auth", "status"]: print(json.dumps({"loggedIn": True, "email": "someone@example.com"})); sys.exit(0)
+if a[:2] == ["auth", "logout"]: sys.exit(0)
 resume = a[a.index("--resume") + 1] if "--resume" in a else None
 if resume == "gone": print(json.dumps({"type": "result", "is_error": True, "result": "No conversation found with session ID: gone"}), flush=True); sys.exit(1)
 sid = resume or "s-%d" % int(time.time() * 1000); q = queue.Queue(); stop = threading.Event()

@@ -16,6 +16,7 @@ run() {
 }
 if [ "$1" = mic ]; then run mic self; exit; fi
 export COMPOSR_SILENT=1
+[ "$1" = byhand ] && export COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py"
 if [ "$1" = panels ]; then
   # Every panel over every screen, at three window sizes, with and without a conversation, side by side.
   export COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py"; for k in 0 1 2 3 4 5 6 7 8; do COMPOSR_PART=$k run panels panels$k > build/panels$k.log 2>&1 & done; run newchat newchat > build/panels9.log 2>&1 & wait; cat build/panels[0-9].log; [ $(grep -lE '^ok' build/panels[0-9].log | wc -l) -eq 10 ] || { echo "FAIL  some copies checked nothing"; exit 1 }; ! grep -q FAIL build/panels[0-9].log; exit

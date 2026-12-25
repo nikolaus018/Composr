@@ -32,9 +32,9 @@ struct Inspector: View {
             ScrollViewReader { sv in
                 Form {
                     TrackSettings(track: t)
-                    if app.screen == .song, app.pane == .roll, t.kind == .instrument { SelectedNotes() }
                     if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
                     if app.screen == .song { if t.kind == .audio { ClipSettings() } else if app.isPlayable { PartSettings() } }
+                    if app.screen == .song, app.pane == .roll, t.kind == .instrument { SelectedNotes() }
                     EffectSettings(track: t)
                 }.formStyle(.grouped).onChange(of: app.sideWanted, initial: true) { guard let s = app.sideWanted else { return }; app.sideWanted = nil; DispatchQueue.main.async { withAnimation { sv.scrollTo(s, anchor: .top) } } }
             }

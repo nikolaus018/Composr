@@ -97,6 +97,7 @@ struct ChannelName: View, @MainActor Equatable {
         Button("Sound and Effects…") { pick(); app.side = .sound; app.inspecting = true; app.assistant.open = false }
         if kit { Button("Use Your Own Sound…") { pick(); app.pickPad(row.pitch, row.name) }; if own { Button("Back to the Kit's Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } } }; Menu("Change To") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { pick(); if let l = row.lane { app.editLane(l) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } } } }
         if row.kind == .steps { Divider(); Menu("Fill Every") { ForEach([(1.0, "Beat"), (0.5, "2 Steps"), (0.75, "3 Steps"), (0.25, "Step")], id: \.0) { n in Button(n.1) { fill(n.0) } } }; Button("Shift Right") { shift(1) }; Button("Shift Left") { shift(-1) }; Button("Clear Steps") { edit { $0.hits = [] } } }
+        if row.kind != .none { Divider(); Button("Copy") { pick(); _ = app.copyRow() }; Button("Paste") { pick(); _ = app.pasteRow() }.disabled(app.rowClip == nil) }
         if t?.sound?.sampler != nil, t?.kind == .drums { Button("Use as Instrument") { app.playOnKeys(row.track) } }
         Divider(); if row.lane == nil || !kit { Button("Move Up") { app.moveTrack(row.track, by: -1) }; Button("Move Down") { app.moveTrack(row.track, by: 1) }; Button("Duplicate Channel") { app.duplicateTrack(row.track) }; if let t, app.song.isVoice(t) { Button("Add Voice with the Same Sound") { app.addVoice(like: t.id) } } }
         Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.editTrack(row.track) { $0.color = i } } } }
@@ -248,6 +249,10 @@ final class RackCanvas: TimeCanvas {
         }
         if let v = shown, let p = pointer { bubble("Velocity \(Int((v * 127).rounded()))", at: CGPoint(x: from.x, y: min(p.y, top(row) + s.tall))) }
     }
+    // A row can be taken to another pattern, or onto another drum.
+    override func copyOut() -> Bool { app?.copyRow() ?? false }
+    override func pasteIn() -> Bool { app?.pasteRow() ?? false }
+    override func cutOut() -> Bool { guard app?.copyRow() == true else { return false }; app?.clearRow(); return true }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override var spots: [Spot] { s.rows.enumerated().flatMap { i, q -> [Spot] in

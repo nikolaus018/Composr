@@ -13,10 +13,12 @@ import ComposrEngine
     func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool
     func copyOut() -> Bool; func pasteIn() -> Bool; func pickEverything() -> Bool; func duplicateSelection() -> Bool
     func letGo() -> Bool
+    /// Copies what's chosen and takes it away.
+    func cutOut() -> Bool
 }
 extension EditSurface {
     func dropSelection() -> Bool { false }; func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { false }
-    func copyOut() -> Bool { false }; func pasteIn() -> Bool { false }; func pickEverything() -> Bool { false }; func letGo() -> Bool { false }; func duplicateSelection() -> Bool { false }
+    func copyOut() -> Bool { false }; func pasteIn() -> Bool { false }; func pickEverything() -> Bool { false }; func letGo() -> Bool { false }; func duplicateSelection() -> Bool { false }; func cutOut() -> Bool { copyOut() && dropSelection() }
 }
 extension NoteCanvas: EditSurface {}
 
@@ -81,6 +83,7 @@ class TimeCanvas: NSView, EditSurface {
     func pickEverything() -> Bool { false }
     func duplicateSelection() -> Bool { false }
     func letGo() -> Bool { false }
+    func cutOut() -> Bool { copyOut() && dropSelection() }
     var headBeat: Double? { app.flatMap { local($0) } }
 
     func snapped(_ b: Double, _ f: NSEvent.ModifierFlags) -> Double { let s = f.contains(.command) ? 1.0 / 96 : snap; return (b / s).rounded() * s }

@@ -38,7 +38,11 @@ extension AppModel {
         }
         pane = .steps; tab = .notes
     }
-    func open(pattern id: ID) { stopQuietlyIfRecording(); let was = sectionID; loose(id); chooseVoice(from: was); picked = []; pasteAt = nil; clipID = nil; review = nil; overlap = nil; if loopSection || !playing { reload() } }
+    func open(pattern id: ID) {
+        stopQuietlyIfRecording(); let was = sectionID; if was != id { patternHome = 0 }; loose(id); chooseVoice(from: was); picked = []; pasteAt = nil; clipID = nil; review = nil; overlap = nil
+        // Not in the playlist, so in Song mode Play would leave it out. Voices are the exception: they're sung over the song.
+        if !loopSection, !playing, !cycling, !song.arrangement.contains(where: { $0.section == id }), !voiceOnly { loopSection = true; reload(jump: 0) } else if loopSection || !playing { reload() }
+    }
     private func stopQuietlyIfRecording() { if recording != nil { stop() } }
     func rename(pattern id: ID, _ n: String) { let n = n.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; edit(label: "Rename Pattern") { s in if let i = s.sectionIndex(id) { s.sections[i].name = n } } }
     func delete(pattern id: ID) {
@@ -80,6 +84,32 @@ extension AppModel {
     }
     func pullFront(_ id: ID, to b: Double, _ key: String? = nil) { edit(key, label: "Trim Block") { $0.pullFront(of: id, to: b) } }
     func split(_ ids: [ID], at b: Double) { guard !ids.isEmpty else { NSSound.beep(); return }; edit(label: ids.count == 1 ? "Split Block" : "Split Blocks") { s in for i in ids { s.split(block: i, at: b) } } }
+
+    // MARK: Copying rows
+
+    /// What one row plays: the steps of a drum, or everything on another channel.
+    enum RowClip { case steps(Rhythm), part(Part, TrackKind) }
+    func copyRow() -> Bool {
+        guard let t = track, let p = part else { return false }
+        if t.kind == .drums { guard let r = rhythm, !r.hits.isEmpty else { return false }; rowClip = .steps(r) } else { guard !p.isEmpty else { return false }; rowClip = .part(p, t.kind) }
+        return true
+    }
+    func pasteRow() -> Bool {
+        guard let c = rowClip, let t = track else { return false }; let len = sectionLength
+        switch c {
+        case .steps(let r):
+            guard t.kind == .drums else { notice = "Steps go onto a drum. Choose one first."; return true }
+            if lane == nil { startRows(t.id) }; guard let l = lane?.id else { return true }
+            endStep(); editDrum(l) { q in q.grid = r.grid; q.hits = NoteEdit.repeated(r, to: len).hits.filter { $0.time < len - 0.001 } }
+        case .part(let p, let k):
+            guard t.kind == k else { notice = k == .audio ? "A recording goes onto a voice or audio channel." : "Notes go onto an instrument. Choose one first."; return true }
+            editPart(label: "Paste") { q, s in
+                var n = p; for i in n.lanes.indices { n.lanes[i].id = newID(); if var r = s.rhythm(n.lanes[i].rhythm) ?? self.rowRhythms[n.lanes[i].rhythm] { r.id = newID(); s.rhythms.append(r); n.lanes[i].rhythm = r.id } }; for i in n.clips.indices { n.clips[i].id = newID() }; q = n
+            }
+        }
+        return true
+    }
+    func clearRow() { guard let t = track else { return }; if t.kind == .drums { if let l = lane?.id { endStep(); editDrum(l) { $0.hits = [] } } } else { editPart(label: "Cut") { p, _ in p.lanes = []; p.clips = [] } } }
 
     // MARK: Channels
 

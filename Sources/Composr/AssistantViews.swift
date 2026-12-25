@@ -41,7 +41,7 @@ struct AssistantPanel: View {
         let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.filter { $0.at >= chat.since }.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn != false
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().disabled(chat.past.isEmpty).help("Earlier chats about this song")
+                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; if chat.past.isEmpty { Text("No Earlier Chats") } else { Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }; Divider(); SettingsLink { Text("Claude Account…") } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Earlier chats about this song, and your Claude account")
                 Spacer()
                 Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
             }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
@@ -186,9 +186,16 @@ struct AssistantSettings: View {
     @Environment(AppModel.self) private var app
     @State private var c = Connections()
     @State private var copied = false
+    @State private var leaving = false
     var body: some View {
-        let a = app.assistant
+        let a = app.assistant, chat = a.chat
         Form {
+            if Chat.claude != nil {
+                SwiftUI.Section {
+                    LabeledContent { if chat.signedIn == nil || chat.signingOut { ProgressView().controlSize(.small) } else if chat.signedIn == true { Button("Sign Out…") { leaving = true } } else { Button("Sign In…") { chat.signIn() } } } label: { Text("Claude"); Text(chat.signedIn == true ? chat.account.map { "Signed in as \($0)" } ?? "Signed in" : chat.signedIn == nil ? "Checking…" : "Not signed in") }
+                } header: { Text("Account") } footer: { Text("Composr uses the Claude Code login on this Mac.") }
+                    .confirmationDialog("Sign out of Claude?", isPresented: $leaving) { Button("Sign Out", role: .destructive) { chat.signOut() } } message: { Text("This also signs you out of Claude Code in the terminal and your editor, because they share one login. Your songs and chats stay.") }
+            }
             SwiftUI.Section { Toggle("Let AI Assistants Help", isOn: Binding(get: { a.on }, set: { a.on = $0 })); if a.busyElsewhere { Label("Another copy of Composr is open, and assistants are talking to that one.", systemImage: "info.circle").foregroundStyle(.secondary) } } footer: { Text("Assistants on this Mac can read and change the open song while you work. They can't see your screen or move your pointer. Every change can be undone, and nothing changes while you're recording.") }
             SwiftUI.Section {
                 ForEach(Connections.kinds) { k in let s = c.state[k.id] ?? .off
@@ -196,7 +203,7 @@ struct AssistantSettings: View {
                 LabeledContent { Button(copied ? "Copied" : "Copy Setup") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Connections.setup, forType: .string); copied = true } } label: { Text("Another App"); Text("Paste this into the MCP settings of any app that supports it") }
                 if let p = c.problem { Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow) }
             } header: { Text("Connect") }.disabled(!a.on)
-        }.formStyle(.grouped).onAppear { c.refresh() }
+        }.formStyle(.grouped).onAppear { c.refresh(); chat.checkSignIn(again: true) }
     }
 }
 
@@ -204,8 +211,8 @@ struct AssistantSettings: View {
 struct HelpView: View {
     private let groups: [(String, [(String, String)])] = [
         ("How It Works", [("Pattern", "What every channel plays: steps for drums and samples, notes for the rest"), ("Playlist", "Where patterns play in the song. They can overlap, repeat and be cut"), ("Pattern or Song", "The switch in the toolbar: repeat the open pattern, or play the playlist")]),
-        ("Play and Record", [("Space", "Play or stop, also a sound you're trying in the browser"), ("Esc", "Silence a sound that rings on"), ("Return", "Go to the beginning, or to the start of the loop"), ("⌘L", "Switch between pattern and song"), ("⇧⌘L", "Loop part of the song. Drag across the bar numbers to choose which"), ("⇧⌘M", "Metronome"), ("⌘R", "Record on the selected channel. In a loop, every time round is a take"), ("⇧⌘R", "Capture what you just played, even if you weren't recording"), ("Letters", "Play the selected channel. On drums, the middle row is the kit"), ("Z and X", "Octave down and up")]),
-        ("Steps", [("Click", "Add or remove a step. Drag to paint a row"), ("Drag a step", "Up and down for velocity, sideways to move it"), ("Two-finger click", "Velocity, roll and probability"), ("M and S", "Mute and solo, for each drum too"), ("Drop a sound file", "On a drum to replace it, or below to add a channel"), ("Drag a name", "Put the channel somewhere else")]),
+        ("Play and Record", [("Space", "Play or stop, also a sound you're trying in the browser"), ("Esc", "Silence a sound that rings on"), ("Return", "Go to the beginning, or to the start of the loop"), ("← and →", "With nothing selected, move the playhead by a bar. ⌥ moves by a beat"), ("⌘L", "Switch between pattern and song"), ("⇧⌘L", "Loop part of the song. Drag across the bar numbers to choose which"), ("⇧⌘M", "Metronome"), ("⌘R", "Record on the selected channel. In a loop, every time round is a take"), ("⇧⌘R", "Capture what you just played, even if you weren't recording"), ("Letters", "Play the selected channel. On drums, the middle row is the kit"), ("Z and X", "Octave down and up")]),
+        ("Steps", [("Click", "Add or remove a step. Drag to paint a row"), ("Drag a step", "Up and down for velocity, sideways to move it"), ("Two-finger click", "Velocity, roll and probability"), ("M and S", "Mute and solo, for each drum too"), ("⌘C and ⌘V", "Take the selected row to another pattern or drum"), ("Drop a sound file", "On a drum to replace it, or below to add a channel"), ("Drag a name", "Put the channel somewhere else")]),
         ("Piano Roll", [("Double-click", "Add a note, or delete one. Keep holding and drag to set its length"), ("Drag", "Move a note, or pull either end. ⌥ copies, ⌘ ignores the grid"), ("⌘U", "Quantize: put notes exactly on the grid"), ("Velocity", "Drag across the bars at the bottom"), ("Arrow keys", "Move selected notes. ⇧ moves by an octave or a bar"), ("Delete", "Remove what's selected, or what's under the pointer"), ("Pinch", "Zoom")]),
         ("Playlist", [("Double-click", "Place the open pattern, or open a block"), ("Drag", "Move a block. ⌥ copies"), ("Pull the right edge", "Repeat a pattern, or cut it short"), ("Pull the left edge", "Cut off the front. The music stays in place"), ("⌘T", "Split at the playhead"), ("⌘D", "Duplicate"), ("Bar numbers", "Click to move the playhead, drag to loop")]),
         ("Singing", [("Red button", "Record that voice. The song plays along"), ("Sing it again", "Adds a take. Choose whether you hear the new one, the earlier one, or both at once"), ("Level and tuning", "Set once for a voice. Every later take has them"), ("Microphone", "Choose it and check its level under the voices"), ("Click a take", "Use that take there. Drag across it to use only a part"), ("Save as Sample", "Two-finger click a block or a recording to have it in every song, like a producer tag")]),

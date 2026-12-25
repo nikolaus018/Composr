@@ -45,7 +45,7 @@ Claude, or any assistant that speaks MCP, can work in the song you have open. It
 socket on this Mac, and a small helper inside the app translates.
 
 **Connect:** Composr › Settings › AI, then Connect beside the assistant you use. For others, Copy Setup gives you what to paste.
-Or press ⌘J to ask Claude inside Composr (needs Claude Code, signed in). Each song keeps its chats; New Chat starts another.
+Or press ⌘J to ask Claude inside Composr (needs Claude Code, signed in; the account and Sign Out are in the AI settings). Each song keeps its chats; New Chat starts another.
 
 Then ask for things in your own words: "drums that answer my piano", "three darker basslines", "why does the mix sound muddy?"
 
@@ -95,4 +95,5 @@ the first time. Only the notes are kept, in `~/Library/Application Support/Compo
 - `Scripts/selftest.sh`: plays the real app through its features, silently, and drives it through the AI helper. Add `hands` for only the editing gestures, `speed` to measure dragging, `mic` to test recording (turn the speakers on), or
   `shots` to photograph every screen, `chat` for the lyrics helper and `beat` for a whole beat
   with the real Claude (these use a little of your plan).
+- `Scripts/selftest.sh byhand`: makes a beat from a blank song with real clicks and keys, and photographs every step.
 - `Scripts/try.sh loud`: opens a separate copy with its own songs, for trying things out.
