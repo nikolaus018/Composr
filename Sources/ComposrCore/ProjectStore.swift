@@ -20,7 +20,7 @@ public final class ProjectStore: @unchecked Sendable {
         written = Set(try FileManager.default.contentsOfDirectory(atPath: url.appendingPathComponent("objects").path))
     }
     public func load() throws -> (Song, History) {
-        let song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json")))
+        var song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json"))); song.numberTakes()
         var h = History()
         if let d = try? Data(contentsOf: url.appendingPathComponent("history.json")) {
             let dec = JSONDecoder(); dec.dateDecodingStrategy = .secondsSince1970

@@ -101,8 +101,10 @@ final class OutputUnit: @unchecked Sendable {
         try check(AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, UInt32(MemoryLayout.size(ofValue: cb))), "Installing the renderer")
         try check(AudioUnitInitialize(unit), "Starting the output"); try check(AudioOutputUnitStart(unit), "Starting the output")
     }
-    func stop() { AudioOutputUnitStop(unit); AudioUnitUninitialize(unit); AudioComponentInstanceDispose(unit) }
-    deinit { scratchL.deallocate(); scratchR.deallocate() }
+    private var closed = false
+    func stop() { guard !closed else { return }; closed = true; AudioOutputUnitStop(unit); AudioUnitUninitialize(unit); AudioComponentInstanceDispose(unit) }
+    // Also when starting it failed: a unit left open is restarted by macOS when devices change, and calls into freed memory.
+    deinit { stop(); scratchL.deallocate(); scratchR.deallocate() }
 }
 
 /// Captures from the input device into rings: one for monitoring, one for the disk writer.
@@ -151,6 +153,7 @@ final class InputUnit: @unchecked Sendable {
         }
         return noErr
     }
-    func stop() { AudioOutputUnitStop(unit); AudioUnitUninitialize(unit); AudioComponentInstanceDispose(unit) }
-    deinit { bufs.forEach { $0.deallocate() }; free(list.unsafeMutablePointer) }
+    private var closed = false
+    func stop() { guard !closed else { return }; closed = true; AudioOutputUnitStop(unit); AudioUnitUninitialize(unit); AudioComponentInstanceDispose(unit) }
+    deinit { stop(); bufs.forEach { $0.deallocate() }; free(list.unsafeMutablePointer) }
 }

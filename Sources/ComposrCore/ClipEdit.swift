@@ -33,9 +33,22 @@ public extension AudioClip {
         guard i > 0, comp.indices.contains(i) else { return }
         let hi = i + 1 < comp.count ? comp[i + 1].start : length; comp[i].start = min(hi - 0.05, max(comp[i - 1].start + 0.05, b))
     }
+    /// The number for a take sung now. Counting what's there isn't enough: a take moved away leaves a gap, and two would share a name.
+    var nextTake: Int { max(takes.count, takes.compactMap { $0.name.hasPrefix("Take ") ? Int($0.name.dropFirst(5)) : nil }.max() ?? 0) + 1 }
+    /// Songs saved with two takes of one name: the later one gets a number of its own, so each can be asked for.
+    mutating func numberTakes() {
+        var used = Set<String>()
+        for i in takes.indices where !used.insert(takes[i].name).inserted { takes[i].name = "Take \(nextTake)"; used.insert(takes[i].name) }
+    }
     mutating func removeTake(_ id: ID) {
         guard takes.count > 1 else { return }; takes.removeAll { $0.id == id }; comp.removeAll { $0.take == id }
         if comp.isEmpty { comp = [CompSpan(start: 0, take: takes.last!.id)] } else { comp[0].start = 0 }
+    }
+}
+
+extension Song {
+    mutating func numberTakes() {
+        for i in sections.indices { for k in Array(sections[i].parts.keys) { for n in sections[i].parts[k]!.clips.indices { sections[i].parts[k]!.clips[n].numberTakes() } } }
     }
 }
 

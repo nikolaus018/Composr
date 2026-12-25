@@ -52,6 +52,16 @@ import Testing
         #expect(m != nil && c.compRegions.map { [$0.start, $0.end] } == [[0, 24], [24, 48]] && c.compRegions.map(\.take.file) == ["a", "b"] && s.section("voc")!.parts[m!]!.clips[0].start == 8)
         #expect(s.layer(take: "nothing", of: c.id, on: "v", in: "voc") == nil)
     }
+    @Test func noTwoTakesShareAName() {
+        var (s, v) = song(); var k = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u")
+        for f in ["b", "c"] { k = s.keep(take: file(f), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u") }
+        var c = s.section("voc")!.parts["v"]!.clips[0]; _ = s.layer(take: c.takes[1].id, of: k.clip, on: "v", in: "voc")
+        _ = s.keep(take: file("d"), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u")
+        #expect(s.section("voc")!.parts["v"]!.clips[0].takes.map(\.name) == ["Take 1", "Take 3", "Take 4"])
+        // A song already saved with two of one name is put right when it's opened.
+        c.takes[1].name = "Take 3"; c.numberTakes()
+        #expect(c.takes.map(\.name) == ["Take 1", "Take 3", "Take 4"])
+    }
     @Test func aLongTakeMakesThePatternLonger() { var (s, v) = song(vocalBars: 4); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 62, tempo: 120, open: "voc", block: "u"); #expect(s.section("voc")!.bars == 16 && s.placed.first { $0.use.id == "u" }!.length == 64) }
     @Test func anOpenPatternThatIsntPlacedIsPutWhereYouSang() { var (s, v) = song(placed: false); let k = s.keep(take: file("a"), on: v, offset: 0, start: 17, beats: 12, tempo: 120, open: "voc"); #expect(k.section == "voc" && s.sections.count == 2); let p = s.placed.first { $0.use.section == "voc" }!; #expect(p.start == 16 && p.use.row == 1 && s.section("voc")!.parts["v"]!.clips[0].start == 1) }
     @Test func neverMixesWithTheBeat() {

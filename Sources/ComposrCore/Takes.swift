@@ -88,7 +88,7 @@ extension Song {
                 c.start -= more; c.length += more; for q in c.takes.indices { c.takes[q].offset -= more * spb }; c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
             }
             uncover(u, p); let at = start - from - c.start, had = c.length; c.length = max(had, at + beats)
-            var new = Take(name: "Take \(c.takes.count + 1)", file: file.id, offset: offset - at * spb); new.gain = gain; c.takes.append(new); if choose { c.choose(take: new.id, from: at, to: at + beats) }
+            var new = Take(name: "Take \(c.nextTake)", file: file.id, offset: offset - at * spb); new.gain = gain; c.takes.append(new); if choose { c.choose(take: new.id, from: at, to: at + beats) }
             part.clips[k] = c; sections[i].parts[t.id] = part; let need = Int(((c.start + c.length) / bar - 0.02).rounded(.up)); if need > sections[i].bars { setBars(need, section: sections[i].id) }
             if let s = arrangement[u].span, s < length(of: sections[i]) - (arrangement[u].skip ?? 0) { arrangement[u].span = nil }; return Kept(use: p.use.id, section: sections[i].id, clip: c.id, take: c.takes.count)
         }
