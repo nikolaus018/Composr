@@ -10,6 +10,16 @@ private func lane(_ notes: String, _ r: Rhythm, _ a: Articulation.Style = .legat
 private func play(_ l: Lane, _ r: Rhythm, feel: Feel = Feel(id: "f", name: "f"), _ cx: SectionContext = c4) -> [ResolvedNote] { Resolver.resolve(Part(lanes: [l], feel: feel.id), in: cx, rhythms: [r], feels: [feel]) }
 private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a - b) < e }
 
+/// The app was renamed. Everything kept under the old name has to come along, and nothing may be lost on the way.
+@Suite struct FolderTests {
+    @Test func movesToTheNewName() throws {
+        let fm = FileManager.default, d = fm.temporaryDirectory.appendingPathComponent("move-\(newID())"), old = d.appendingPathComponent("Old"), new = d.appendingPathComponent("New"); defer { try? fm.removeItem(at: d) }
+        func put(_ u: URL, _ t: String) throws { try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try Data(t.utf8).write(to: u) }; func read(_ p: String) -> String? { try? String(contentsOf: d.appendingPathComponent(p), encoding: .utf8) }
+        try put(old.appendingPathComponent("A.composr/song.json"), "a"); Folders.move(from: old, to: new); Folders.rename(in: new); #expect(read("New/A.composr/song.json") == "a" && !fm.fileExists(atPath: old.path)); #expect(Folders.isSong(URL(fileURLWithPath: "/x/A.composr")) && Folders.isSong(URL(fileURLWithPath: "/x/A.composr")) && !Folders.isSong(URL(fileURLWithPath: "/x/A.wav")))
+        // Twice, with something in the way: the rest comes along, and what's already there wins without the other being lost.
+        try put(old.appendingPathComponent("A.composr/song.json"), "other"); try put(old.appendingPathComponent("B.composr/song.json"), "b"); Folders.move(from: old, to: new); Folders.rename(in: new); #expect(read("New/A.composr/song.json") == "a" && read("Old/A.composr/song.json") == "other" && read("New/B.composr/song.json") == "b"); Folders.move(from: old, to: new); #expect(read("Old/A.composr/song.json") == "other")
+    }
+}
 @Suite struct TheoryTests {
     @Test func chordNamesRoundTrip() {
         for s in ["C", "Am7", "F#m7b5", "Bbmaj9", "G7sus4", "C/E", "D/F#", "Ebm", "C6/9", "A7#5", "Bdim7"] {

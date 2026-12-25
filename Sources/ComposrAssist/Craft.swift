@@ -7,9 +7,11 @@ public enum Craft {
     public static let basics = """
     WHAT MAKES A BEAT GOOD
     - Right style first, own idea second. Someone who knows the style has to recognise it in two seconds: tempo, drum placement, bass sound and the main instrument decide that. Get those four right before anything clever.
-    - It's a loop. Two or four bars that repeat exactly, or nearly, feel good. Repeating isn't lazy, wandering is. Change the last bar, or bring parts in and out.
-    - One part is the star. Write it first, short enough to hum: 1 or 2 bars, small steps, mostly notes of the chord, a clear top note. Everything else is quieter and simpler.
-    - Simple harmony, played well. Familiar minor loops such as i–VI–III–VII, i–VI–iv–v or two chords going back and forth carry most hits. Add a 7th or 9th for color. Notes outside the key sound wrong unless the style wants them.
+    - It's a loop, and it lives. The idea comes back exactly; what's around it moves. Every 4 bars something small turns around, every 8 something enters or leaves. Copying 4 bars through a whole song is what makes a beat sound generated.
+    - One part is the star. Write it first, short enough to hum: 1 or 2 bars, small steps, mostly notes of the chord, a clear top note. Give it a rhythm you'd sing: a pickup, a held note, a real gap. The second bar answers the first. Everything else is quieter and simpler.
+    - Don't fall back on 1, 1.75, 2.5, 3, 3.75, 4.5. That rhythm, equal lengths and one note after another through the chord are what a machine writes when nobody has an idea.
+    - Simple harmony, played well. Familiar minor loops such as i–VI–III–VII, i–VI–iv–v or two chords going back and forth carry most hits. Sus2, add9 and 7ths give color. Notes outside the key sound wrong unless the style wants them.
+    - Dark isn't scary. Dark: a minor key without sharpened notes, open or suspended chords, muffled sounds, space, low register. Scary: a major V chord in a minor key (F7 in Bb minor), its sharpened note up high, piano hammered in octaves on every beat, music-box and organ. Never the second unless they ask for horror.
     - Bass plays the root of the chord on the first beat. Set the chords, then check that the bass, the lowest note of the chords and the melody's long notes all belong to them.
     - The kick and the 808 are one instrument: they start together. The snare never moves.
     - Fewer parts. Drums, bass, one melodic loop and at most one or two layers.
@@ -19,14 +21,25 @@ public enum Craft {
     - Then place it: an EQ low cut at 120–200 Hz on everything except kick and bass, reverb 15–35 on the melodic part, nearly none on drums and bass.
     PLAYING
     - Velocity is what makes it human: strong beats v85–100, notes between v45–70. Chords on guitar and piano aren't struck as one block: start the upper notes 0.02–0.05 beats after the lowest.
+    - Lengths too: some short, some that hang over. A tune in which every note lasts 0.5 sounds typed.
     - Hats need X, x and o. Laid-back styles sit 5–20 ms late with a little humanize; trap and house sit on the grid.
     MIXING
     - Loudest: kick and 808, then snare, then the star, then hats, then the rest. In rap the 808 is about as loud as the kick. Spread layers and percussion left and right; kick, snare and bass stay in the middle.
     - Recorded guitars and most leads are mono. Make the star wide: Chorus with mix 45 and width 100, or play it twice on two tracks panned 50–70 to each side, the second one 0.02–0.03 beats late. Reverb and echo alone stay thin.
     ARRANGING
+    - The hook must have something the verse hasn't: a second voice, a wider sound, an answer in the gaps. Its second half needs one thing its first half hadn't, and the last hook one more. The second verse isn't the first one again: leave out or add a part.
     - Intro 4 or 8 bars with the star alone or filtered, then the drums and bass arrive together: that's the drop. Hooks full, verses with one or two parts missing. Take the drums away for the last beat or bar before a new part. Leave the middle free when someone will sing or rap.
     """
     public static let styles: [Style] = [
+        Style(name: "German dancehall rap", also: ["raf camora", "raf", "camora", "bonez", "bonez mc", "gzuz", "187", "187 strassenbande", "187 straßenbande", "maxwell", "luciano", "deutschrap", "german rap", "palmen aus plastik", "ski aggu", "bibiza", "austrian", "vienna", "wien", "afro trap", "afrotrap", "night drive"], text: """
+        Measured from Ohne mein Team, All Night, Risiko, 500 PS and 2CB. 123–150 bpm. Always dark: driving through the city at night. Cool and forward, never sunny, never spooky.
+        - Drums: a dry kick on every beat, all the way. Over it the snare or clap on steps 4, 7, 12, 15, the same every bar, or on 1, 4, 7, 11, 13. No plain backbeat on 2 and 4. Hats sparse and off the beat, open hats and percussion fill. The verse starts with the kick alone or a softer clap; the kick drops out for the last beat or two of a phrase. Drums are the loudest thing in the mix and mono; use a real dembow or dancehall kit.
+        - Bass: pure sub or a slightly gritty one, on the roots, long notes that slide, often starting on 1 and 3.5, or bouncing between the kicks. It stops where the kick stops.
+        - Chords: natural minor, two to four, open: i – VII – VI, i – sus2 – VI – iv, VI – iv – i. Sus2 and add9 rather than plain triads, no major V. Soft dark synth or pad, wide, everything bright filtered off.
+        - The tune is small and far back, 8–10 dB under the drums: a muffled pluck, a dark guitar, a flute or a voice-like synth, C4 to C6, with gaps. In the hook a few single high piano or bell notes answer, two to four in four bars, never a whole melody in octaves.
+        - Layout: hook or chords first without drums, 8 to 12 bars. Verse 16 with the bass entering halfway or a part missing. Two bars without drums before a hook. Hook 16, second verse, long last hook, drums or chords alone at the end. 2:30 to 3:00.
+        - The voice: low, half spoken, on the beat; hooks sung with hard tuning. Leave A2 to F4 free.
+        """),
         Style(name: "Vocals", also: ["vocal", "voice", "singing", "recording", "autotune", "adlibs", "ad-libs", "vocal chain", "mixing vocals"], text: """
         Order: EQ, De-esser, Compressor, then color, then space. Correct pitch on the recording itself, not with an effect.
         - Clean base: low cut 90–110 Hz, -2 to -3 dB at 250–350 Hz, +2 at 3–4 kHz, +2 above 10 kHz. Compressor ratio 3–4, fast enough to hold 4–6 dB. Takes come in equally loud by themselves.
@@ -52,7 +65,7 @@ public enum Craft {
         - Drums tight and punchy, half trap and half rock: strong kick on 1 and off beats, big snare, hats in eighths, crash on the first beat of the hook.
         """),
         Style(name: "Trap", also: ["dark trap", "808", "atl", "hard", "metro", "future", "21 savage"], text: """
-        130–150 bpm, half-time. One minor chord or two; the melody carries the mood, natural or harmonic minor.
+        130–150 bpm, half-time. One minor chord or two; the melody carries the mood, natural minor. Harmonic minor only for a sinister, orchestral kind.
         - Melody: 1 or 2 bars, 4 to 8 notes, repeated. Low bell, dark piano, flute, plucked strings or a pad stab, between C3 and C5. Filter it darker than feels right.
         - Snare or clap on 3. Kick on 1, then a pattern that answers it, often steps 1, 4, 11 or 1, 7, 11, 14, the same every bar or every two.
         - 808 with every kick, long, tuned to the root, jumping up an octave or to the fifth at the end of a phrase.

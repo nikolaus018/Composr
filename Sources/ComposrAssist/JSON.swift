@@ -48,4 +48,5 @@ public enum JSON: Codable, Equatable, Sendable, ExpressibleByStringLiteral, Expr
 }
 
 /// Something the assistant got wrong, said so it can fix it by itself.
-public struct AssistError: LocalizedError, Equatable { public var message: String; public init(_ m: String) { message = m }; public var errorDescription: String? { message } }
+/// `at` is which request of a list went wrong, so the others don't have to be sent again.
+public struct AssistError: LocalizedError, Equatable { public var message: String, at: Int?; public init(_ m: String, at: Int? = nil) { message = m; self.at = at }; public var errorDescription: String? { message } }

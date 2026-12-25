@@ -129,14 +129,17 @@ struct MenuItems: View {
             }
             return e
         }
-        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if (n.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { if writing { writing = false } else { letGo() } } } }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if (n.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { if writing { writing = false; pickUp() } else { letGo() } } } }
         // Coming back from another app, a popover or a sheet, the cursor is where it was. It was cleared once, and the next words played the drums.
-        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if let w = n.object as? NSWindow, w.identifier?.rawValue.hasPrefix("main") == true { writing = w.firstResponder is NSTextView } } }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if let w = n.object as? NSWindow, w.identifier?.rawValue.hasPrefix("main") == true { writing = w.firstResponder is NSTextView; pen = (w.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : $0 } } } }
         NotificationCenter.default.addObserver(forName: NSPopover.willCloseNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { app.popoverClosed = ProcessInfo.processInfo.systemUptime } }
         DistributedNotificationCenter.default().addObserver(forName: Keyboard.changed, object: nil, queue: .main) { _ in MainActor.assumeIsolated { printed = nil; app.liveCount += 1 } }
         letGo()
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { pressed = [:]; app.releaseAll() } }
     }
+    /// The text you were in. SwiftUI sometimes lets go of it while the window isn't in front.
+    private static weak var pen: NSView?
+    private static func pickUp() { for d in [0.0, 0.1, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard let v = pen, let w = v.window, !(w.firstResponder is NSTextView), !(NSApp.currentEvent.map { $0.type == .leftMouseDown && ProcessInfo.processInfo.systemUptime - $0.timestamp < 1 } ?? false) else { return }; w.makeFirstResponder(v) } } }
     /// Clears the focus SwiftUI gives the first text field by itself.
     static func letGo() { for d in [0.0, 0.15, 0.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), !clicked(w) else { return }; w.makeFirstResponder(nil) } } }
     private static func clicked(_ w: NSWindow) -> Bool { NSApp.currentEvent.map { ($0.type == .leftMouseDown || $0.type == .keyDown) && w.firstResponder is NSTextView } ?? false }

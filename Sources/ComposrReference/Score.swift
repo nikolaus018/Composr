@@ -19,7 +19,7 @@ public struct Score {
 
     /// `count` 2 counts twice as fast, 0.5 half as fast, nil picks what producers would write: rap at 65 is written at 130.
     public init(_ h: Heard, count c: Double? = nil) {
-        let auto = h.grid.tempo < 80 ? 2.0 : h.grid.tempo > 185 ? 0.5 : 1; count = c.map { $0 * auto } ?? auto; let g = h.grid.counted(count); self.h = h; self.g = g; bar = Double(g.meter)
+        let auto = h.grid.tempo < 80 ? 2.0 : h.grid.tempo > 185 ? 0.5 : 1; count = c.map { $0 * auto } ?? auto; let g = Score.settled(h.grid.counted(count), h); self.h = h; self.g = g; bar = Double(g.meter)
         bars = max(1, Int((g.beat(h.seconds) / Double(g.meter) - 0.15).rounded(.up)))
         // Straight sixteenths or triplets: whichever the hits lie closer to.
         func miss(_ n: Double) -> Double { let d = h.hits.map { x -> Double in let b = g.beat(x.t) * n; return abs(b - b.rounded()) / n }; return d.isEmpty ? 0 : d.reduce(0, +) / Double(d.count) }
@@ -36,6 +36,22 @@ public struct Score {
         // A major key and its minor share all their notes. The chord a loop starts on, or the bass rests on, says which it is.
         let r = heart, l = loop(in: r).length, rounds = stride(from: r.lowerBound, to: max(r.lowerBound + 1, r.upperBound - l + 1), by: l).map { Double($0) * bar }, minor = key.scale == .minor ? key.tonic : mod(key.tonic + 9, 12)
         if let c = chord(0, bar, rounds: rounds)?.0.root { if c == minor { key = Key(minor, .minor) } else if c == mod(minor + 3, 12) { key = Key(c, .major) } }
+    }
+
+    /// A steady kick is the beat. When nearly all of them sit a sixteenth beside it, the tracker followed something else, and everything else was read a sixteenth late too.
+    static func settled(_ g: BeatGrid, _ h: Heard) -> BeatGrid {
+        let k = h.hits.filter { $0.drum == .kick }.map { mod(Int((g.beat($0.t) * 4).rounded()), 4) }; guard k.count >= 24 else { return g }
+        let share = (0..<4).map { p in Double(k.filter { $0 == p }.count) / Double(k.count) }; guard share[0] < 0.2 else { return g }; return share[1] > 0.6 ? g.moved(0.25) : share[3] > 0.6 ? g.moved(-0.25) : g
+    }
+    /// Where the voice starts a new phrase, in beats: after it was quiet for most of a beat.
+    var phrases: [Double] {
+        var o: [Double] = [], end = -9.0; for x in (tones["vocals"] ?? []).filter({ $0.v > 0.25 }).sorted(by: { $0.at < $1.at }) { if x.at - end >= 0.75 { o.append(x.at) }; end = max(end, x.at + x.len) }; return o
+    }
+    /// What a beat in this spirit can be measured against. Without the voice, because a beat has none.
+    public var target: Target {
+        let p = h.parts.filter { $0.key != "vocals" }; func sum(_ x: [Double]) -> Double { 10 * log10(max(1e-12, x.reduce(0) { $0 + pow(10, $1 / 10) })) }
+        let all = sum(p.values.map(\.loud)); func share(_ n: [String]) -> Double? { let x = n.compactMap { p[$0]?.loud }; return x.isEmpty ? nil : sum(x) - all }
+        return Target(name: h.title, loud: h.loud, bands: (0..<5).map { i in sum(p.values.map { $0.bands[i] }) }, width: h.width, drums: share(["drums"]), bass: share(["bass"]), tunes: share(Score.sounds))
     }
 
     // MARK: Harmony
@@ -158,6 +174,7 @@ public struct Score {
             o.append("\n\(span(p.bars).capitalized(first: true)), where it differs:"); if y.chords != x.chords { o.append("Chords: \(y.chords)") }; if y.drums.map(\.line) != x.drums.map(\.line) { o.append(y.drums.isEmpty ? "No drums" : "Drums:"); o += y.drums.map { "  \($0.name): \($0.line)" } } }
         o.append("\nHOW IT SOUNDS"); o += ["drums", "bass", "guitar", "piano", "other", "vocals"].filter { h.parts[$0] != nil }.map(sound); let top = h.bands.max()!
         o.append("- Whole mix: \(String(format: "%.1f", h.loud)) LUFS, " + zip(["sub", "low", "mid", "high", "air"], h.bands).map { "\($0) \(String(format: "%.0f", $1 - top))" }.joined(separator: " ") + ", \(h.width < 0.05 ? "narrow" : h.width < 0.18 ? "moderately wide" : "wide")")
+        let f = phrases; if f.count > 3 { o.append("\nTHE VOICE starts a phrase at: " + f.prefix(170).map { Notation.position($0, bar: bar) }.joined(separator: ", ") + ". To time the words of this song, give each line the next phrase that fits its place in the layout; long lines take two.") }
         return o.joined(separator: "\n")
     }
     /// Some bars exactly as they were played, no averaging.

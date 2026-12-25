@@ -70,11 +70,12 @@ private extension Rhythm { func name(_ w: Int, _ n: String) -> String { n.paddin
 
 /// Everything there is to choose from.
 public enum Catalog {
-    public static let kinds = ["craft", "sounds", "grooves", "effects", "controls"]
+    public static let kinds = ["how", "craft", "sounds", "grooves", "effects", "controls"]
     public static func find(_ kind: String, _ q: String?, track: Track?, _ s: Song?) throws -> String {
         let words = (q ?? "").lowercased().split(separator: " ").map(String.init); func ok(_ t: String...) -> Bool { let all = t.joined(separator: " ").lowercased(); return words.allSatisfy { all.contains($0) } }
         func list(_ x: [String], _ what: String) -> String { return x.isEmpty ? "No \(what) match \"\(q ?? "")\"." : x.joined(separator: "\n") }
         switch kind {
+        case "how": return Tools.how
         case "craft": return Craft.find(q)
         case "sounds":
             let hit = SoundNotes.search(q ?? ""); if hit.isEmpty { return "No sounds match \"\(q ?? "")\". Categories: \(Library.categories.joined(separator: ", "))." }
@@ -88,6 +89,11 @@ public enum Catalog {
     }
 }
 
+/// The measurements of a real record, to hold a beat against. Loudness of the groups is against all instruments together.
+public struct Target: Sendable, Equatable {
+    public var name: String, loud: Double, bands: [Double], width: Double, drums: Double?, bass: Double?, tunes: Double?
+    public init(name: String, loud: Double, bands: [Double], width: Double, drums: Double?, bass: Double?, tunes: Double?) { self.name = name; self.loud = loud; self.bands = bands; self.width = width; self.drums = drums; self.bass = bass; self.tunes = tunes }
+}
 /// Renders music and says how it sounds, since a language model can't hear it.
 public enum Ear {
     /// What a voice sang, for every recording of it that plays in these patterns.
@@ -95,13 +101,26 @@ public enum Ear {
         s.sections.filter { secs.contains($0.id) }.flatMap { x in (x.parts[t.id]?.clips ?? []).filter { $0.stretch == .voice }.map { c in
             let q = s.placed.first { $0.use.section == x.id }, at = q?.origin ?? 0; return "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). " + Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store, within: q.map { $0.start...$0.end }).detail } }
     }
+    static func sum(_ x: [Double]) -> Double { 10 * log10(max(1e-12, x.reduce(0) { $0 + pow(10, $1 / 10) })) }
+    /// How a beat differs from the record it's modelled on, and which knob closes the gap.
+    static func against(_ r: Target, _ loud: Double, _ width: Double, _ bands: [Double], _ parts: [(Track, Double)]) -> [String] {
+        var gaps: [String] = []; func db(_ x: Double) -> String { "\(Int(abs(x).rounded())) dB" }
+        let all = sum(parts.map(\.1)); func share(_ f: (Track) -> Bool) -> Double? { let x = parts.filter { f($0.0) }.map(\.1); return x.isEmpty ? nil : sum(x) - all }; func bass(_ t: Track) -> Bool { Library.preset(t.sound?.preset ?? "").category == "Bass" }
+        for (n, mine, theirs) in [("Drums", share { $0.kind == .drums }, r.drums), ("Bass", share(bass), r.bass), ("Everything that carries a tune", share { $0.kind != .drums && !bass($0) }, r.tunes)] { if let mine, let theirs, abs(mine - theirs) >= 2.5 { gaps.append("\(n): \(db(mine - theirs)) \(mine > theirs ? "louder" : "quieter") in the mix than theirs.") } }
+        // Lows and tops against the middle of the sound, so a louder master doesn't count as brighter.
+        let a = zip(bands, r.bands).map { $0 - $1 }, mid = sum([bands[0], bands[1], bands[2]]) - sum([r.bands[0], r.bands[1], r.bands[2]])
+        for (i, n, more) in [(2, "Mids (500 Hz to 2 kHz)", "Turn up or brighten the main part"), (3, "Highs (2 to 8 kHz)", "Brighten the main part, snare and hats, or lift High on the Master EQ"), (4, "Air (above 8 kHz)", "Raise the hats and shaker, or lift High on the Master EQ")] { let d = a[i] - mid; if d <= -3 { gaps.append("\(n): \(db(d)) less than theirs. \(more).") } else if d >= 4 { gaps.append("\(n): \(db(d)) more than theirs.") } }
+        if width < r.width * 0.5, r.width > 0.04 { gaps.append(String(format: "Width %.0f%% against %.0f%%: spread layers, percussion and echoes to the sides, not the bass.", width * 100, r.width * 100)) }
+        if abs(loud - r.loud) >= 2.5 { gaps.append("Loudness: \(db(loud - r.loud)) \(loud > r.loud ? "over" : "under") theirs. Use the limiter's Loudness on the Master, last.") }
+        return gaps.isEmpty ? ["Against \"\(r.name)\": balance, brightness, width and loudness are all close."] : ["Against \"\(r.name)\", without its voice. Close these before you answer, unless they asked for a different sound:"] + gaps.map { "- " + $0 }
+    }
     static let names = ["sub and kick (below 120 Hz)", "low mids (120–500)", "mids (500–2k)", "presence (2k–8k)", "air (above 8k)"]
-    public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil) -> String {
-        struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double, power: [Double] }
+    public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil, like: Target? = nil) -> String {
+        struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double, full: Double, power: [Double] }
         func hear(_ n: String, _ x: [[Float]]) -> Heard {
             // Bass belongs in the middle, so width is measured above it.
-            var m = 0.0, d = 0.0, lm = 0.0, ld = 0.0; for i in x[0].indices { let a = Double(x[0][i] + x[1][i]), b = Double(x[0][i] - x[1][i]); lm += (a - lm) * 0.04; ld += (b - ld) * 0.04; m += (a - lm) * (a - lm); d += (b - ld) * (b - ld) }
-            return Heard(name: n, loud: Exporter.measure(x), bands: VoiceAnalysis.bands(zip(x[0], x[1]).map { ($0 + $1) / 2 }), width: d / max(1e-12, m + d),
+            var m = 0.0, d = 0.0, lm = 0.0, ld = 0.0, am = 0.0, ad = 0.0; for i in x[0].indices { let a = Double(x[0][i] + x[1][i]), b = Double(x[0][i] - x[1][i]); am += a * a; ad += b * b; lm += (a - lm) * 0.04; ld += (b - ld) * 0.04; m += (a - lm) * (a - lm); d += (b - ld) * (b - ld) }
+            return Heard(name: n, loud: Exporter.measure(x), bands: VoiceAnalysis.bands(zip(x[0], x[1]).map { ($0 + $1) / 2 }), width: d / max(1e-12, m + d), full: ad / max(1e-12, am + ad),
                          power: stride(from: 0, to: x[0].count, by: 9600).map { a in (a..<min(x[0].count, a + 9600)).reduce(0.0) { $0 + Double(x[0][$1] * x[0][$1] + x[1][$1] * x[1][$1]) } })
         }
         let secs: Set<ID> = switch scope { case .section(let i, _): [i]; case .song: Set(s.arrangement.map(\.section)) }
@@ -135,6 +154,7 @@ public enum Ear {
         if only == nil { for id in secs { if let x = s.section(id) { tips += Critic.clashes(s, x).map { (secs.count > 1 ? x.name + ": " : "") + $0 } } }
             let bass = tracks.filter { h in list.contains { $0.name == h.name && Library.preset($0.sound?.preset ?? "").category == "Bass" } }, kit = tracks.filter { h in list.contains { $0.name == h.name && $0.kind == .drums } }
             if let b = bass.map(\.loud.integrated).max(), let k = kit.map(\.loud.integrated).max(), b > -70, k > -70 { if b < k - 7 { tips.append("The bass is \(Int(k - b)) dB under the drums. In rap and dance music they're nearly equal: raise it, or lower the drums.") } else if b > k + 5 { tips.append("The bass is \(Int(b - k)) dB over the drums and will bury them.") } } }
+        if only == nil, let like, let m = got.first, scope == .song || tracks.count > 2 { o += against(like, m.loud.integrated, m.full, voices.isEmpty ? m.bands : (0..<5).map { i in Ear.sum(tracks.filter { h in !voices.contains { $0.name == h.name } }.map { $0.bands[i] }) }, tracks.filter { h in !voices.contains { $0.name == h.name } && h.loud.integrated > -70 }.compactMap { h in list.first { $0.name == h.name }.map { ($0, h.loud.integrated) } }) }
         if !tips.isEmpty { o.append("Worth a look:"); o += tips.map { "- " + $0 } }
         return o.joined(separator: "\n")
     }

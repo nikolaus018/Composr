@@ -1,11 +1,12 @@
 import Foundation
+import ComposrCore
 
 /// How the helper talks to the running app: a private socket file only this user can open. One line of JSON each way.
 public enum Wire {
     /// `COMPOSR_SOCKET` points test copies elsewhere, so they never answer for the real app.
     public static var path: String {
         if let p = ProcessInfo.processInfo.environment["COMPOSR_SOCKET"], !p.isEmpty { return p }
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Composr/assistant.sock").path
+        return Folders.support.appendingPathComponent("assistant.sock").path
     }
     static func address(_ path: String) -> (sockaddr_un, socklen_t)? {
         var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX); let b = Array(path.utf8)

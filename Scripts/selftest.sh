@@ -11,7 +11,7 @@ if [ ! -e $T ] || [ build/Composr.app/Contents/MacOS/Composr -nt $T/Contents/Mac
 fi
 rmdir $L 2> /dev/null; [ "$1" = copy ] && exit
 run() {
-  mkdir -p testhome/$2; [[ $1 = assist || $1 = window ]] && rm -rf testhome/$2/*.composr(N) testhome/$2/Exports
+  mkdir -p testhome/$2; [[ $1 = assist || $1 = window ]] && rm -rf testhome/$2/*.(composr|composr)(N) testhome/$2/Exports
   COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $T/Contents/MacOS/Composr
 }
 if [ "$1" = mic ]; then run mic self; exit; fi
@@ -27,7 +27,7 @@ if [ "$1" = monkey ]; then
 fi
 if [ "$1" = shots ]; then
   # Light and dark at the same time. Pictures land in testhome/dark/shots and testhome/light/shots.
-  for l in dark light; do rm -rf testhome/$l/*.composr(N) testhome/$l/shots; COMPOSR_LOOK=$l run shots $l & done; wait; exit
+  for l in dark light; do rm -rf testhome/$l/*.(composr|composr)(N) testhome/$l/shots; COMPOSR_LOOK=$l run shots $l & done; wait; exit
 fi
 if [ -n "$1" ]; then run $1 $1; exit; fi
 run hands hands > build/hands.log 2>&1 & H=$!

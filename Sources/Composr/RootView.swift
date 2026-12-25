@@ -31,7 +31,7 @@ struct RootView: View {
         .sheet(isPresented: $app.referencing) { ReferenceView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }
         .alert("Move a knob or press a button on your controller", isPresented: Binding(get: { app.learn != nil }, set: { if !$0 { app.learn = nil } })) { Button("Cancel", role: .cancel) { app.learn = nil } } message: { Text("Composr will use it for this control from now on.") }
-        .onDrop(of: [.fileURL], isTargeted: nil) { items in for i in items { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if u.pathExtension == "composr" { app.open(u) } else if app.isOpen, !app.showStart { app.importAudio(u) } else { app.newSong(named: u.deletingPathExtension().lastPathComponent) { app.importAudio(u) } } } } } }; return true }
+        .onDrop(of: [.fileURL], isTargeted: nil) { items in for i in items { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in if Folders.isSong(u) { app.open(u) } else if app.isOpen, !app.showStart { app.importAudio(u) } else { app.newSong(named: u.deletingPathExtension().lastPathComponent) { app.importAudio(u) } } } } } }; return true }
     }
 }
 /// A brief message that doesn't interrupt, on the system's glass material.

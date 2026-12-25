@@ -20,9 +20,9 @@ extension Song {
     public mutating func editPart(_ t: ID, _ at: Place, _ f: (inout Part, inout Song) throws -> Void) rethrows {
         guard let si = sectionIndex(at.section) else { return }
         if let u = at.use, let ui = arrangement.firstIndex(where: { $0.id == u }) {
-            let base = sections[si].parts[t]; var p = effective(arrangement[ui])?.parts[t] ?? Part(feel: "straight"), s = self
+            let base = sections[si].parts[t]; var p = effective(arrangement[ui])?.parts[t] ?? Part(feel: groove(of: sections[si])), s = self
             try f(&p, &s); s.arrangement[ui].variation.setPart(t, base: base, edited: p); self = s
-        } else { var p = sections[si].parts[t] ?? Part(feel: "straight"), s = self; try f(&p, &s); s.sections[si].parts[t] = p.isEmpty ? nil : p; self = s }
+        } else { var p = sections[si].parts[t] ?? Part(feel: groove(of: sections[si])), s = self; try f(&p, &s); s.sections[si].parts[t] = p.isEmpty ? nil : p; self = s }
     }
     public var parts: [Track] { tracks.filter { $0.kind != .bus && $0.kind != .master } }
     /// Where new tracks go: after the others, before buses and the master.

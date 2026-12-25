@@ -9,13 +9,13 @@ public enum Changes {
         guard !list.isEmpty else { throw AssistError("There's nothing in \"do\". Give a list of changes, each with an \"op\".") }
         var s = song, said: [String] = []
         for (i, j) in list.enumerated() {
-            guard let o = j.object else { throw AssistError("Change \(i + 1) isn't an object with an \"op\".") }
+            guard let o = j.object else { throw AssistError("Change \(i + 1) isn't an object with an \"op\".", at: i) }
             let op = o["op"]?.text ?? ""
             do {
                 guard let f = all[op] else { throw AssistError("There's no op called \"\(op)\". Ops: \(all.keys.sorted().joined(separator: ", ")).") }
                 if let extra = o.keys.first(where: { $0 != "op" && !f.keys.contains($0) }) { throw AssistError("It doesn't take \"\(extra)\". It takes: \(f.keys.joined(separator: ", ")).") }
                 var c = Call(o: .object(o), song: s, focus: focus, volumes: volumes, store: store); try f.run(&c); s = c.song; said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
-            } catch let e as AssistError { throw AssistError("Change \(i + 1) (\(op)) didn't work, so none were made. \(e.message)") }
+            } catch let e as AssistError { throw AssistError("Change \(i + 1) (\(op)) didn't work, so none were made. \(e.message)", at: i) }
         }
         s.prune(); song = s; return said
     }

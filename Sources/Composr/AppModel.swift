@@ -159,6 +159,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     let assistant = Assistant()
 
     init() {
+        // Before anything is read. Tests have folders of their own.
+        if ProcessInfo.processInfo.environment["COMPOSR_HOME"] == nil { Folders.move() }
         if let d = UserDefaults.standard.data(forKey: "audio"), let a = try? JSONDecoder().decode(AudioSettings.self, from: d) { audio = a }
         engine.onError = { m in Task { @MainActor in AppModel.shared?.notice = m } }
         engine.midi.onDevices = { n in Task { @MainActor in guard let a = AppModel.shared else { return }; if n.count < a.midiDevices.count { a.releaseAll(); if let t = a.trackID { a.engine.pedal(t, 0) } }; a.midiDevices = n } }   // a keyboard pulled out mid-note can't send its key-up
@@ -185,7 +187,7 @@ enum PartTab: String, CaseIterable { case notes, automation
 
     nonisolated static var home: URL {
         if let p = ProcessInfo.processInfo.environment["COMPOSR_HOME"] { return URL(fileURLWithPath: p) }
-        return FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Composr")
+        return Folders.songs
     }
     /// Songs on disk, newest first. Read when it may have changed, never while editing.
     private(set) var recents: [URL] = []
@@ -195,7 +197,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     nonisolated private static func readRecents() -> [URL] {
         let u = (try? FileManager.default.contentsOfDirectory(at: AppModel.home, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         func date(_ u: URL) -> Date { ((try? FileManager.default.attributesOfItem(atPath: u.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? .distantPast }
-        return u.filter { $0.pathExtension == ProjectStore.fileExtension }.map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        return u.filter(Folders.isSong).map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
     func create(_ s: Starter, named: String? = nil, _ fill: (() -> Void)? = nil) {
         leave()
@@ -242,7 +244,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
         guard !FileManager.default.fileExists(atPath: new.path) || new.path.lowercased() == old.path.lowercased() else { notice = "There's already a song called \(n)."; return }
         saveNow()
-        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; assistant.chat.moved(to: new); edit(label: "Rename") { $0.name = n }; saveNow(); findRecents() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
+        do { try FileManager.default.moveItem(at: old, to: new); store = try ProjectStore(url: new); engine.store.folder = store!.audio; assistant.chat.renamed(to: new); edit(label: "Rename") { $0.name = n }; saveNow(); findRecents() } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
     }
     /// Renames a song that isn't open.
     func rename(file u: URL, to: String) {
@@ -274,7 +276,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         return swallowing
     }
     func openPanel() {
-        let p = NSOpenPanel(); p.allowedContentTypes = [UTType(filenameExtension: "composr", conformingTo: .package) ?? .package]; p.canChooseDirectories = true; p.directoryURL = AppModel.home
+        let p = NSOpenPanel(); p.allowedContentTypes = Folders.songTypes.compactMap { UTType(filenameExtension: $0, conformingTo: .package) }; p.canChooseDirectories = true; p.directoryURL = AppModel.home
         if p.runModal() == .OK, let u = p.url { open(u) }
     }
     private var saveTask: Task<Void, Never>?
@@ -361,9 +363,9 @@ enum PartTab: String, CaseIterable { case notes, automation
             guard let si = s.sectionIndex(sid) else { return }
             if let ui = s.arrangement.firstIndex(where: { $0.id == useID }), s.arrangement[ui].section == sid, s.arrangement[ui].variation.parts[t] != nil {
                 let base = s.sections[si].parts[t]
-                var p = s.effective(s.arrangement[ui])?.parts[t] ?? Part(feel: s.feels.first?.id)
+                var p = s.effective(s.arrangement[ui])?.parts[t] ?? Part(feel: s.groove(of: s.sections[si]))
                 f(&p, &s); s.arrangement[ui].variation.setPart(t, base: base, edited: p)
-            } else { var p = s.sections[si].parts[t] ?? Part(feel: s.feels.first?.id); f(&p, &s); s.sections[si].parts[t] = p.isEmpty ? nil : p }
+            } else { var p = s.sections[si].parts[t] ?? Part(feel: s.groove(of: s.sections[si])); f(&p, &s); s.sections[si].parts[t] = p.isEmpty ? nil : p }
         }
     }
     func editLane(_ id: ID? = nil, _ key: String? = nil, _ f: (inout Lane) -> Void) {

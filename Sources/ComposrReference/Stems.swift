@@ -1,6 +1,7 @@
 import Accelerate
 import CoreML
 import Foundation
+import ComposrCore
 import ComposrAssist
 
 /// Left and right at 44.1 kHz, the rate the models were trained at.
@@ -13,7 +14,7 @@ let listenRate = 44_100.0
 public enum Models {
     static let names = ["StemRoformer", "BeatThis", "Structure"]
     static var places: [URL] {
-        let fm = FileManager.default, own = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Composr/Models")
+        let fm = FileManager.default, own = Folders.support.appendingPathComponent("Models")
         return (ProcessInfo.processInfo.environment["COMPOSR_MODELS"].map { [URL(fileURLWithPath: $0)] } ?? []) + [own, URL(fileURLWithPath: "/Applications/Passable.app/Contents/Resources")]
     }
     static func find(_ n: String) -> URL? { places.map { $0.appendingPathComponent(n + ".mlmodelc") }.first { FileManager.default.fileExists(atPath: $0.path) } }

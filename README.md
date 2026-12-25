@@ -75,14 +75,14 @@ the layout and how each instrument sounds. A name, a YouTube, SoundCloud or Band
 the first time. Only the notes are kept, in `~/Library/Application Support/Composr/References`, never the recording.
 
 - Needs `brew install yt-dlp ffmpeg` for fetching, and the models from Passable (in Applications when Composr is built).
-- Composr never signs in, uses your browser's cookies or gets around copy protection. If YouTube refuses, it tries SoundCloud, then says so. A file always works.
+- If YouTube wants a sign-in, you can sign in yourself (Settings › AI). Only YouTube's cookies are kept, in your keychain, and only to fetch songs you ask for. Copy protection is left alone.
 - Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong; Composr says how well the repeats of a loop agree.
 
 ## Layout
 - `Sources/ComposrReference`: fetching a song, taking it apart, writing it down.
 - `Sources/ComposrCore`: the music model. No audio, no interface.
 - `Sources/ComposrEngine`: instruments, effects, sample-accurate renderer, devices, recording, export.
-- `Sources/Composr`: the app.
+- `Sources/Composr`: the app. The code keeps the name Composr started with.
 - `Sources/ComposrAssist`: what an assistant can see and do, in words. No interface.
 - `Sources/composr-mcp`: the helper assistants start. It lives in `Composr.app/Contents/Helpers`.
 - `Sources/composr-cli`: measures sounds, builds the recorded instruments, renders songs from the command line.

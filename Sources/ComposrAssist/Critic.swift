@@ -10,9 +10,9 @@ public enum Critic {
     static let creative: Set<String> = ["drums", "notes", "chords", "move_notes"]
 
     /// Compares a song before and after some requests and judges the parts they wrote.
-    public static func review(_ ops: [JSON], from old: Song, to new: Song) -> Verdict {
-        guard ops.contains(where: { creative.contains($0["op"].text ?? "") }) else { return Verdict() }
-        var v = Verdict()
+    public static func review(_ ops: [JSON], from old: Song, to new: Song, habits: Habits = Habits()) -> Verdict {
+        var v = Verdict(); if ops.contains(where: { $0["op"].text == "playlist" }), let x = stuck(new) { v.serious.append(x) }
+        guard ops.contains(where: { creative.contains($0["op"].text ?? "") }) else { return v }
         for sec in new.sections {
             let was = old.section(sec.id)
             func same(_ t: ID) -> Bool { let a = was?.parts[t]?.lanes ?? [], b = sec.parts[t]?.lanes ?? []; return a.count == b.count && zip(a, b).allSatisfy { $0.steps == $1.steps && $0.source == $1.source && old.rhythm($0.rhythm)?.hits == new.rhythm($1.rhythm)?.hits } }
@@ -21,8 +21,28 @@ public enum Critic {
             // The same part copied to several patterns is one problem, not five.
             func add(_ x: String, _ l: inout [String]) { if !l.contains(where: { $0.hasSuffix(x) }) { l.append(where_ + x) } }
             for x in one.serious { add(x, &v.serious) }; for x in one.minor { add(x, &v.minor) }
+            for l in lines(new, sec) where mine.contains(l.track.id) && !l.bass { if let x = habits.again(l.notes, bars: sec.bars, bar: new.barLength, not: new.name) { add("\(l.track.name) \(x)", &v.serious) } }
         }
         return v
+    }
+    /// Stretches where nothing at all changes for sixteen bars or more: a loop on repeat instead of a song.
+    static func stuck(_ s: Song) -> String? {
+        let bar = s.barLength, end = Int((s.totalBeats / bar).rounded(.up)); guard end >= 24 else { return nil }
+        var said: [String] = []; said.reserveCapacity(end); let placed = s.placed.filter { $0.use.muted != true }
+        // What each bar plays, written down, so two bars that sound the same read the same.
+        var known: [String: String] = [:]
+        func plays(_ p: Song.Placed, _ b: Int) -> String {
+            let sec = s.effective(p.use) ?? s.section(p.use.section)!, n = max(1, sec.bars), k = Int(((Double(b) * bar - p.origin) / bar).rounded()), i = ((k % n) + n) % n, key = "\(p.use.id)|\(i)"; if let x = known[key] { return x }
+            let cx = SectionContext(song: s, section: sec), a = Double(i) * bar
+            let t = s.parts.compactMap { t -> String? in guard !t.mute, let q = sec.parts[t.id], !q.muted else { return nil }
+                let hits = q.lanes.filter { !$0.muted }.flatMap { l -> [String] in t.kind == .drums ? (s.rhythm(l.rhythm).map { NoteEdit.repeated($0, to: cx.length).hits } ?? []).filter { $0.time >= a - 0.03 && $0.time < a + bar - 0.03 }.map { "\(l.name)\(Int((($0.time - a) * 24).rounded()))" } : [] } + (t.kind == .instrument ? NoteEdit.solid(q, in: cx, rhythms: s.rhythms, feels: s.feels).filter { $0.time >= a - 0.03 && $0.time < a + bar - 0.03 }.map { "\($0.pitch + p.use.variation.transpose)@\(Int((($0.time - a) * 24).rounded()))" } : [])
+                // A filter that opens or a fade is a change too.
+                let moves = q.automation.contains { l in Set(l.points.map(\.value)).count > 1 } ? "~\(b)" : ""; return hits.isEmpty && moves.isEmpty ? nil : t.id + hits.sorted().joined(separator: ",") + moves }.joined(separator: ";"); known[key] = t; return t
+        }
+        for b in 0..<end { let m = Double(b) * bar + 0.01; said.append(placed.filter { $0.start <= m && $0.end > m }.map { plays($0, b) }.filter { !$0.isEmpty }.sorted().joined(separator: "/")) }
+        var worst = (from: 0, bars: 0, loop: 4); for l in [1, 2, 4] { var i = 0; while i + l < end { guard !said[i].isEmpty else { i += 1; continue }; var j = i + l; while j < end, said[j] == said[j - l] { j += 1 }; if j - i > worst.bars { worst = (i, j - i, l) }; i = max(i + 1, j - l + 1) } }
+        guard worst.bars >= 16 else { return nil }
+        return "Bars \(worst.from + 1) to \(worst.from + worst.bars) are the same \(worst.loop == 1 ? "bar" : "\(worst.loop) bars") again and again, with nothing new. Records loop too, but something comes or goes every 8 bars. Double that pattern (edit_pattern, double) and give its second half an answer: a second voice or a layer that enters, a last bar that turns around, drums out for a beat, a fill. Keep the loop itself."
     }
 
     struct Line { var track: Track, notes: [GridNote], bass: Bool; func bar(_ b: Int, _ bar: Double) -> [GridNote] { notes.filter { $0.time >= Double(b) * bar - 0.03 && $0.time < Double(b + 1) * bar - 0.03 } } }
@@ -75,16 +95,26 @@ public enum Critic {
         if mine.count >= 3, !all.contains(where: { !$0.bass }), !s.parts.contains(where: { sec.parts[$0.id]?.clips.isEmpty == false }) { v.serious.append("There are drums and bass but nothing to listen to. Add the one part people would hum.") }
         for l in new where sec.parts[l.track.id]?.lanes.contains(where: { if case .arp = $0.source { true } else { false } }) == true { v.serious.append("\(l.track.name) is an automatic arpeggio. Write its notes yourself.") }
         for l in new where B >= 2 && l.notes.count >= 12 && Set(l.notes.map { Int($0.velocity * 25) }).count == 1 { v.minor.append("Every note of \(l.track.name) is equally strong, which sounds typed in. Lean on the first of each group and play the ones between softer.") }
-        let busy = new.filter { !$0.bass && Double($0.notes.count) / Double(B) > bar * 1.4 }; if busy.count > 1 { v.minor.append("\(busy.map(\.track.name).joined(separator: " and ")) are both busy. Let one play and the other answer in its gaps.") }
+        let busy = new.filter { !$0.bass && Double($0.notes.count) / Double(B) > bar * 1.4 }; if busy.count > 1 { v.minor.append("\(busy.map(\.track.name).joined(separator: " and ")) are both busy. If that crowds it, play one softer or thin it out where the other is loudest. Don't take a part away for this.") }
+        // MARK: Mood
+        // The sharpened seventh of a minor key, held high up, is what horror and Halloween music is made of. A key that is called harmonic minor asked for it. Lower down it's ordinary jazz, soul or Latin.
+        if s.key.scale == .minor { let sharp = mod(s.key.tonic + 11, 12), said = Pitch.className(sharp, flats: flats)
+            for l in new where !l.bass { let up = l.notes.filter { mod($0.pitch, 12) == sharp && $0.pitch >= 76 && $0.velocity > 0.4 }, held = Set(up.map { Int(($0.time * 8).rounded()) }).count
+                if held > 1 || up.contains(where: { ($0.length ?? 0) >= 0.9 }) { v.serious.append("\(l.track.name) leans on \(said) high up. That isn't in \(s.key.name): it's the sharpened seventh, and it makes a hook sound like a scary film or Halloween. Use \(Pitch.className(sharp - 1, flats: flats)) there, over a chord from the key (\(Chord(root: mod(s.key.tonic + 7, 12), suffix: "m").symbol(flats: flats)) or \(Chord(root: mod(s.key.tonic + 10, 12), suffix: "").symbol(flats: flats))). If they asked for something sinister or Balkan, set the key to harmonic minor.") } }
+        }
+        for l in new where !l.bass { let at = Dictionary(grouping: l.notes) { Int(($0.time * 16).rounded()) }.values, eight = at.filter { x in x.count == 2 && abs(x[0].pitch - x[1].pitch) == 12 && x.map(\.pitch).max()! >= 72 }
+            if at.count >= 6, eight.count * 10 >= at.count * 7, l.notes.map(\.velocity).reduce(0, +) / Double(l.notes.count) > 0.76 { v.serious.append("\(l.track.name) hammers every note in octaves. That sounds like a film score, not a hook. Play the tune once, at v60–85, and keep the octave for one or two notes that should stand out.") } }
         // MARK: Drums
         for t in s.parts where t.kind == .drums && t.sound?.sampler == nil && mine.contains(t.id) {
             let rows = (sec.parts[t.id]?.lanes ?? []).filter { !$0.muted }.compactMap { l in s.rhythm(l.rhythm).map { (p: l.steps.first?.notes.first?.pitch ?? 0, name: l.name, hits: NoteEdit.repeated($0, to: cx.length).hits) } }
             func steps(_ p: Set<Int>, _ b: Int, loud: Double = 0) -> Set<Int> { Set(rows.filter { p.contains($0.p) }.flatMap(\.hits).filter { $0.velocity >= loud && $0.time >= Double(b) * bar - 0.03 && $0.time < Double(b + 1) * bar - 0.03 }.map { Int((($0.time - Double(b) * bar) * 4).rounded()) }) }
             guard B >= 4 else { continue }
             for (p, n, loud, need) in [(Set([36]), "kick", 0.0, 0.45), (Set([38, 39, 40]), "snare", 0.65, 0.6)] {
-                guard (0..<B).contains(where: { !steps(p, $0, loud: loud).isEmpty }) else { continue }
-                var best = 0.0; for gap in [1, 2] { let r = (0..<B - gap).map { alike(steps(p, $0, loud: loud), steps(p, $0 + gap, loud: loud)) }.sorted(); best = max(best, r[r.count / 2]) }
-                if best < need { v.serious.append("The \(n) of \(t.name) is somewhere else in every bar, so nobody can nod to it. Settle on one or two bars and repeat them. Only the last bar may differ.") }
+                // Rests, a drop, a fill in the last bar and a roll that builds up aren't a groove, so they aren't judged as one. Only bars that play are compared, and it takes three of them to say anything.
+                let got = (0..<B).map { steps(p, $0, loud: loud) }, core = (0..<B - 1).filter { !got[$0].isEmpty }, many = core.map { got[$0].count }; guard core.count >= 3 else { continue }
+                if zip(many, many.dropFirst()).allSatisfy({ $0 <= $1 }), many.last! >= max(4, many.first! * 2) { continue }
+                let best = [1, 2, 4].compactMap { gap -> Double? in let r = core.filter { core.contains($0 + gap) }.map { alike(got[$0], got[$0 + gap]) }.sorted(); return r.isEmpty ? nil : r[r.count / 2] }.max() ?? 1
+                if best < need { v.serious.append("The \(n) of \(t.name) is somewhere else in every bar, so nobody can nod to it. Settle on one or two bars and repeat them. The last bar may differ.") }
             }
             for r in rows where [42, 44, 70].contains(r.p) { if Double(r.hits.count) >= Double(B) * bar * 1.9, Set(r.hits.map { Int($0.velocity * 20) }).count == 1 { v.minor.append("The \(r.name.lowercased()) hits equally hard every time. Mix X, x and o.") }
                 if (0..<B).filter({ b in r.hits.contains { $0.roll > 1 && $0.time >= Double(b) * bar && $0.time < Double(b + 1) * bar } }).count * 4 > B * 3 { v.minor.append("There's a \(r.name.lowercased()) roll in nearly every bar. They only surprise when they're rare.") } }

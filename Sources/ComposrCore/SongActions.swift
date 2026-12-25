@@ -117,6 +117,11 @@ extension Song {
             sections[i].parts[t]?.feel = made[old]
         }
     }
+    /// The groove a new part starts with: the one the pattern has as a whole. A straight guitar over swung drums sounds like a mistake.
+    public func groove(of sec: Section) -> ID {
+        let ids = sec.parts.filter { !$0.value.lanes.isEmpty }.compactMap { $0.value.feel }, top = Dictionary(grouping: ids) { $0 }.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }
+        guard let top, top.value.count * 2 >= ids.count, let f = feel(top.key), top.value.count > 1 || ["Pattern feel", "Shared groove"].contains(f.name) else { return "straight" }; return top.key
+    }
     /// Twice as long. Notes and steps go on by themselves; recordings and curves are written out again.
     public mutating func double(section id: ID) {
         guard let i = sectionIndex(id), sections[i].bars <= 128 else { return }; let l = length(of: sections[i]); setBars(sections[i].bars * 2, section: id)

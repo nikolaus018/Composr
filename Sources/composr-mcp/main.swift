@@ -10,7 +10,7 @@ func openComposr() {
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-g"] + (app.pathExtension == "app" ? [app.path] : ["-b", "win.ringtwo.composr"])
     p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; try? p.run(); p.waitUntilExit()
 }
-let mcp = MCP { tool, args, client in
+let mcp = MCP(inside: ProcessInfo.processInfo.environment["COMPOSR_INSIDE"] != nil) { tool, args, client in
     await withCheckedContinuation { c in DispatchQueue.global().async {
         if let r = Wire.ask(tool, args, client: client) { c.resume(returning: r); return }
         // A test copy is started by its test, never from here.

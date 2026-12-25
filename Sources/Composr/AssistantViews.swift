@@ -53,10 +53,11 @@ struct AssistantPanel: View {
                             if !chat.writing.isEmpty { words(chat.writing) }
                             if chat.busy { Working() }
                             if let o = a.offer { offer(o) }
+                            if YouTube.shared.wanted, !chat.busy { SignInToYouTube { chat.ask("I'm signed in to YouTube now, so the song can be fetched. Go on with what I asked for.", shown: "Signed in to YouTube") } }
                             ForEach(Array(chat.waiting.enumerated()), id: \.0) { i, q in HStack(spacing: 6) { Text(q.shown ?? q.q).lineLimit(2); Button("Remove", systemImage: "xmark.circle.fill") { chat.unqueue(i) }.labelStyle(.iconOnly).buttonStyle(.borderless) }.foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 7).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.line) }.frame(maxWidth: .infinity, alignment: .trailing).help("Sent when Claude is done") }
                             Color.clear.frame(height: 1).id("end")
                         }.padding(.horizontal, 16).padding(.bottom, 12)
-                    }.defaultScrollAnchor(.bottom).onChange(of: items.count) { withAnimation { sv.scrollTo("end") } }.onChange(of: chat.writing) { sv.scrollTo("end") }.onChange(of: chat.doing) { sv.scrollTo("end") }.onChange(of: a.offer?.id) { withAnimation { sv.scrollTo("end") } }
+                    }.defaultScrollAnchor(.bottom).onChange(of: items.count) { withAnimation { sv.scrollTo("end") } }.onChange(of: chat.writing) { sv.scrollTo("end") }.onChange(of: chat.doing) { sv.scrollTo("end") }.onChange(of: a.offer?.id) { withAnimation { sv.scrollTo("end") } }.onChange(of: YouTube.shared.wanted) { withAnimation { sv.scrollTo("end") } }
                 }
                 if !ready { Divider(); setup(chat) }
             }
@@ -158,7 +159,7 @@ private struct Suggestions: View {
     /// Only reads the one entry that's ours.
     func refresh() {
         for k in Self.kinds { guard let f = Self.file(k.id) else { continue }; let there = k.id == "code" ? Chat.claude != nil : FileManager.default.fileExists(atPath: f.deletingLastPathComponent().path)
-            let p = (try? Data(contentsOf: f)).flatMap { JSON.parse($0) }?["mcpServers"]["composr"]["command"].text; state[k.id] = !there ? .missing : p == nil ? .off : p == Chat.helper.path ? .on : .stale }
+            let p = (try? Data(contentsOf: f)).flatMap { JSON.parse($0) }?["mcpServers"]; let q = p?["composr"]["command"].text ?? p?["composr"]["command"].text; state[k.id] = !there ? .missing : q == nil ? .off : p?["composr"]["command"].text == Chat.helper.path ? .on : .stale }
     }
     func connect(_ k: String, _ on: Bool) {
         problem = nil; state[k] = .busy; let helper = Chat.helper.path
@@ -167,7 +168,7 @@ private struct Suggestions: View {
             // Claude Code keeps its own settings, so it makes the change itself.
             Task { let e = await Task.detached { () -> String? in
                 func run(_ a: [String]) -> (Int32, String) { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = a; p.standardOutput = o; p.standardError = o; p.standardInput = FileHandle.nullDevice; p.currentDirectoryURL = Self.home; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") }; do { try p.run() } catch { return (1, error.localizedDescription) }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return (p.terminationStatus, String(decoding: d, as: UTF8.self)) }
-                _ = run(["mcp", "remove", "--scope", "user", "composr"]); guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
+                for n in ["composr", "composr"] { _ = run(["mcp", "remove", "--scope", "user", n]) }; guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
             }.value; problem = e; refresh() }
             return
         }
@@ -175,7 +176,7 @@ private struct Suggestions: View {
         do {
             var j: [String: JSON] = [:]
             if let d = try? Data(contentsOf: f), !d.isEmpty { guard let o = JSON.parse(d)?.object else { throw AssistError("\(f.lastPathComponent) has a mistake in it, so it was left alone. Fix it, or add Composr by hand with Copy Setup.") }; j = o; try d.write(to: f.appendingPathExtension("before-composr"), options: .atomic) }
-            var s = j["mcpServers"]?.object ?? [:]; s["composr"] = on ? .object(["command": .string(helper)]) : nil; j["mcpServers"] = .object(s)
+            var s = j["mcpServers"]?.object ?? [:]; s["composr"] = nil; s["composr"] = on ? .object(["command": .string(helper)]) : nil; j["mcpServers"] = .object(s)
             let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; try e.encode(JSON.object(j)).write(to: f, options: .atomic)
         } catch { problem = error.localizedDescription }
         refresh()
@@ -187,6 +188,7 @@ struct AssistantSettings: View {
     @State private var c = Connections()
     @State private var copied = false
     @State private var leaving = false
+    @State private var you = ""
     var body: some View {
         let a = app.assistant, chat = a.chat
         Form {
@@ -196,6 +198,8 @@ struct AssistantSettings: View {
                 } header: { Text("Account") } footer: { Text("Composr uses the Claude Code login on this Mac.") }
                     .confirmationDialog("Sign out of Claude?", isPresented: $leaving) { Button("Sign Out", role: .destructive) { chat.signOut() } } message: { Text("This also signs you out of Claude Code in the terminal and your editor, because they share one login. Your songs and chats stay.") }
             }
+            SwiftUI.Section { TextEditor(text: $you).font(.body).frame(minHeight: 72, maxHeight: 160).accessibilityLabel("What Claude knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } } } header: { Text("What Claude Knows About You") } footer: { Text("One note per line. Claude reads this in every song and adds what it learns about your voice, your taste and your gear.") }
+            SwiftUI.Section { LabeledContent { if YouTube.shared.signedIn { Button("Sign Out") { YouTube.shared.signOut() } } else { Button("Sign In…") { YouTube.shared.signIn() } } } label: { Text("YouTube"); Text(YouTube.shared.signedIn ? "Signed in" : "Not signed in") } } footer: { Text("Used only to fetch songs you want Composr to listen to.") }
             SwiftUI.Section { Toggle("Let AI Assistants Help", isOn: Binding(get: { a.on }, set: { a.on = $0 })); if a.busyElsewhere { Label("Another copy of Composr is open, and assistants are talking to that one.", systemImage: "info.circle").foregroundStyle(.secondary) } } footer: { Text("Assistants on this Mac can read and change the open song while you work. They can't see your screen or move your pointer. Every change can be undone, and nothing changes while you're recording.") }
             SwiftUI.Section {
                 ForEach(Connections.kinds) { k in let s = c.state[k.id] ?? .off
@@ -203,7 +207,7 @@ struct AssistantSettings: View {
                 LabeledContent { Button(copied ? "Copied" : "Copy Setup") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Connections.setup, forType: .string); copied = true } } label: { Text("Another App"); Text("Paste this into the MCP settings of any app that supports it") }
                 if let p = c.problem { Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow) }
             } header: { Text("Connect") }.disabled(!a.on)
-        }.formStyle(.grouped).onAppear { c.refresh(); chat.checkSignIn(again: true) }
+        }.formStyle(.grouped).onAppear { c.refresh(); chat.checkSignIn(again: true); you = Remembered.you }.onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in you = Remembered.you }
     }
 }
 

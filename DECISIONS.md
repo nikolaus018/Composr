@@ -9,7 +9,7 @@ Each line: the choice, then why.
 - **The result must not be AI slop.** That's what the strict guidelines are for: the critic, style notes from how records are really made, real recordings, listening to references, no stock patterns. A new AI feature has to make beats more particular and human, or it doesn't go in.
 
 ## Product
-- **Name: Composr.** The Renaissance word for the felt beat, and timing is the product.
+- **Name: Composr**, chosen by the user on 2026-12-25. It was Composr before, and the code, the bundle ID and the repository keep that name, so permissions and settings carry over.
 - **Kept the Notes / Rhythm / Articulation / Feel split.** It removes note-edge dragging. Extended with *lanes* so one part can hold independent voices.
 - **Drums use the same model as everything else.** A drum pad is a lane with one pitch and a rhythm, so rhythms can move freely between drums, bass and chords.
 - **Playing normally still works.** A recorded performance is decomposed into notes + rhythm, keeping raw timing and lengths, because the user plays piano.
@@ -63,7 +63,10 @@ Each line: the choice, then why.
 - **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
 - **The drums overrule the beat tracker.** Programmed drums lie on an even grid. The tracker heard 97 bpm in 3/4 where the drums say 130 in 4/4.
 - **The recording is thrown away, and its voice and main tune aren't handed over as parts to use.** A reference is there to learn from. The beat stays yours.
-- **No sign-ins, cookies or tricks to fetch a song.** A site that says no is taken at its word.
+- **You can sign in to YouTube yourself.** The user asked for it, because YouTube stopped handing songs out without. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
+- **A new beat starts from a real song.** Written from memory, they all came out the same.
+- **Only what's broken is written again.** A rejected request waits, and Claude sends the correction. The critic never counts rests, builds, drops and fills as a groove, and small remarks never block.
+- **Every song has a Claude of its own,** with short notes about you that carry over. One conversation ran through six songs and half a million tokens.
 - **Claude reaches for recorded loops and kits where a style is built on them,** says which it used, and writes the rest itself.
 - **No tool writes music by itself.** Automatic chords and stock patterns were the easy way out, so assistants took it.
 - **Style notes describe habits, not loops.** Otherwise every trap beat would be the same trap beat.

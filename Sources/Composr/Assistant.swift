@@ -33,6 +33,15 @@ import ComposrReference
     /// How often in a row a beat was sent back. After twice it goes through, so nobody argues forever.
     @ObservationIgnored private var sentBack = 0
     @ObservationIgnored private var glowing: Task<Void, Never>?
+    /// A request that was sent back, so only what was wrong with it has to be written again. `at` is where the correction goes.
+    @ObservationIgnored private var waiting: (ops: [JSON], at: Int)?
+    /// When a real song and the notes on a style were last looked at, since the last beat that was started.
+    @ObservationIgnored private var heardAt: Date?
+    @ObservationIgnored private var readAt: Date?
+    /// The song a beat is modelled on.
+    @ObservationIgnored private var target: Target?
+    /// The song as it was when the musician last asked for something. What's been written since is Claude's own draft.
+    @ObservationIgnored var asked: Song?
     private var app: AppModel { AppModel.shared! }
 
     @ObservationIgnored private var watching = false
@@ -47,13 +56,15 @@ import ComposrReference
     }
     func stop() { server?.stop(); server = nil }
     /// Another song is open now, so everything here belongs to the past.
-    func songChanged() { log = []; words = []; offer = nil; glow = []; outcome = nil; guarded = false; if chat.busy, working != nil { chat.carry(to: app.store?.url) } else { chat.open(app.store?.url) } }
+    func songChanged() { log = []; words = []; offer = nil; glow = []; outcome = nil; guarded = false; waiting = nil; asked = nil; sentBack = 0; if working == nil { target = nil; heardAt = nil; readAt = nil }; if chat.busy, working != nil { chat.carry(to: app.store?.url) } else { chat.open(app.store?.url) } }
 
     // MARK: Requests
 
     func handle(_ tool: String, _ a: JSON, _ who: String) async -> Reply {
         last = (who, Date()); working = who; defer { working = nil }
-        do { return Reply(try await run(tool, a, who)) } catch let e as AssistError { return Reply(e.message, failed: true) } catch { return Reply(error.localizedDescription, failed: true) }
+        do { return Reply(try await run(tool, a, who)) } catch let e as AssistError { return Reply(e.message, failed: true) } catch let e as Refused {
+            YouTube.shared.refused(e); return Reply((e.errorDescription ?? "") + (e.wantsLogin ? " The musician sees a Sign In button beside this chat now. Tell them in one sentence that YouTube wants them to sign in for this song, and stop there: you're asked again as soon as they have. Don't build from guesses meanwhile." : ""), failed: true)
+        } catch { return Reply(error.localizedDescription, failed: true) }
     }
     private func need() throws { guard app.isOpen else { let r = app.recents.prefix(8).map { $0.deletingPathExtension().lastPathComponent }; throw AssistError("No song is open in Composr. " + (r.isEmpty ? "Start one with the songs tool." : "Recent songs: \(r.joined(separator: ", ")). Ask which one to open, or start a new one with the songs tool.")) } }
     var focus: Focus { var f = Focus(track: app.trackID, section: app.sectionID, use: app.useID); f.onlyHere = app.editsHere; f.picked = app.solidNotes.filter { app.picked.contains(NoteKey($0)) }; f.playing = app.playing; f.looping = app.loopSection; f.beat = app.engine.beat(); return f }
@@ -65,10 +76,30 @@ import ComposrReference
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
-    /// Reasons to rewrite, or nil when it's good enough to be heard.
+    /// Reasons to rewrite, or nil when it's good enough to be heard. Small things are only mentioned afterwards: a remark about two busy parts once cost a beat its guitar.
     private func sendBack(_ v: Critic.Verdict, _ ops: [JSON]) -> String? {
         guard !v.serious.isEmpty, sentBack < 2 else { sentBack = 0; return nil }
-        sentBack += 1; return (v.serious + v.minor).map { "- " + $0 }.joined(separator: "\n") + "\nRewrite the parts named here and send everything again."
+        sentBack += 1; return v.serious.map { "- " + $0 }.joined(separator: "\n")
+    }
+    private static let again = "\nThe rest of your request is waiting as you wrote it. Send only the ops that differ, with fix true; they're added at its end. Change just what's named here, and don't take a part away to get past it."
+    /// The request, joined with the one that's waiting to be corrected.
+    private func whole(_ a: JSON) throws -> [JSON] {
+        let new = a["do"].list ?? []; guard a["fix"].bool == true else { return new }; guard let w = waiting else { throw AssistError("Nothing is waiting to be corrected. Send the whole request, without fix.") }
+        return Array(w.ops.prefix(w.at)) + new + Array(w.ops.dropFirst(w.at + 1))
+    }
+    /// A whole beat in an empty song that isn't built on anything real.
+    private func unprepared(_ ops: [JSON]) -> String? {
+        guard app.isBlank, ops.contains(where: { $0["op"].text == "notes" }), ops.contains(where: { $0["op"].text == "drums" }) else { return nil }; var need: [String] = []
+        if heardAt == nil { need.append("Hear one or two real songs with the reference tool: the ones they named, or the ones that show this style best.") }; if readAt == nil { need.append("Read find, kind craft, for the style.") }
+        return need.isEmpty ? nil : need.joined(separator: " ") + " Beats written from memory all come out the same." + (heardAt == nil ? Assistant.known : "")
+    }
+    /// Songs that answer at once, because they were heard before.
+    private static var known: String { let l = References.recent().prefix(12).map(\.name); return l.isEmpty ? "" : " Heard before, so they answer at once: \(l.joined(separator: "; "))." }
+    /// Melodic parts and drums the musician already had that would be gone afterwards.
+    private func replaced(_ ops: [JSON], _ new: Song) -> [String] {
+        let old = asked ?? app.song, hit = ops.filter { ["notes", "clear", "delete_track", "drums"].contains($0["op"].text ?? "") && $0["mode"].text != "add" }; guard !hit.isEmpty else { return [] }
+        func notes(_ s: Song, _ t: Track, _ x: SongSection) -> Set<Int> { guard let p = x.parts[t.id] else { return [] }; if t.kind == .drums { return Set(p.lanes.enumerated().flatMap { i, l in (s.rhythm(l.rhythm)?.hits ?? []).map { i * 100_000 + Int(($0.time * 12).rounded()) } }) }; return Set(NoteEdit.solid(p, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map { $0.pitch * 100_000 + Int(($0.time * 12).rounded()) }) }
+        return old.parts.filter { t in (t.kind == .instrument || t.kind == .drums) && old.sections.contains { x in let a = notes(old, t, x); guard a.count > 5 else { return false }; guard new.track(t.id) != nil, let y = new.section(x.id) else { return true }; return Double(a.intersection(notes(new, t, y)).count) < Double(a.count) * 0.4 } }.map(\.name)
     }
     private func levels(_ ops: [JSON]) async throws -> [ID: Double]? {
         guard Changes.needsLevels(ops) else { return nil }; let st = app.engine.store; var s = app.song
@@ -89,13 +120,19 @@ import ComposrReference
             }
             let at = try s.find(section: sq, f); if tq?.lowercased() == "all" || tq == nil { return s.parts.filter { s.part($0.id, at)?.isEmpty == false }.map { Describe.part($0, at, s) }.joined(separator: "\n\n").ifEmpty("\(s.title(at)) is empty.") }
             return Describe.part(try s.find(track: tq, f, any: true), at, s)
-        case "find": let s = app.isOpen ? app.song : nil; return try Catalog.find(a["kind"].text ?? "", a["query"].text, track: a["kind"].text == "controls" ? try s?.find(track: a["track"].text, focus, any: true) : nil, s)
+        case "find": if ["craft", "how"].contains(a["kind"].text) { readAt = Date() }; let s = app.isOpen ? app.song : nil; return try Catalog.find(a["kind"].text ?? "", a["query"].text, track: a["kind"].text == "controls" ? try s?.find(track: a["track"].text, focus, any: true) : nil, s)
         case "change":
-            try need(); let ops = a["do"].list ?? [], why = String((a["why"].text ?? "Changed the song").prefix(90)); let v = try await levels(ops); try await quiet(); try need()
-            var s = app.song; let said = try Changes.apply(ops, to: &s, focus, volumes: v, store: store); guard s != app.song else { return "Nothing changed: the song was already like that.\n" + said.map { "- " + $0 }.joined(separator: "\n") }
-            let v2 = Critic.review(ops, from: app.song, to: s); if a["sure"].bool != true, let no = sendBack(v2, ops) { throw AssistError("Nothing was changed yet, because of this:\n" + no) }
-            guardFirst(who); let old = app.song; app.review = nil; app.edit(label: why, by: who) { $0 = s }; app.picked = app.picked.intersection(app.gridNotes.map(NoteKey.init)); note(who, why, old, s)
-            let rest = v2.serious + v2.minor; return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n") + (rest.isEmpty ? "" : "\nWorth improving now, before you answer:\n" + rest.map { "- " + $0 }.joined(separator: "\n"))
+            try need(); let ops = try whole(a), sure = a["sure"].bool == true, blank = app.isBlank, why = String((a["why"].text ?? "Changed the song").prefix(90)); if !sure, let no = unprepared(ops) { throw AssistError("Nothing was changed yet: this beat isn't built on anything real. \(no) Then write it fresh from what you learned.") }
+            var s = app.song, said: [String] = []
+            do { let v = try await levels(ops); try await quiet(); try need(); s = app.song; said = try Changes.apply(ops, to: &s, focus, volumes: v, store: store) } catch let e as AssistError {
+                guard let i = e.at, ops.count > 2 else { throw e }; waiting = (ops, i); throw AssistError(e.message + " The other \(ops.count - 1) are waiting. Send only this one again, corrected, with fix true.") }
+            guard s != app.song else { return "Nothing changed: the song was already like that.\n" + said.map { "- " + $0 }.joined(separator: "\n") }
+            let lost = blank ? [] : replaced(ops, s)
+            if !sure, lost.count > 1 { waiting = (ops, ops.count); throw AssistError("Nothing was changed yet. This would replace what the musician has: \(lost.joined(separator: ", ")). If they asked for exactly that, send fix true, sure true and an empty do. If they only want it better, keep what they like and offer 2 or 3 versions with suggest.") }
+            let v2 = Critic.review(ops, from: app.song, to: s, habits: Remembered.habits); if !sure, let no = sendBack(v2, ops) { waiting = (ops, ops.count); throw AssistError("Nothing was changed yet, because of this:\n" + no + Assistant.again) }
+            waiting = nil; guardFirst(who); if !lost.isEmpty, !app.history.isClean(app.song) { app.saveVersion("Before: \(why)") }; let old = app.song; app.review = nil; app.edit(label: why, by: who) { $0 = s }; app.picked = app.picked.intersection(app.gridNotes.map(NoteKey.init)); note(who, why, old, s)
+            if ops.contains(where: { $0["op"].text == "notes" }) { var h = Remembered.habits; h.note(s); Remembered.habits = h }; if blank, !app.isBlank { heardAt = nil; readAt = nil }
+            let rest = v2.serious + v2.minor; return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n") + (rest.isEmpty ? "" : "\nYou may want to look at this, if you agree. Nothing here is a reason to take a part away:\n" + rest.map { "- " + $0 }.joined(separator: "\n")) + (lost.isEmpty ? "" : "\nHow it was before is kept under Versions as \"Before: \(why)\". If they miss something from it, bring exactly that back with versions, bring.")
         case "suggest":
             try need(); if let w = a["pick"].text {
                 guard let q = offer else { throw AssistError("There are no ideas on offer.") }; try await quiet(); if ["none", "no", "close"].contains(w.lowercased()) { dismiss(); return "The ideas are closed, and the song is as it was before them." }
@@ -107,7 +144,7 @@ import ComposrReference
             for (i, x) in list.enumerated() {
                 let n = String((x["name"].text ?? "Idea \(i + 1)").prefix(28)), ops = x["do"].list ?? []; if v == nil { v = try await levels(ops) }
                 var s = app.song; do { try Changes.apply(ops, to: &s, focus, volumes: v, store: store) } catch let e as AssistError { throw AssistError("Option \"\(n)\": \(e.message) Nothing was offered.") }; guard s != app.song else { throw AssistError("Option \"\(n)\" wouldn't change anything.") }
-                if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s), ops) { throw AssistError("Nothing was offered yet, because of this in \"\(n)\":\n\(no)") }; opts.append((n, ops))
+                if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s, habits: Remembered.habits), ops) { throw AssistError("Nothing was offered yet, because of this in \"\(n)\":\n\(no)\nChange that and offer them again.") }; opts.append((n, ops))
             }
             try await quiet(); if let q = offer { q.choice == nil ? (offer = nil) : keep() }
             offer = Offer(title: String((a["title"].text ?? "Ideas").prefix(60)), by: who, options: opts, choice: nil, base: app.song, levels: v); outcome = nil
@@ -115,11 +152,13 @@ import ComposrReference
         case "listen":
             try need(); let s = app.song, f = focus, sq = a["pattern"].text, t = try a["track"].text.map { try s.find(track: $0, f) }; var scope = PlayScope.song, title = "the whole song"
             if sq?.lowercased() != "song" { let p = try s.find(section: sq, f); scope = .section(p.section, use: p.use); title = s.title(p) }; let sc = scope, ti = title
-            return await Task.detached { Ear.listen(s, store: store, scope: sc, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t) }.value
+            let like = target; return await Task.detached { Ear.listen(s, store: store, scope: sc, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like) }.value
         case "reference":
-            let q = a["song"].text ?? "", count: Double? = switch a["count"].text { case "half": 0.5; case "double": 2; default: nil }; let r = try await References.shared.listen(to: q) { w, p in Task { @MainActor in AppModel.shared?.assistant.chat.step(w + "…" + (p > 0 ? " \(Int(p * 100))%" : "")) } }
+            let q = a["song"].text ?? ""; heardAt = Date(); let count: Double? = switch a["count"].text { case "half": 0.5; case "double": 2; default: nil }; let r = try await References.shared.listen(to: q) { w, p in Task { @MainActor in AppModel.shared?.assistant.chat.step(w + "…" + (p > 0 ? " \(Int(p * 100))%" : "")) } }
             let bars = try a["bars"].text.map { t -> ClosedRange<Int> in let n = t.split { !$0.isNumber }.compactMap { Int($0) }; guard let x = n.first, x > 0, n.count <= 2, (n.last ?? x) >= x else { throw AssistError("\"bars\" is like \"9-16\".") }; return x...(n.last ?? x) }
+            target = await Task.detached { Score(r.heard, count: count).target }.value; YouTube.shared.wanted = false
             return await Task.detached { let s = Score(r.heard, count: count); return bars.map { s.exactly($0) } ?? s.text + (r.others.isEmpty ? "" : "\n\nIf this was the wrong song, call again with one of these links: " + r.others.map { "\($0.name) \($0.link)" }.joined(separator: "; ")) }.value
+        case "remember": return try Remembered.remember(a)
         case "play": try need(); return try transport(a)
         case "show": if a["view"].text != "start" { try need() }; return try show(a)
         case "settings": return try settings(a)
@@ -150,13 +189,15 @@ import ComposrReference
             let hit = all.filter { $0.1.lowercased() == l }.first.map { [$0] } ?? all.filter { $0.1.lowercased().contains(l) }; guard hit.count == 1 else { throw AssistError(hit.isEmpty ? "There's no song called \"\(n)\". Songs: \(all.prefix(20).map(\.1).joined(separator: ", "))." : "Several songs match: \(hit.map(\.1).joined(separator: ", ")).") }
             try await quiet(); app.open(hit[0].0); guard app.song.name == hit[0].1 || app.store?.url.standardizedFileURL == hit[0].0.standardizedFileURL else { throw AssistError(app.notice ?? "Couldn't open it.") }; return "Opened.\n\n" + Describe.overview(app.song, focus)
         case "new":
-            try await quiet(); app.newSong(named: n.isEmpty ? "New Song" : n); return "Started \"\(app.song.name)\" with four empty drum rows.\n\n" + Describe.overview(app.song, focus)
+            try await quiet(); app.newSong(named: n.isEmpty ? "New Song" : n); return "Started \"\(app.song.name)\" with four empty drum rows.\n\n" + Describe.overview(app.song, focus) + "\n\n" + ready
         case "rename": try need(); guard !n.isEmpty else { throw AssistError("What should it be called?") }; app.notice = nil; app.rename(n); guard app.song.name == AppModel.fileName(n) else { throw AssistError(app.notice ?? "It couldn't be renamed.") }; return "The song is called \(app.song.name)."
         case "duplicate": try need(); app.duplicateSong(); return "Made a copy, \(app.song.name), and opened it."
         case "trash": app.findRecents(); guard let u = n.isEmpty ? app.store?.url : app.recents.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == n.lowercased() }) else { throw AssistError("There's no song called \"\(n)\".") }; app.trashing = u; return "Composr is asking the musician to confirm moving \(u.deletingPathExtension().lastPathComponent) to the Trash."
         default: throw AssistError("\"action\" is list, open, new, rename, duplicate or trash.")
         }
     }
+    /// What to do before writing into an empty song.
+    private var ready: String { (heardAt == nil || readAt == nil ? "Before the first beat in it: " + [heardAt == nil ? "hear one or two real songs with reference" : nil, readAt == nil ? "read find, kind craft, for the style" : nil].compactMap { $0 }.joined(separator: ", ") + "." + (heardAt == nil ? Assistant.known : "") + "\n" : "") + (Remembered.habits.text ?? "") }
     private func export(_ a: JSON) async throws -> String {
         try need(); let s = app.song, st = app.engine.store, what = a["what"].text ?? "song"; guard ["song", "pattern", "tracks", "midi"].contains(what) else { throw AssistError("\"what\" is song, pattern, tracks or midi.") }
         var o = ExportOptions(); let f = a["format"].text ?? "wav"; guard let x = ["wav": AudioFiles.Format.wav24, "m4a": .m4a, "flac": .flac, "aiff": .aiff24][f] else { throw AssistError("\"format\" is wav, m4a, flac or aiff.") }; o.format = x
@@ -184,7 +225,7 @@ import ComposrReference
     /// The song and what's open, short enough to go along with every message.
     var glance: String {
         let s = app.song, f = focus; var o = Describe.overview(s, f); if let t = f.track.flatMap({ s.track($0) }), let x = f.section, t.kind != .bus, t.kind != .master { o += "\n\nOpen channel: " + Describe.part(t, Place(x, use: f.use), s) }
-        o += "\nOn screen: " + (app.screen == .mix ? "mixer" : app.tab == .automation ? "automation" : app.pane == .steps ? "steps" : "piano roll") + (app.writing ? ", lyrics" : ""); if let q = offer { o += "\nIdeas waiting: \(q.title), \(q.choice.map { "trying \(q.options[$0].name)" } ?? "none tried yet")" } else if let x = outcome { o += "\n" + x }; return String(o.prefix(9000))
+        o += "\nOn screen: " + (app.screen == .mix ? "mixer" : app.tab == .automation ? "automation" : app.pane == .steps ? "steps" : "piano roll") + (app.writing ? ", lyrics" : ""); if let q = offer { o += "\nIdeas waiting: \(q.title), \(q.choice.map { "trying \(q.options[$0].name)" } ?? "none tried yet")" } else if let x = outcome { o += "\n" + x }; if app.isBlank { o += "\n" + ready }; return String(o.prefix(9000))
     }
     /// Points Claude at something and puts the cursor in the box.
     /// Opens the chat with the cursor in the box, or closes it when you're already typing in it.

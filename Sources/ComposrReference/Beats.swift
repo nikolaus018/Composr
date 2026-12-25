@@ -36,6 +36,8 @@ public struct BeatGrid: Codable, Sendable {
         let n = beats.count; if t <= beats[0] { return (t - beats[0]) / period }; if t >= beats[n - 1] { return Double(n - 1) + (t - beats[n - 1]) / period }
         var lo = 0, hi = n - 1; while hi - lo > 1 { let m = (lo + hi) / 2; if beats[m] <= t { lo = m } else { hi = m } }; return Double(lo) + (t - beats[lo]) / (beats[hi] - beats[lo])
     }
+    /// The same song with its beats a little later or earlier.
+    func moved(_ by: Double) -> BeatGrid { BeatGrid(beats: beats.indices.map { time(Double($0) + by) }, period: period, meter: meter, steady: steady) }
     /// The same song counted twice as fast or half as fast.
     func counted(_ k: Double) -> BeatGrid {
         guard k != 1 else { return self }; let n = Int(Double(beats.count - 1) * k); var from = 0
