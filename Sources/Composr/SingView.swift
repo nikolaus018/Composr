@@ -38,8 +38,8 @@ struct SingTools: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         if app.timingLines != nil { Button("Cancel") { app.timingLines = nil; app.timed = [:]; app.stop() }.controlSize(.small) } else {
-            Menu("Timing") { Button("Tap the Lines In…") { app.startTiming() }; Button("Ask Claude to Time Them") { app.assistant.open = true; app.assistant.chat.ask("Time my lyrics to the song with the cues mode, one place for every line, so I can follow them in the Sing view while it plays.", shown: "Time my lyrics to the song") }; Divider(); Button("Remove All Times", role: .destructive) { app.setCues(Dictionary(uniqueKeysWithValues: app.cues.map { ($0.line, Double?.none) }), label: "Remove Lyric Times") }.disabled(app.cues.isEmpty) }
-                .controlSize(.small).fixedSize().help("When each line is sung")
+            Menu("Timing", systemImage: "metronome") { Button("Tap the Lines In…") { app.startTiming() }; Button("Ask Claude to Time Them") { app.assistant.open = true; app.assistant.chat.ask("Time my lyrics to the song with the cues mode, one place for every line, so I can follow them in the Sing view while it plays.", shown: "Time my lyrics to the song") }; Divider(); Button("Remove All Times", role: .destructive) { app.setCues(Dictionary(uniqueKeysWithValues: app.cues.map { ($0.line, Double?.none) }), label: "Remove Lyric Times") }.disabled(app.cues.isEmpty) }
+                .labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("When each line is sung")
         }
     }
 }

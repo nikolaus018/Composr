@@ -122,7 +122,7 @@ struct VersionsView: View {
                 Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }.padding(14) }.background(.bar)
         }
-        .onChange(of: picked) { if let c = picked.flatMap({ h.commits[$0] }) { app.startCompare(c); app.flip() } else { app.endCompare() } }.onDisappear { if app.compare != nil { app.endCompare() } }
+        .onChange(of: picked) { if let c = picked.flatMap({ h.commits[$0] }) { app.startCompare(c); app.flip() } else { app.endCompare() } }.onDisappear { if app.compare != nil { app.endCompare() } }.onExitCommand { dismiss() }
         .alert(naming == .alternate ? "New Alternative" : "Save Version", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField(naming == .alternate ? "Name" : app.defaultVersionName(), text: $name); Button(naming == .alternate ? "Create" : "Save") { if naming == .alternate { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { app.branch(n) } } else { app.saveVersion(name) } }; Button("Cancel", role: .cancel) {}
         } message: { Text(naming == .alternate ? "Your main song stays exactly as it is. You can switch between them at any time." : "Your song is always saved. A version is a point you can come back to.") }

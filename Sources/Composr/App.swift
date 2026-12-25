@@ -68,11 +68,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
 struct Menus: Commands {
     var app: AppModel
     /// A song is on screen, so there's something for the commands to work on.
-    private var live: Bool { app.isOpen && !app.showStart }
+    private var live: Bool { app.isOpen && !app.showStart && !app.sheetUp }
     @Environment(\.openWindow) private var window
     var body: some Commands {
         CommandGroup(replacing: .help) { Button("Composr Help") { window(id: "help") }.keyboardShortcut("?") }
-        CommandGroup(replacing: .newItem) { MenuItems(groups: Action.new(app)); Menu("Open Recent") { ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } } }
+        CommandGroup(replacing: .newItem) { MenuItems(groups: Action.new(app), live: !app.sheetUp); Menu("Open Recent") { ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } }.disabled(app.sheetUp) }
         CommandGroup(replacing: .saveItem) { MenuItems(groups: Action.save(app), live: live) }
         CommandGroup(replacing: .undoRedo) { Button(app.undoName) { typing(false) { app.undo() } }.keyboardShortcut("z").disabled(!app.writing && (!live || !app.canUndo)); Button(app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.writing && (!live || !app.canRedo)) }
         CommandGroup(replacing: .pasteboard) {

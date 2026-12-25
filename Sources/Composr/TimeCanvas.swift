@@ -41,7 +41,7 @@ class TimeCanvas: NSView, EditSurface {
     private(set) var beatW: CGFloat = 20
     private var zoomX: CGFloat?
     fileprivate(set) var lastScroll = 0.0
-    private let head = CALayer(); private var link: CADisplayLink?, timer: Timer?, spot = CGPoint.zero
+    let head = CALayer(); private var link: CADisplayLink?, timer: Timer?, spot = CGPoint.zero
     private(set) var pointer: CGPoint?, from = CGPoint.zero, clicks = 1, held = false, moved = false
     var serial = 0
     /// Worked in since it was last put in step with the song, so it may be showing something of its own.
@@ -93,7 +93,7 @@ class TimeCanvas: NSView, EditSurface {
     /// Points a beat needs at least, so what's in it can still be hit. Longer patterns scroll.
     var least: CGFloat { 0 }
     private var fit: CGFloat { max(least, view.width / max(0.25, length)) }
-    func resize() { beatW = min(960, max(fit, zoomX ?? 0)); setFrameSize(NSSize(width: max(view.width, length * beatW), height: max(view.height, tall(view.height)))); needsDisplay = true }
+    func resize() { beatW = min(960, max(fit, zoomX ?? 0)); setFrameSize(NSSize(width: max(view.width, length * beatW), height: max(view.height, tall(view.height)))); needsDisplay = true; if !playing { tick() } }   // the line moves along when the zoom changes while nothing plays
     func scrollTo(x: CGFloat? = nil, y: CGFloat? = nil) {
         guard let c = enclosingScrollView?.contentView else { return }; var o = c.bounds.origin
         if let x { o.x = min(max(0, x), max(0, frame.width - view.width)) }; if let y { o.y = min(max(0, y), max(0, frame.height - view.height)) }
@@ -163,7 +163,7 @@ class TimeCanvas: NSView, EditSurface {
     @objc private func tick() {
         headMoved(headBeat); guard let b = headBeat, b >= 0, b <= length, playing || b > 0.01 else { head.isHidden = true; return }
         let x = b * beatW, v = visibleRect; effectiveAppearance.performAsCurrentDrawingAppearance { head.backgroundColor = NSColor.labelColor.cgColor }
-        head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: v.minY, width: 1.5, height: v.height)
+        head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: 0, width: 1.5, height: bounds.height)
         if playing, frame.width > view.width + 2, !held, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
     }
 }
@@ -229,7 +229,10 @@ final class TimeRuler: NSView {
 }
 /// Shows a canvas in SwiftUI. The canvas draws ahead while you drag, so every update puts it back in step with the song.
 struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
-    var app: AppModel, state: S, make: (AppModel) -> V, show: (V, S) -> Void
+    var app: AppModel, state: S
+    /// Without this SwiftUI sees nothing new when only the playhead moved, and the line stayed where the pattern had been stopped.
+    var moves = AppModel.shared?.moves ?? 0
+    var make: (AppModel) -> V, show: (V, S) -> Void
     final class Coordinator { var last: S? }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); context.coordinator.last = state; apply(h.canvas); h.ruler.bar = h.canvas.bar; h.ruler.length = h.canvas.length; return h }

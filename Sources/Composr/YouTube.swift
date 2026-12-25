@@ -17,7 +17,7 @@ import ComposrReference
 
     /// `then` runs once you're signed in.
     func signIn(then: (() -> Void)? = nil) {
-        after = then; problem = nil; if let w = window { w.makeKeyAndOrderFront(nil); return }
+        after = then ?? after; problem = nil; if let w = window { w.makeKeyAndOrderFront(nil); return }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         w.title = "Sign In to YouTube"; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 420, height: 520); w.contentView = NSHostingView(rootView: SignInPage()); w.center(); window = w
         watching = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let o = self?.watching { NotificationCenter.default.removeObserver(o); self?.watching = nil }; self?.window = nil; self?.after = nil } }

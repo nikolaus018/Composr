@@ -79,6 +79,8 @@ Each line: the choice, then why.
 - **Edits wait while you record, tap or drag.** Otherwise one of you loses work.
 - **The panel always shows that Claude is working, and for how long.** Between two steps it showed nothing, which looked stuck.
 - **Claude stays with the music.** It once asked personal questions in a chat about a song. It's told the musician's country, for prices and phone numbers that fit.
+- **A liked beat is never overwritten.** Asked to make it catchier, Claude offers versions. When it does replace something, the version before is kept and can be brought back.
+- **A beat is held against the record it's modelled on,** without the record's voice: loudness of drums, bass and tunes, brightness and width.
 - **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
 
 ## Interface
@@ -117,6 +119,8 @@ Each line: the choice, then why.
 - **One click selects, two add or delete.** On a trackpad a near miss is common, and a near miss must never change the music.
 - **The note grid is an AppKit view.** Pinch around the fingers, momentum, haptics and exact two-finger clicks need real trackpad events.
 - **Editing one note never changes another.** Notes keep the lengths you see, even in parts that connect their notes automatically.
+- **Menus wait while a sheet is open, and Esc closes every sheet.** Commands used to change the song behind it.
+- **A test picture isn't the window.** Pictures drawn off screen show glass and segmented controls wrongly. Standard controls were once replaced because of that. Look at the real window (`screencapture -l`) first.
 - **Every editor follows the note grid's rules.** Learn one, know them all.
 - **A first take starts at the first note, to the bar.** Bars spent getting ready aren't music.
 - **Automation starts from the slider it changes.** A separate screen with a list of targets was hard to find and to connect to a sound.

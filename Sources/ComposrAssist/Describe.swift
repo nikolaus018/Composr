@@ -31,7 +31,7 @@ public enum Describe {
         if abs(t.pan) > 0.01 { d.append("\(Int(abs(t.pan) * 100)) \(t.pan < 0 ? "left" : "right")") }; if t.mute { d.append("MUTED") }; if t.solo { d.append("SOLO") }
         for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 { if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))") } }
         let fx = t.effects.compactMap { e in EffectKind.find(e.type).map { $0.name + (e.bypass ? " (off)" : "") + (e.sidechain.flatMap { s.track($0) }.map { " ducking to \($0.name)" } ?? "") } }; if !fx.isEmpty { d.append("effects: " + fx.joined(separator: " → ")) }
-        if t.kind != .bus, t.kind != .master { let on = s.sections.filter { $0.parts[t.id]?.isEmpty == false }.map(\.name); d.append(on.isEmpty ? "plays nothing yet" : "plays in \(on.joined(separator: ", "))") }
+        if t.kind != .bus, t.kind != .master { let on = s.sections.filter { x in x.parts[t.id].map { p in !p.clips.isEmpty || p.lanes.contains { $0.source != .written || t.kind != .drums && !$0.steps.isEmpty || t.kind == .drums && s.rhythm($0.rhythm)?.hits.isEmpty == false } } ?? false }.map(\.name); d.append(on.isEmpty ? "plays nothing yet" : "plays in \(on.joined(separator: ", "))") }
         return "\(t.name): " + d.joined(separator: ", ")
     }
 

@@ -192,6 +192,7 @@ final class NoteCanvas: NSView {
     func resize() {
         beatW = min(480, max(fitX, zoomX ?? 0)); rowH = max(view.height / CGFloat(max(1, state.rows.count)), zoomY ?? autoY ?? fitY)
         setFrameSize(NSSize(width: max(view.width, state.length * beatW), height: max(view.height, CGFloat(state.rows.count) * rowH))); needsDisplay = true; names?.needsDisplay = true; ruler?.needsDisplay = true
+        if !state.playing { tick() }
     }
     func scrollTo(x: CGFloat? = nil, y: CGFloat? = nil) {
         guard let c = enclosingScrollView?.contentView else { return }; var o = c.bounds.origin
@@ -424,7 +425,7 @@ final class NoteCanvas: NSView {
     @objc private func tick() {
         guard let app, let b = local(app), b <= state.length, state.playing || b > 0.01 else { head.isHidden = true; return }
         let x = b * beatW, v = visibleRect; effectiveAppearance.performAsCurrentDrawingAppearance { head.backgroundColor = NSColor.labelColor.cgColor }
-        head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: v.minY, width: 1.5, height: v.height)
+        head.isHidden = false; head.frame = CGRect(x: x - 0.75, y: 0, width: 1.5, height: bounds.height)
         // Zoomed in, the view turns the page with the music, unless you're busy looking elsewhere.
         if state.playing, frame.width > view.width + 2, !drags, ProcessInfo.processInfo.systemUptime - lastScroll > 2.5, x < v.minX - 1 || x > v.maxX { scrollTo(x: x - view.width * 0.08) }
     }

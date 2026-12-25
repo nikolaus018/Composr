@@ -40,8 +40,8 @@ struct ReferenceView: View {
                 List(found, selection: $pick) { f in LabeledContent { if let s = f.seconds { Text(clock(s)).monospacedDigit() } } label: { Text(f.title).lineLimit(1); Text(f.artist.isEmpty ? f.site : "\(f.artist), \(f.site)").lineLimit(1) }.tag(f.id) }.contextMenu(forSelectionType: String.self) { _ in } primaryAction: { _ in go() }
             } else if !before.isEmpty {
                 List { SwiftUI.Section("Listened To") { ForEach(before.indices, id: \.self) { i in let h = before[i]; Button { heard = h } label: { LabeledContent { Text(Score(h).summary) } label: { Text(h.title).lineLimit(1); if !h.artist.isEmpty { Text(h.artist).lineLimit(1) } }.contentShape(Rectangle()) }.buttonStyle(.plain) } } }
-            } else { ContentUnavailableView("Learn from a Song You Like", systemImage: "waveform.badge.magnifyingglass", description: Text("Search for it, paste a link, or choose a file.")) }
-        }
+            } else { ContentUnavailableView("Learn from a Song You Like", systemImage: "waveform.badge.magnifyingglass", description: Text("Search for it, paste a link, or choose a file.")).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
     private func result(_ h: Heard) -> some View {
         let s = Score(h); return Form {

@@ -41,10 +41,10 @@ struct AssistantPanel: View {
         let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.filter { $0.at >= chat.since }.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn != false
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; if chat.past.isEmpty { Text("No Earlier Chats") } else { Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }; Divider(); SettingsLink { Text("Claude Account…") } }.menuStyle(.borderlessButton).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Earlier chats about this song, and your Claude account")
+                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; if chat.past.isEmpty { Text("No Earlier Chats") } else { Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }; Divider(); SettingsLink { Text("Claude Account…") } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Earlier chats about this song, and your Claude account")
                 Spacer()
-                Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).buttonStyle(.bordered).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
-            }.controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
+                Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
+            }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
             if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { Suggestions(text: $text) { toEnd() } } } else {
                 ScrollViewReader { sv in
                     ScrollView {

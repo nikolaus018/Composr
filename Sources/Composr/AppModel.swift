@@ -143,7 +143,9 @@ enum PartTab: String, CaseIterable { case notes, automation
     var exporting = false
     var referencing = false
     var versions = false
-    var showStart = true { didSet { if showStart { findRecents() } } }
+    var showStart = true { didSet { if showStart { findRecents(); if sheetUp { exporting = false; referencing = false; versions = false } } } }
+    /// Something in front of the song wants an answer first, so the menus wait, as in every Mac app.
+    var sheetUp: Bool { exporting || referencing || versions }
     var notice: String?
     var learn: String?
     var controllers: [Int: String] = (UserDefaults.standard.dictionary(forKey: "controllers") as? [String: String])?.reduce(into: [:]) { if let k = Int($1.key) { $0[k] = $1.value } } ?? [:]

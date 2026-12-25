@@ -1,4 +1,5 @@
 import SwiftUI
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
 
@@ -54,7 +55,7 @@ struct ClipSettings: View {
                 Picker("Time Stretch", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Off").tag(AudioClip.Stretch.off) }
                 Toggle("Quantize Audio", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum to the channel's groove")
                 Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in change(c, "fi") { $0.fadeIn = v } }; Slide(name: "Fade Out", value: c.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", c.fadeOut)) { v in change(c, "fo") { $0.fadeOut = v } }
-                LabeledContent("Start Beat") { Field(value: String(format: "%g", c.start + 1), width: 60) { t in guard let v = number(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
+                LabeledContent("Start Beat") { Field(value: Notation.short(c.start + 1), width: 60) { t in guard let v = number(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
                 LabeledContent("Original Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = number(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
                 Button("Slice to Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }

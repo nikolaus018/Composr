@@ -21,6 +21,6 @@ while (m := q.get()) is not None:
     say({"type": "stream_event", "event": {"type": "message_start"}})
     if "slow" in ask:
         say({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"text": "half an ans"}}}); stop.wait(6); time.sleep(0.3); say({"type": "result", "is_error": False, "result": "LATE ANSWER"}); continue
-    w = "turn %d, %s, %s: %s" % (n, "resumed" if resume else "new", "sees " + ("the song" if "Song \"" in now else "nothing"), ask)
+    w = "turn %d, %s, %s: %s" % (n, "resumed" if resume else "new", "sees " + ("the song" if "Song \"" in now else "nothing") + (" and what came before" if any("<earlier>" in x for x in t[1:-1]) else ""), ask)
     for i in range(0, len(w), 6): say({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"text": w[i:i + 6]}}}); time.sleep(0.02)
     say({"type": "result", "is_error": False, "result": w})
