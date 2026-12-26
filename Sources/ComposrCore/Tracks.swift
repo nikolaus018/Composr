@@ -227,3 +227,88 @@ extension Song {
         return o.filter { $0.length > 0.01 }
     }
 }
+
+extension Song {
+    /// Patterns that were put into a song made of tracks, by importing a file or by an assistant, become regions on their tracks.
+    public mutating func absorb() {
+        guard isTracked else { return }
+        let loose = Set(sections.filter { $0.track == nil }.map(\.id))
+        guard !loose.isEmpty else { return }
+        var p = self
+        p.tracked = nil
+        p.sections = sections.filter { loose.contains($0.id) }
+        p.arrangement = arrangement.filter { loose.contains($0.section) }
+        p.markers = nil
+        p.end = nil
+        for i in p.tracks.indices { p.tracks[i].automation = nil }
+        let n = p.toTracks()
+        sections = sections.filter { !loose.contains($0.id) }
+        arrangement = arrangement.filter { !loose.contains($0.section) }
+        let used = Set(n.arrangement.map(\.section))
+        sections += n.sections.filter { used.contains($0.id) }
+        rhythms = n.rhythms.reduce(into: rhythms) { o, r in if !o.contains(where: { $0.id == r.id }) { o.append(r) } }
+        arrangement += n.arrangement
+        makeRoom(for: n.arrangement.map(\.id))
+        for t in n.tracks {
+            guard let l = t.automation, let i = trackIndex(t.id) else { continue }
+            for a in l {
+                let on = a.points.filter { $0.off != true }
+                guard let from = on.first?.beat, let to = on.last?.beat else { continue }
+                var x = a
+                for k in x.points.indices { x.points[k].beat -= from }
+                x.points.removeAll { $0.beat < -1e-6 || $0.beat > to - from + 1e-6 }
+                if let k = tracks[i].automation?.firstIndex(where: { $0.target == a.target }) {
+                    tracks[i].automation![k].replace(from, to + 0.0005, with: x)
+                } else {
+                    tracks[i].automation = (tracks[i].automation ?? []) + [a]
+                }
+            }
+        }
+        for q in n.arrangement.compactMap({ u in n.placed.first { $0.use.id == u.id } }) where n.harmony != nil {
+            setHarmony(n.chords(from: q.start, to: q.end), from: q.start, to: q.end)
+        }
+        if let m = n.markers { place(m) }
+    }
+    /// The chords between two beats, counted from the first of them. What comes after keeps its own.
+    public mutating func setHarmony(_ c: [ChordEvent], from a: Double, to b: Double) {
+        let after = chords(from: b, to: b + 0.01).first
+        var o = (harmony ?? []).filter { $0.beat < a - 1e-6 || $0.beat > b + 1e-6 }
+        o += c.filter { $0.beat < b - a - 1e-6 }.map { ChordEvent(beat: $0.beat + a, chord: $0.chord) }
+        if let after, b < totalBeats - 0.01, !o.contains(where: { abs($0.beat - b) < 1e-6 }) {
+            o.append(ChordEvent(beat: b, chord: after.chord))
+        }
+        o.sort { $0.beat < $1.beat }
+        harmony = o.isEmpty ? nil : o.reduce(into: []) { if $0.last?.chord != $1.chord { $0.append($1) } }
+    }
+    /// A stretch of the song by itself, with everything that happens in it, starting at its first beat.
+    public func excerptForBounce(_ a: Double, _ b: Double) -> Song {
+        var s = self
+        s.deleteTime(b, max(b + 1, s.totalBeats + 1))
+        if a > 0 { s.deleteTime(0, a) }
+        s.end = b - a
+        return s
+    }
+}
+
+extension Song {
+    /// A new song as tracks. Its first region is there although it's empty, so there's something to click straight away.
+    public func asNewTracks() -> Song {
+        var o = self
+        o.tracked = true
+        o.pin()
+        var made: [Section] = []
+        var uses: [SectionUse] = []
+        for u in o.arrangement {
+            guard let x = o.section(u.section) else { continue }
+            for (t, p) in x.parts.sorted(by: { $0.key < $1.key }) {
+                var n = Section(name: o.track(t)?.name ?? x.name, bars: x.bars, parts: [t: p], color: o.track(t)?.color ?? 0)
+                n.track = t
+                made.append(n)
+                uses.append(SectionUse(section: n.id, at: u.at ?? 0))
+            }
+        }
+        o.sections = made
+        o.arrangement = uses
+        return o
+    }
+}

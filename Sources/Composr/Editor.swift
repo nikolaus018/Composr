@@ -11,6 +11,8 @@ struct Editor: View {
                 height: 42)
             if app.tab == .automation, let t = app.track {
                 AutomationEditor(track: t)
+            } else if app.isTracked, app.section == nil, let t = app.track {
+                NoRegion(track: t)
             } else if app.pane == .steps {
                 RackView()
             } else if let t = app.track, t.kind == .audio {
@@ -32,6 +34,33 @@ struct Editor: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.panel).overlay { if app.recording != nil { CountIn() } }
+    }
+}
+/// A track was chosen that has nothing on it yet.
+struct NoRegion: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        VStack(spacing: 12) {
+            if track.kind == .audio {
+                Text("Nothing recorded on \(track.name) yet").font(.title3.weight(.semibold))
+                HStack {
+                    Button("Record", systemImage: "record.circle") { app.record(on: track.id) }.buttonStyle(.borderedProminent).tint(.red)
+                    Button("Import Audio\u{2026}") { app.importPanel() }
+                }.disabled(app.recording != nil)
+                MicChoice()
+            } else {
+                Text("\(track.name) has nothing to play yet").font(.title3.weight(.semibold))
+                HStack {
+                    Button("New Region") {
+                        let bar = app.song.barLength
+                        app.newRegion(on: track.id, at: (max(0, app.engine.beat()) / bar).rounded(.down) * bar)
+                    }.buttonStyle(.borderedProminent)
+                    Button("Record") { app.record(on: track.id) }
+                }.disabled(app.recording != nil)
+                Text("Or double-click in its lane where it should start.").foregroundStyle(.secondary)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 /// The count-in, big enough to see while your hands are on the keys.
@@ -68,11 +97,16 @@ struct EditorBar: View {
                         }
                     })
             ) {
-                Text(app.voiceOnly ? "Voices" : "Steps").tag(0)
-                Text(app.track?.kind == .audio ? "Audio" : "Piano Roll").tag(1)
+                if !app.isTracked || app.isDrums { Text(app.voiceOnly && !app.isTracked ? "Voices" : "Steps").tag(0) }
+                if !app.isTracked || !app.isDrums { Text(app.track?.kind == .audio ? "Audio" : "Piano Roll").tag(1) }
                 Text("Automation").tag(2)
             }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Steps (⌘1), piano roll (⌘2) or automation (⌘6)")
-            if app.blockDiffers, app.recording == nil, let u = app.use {
+            if app.isTracked, app.recording == nil, let u = app.use, app.song.isLinked(u.section) {
+                Menu("Linked", systemImage: "link") {
+                    Button("Unlink from Its Copies") { app.edit(label: "Unlink") { $0.unlink(u.id) } }
+                }.fixedSize().help("This region has linked copies. What you change here changes in all of them.")
+            }
+            if !app.isTracked, app.blockDiffers, app.recording == nil, let u = app.use {
                 Menu("Only This Block", systemImage: "square.dashed") {
                     Button("Make Unique") { app.makeUnique(u.id) }
                     Button("Go Back to the Pattern") { app.resetBlock() }
@@ -138,7 +172,7 @@ struct StepsBar: View {
                 }
                 Divider()
                 Button("Double Length") { app.doubleSection() }
-            }.fixedSize().help("How long this pattern is")
+            }.fixedSize().help(app.isTracked ? "How long this region is before it repeats" : "How long this pattern is")
                 .alert("Pattern Length", isPresented: $asking) {
                     TextField("Bars", text: $bars)
                     Button("Set") {
@@ -177,7 +211,7 @@ struct StepsBar: View {
                 Button("Capture Last Performance") { app.keepRecent() }
                 Button("Quantize Hits") { app.quantize() }.disabled(!app.isDrums)
                 Divider()
-                Button("Clear Pattern", role: .destructive) { app.clearPattern() }
+                Button(app.isTracked ? "Clear Region" : "Clear Pattern", role: .destructive) { app.clearPattern() }
             }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
         }
     }

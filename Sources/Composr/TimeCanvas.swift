@@ -108,6 +108,8 @@ class TimeCanvas: NSView, EditSurface {
     var side: CGFloat { 0 }
     func drawSide(_ size: NSSize, top: CGFloat) {}
     weak var sideView: NSView?
+    /// Real controls in the column on the left, scrolling along, and what stays above them.
+    var sideHost: NSView?, cornerHost: NSView?
     weak var ruler: TimeRuler?
     override var needsDisplay: Bool {
         didSet {
@@ -207,6 +209,11 @@ class TimeCanvas: NSView, EditSurface {
         needsDisplay = true
     }
     override func cursorUpdate(with e: NSEvent) { (locked ? .arrow : cursor(at: convert(e.locationInWindow, from: nil))).set() }
+    /// While something is dragged over it from outside.
+    func pointer(at p: CGPoint) {
+        pointer = p
+        needsDisplay = true
+    }
     func pointerMoved() { if pointer != nil, let w = window { point(convert(w.mouseLocationOutsideOfEventStream, from: nil)) } }
     private func point(_ p: CGPoint) {
         pointer = p
@@ -497,6 +504,7 @@ final class TimeHost<V: TimeCanvas>: NSView {
             addSubview(ruler)
         }
         if c.side > 0 { addSubview(names) }
+        for h in [c.sideHost, c.cornerHost].compactMap({ $0 }) { names.addSubview(h) }
         scroll.documentView = c
         scroll.canvas = c
         scroll.drawsBackground = false
@@ -513,13 +521,21 @@ final class TimeHost<V: TimeCanvas>: NSView {
             MainActor.assumeIsolated {
                 self?.canvas.needsDisplay = true
                 self?.ruler.needsDisplay = true
+                self?.placeHeaders()
             }
         }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
+    private func placeHeaders() {
+        guard let h = canvas.sideHost else { return }
+        let f = NSRect(x: 0, y: -scroll.contentView.bounds.minY, width: canvas.side, height: max(canvas.frame.height, names.bounds.height))
+        if h.frame != f { h.frame = f }
+        if let c = canvas.cornerHost { c.frame = NSRect(x: 0, y: 0, width: canvas.side, height: TracksCanvas.top) }
+    }
     override func layout() {
         super.layout()
+        defer { placeHeaders() }
         let top = canvas.ruled ? TimeRuler.height : 0
         ruler.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
         names.frame = NSRect(x: 0, y: top, width: canvas.side, height: max(0, bounds.height - top))

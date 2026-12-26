@@ -14,7 +14,11 @@ extension AppModel {
     /// A new song has four empty drum rows and nothing else. Nothing is ever played for you.
     func newSong(named n: String? = nil, _ then: (() -> Void)? = nil) {
         create(Starter.all[0], named: n) {
-            self.edit { AppModel.blank(&$0) }
+            self.edit {
+                AppModel.blank(&$0)
+                if AppModel.tracksOn { $0 = $0.asNewTracks() }
+            }
+            self.loopSection = !self.song.isTracked
             self.trackID = self.song.parts.first?.id
             self.pane = .steps
             then?()
@@ -242,6 +246,7 @@ extension AppModel {
 
     /// Cuts the selected blocks where the playhead is, or with nothing selected every block it's in. In the audio editor it cuts the recording.
     func splitAtPlayhead() {
+        if isTracked, !(surface is ClipCanvas) { return splitRegions(at: engine.beat()) }
         if let c = surface as? ClipCanvas {
             if let b = local(self), c.split(at: b) { return }
             NSSound.beep()
@@ -386,6 +391,7 @@ extension AppModel {
         pane = p.isDrums ? .steps : .roll
     }
     func addSound(_ p: Preset) {
+        if song.isTracked { return addTrack(sound: p) }
         asOne("Add \(p.name)") {
             if p.isDrums {
                 addTrack(.drums, preset: p.name)
@@ -435,7 +441,7 @@ extension AppModel {
             edit(label: "Add \(name)") { s in
                 s.files.append(AudioFile(id: id, name: name, seconds: Double(cut[0].count) / engineRate, channels: cut.count))
                 s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count)
-                if let i = s.sectionIndex(sid ?? "") { s.sections[i].parts[t.id] = AppModel.emptyRows([(60, t.name)], &s) }
+                if !s.isTracked, let i = s.sectionIndex(sid ?? "") { s.sections[i].parts[t.id] = AppModel.emptyRows([(60, t.name)], &s) }
             }
             trackID = t.id
             pane = .steps

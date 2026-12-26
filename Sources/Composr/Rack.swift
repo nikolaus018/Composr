@@ -10,7 +10,7 @@ struct RackView: View {
     static let row: CGFloat = 38, gap: CGFloat = 4, names: CGFloat = 236
     @State private var room: CGFloat = 0
     var body: some View {
-        let voices = app.voiceOnly && app.track.map(app.song.isVoice) == true && app.allRowsIn != app.sectionID
+        let voices = !app.isTracked && app.voiceOnly && app.track.map(app.song.isVoice) == true && app.allRowsIn != app.sectionID
         let rows = rows.filter { r in !voices || app.song.track(r.track).map(app.song.isVoice) == true }
         let tall: CGFloat =
             voices
@@ -44,6 +44,8 @@ struct RackView: View {
                         Button("Add Voice", systemImage: "plus") { app.addVoice() }.help(
                             "Another voice in this pattern, for ad-libs, doubles or harmonies. It sounds like the one you have.")
                         Button("Show All Channels") { app.allRowsIn = app.sectionID }.buttonStyle(.link)
+                    } else if app.isTracked {
+                        AddDrum()
                     } else {
                         AddChannel()
                     }
@@ -92,7 +94,7 @@ struct RackView: View {
         guard let x = app.section else { return [] }
         let cx = SectionContext(song: s, section: x)
         let soloing = s.tracks.contains { $0.solo }
-        return s.parts.flatMap { t -> [RackState.Row] in
+        return s.parts.filter { x.track == nil || x.track == $0.id }.flatMap { t -> [RackState.Row] in
             let p = x.parts[t.id]
             if t.kind == .drums {
                 // A drum track with nothing in this pattern still shows its usual rows.

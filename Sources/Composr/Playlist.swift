@@ -74,7 +74,9 @@ struct PlaylistState: Equatable {
 struct PatternArt: Equatable {
     struct Mark: Equatable { var x: Double, w: Double, y: Double, hue: Int }
     /// A stretch of a recording: which file, from where in it (seconds), at which tempo, how loud, and its place from top to bottom.
-    struct Wave: Equatable { var x: Double, w: Double, file: ID, from: Double, tempo: Double, gain: Double, y: Double, h: Double, hue: Int }
+    struct Wave: Equatable {
+        var x: Double, w: Double, file: ID, from: Double, tempo: Double, gain: Double, y: Double, h: Double, hue: Int, back = false
+    }
     var marks: [Mark] = [], waves: [Wave] = []
     @MainActor private static var memo: [ID: (section: SongSection, rhythms: [Rhythm], hues: [Int], art: PatternArt)] = [:]
     @MainActor static func of(_ x: SongSection, _ s: Song) -> PatternArt {
@@ -133,10 +135,12 @@ struct PatternArt: Equatable {
                 let one = room / Double(max(1, busy.count))
                 for c in p.clips {
                     for r in c.heard {
+                        let back = c.backwards == true
                         waves.append(
                             Wave(
-                                x: c.start + r.start, w: r.end - r.start, file: r.take.file, from: r.take.offset + r.start * 60 / c.tempo,
-                                tempo: c.tempo, gain: c.gain + (r.take.gain ?? 0), y: one * Double(i), h: one, hue: t.color))
+                                x: c.start + (back ? c.length - r.end : r.start), w: r.end - r.start, file: r.take.file,
+                                from: r.take.offset + (back ? r.end : r.start) * 60 / c.tempo,
+                                tempo: c.tempo, gain: c.gain + (r.take.gain ?? 0), y: one * Double(i), h: one, hue: t.color, back: back))
                     }
                 }
             }

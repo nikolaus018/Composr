@@ -79,6 +79,7 @@ struct RootView: View {
             Button("Move to Trash", role: .destructive) { if let u = app.trashing { app.trash(u) } }
             Button("Cancel", role: .cancel) {}
         }
+        .sheet(isPresented: $app.repeating) { RepeatSheet().environment(app) }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.referencing) { ReferenceView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }
@@ -344,9 +345,10 @@ struct WorkView: View {
     @State private var from: CGFloat?
     var body: some View {
         GeometryReader { g in
-            let top = min(max(130, dragged ?? g.size.height * 0.42), max(130, g.size.height - 210))
+            let top = min(
+                max(130, dragged ?? g.size.height * (app.song.isTracked ? 0.52 : 0.42)), max(130, g.size.height - 210))
             VStack(spacing: 0) {
-                PlaylistView().frame(height: top)
+                Group { if app.song.isTracked { TracksView() } else { PlaylistView() } }.frame(height: top)
                 Divider().overlay {
                     Color.clear.frame(height: 9).contentShape(Rectangle()).pointerStyle(.rowResize).gesture(
                         DragGesture(coordinateSpace: .global).onChanged { d in

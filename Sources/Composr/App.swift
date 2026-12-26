@@ -288,7 +288,11 @@ struct Menus: Commands {
             Group {
                 Button("Duplicate") { if app.picked.isEmpty { _ = app.surface?.duplicateSelection() } else { app.duplicatePicked() } }
                     .keyboardShortcut("d")
+                Button("Repeat…") { app.repeating = true }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(
+                    !app.isTracked || app.span == nil && app.regionsPicked.isEmpty)
                 Button("Split at Playhead") { app.splitAtPlayhead() }.keyboardShortcut("t")
+                Button("Join Regions") { app.joinRegions() }.keyboardShortcut("j", modifiers: [.command, .option]).disabled(
+                    app.regionsPicked.count < 2)
                 Button("Quantize Notes") { app.quantize() }.keyboardShortcut("u")
             }.disabled(!live)
         }

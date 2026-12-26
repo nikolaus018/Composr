@@ -76,6 +76,35 @@ extension Song {
         sections[k].beats = c.length
     }
 
+    /// Changes a recording through its region. Linked copies change with it.
+    public mutating func change(clipIn u: ID, _ f: (inout AudioClip) -> Void) { edit(clipOf: u, f) }
+    /// Puts a new recording on a track. What it covers gives way.
+    @discardableResult public mutating func newRecording(_ c: AudioClip, on t: ID, at b: Double, name: String) -> ID {
+        var c = c
+        c.start = 0
+        var s = Section(name: name, bars: max(1, Int((c.length / barLength).rounded(.up))), color: track(t)?.color ?? 0)
+        s.track = t
+        s.beats = c.length
+        s.parts = [t: Part(clips: [c])]
+        sections.append(s)
+        let u = SectionUse(section: s.id, at: max(0, b))
+        arrangement.append(u)
+        makeRoom(for: [u.id])
+        return u.id
+    }
+    /// The same regions on another track of their kind.
+    public mutating func copyRegions(_ ids: [ID], to t: ID) {
+        for u in duplicate(ids, linked: false) {
+            guard let i = arrangement.firstIndex(where: { $0.id == u }), let k = sectionIndex(arrangement[i].section),
+                let from = sections[k].track
+            else { continue }
+            if from != t {
+                sections[k].parts = sections[k].parts[from].map { [t: $0] } ?? [:]
+                sections[k].track = t
+            }
+        }
+    }
+
     // MARK: Moving and copying
 
     /// Which track is so many places further down, among those that can hold the same kind of region.

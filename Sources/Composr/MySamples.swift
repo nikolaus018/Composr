@@ -18,6 +18,7 @@ extension AppModel {
         s.arrangement = [u]
         return await saveSample(s, n ?? x.name)
     }
+    func saveSample(use id: ID, named n: String? = nil) async -> URL? { await saveSample(block: id, named: n) }
     /// The same for a whole pattern, whether it's in the playlist or not.
     func saveSample(pattern id: ID, named n: String? = nil) async -> URL? {
         guard let x = song.section(id) else { return nil }

@@ -183,6 +183,20 @@ enum PartTab: String, CaseIterable {
     @ObservationIgnored var stepFound: ((Int) -> Void)?
     var useID: ID?
     private var looseSection: ID?
+    /// Regions chosen in the tracks, or a stretch of time across them. One or the other.
+    var regionsPicked: Set<ID> = []
+    var span: TimeSpan?
+    /// What was copied from the tracks. It can be pasted into another song too.
+    @ObservationIgnored var regionClip: Excerpt?
+    /// Asks how often something should repeat.
+    var repeating = false
+    /// What regions snap to, in beats. 0 follows the zoom.
+    var regionSnap = UserDefaults.standard.double(forKey: "regionSnap") {
+        didSet { UserDefaults.standard.set(regionSnap, forKey: "regionSnap") }
+    }
+    var trackHeight = CGFloat(UserDefaults.standard.object(forKey: "trackHeight") as? Double ?? 60) {
+        didSet { UserDefaults.standard.set(Double(trackHeight), forKey: "trackHeight") }
+    }
     var trackID: ID? {
         didSet {
             if trackID != oldValue {
@@ -199,6 +213,10 @@ enum PartTab: String, CaseIterable {
                 updateMIDITarget()
                 octave = homeOctave
                 if let k = track?.kind, k == .instrument || k == .audio { lastTune = trackID }
+                if song.isTracked, let t = trackID, use.flatMap({ song.track(of: $0) }) != t {
+                    useID = nearestRegion(on: t)
+                    fitEditor()
+                }
             }
         }
     }
@@ -458,6 +476,15 @@ enum PartTab: String, CaseIterable {
             let st = try ProjectStore(opening: url)
             var (s, h) = try st.load()
             s.name = url.deletingPathExtension().lastPathComponent
+            if AppModel.tracksOn, !s.isTracked {
+                // The song as it was stays beside the converted one, and as a version.
+                let old = url.appendingPathComponent("song-patterns.json")
+                if !FileManager.default.fileExists(atPath: old.path) {
+                    try FileManager.default.copyItem(at: url.appendingPathComponent("song.json"), to: old)
+                }
+                if !h.isClean(s) { _ = try? h.commit(s, message: "Before tracks", date: Date()) }
+                s = s.toTracks()
+            }
             let when =
                 ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate]
                     as? Date) ?? Date()
@@ -501,7 +528,9 @@ enum PartTab: String, CaseIterable {
         timed = [:]
         again = nil
         if (s.lyrics ?? "").isEmpty { singing = false }
-        loopSection = s.arrangement.count <= 1
+        loopSection = !s.isTracked && s.arrangement.count <= 1
+        regionsPicked = []
+        span = nil
         cycle = nil
         cycling = false
         review = nil
@@ -688,6 +717,7 @@ enum PartTab: String, CaseIterable {
     func edit(_ key: String? = nil, label: String? = nil, by: String? = nil, _ f: (inout Song) -> Void) {
         var s = song
         f(&s)
+        s.absorb()
         s.prune()
         guard s != song else { return }
         if !marked {
@@ -784,15 +814,24 @@ enum PartTab: String, CaseIterable {
     /// Keeps the selection pointing at things that exist.
     private func settle() {
         if let u = useID, !song.arrangement.contains(where: { $0.id == u }) {
-            useID = song.arrangement.first { $0.section == looseSection }?.id ?? song.arrangement.first?.id
+            useID =
+                song.isTracked
+                ? trackID.flatMap { nearestRegion(on: $0) }
+                : song.arrangement.first { $0.section == looseSection }?.id ?? song.arrangement.first?.id
             if let x = use { looseSection = x.section }
         }
         if trackID == nil || trackID.map({ song.track($0) == nil }) == true { trackID = song.parts.first?.id }
+        if song.isTracked, !regionsPicked.isEmpty {
+            let there = Set(song.arrangement.map(\.id))
+            if !regionsPicked.isSubset(of: there) { regionsPicked.formIntersection(there) }
+        }
         if let l = laneID, part?.lanes.contains(where: { $0.id == l }) != true { laneID = nil }
     }
 
     var use: SectionUse? { song.arrangement.first { $0.id == useID } }
-    var sectionID: ID? { use?.section ?? (looseSection.flatMap { song.section($0) }?.id) ?? song.sections.first?.id }
+    var sectionID: ID? {
+        song.isTracked ? use?.section : use?.section ?? (looseSection.flatMap { song.section($0) }?.id) ?? song.sections.first?.id
+    }
     /// The section as the selected block plays it.
     var section: SongSection? { use.flatMap { song.effective($0) } ?? sectionID.flatMap { song.section($0) } }
     var track: Track? { trackID.flatMap { song.track($0) } }
@@ -801,7 +840,11 @@ enum PartTab: String, CaseIterable {
     var rhythm: Rhythm? { lane.flatMap { song.rhythm($0.rhythm) } }
     var sectionLength: Double { section.map { song.length(of: $0) } ?? 4 }
     var context: SectionContext? {
-        section.map {
+        if song.isTracked, let u = useID, var c = song.regionContext(u) {
+            c.transpose = trackID.map(song.transposes) == false ? 0 : use?.variation.transpose ?? 0
+            return c
+        }
+        return section.map {
             SectionContext(song: song, section: $0, transpose: trackID.map(song.transposes) == false ? 0 : use?.variation.transpose ?? 0)
         }
     }
@@ -860,7 +903,7 @@ enum PartTab: String, CaseIterable {
             } else {
                 var p = s.sections[si].parts[t] ?? Part(feel: s.groove(of: s.sections[si]))
                 f(&p, &s)
-                s.sections[si].parts[t] = p.isEmpty ? nil : p
+                s.sections[si].parts[t] = p.isEmpty && !s.isTracked ? nil : p
             }
         }
     }
@@ -871,6 +914,10 @@ enum PartTab: String, CaseIterable {
     func setChords(_ c: [ChordEvent]) {
         edit(label: "Change Chords") { s in
             guard let id = sectionID else { return }
+            if s.isTracked, let u = useID, let p = s.region(u) {
+                s.setHarmony(c, from: p.start, to: p.end)
+                return
+            }
             if let u = s.arrangement.first(where: { $0.id == useID }), u.variation.chords != nil {
                 s.setChords(c == s.section(u.section)?.chords ? nil : c, section: u.section, use: u.id)
             } else {
@@ -949,12 +996,21 @@ enum PartTab: String, CaseIterable {
         guard let t = song.track(id), t.kind != .master else { return }
         edit(label: "Delete \(t.name)") { $0.remove(track: id) }
     }
-    func duplicateTrack(_ id: ID) {
+    func duplicateTrack(_ id: ID, regions: Bool = true) {
         guard var t = song.track(id), t.kind != .master else { return }
         t.id = newID()
         t.name = freeName(t.name)
         edit(label: "Duplicate Channel") { s in
             s.tracks.insert(t, at: s.trackIndex(id)! + 1)
+            if s.isTracked {
+                if regions {
+                    let r = s.regions(on: id).map(\.use.id)
+                    let keep = s.tracks
+                    s.copyRegions(r, to: t.id)
+                    s.tracks = keep
+                }
+                return
+            }
             for i in s.sections.indices { s.sections[i].parts[t.id] = s.sections[i].parts[id] }
             for i in s.arrangement.indices { s.arrangement[i].variation.parts[t.id] = s.arrangement[i].variation.parts[id] }
         }
@@ -1050,8 +1106,10 @@ enum PartTab: String, CaseIterable {
         updateMIDITarget()
     }
     /// Pattern mode repeats the open pattern. Song mode plays the playlist.
+    /// Songs open as tracks. Until everything works there, only where it's asked for.
+    static let tracksOn = ProcessInfo.processInfo.environment["COMPOSR_TRACKS"] != nil
     func toggleLoop() {
-        guard recording == nil else { return }
+        guard recording == nil, !song.isTracked else { return }
         let b = engine.beat()
         let start = useID.flatMap { song.origin(of: $0) } ?? 0
         if loopSection {
@@ -1087,7 +1145,8 @@ enum PartTab: String, CaseIterable {
             loop(nil)
             return
         }
-        let ids = playlist?.picked ?? []
+        if let t = span { return loop(t.a...t.b) }
+        let ids = song.isTracked ? regionsPicked : playlist?.picked ?? []
         let p = song.placed.filter { ids.contains($0.use.id) }
         if let a = p.map(\.start).min(), let b = p.map(\.end).max() {
             loop(a...b)
@@ -1139,7 +1198,10 @@ enum PartTab: String, CaseIterable {
         seek(loopRange?.lowerBound ?? 0)
     }
     /// Every beat where something starts, for jumping around the song.
-    private var stops: [Double] { Array(Set([0] + song.placed.map(\.start))).sorted() }
+    private var stops: [Double] {
+        if song.isTracked, let m = song.markers, !m.isEmpty { return Array(Set([0] + m.map(\.at) + m.map(\.end))).sorted() }
+        return Array(Set([0] + song.placed.map(\.start))).sorted()
+    }
     /// The previous key. Paused, it plays from the top. Playing, it goes to where this part began, or to the one before if it only just started.
     func skipBack() {
         guard isOpen, recording == nil else { return }
