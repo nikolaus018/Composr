@@ -305,6 +305,11 @@ extension AppModel {
         guard !c.isEmpty else { notice = "There are no clear chords in this channel."; return }
         setChords(c); notice = "Chords: " + c.map { $0.chord.symbol(flats: song.key.prefersFlats) }.joined(separator: ", ") + "."
     }
-    func setBars(_ n: Int) { guard let id = sectionID else { return }; edit("bars", label: "Change Length") { $0.setBars(n, section: id) } }
-    func doubleSection() { guard let id = sectionID else { return }; edit(label: "Double the Pattern") { $0.double(section: id) } }
+    func setBars(_ n: Int) { guard let id = sectionID else { return }; sayingCut(id) { edit("bars", label: "Change Length") { $0.setBars(n, section: id) } } }
+    func doubleSection() { guard let id = sectionID else { return }; sayingCut(id) { edit(label: "Double the Pattern") { $0.double(section: id) } } }
+    /// Says so when a block couldn't grow along, or the new bars would be missed in the song without a word.
+    private func sayingCut(_ id: ID, _ f: () -> Void) {
+        func whole() -> Set<ID> { Set(song.arrangement.filter { $0.section == id && $0.span == nil }.map(\.id)) }; let was = whole(); f(); let cut = was.subtracting(whole()).count
+        if cut > 0, let x = song.section(id) { notice = "\(x.name) has \(x.bars) bars now. In the playlist \(cut == 1 ? "its block stays" : "\(cut) blocks stay") as long as before, because another one follows. Move that one, then pull the right edge." }
+    }
 }

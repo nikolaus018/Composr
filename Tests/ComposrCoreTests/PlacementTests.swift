@@ -57,4 +57,11 @@ import Testing
     @Test func sendsReadTheWayTheySound() {
         for p in [2.0, 5, 10, 25, 50, 75, 100] { #expect(abs(Send.percent(Send.db(p)) - p) < 0.01) }; #expect(Send.db(0) == -60 && Send.text(Send.db(1)) == "Off" && Send.percent(-60) == 0 && Send.db(100) == 6); #expect((-5 ... -2).contains(Send.db(50)) && (-15 ... -12).contains(Send.db(25)) && (-28 ... -25).contains(Send.db(10)))
     }
+    @Test func aLongerPatternNeverCoversTheNextBlock() {
+        var s = Song(name: "t"); s.sections = [Section(id: "a", name: "a", bars: 1), Section(id: "b", name: "b", bars: 1)]; s.arrangement = [SectionUse(id: "1", section: "a", at: 0, row: 0), SectionUse(id: "2", section: "b", at: 8, row: 0), SectionUse(id: "3", section: "a", at: 0, row: 1), SectionUse(id: "4", section: "a", at: 20, row: 0)]
+        s.setBars(4, section: "a"); #expect(s.placed.map(\.length) == [8, 4, 16, 16], "\(s.placed.map(\.length))"); #expect(s.placed.map(\.start) == [0, 8, 0, 20])
+        s.setBars(2, section: "a"); #expect(s.arrangement.allSatisfy { $0.span == nil } && s.placed[0].length == 8); s.setBars(1, section: "a"); #expect(s.placed[0].length == 4)
+        // One that was laid over another on purpose stays as it is.
+        s.arrangement[1].at = 2; s.setBars(4, section: "a"); #expect(s.placed[0].length == 16)
+    }
 }

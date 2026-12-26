@@ -12,7 +12,14 @@ extension Song {
             while k * old < new - 0.01 { c += base.map { ChordEvent(beat: $0.beat + k * old, chord: $0.chord) }; k += 1 }
             return c.filter { $0.beat < new - 0.01 }
         }
+        // A block grows with its pattern as far as there's room in its row. It never slides over the next one, where both would play at once and one be hidden.
+        let blocks = placed
+        for u in arrangement.indices where arrangement[u].section == id && arrangement[u].span == nil {
+            guard new > old, let at = arrangement[u].at else { continue }; let skip = arrangement[u].skip ?? 0, row = arrangement[u].row ?? 0, was = at + old - skip
+            if let next = blocks.filter({ $0.use.id != arrangement[u].id && ($0.use.row ?? 0) == row && $0.start >= was - 0.01 && $0.start < at + new - skip - 0.01 }).map(\.start).min() { arrangement[u].span = next - at }
+        }
         sections[i].bars = n; sections[i].chords = fit(sections[i].chords)
+        for u in arrangement.indices where arrangement[u].section == id { if let s = arrangement[u].span, abs(s - (new - (arrangement[u].skip ?? 0))) < 0.01 { arrangement[u].span = nil } }
         for u in arrangement.indices where arrangement[u].section == id { if let c = arrangement[u].variation.chords { arrangement[u].variation.chords = fit(c) } }
     }
     /// A new time signature. Blocks and chords stay in the bars they were in, and notes keep their timing: only the bar lines move.
