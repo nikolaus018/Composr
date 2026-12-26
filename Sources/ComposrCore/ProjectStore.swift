@@ -16,35 +16,62 @@ public final class ProjectStore: @unchecked Sendable {
 
     /// A song that's already there. Never creates anything, so a song that was deleted doesn't come back as an empty folder, and one that isn't a song stays as it is.
     public convenience init(opening url: URL) throws {
-        guard FileManager.default.fileExists(atPath: url.appendingPathComponent("song.json").path) else { throw Missing.song }; try self.init(url: url)
+        guard FileManager.default.fileExists(atPath: url.appendingPathComponent("song.json").path) else { throw Missing.song }
+        try self.init(url: url)
     }
-    public enum Missing: LocalizedError { case song; public var errorDescription: String? { "There's no Composr song there." } }
+    public enum Missing: LocalizedError {
+        case song
+        public var errorDescription: String? { "There's no Composr song there." }
+    }
     public init(url: URL) throws {
         self.url = url
-        for d in [url, url.appendingPathComponent("audio"), url.appendingPathComponent("objects")] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        for d in [url, url.appendingPathComponent("audio"), url.appendingPathComponent("objects")] {
+            try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        }
         written = Set(try FileManager.default.contentsOfDirectory(atPath: url.appendingPathComponent("objects").path))
     }
     public func load() throws -> (Song, History) {
-        var song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json"))); song.repair(); song.numberTakes()
+        var song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json")))
+        song.repair()
+        song.numberTakes()
         var h = History()
         if let d = try? Data(contentsOf: url.appendingPathComponent("history.json")) {
-            let dec = JSONDecoder(); dec.dateDecodingStrategy = .secondsSince1970
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .secondsSince1970
             // Damaged versions mustn't keep the song itself from opening. The file is set aside, not thrown away.
             do { h = try dec.decode(History.self, from: d) } catch { try? d.write(to: url.appendingPathComponent("history-damaged.json")) }
             for c in h.commits.values where h.objects[c.object] == nil {
-                if let z = try? Data(contentsOf: objects.appendingPathComponent(c.object)), let raw = try? (z as NSData).decompressed(using: .zlib) { h.objects[c.object] = raw as Data }
+                if let z = try? Data(contentsOf: objects.appendingPathComponent(c.object)),
+                    let raw = try? (z as NSData).decompressed(using: .zlib)
+                {
+                    h.objects[c.object] = raw as Data
+                }
             }
         }
-        queue.sync { saved = song; index = try? ProjectStore.index(h) }; return (song, h)
+        queue.sync {
+            saved = song
+            index = try? ProjectStore.index(h)
+        }
+        return (song, h)
     }
     /// What's on disk. A song that was only looked at isn't written again, so the date it was last worked on stays true.
     private var saved: Song?, index: Data?
     /// Something was worked out again that isn't a change to the song, so it needn't be written until something else is.
     public func expect(_ song: Song) { queue.sync { saved = song } }
-    private static func index(_ h: History) throws -> Data { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; e.dateEncodingStrategy = .secondsSince1970; return try e.encode(h) }
+    private static func index(_ h: History) throws -> Data {
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys]
+        e.dateEncodingStrategy = .secondsSince1970
+        return try e.encode(h)
+    }
     public func save(_ song: Song, _ history: History) throws { try queue.sync { try write(song, history) } }
     public func saveLater(_ song: Song, _ history: History, done: @escaping @Sendable (Error?) -> Void) {
-        queue.async { do { try self.write(song, history); done(nil) } catch { done(error) } }
+        queue.async {
+            do {
+                try self.write(song, history)
+                done(nil)
+            } catch { done(error) }
+        }
     }
     /// Waits for saves under way and refuses later ones, before the song's folder is removed.
     public func finish() { queue.sync { closed = true } }
@@ -53,13 +80,22 @@ public final class ProjectStore: @unchecked Sendable {
         if closed { return }
         // Snapshots go first, so the index never points at something missing.
         for (h, d) in history.objects where !written.contains(h) {
-            try ((d as NSData).compressed(using: .zlib) as Data).write(to: objects.appendingPathComponent(h), options: .atomic); written.insert(h)
+            try ((d as NSData).compressed(using: .zlib) as Data).write(to: objects.appendingPathComponent(h), options: .atomic)
+            written.insert(h)
         }
-        let i = try ProjectStore.index(history); if i != index { try i.write(to: url.appendingPathComponent("history.json"), options: .atomic); index = i }
+        let i = try ProjectStore.index(history)
+        if i != index {
+            try i.write(to: url.appendingPathComponent("history.json"), options: .atomic)
+            index = i
+        }
         // The name is the file's, so a new one alone is no change to the music.
-        var same = saved; same?.name = song.name; if same == song, FileManager.default.fileExists(atPath: url.appendingPathComponent("song.json").path) { return }
-        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .prettyPrinted]
-        try e.encode(song).write(to: url.appendingPathComponent("song.json"), options: .atomic); saved = song
+        var same = saved
+        same?.name = song.name
+        if same == song, FileManager.default.fileExists(atPath: url.appendingPathComponent("song.json").path) { return }
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try e.encode(song).write(to: url.appendingPathComponent("song.json"), options: .atomic)
+        saved = song
     }
 }
 
@@ -67,20 +103,43 @@ extension Song {
     /// A song from somewhere else, or one that was damaged, can hold numbers no song has. They'd stop the app when it works out where things are, so they're put right as it opens. Everything Composr writes itself passes unchanged.
     mutating func repair() {
         func ok(_ v: Double, _ r: ClosedRange<Double>, _ d: Double) -> Double { r.contains(v) ? v : d }
-        let pace = 5.0...2000, long = 1e6
-        tempo = ok(tempo, pace, 120); if !(1...64).contains(meterTop) || ![1, 2, 4, 8, 16, 32, 64].contains(meterBottom) { meterTop = 4; meterBottom = 4 }
-        var seen = Set<ID>(); tracks.removeAll { !seen.insert($0.id).inserted }; seen = []; arrangement.removeAll { !seen.insert($0.id).inserted }
-        for i in rhythms.indices { rhythms[i].grid = ok(rhythms[i].grid, 0.001...long, 0.25); rhythms[i].length = ok(rhythms[i].length, 0...long, 4) }
-        for i in sections.indices { if !(1...100_000).contains(sections[i].bars) { sections[i].bars = 4 }; sections[i].tempo = sections[i].tempo.map { ok($0, pace, tempo) } }
+        let pace = 5.0...2000
+        let long = 1e6
+        tempo = ok(tempo, pace, 120)
+        if !(1...64).contains(meterTop) || ![1, 2, 4, 8, 16, 32, 64].contains(meterBottom) {
+            meterTop = 4
+            meterBottom = 4
+        }
+        var seen = Set<ID>()
+        tracks.removeAll { !seen.insert($0.id).inserted }
+        seen = []
+        arrangement.removeAll { !seen.insert($0.id).inserted }
+        for i in rhythms.indices {
+            rhythms[i].grid = ok(rhythms[i].grid, 0.001...long, 0.25)
+            rhythms[i].length = ok(rhythms[i].length, 0...long, 4)
+        }
+        for i in sections.indices {
+            if !(1...100_000).contains(sections[i].bars) { sections[i].bars = 4 }
+            sections[i].tempo = sections[i].tempo.map { ok($0, pace, tempo) }
+        }
         for i in arrangement.indices {
-            arrangement[i].at = arrangement[i].at.map { ok($0, 0...long, 0) }; arrangement[i].span = arrangement[i].span.flatMap { (0...long).contains($0) ? $0 : nil }
-            arrangement[i].skip = arrangement[i].skip.flatMap { (0...long).contains($0) ? $0 : nil }; arrangement[i].variation.tempo = arrangement[i].variation.tempo.map { ok($0, pace, tempo) }
+            arrangement[i].at = arrangement[i].at.map { ok($0, 0...long, 0) }
+            arrangement[i].span = arrangement[i].span.flatMap { (0...long).contains($0) ? $0 : nil }
+            arrangement[i].skip = arrangement[i].skip.flatMap { (0...long).contains($0) ? $0 : nil }
+            arrangement[i].variation.tempo = arrangement[i].variation.tempo.map { ok($0, pace, tempo) }
         }
     }
     /// Where the tempo changes along the playlist. When blocks overlap, the one that started first decides, the same as in playback.
     var tempos: [(Double, Double)] {
-        let p = placed.filter { $0.use.muted != true && $0.natural > 0 }; var o: [(Double, Double)] = []
-        for b in Set([0] + p.map(\.start) + p.map(\.end)).sorted() { let t = p.filter { $0.start <= b + 1e-6 && $0.end > b + 1e-6 }.sorted { $0.start < $1.start }.compactMap { effective($0.use)?.tempo }.first ?? tempo; if o.last?.1 != t { o.append((b, t)) } }
+        let p = placed.filter { $0.use.muted != true && $0.natural > 0 }
+        var o: [(Double, Double)] = []
+        for b in Set([0] + p.map(\.start) + p.map(\.end)).sorted() {
+            let t =
+                p.filter { $0.start <= b + 1e-6 && $0.end > b + 1e-6 }.sorted { $0.start < $1.start }.compactMap {
+                    effective($0.use)?.tempo
+                }.first ?? tempo
+            if o.last?.1 != t { o.append((b, t)) }
+        }
         return o
     }
 }
@@ -90,27 +149,49 @@ public enum MIDIFile {
     public static func data(_ song: Song) -> Data {
         let ppq = 480
         func be(_ v: Int, _ n: Int) -> [UInt8] { (0..<n).reversed().map { UInt8(truncatingIfNeeded: v >> ($0 * 8)) } }
-        func vlq(_ v: Int) -> [UInt8] { var o = [UInt8(v & 127)], x = v >> 7; while x > 0 { o.insert(UInt8(x & 127) | 128, at: 0); x >>= 7 }; return o }
+        func vlq(_ v: Int) -> [UInt8] {
+            var o = [UInt8(v & 127)]
+            var x = v >> 7
+            while x > 0 {
+                o.insert(UInt8(x & 127) | 128, at: 0)
+                x >>= 7
+            }
+            return o
+        }
         func chunk(_ ev: [(Int, [UInt8])]) -> [UInt8] {
-            var b: [UInt8] = [], last = 0
-            for (t, e) in ev.sorted(by: { ($0.0, $0.1[0] & 0xF0 == 0x80 ? 0 : 1) < ($1.0, $1.1[0] & 0xF0 == 0x80 ? 0 : 1) }) { b += vlq(max(0, t - last)) + e; last = max(last, t) }
+            var b: [UInt8] = []
+            var last = 0
+            for (t, e) in ev.sorted(by: { ($0.0, $0.1[0] & 0xF0 == 0x80 ? 0 : 1) < ($1.0, $1.1[0] & 0xF0 == 0x80 ? 0 : 1) }) {
+                b += vlq(max(0, t - last)) + e
+                last = max(last, t)
+            }
             b += [0, 0xFF, 0x2F, 0]
             return Array("MTrk".utf8) + be(b.count, 4) + b
         }
-        func text(_ k: UInt8, _ s: String) -> [UInt8] { let u = Array(s.utf8.prefix(127)); return [0xFF, k, UInt8(u.count)] + u }
+        func text(_ k: UInt8, _ s: String) -> [UInt8] {
+            let u = Array(s.utf8.prefix(127))
+            return [0xFF, k, UInt8(u.count)] + u
+        }
         var meta: [(Int, [UInt8])] = [(0, [0xFF, 0x58, 4, UInt8(song.meterTop), UInt8(log2(Double(song.meterBottom))), 24, 8])]
         var tracks: [ID: [(Int, [UInt8])]] = [:]
         for p in song.placed where p.use.muted != true {
             guard let s = song.effective(p.use), p.natural > 0 else { continue }
             for k in stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural) {
-                let at = p.origin + k, skip = max(0, p.start - at), limit = p.end - at < p.natural - 0.001 ? p.end - at : .infinity
+                let at = p.origin + k
+                let skip = max(0, p.start - at)
+                let limit = p.end - at < p.natural - 0.001 ? p.end - at : .infinity
                 meta.append((Int((at + skip) * Double(ppq)), text(6, s.name)))
                 for (id, part) in s.parts {
                     let cx = SectionContext(song: song, section: s, transpose: song.transposes(id) ? p.use.variation.transpose : 0)
                     let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
-                    for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) where n.start < limit - 0.001 && (skip == 0 || n.start >= skip - 0.001) {
-                        let a = Int(((at + n.start) * Double(ppq)).rounded()), b = max(a + 1, Int(((at + min(n.end, limit)) * Double(ppq)).rounded()))
-                        tracks[id, default: []] += [(a, [0x90 | ch, UInt8(n.pitch), UInt8(max(1, min(127, n.velocity * 127)))]), (b, [0x80 | ch, UInt8(n.pitch), 0])]
+                    for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
+                    where n.start < limit - 0.001 && (skip == 0 || n.start >= skip - 0.001) {
+                        let a = Int(((at + n.start) * Double(ppq)).rounded())
+                        let b = max(a + 1, Int(((at + min(n.end, limit)) * Double(ppq)).rounded()))
+                        tracks[id, default: []] += [
+                            (a, [0x90 | ch, UInt8(n.pitch), UInt8(max(1, min(127, n.velocity * 127)))]),
+                            (b, [0x80 | ch, UInt8(n.pitch), 0]),
+                        ]
                     }
                 }
             }

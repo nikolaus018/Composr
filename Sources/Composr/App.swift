@@ -1,73 +1,247 @@
-import SwiftUI
 import AppKit
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
-import ComposrAssist
+import SwiftUI
 
 @main struct ComposrApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
     @State private var app = AppModel()
     var body: some Scene {
         Window("Composr", id: "main") {
-            RootView().environment(app).frame(minWidth: 960, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity).onAppear { Keys.install(app); MediaKeys.install(app); if let t = ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] { Task { await SelfTest.start(t, app) } } }.onOpenURL { app.open($0) }
+            RootView().environment(app).frame(minWidth: 960, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity).onAppear {
+                Keys.install(app)
+                MediaKeys.install(app)
+                if let t = ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] { Task { await SelfTest.start(t, app) } }
+            }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1320, height: 820).windowToolbarStyle(.unified).commands { Menus(app: app) }
-        Window("Composr Help", id: "help") { HelpView() }.windowResizability(.contentSize).defaultPosition(.center).restorationBehavior(.disabled).commandsRemoved()
+        Window("Composr Help", id: "help") { HelpView() }.windowResizability(.contentSize).defaultPosition(.center).restorationBehavior(
+            .disabled
+        ).commandsRemoved()
         Settings { SettingsView().environment(app) }
     }
 }
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
-        signal(SIGPIPE, SIG_IGN)   // writing to a helper that just quit is an error to handle, not a reason to quit too
-        NSApp.setActivationPolicy(ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil && ProcessInfo.processInfo.environment["COMPOSR_MENUS"] == nil ? .accessory : .regular)
-        NSWindow.allowsAutomaticWindowTabbing = false }
+        signal(SIGPIPE, SIG_IGN)  // writing to a helper that just quit is an error to handle, not a reason to quit too
+        NSApp.setActivationPolicy(
+            ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil && ProcessInfo.processInfo.environment["COMPOSR_MENUS"] == nil
+                ? .accessory : .regular)
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ n: Notification) { MainActor.assumeIsolated { AppModel.shared?.leave(); AppModel.shared?.assistant.stop() } }
+    func applicationWillTerminate(_ n: Notification) {
+        MainActor.assumeIsolated {
+            AppModel.shared?.leave()
+            AppModel.shared?.assistant.stop()
+        }
+    }
 }
 
 /// One command in the menus.
 @MainActor struct Action: Identifiable {
     var id: String, title: String, key: KeyEquivalent?, mods: EventModifiers, ai: String, on: Bool, run: () -> Void
     /// `ai` is how Claude does the same thing: a tool, or a tool and what to ask it for. It has no default on purpose: you and the AI have the same features, and a test checks it.
-    init(_ title: String, id: String? = nil, _ key: KeyEquivalent? = nil, _ mods: EventModifiers = .command, ai: String, on: Bool = true, _ run: @escaping () -> Void) { self.id = id ?? title; self.title = title; self.key = key; self.mods = mods; self.ai = ai; self.on = on; self.run = run }
+    init(
+        _ title: String, id: String? = nil, _ key: KeyEquivalent? = nil, _ mods: EventModifiers = .command, ai: String, on: Bool = true,
+        _ run: @escaping () -> Void
+    ) {
+        self.id = id ?? title
+        self.title = title
+        self.key = key
+        self.mods = mods
+        self.ai = ai
+        self.on = on
+        self.run = run
+    }
 
-    static func all(_ a: AppModel) -> [Action] { [new(a), save(a), file(a), transport(a), song(a), pattern(a), channel(a), view(a)].flatMap { $0.flatMap { $0 } } }
-    static func new(_ a: AppModel) -> [[Action]] { [[Action("New Song", "n", ai: "songs new") { a.newSong() }, Action("Songs…", "o", ai: "songs list") { a.showLibrary() }, Action("Open Other…", "o", [.command, .shift], ai: "songs open") { a.openPanel() }]] }
-    static func save(_ a: AppModel) -> [[Action]] { [
-        [Action("Save Version", "s", ai: "versions save") { a.saveNamed() }, Action("Versions…", "5", ai: "versions list") { a.versions = true }],
-        [Action("Import Audio or MIDI…", "i", ai: "samples use") { a.importPanel() }, Action("Export…", "e", ai: "export") { a.exporting = true }],
-    ] }
+    static func all(_ a: AppModel) -> [Action] {
+        [new(a), save(a), file(a), transport(a), song(a), pattern(a), channel(a), view(a)].flatMap { $0.flatMap { $0 } }
+    }
+    static func new(_ a: AppModel) -> [[Action]] {
+        [
+            [
+                Action("New Song", "n", ai: "songs new") { a.newSong() }, Action("Songs…", "o", ai: "songs list") { a.showLibrary() },
+                Action("Open Other…", "o", [.command, .shift], ai: "songs open") { a.openPanel() },
+            ]
+        ]
+    }
+    static func save(_ a: AppModel) -> [[Action]] {
+        [
+            [
+                Action("Save Version", "s", ai: "versions save") { a.saveNamed() },
+                Action("Versions…", "5", ai: "versions list") { a.versions = true },
+            ],
+            [
+                Action("Import Audio or MIDI…", "i", ai: "samples use") { a.importPanel() },
+                Action("Export…", "e", ai: "export") { a.exporting = true },
+            ],
+        ]
+    }
     /// Works for the open song, and in the list of songs for the one that's selected.
-    static func file(_ a: AppModel) -> [[Action]] { let u = a.songInQuestion, list = a.showStart || !a.isOpen, many = list && !a.songsPicked.isEmpty; return [
-        [Action("Rename Song…", ai: "songs rename", on: u != nil) { if list { a.songRenaming = u } else { a.renaming = true } }, Action("Duplicate Song", ai: "songs duplicate", on: u != nil) { if let u, list { a.duplicate(file: u) } else { a.duplicateSong() } }, Action("Show in Finder", ai: "songs list", on: u != nil || many) { NSWorkspace.shared.activateFileViewerSelecting(list ? Array(a.songsPicked) : u.map { [$0] } ?? []) }],
-        [Action("Move Song to Trash", list ? .delete : nil, ai: "songs trash", on: u != nil || many) { if let v = NSApp.keyWindow?.firstResponder as? NSTextView { v.deleteToBeginningOfLine(nil) } else if list { a.trash(Array(a.songsPicked)) } else { a.trashing = u } }],
-    ] }
-    static func transport(_ a: AppModel) -> [[Action]] { [
-        [Action(a.playing ? "Stop" : "Play", id: "Play", ai: "play") { a.togglePlay() }, Action(a.recording != nil ? "Stop Recording" : "Record", id: "Record", "r", ai: "play record") { a.record() }, Action("Capture Last Performance", "r", [.command, .shift], ai: "play keep_last") { a.keepRecent() }, Action("Go to Beginning", ai: "play song") { a.rewind() }],
-        [Action(a.loopSection ? "Switch to Song Mode" : "Switch to Pattern Mode", id: "Mode", "l", ai: "play song") { a.toggleLoop() }, Action(a.loopRange != nil ? "Turn Loop Off" : "Loop", id: "Loop", "l", [.command, .shift], ai: "play loop") { a.toggleCycle() }],
-        [Action(a.metronome ? "Turn Metronome Off" : "Turn Metronome On", id: "Metronome", "m", [.command, .shift], ai: "settings metronome") { a.metronome.toggle() }, Action(a.countIn ? "Turn Count-In Off" : "Turn Count-In On", id: "Count-In", ai: "settings count_in") { a.countIn.toggle() }],
-    ] }
-    static func song(_ a: AppModel) -> [[Action]] { [
-        [Action("Detect Key", ai: "change song") { a.findKey() }, Action("Transpose Up", ai: "change song") { a.transposeSong(1) }, Action("Transpose Down", ai: "change song") { a.transposeSong(-1) }],
-        [Action("Balance Levels", ai: "change balance", on: !a.balancing) { a.balance() }],
-        [Action("Listen to a Reference Song…", ai: "reference") { a.referencing = true }],
-        [Action("Ask Claude…", "j", ai: "look") { a.assistant.ask() }, Action("New Chat with Claude", "j", [.command, .shift], ai: "look") { a.assistant.open = true; a.assistant.chat.startOver() }],
-    ] }
-    static func pattern(_ a: AppModel) -> [[Action]] { [
-        [Action("New Pattern", "p", ai: "change add_pattern") { a.newPattern() }, Action("New Vocal Pattern", ai: "change add_pattern") { a.newVocalPattern() }, Action("Duplicate Pattern", "p", [.command, .shift], ai: "change add_pattern") { a.newPattern(copy: true) }],
-        [Action("Double Length", ai: "change edit_pattern") { a.doubleSection() }, Action("Clear Pattern", ai: "change edit_pattern") { a.clearPattern() }],
-        [Action("Delete Pattern", ai: "change delete_pattern", on: a.song.sections.count > 1) { if let id = a.sectionID { a.delete(pattern: id) } }],
-    ] }
-    static func channel(_ a: AppModel) -> [[Action]] { let t = a.track, plays = t != nil && t?.kind != .master; return [
-        [Action("Choose Sound…", "b", ai: "change edit_track", on: a.isPlayable) { a.chooseSound() }, Action("Previous Sound", "[", ai: "change edit_track", on: a.isPlayable) { a.stepSound(-1) }, Action("Next Sound", "]", ai: "change edit_track", on: a.isPlayable) { a.stepSound(1) }],
-        [Action("Add Samples…", ai: "samples use") { a.samplePanel() }, Action("Add Voice", ai: "change add_track") { a.addVoice(); a.pane = .roll }, Action("Add Instrument from Audio File…", ai: "samples instrument") { a.importPanel(asSampler: true) }],
-        [Action(t?.mute == true ? "Unmute" : "Mute", id: "Mute", ai: "change edit_track", on: plays) { a.editTrack(label: "Mute") { $0.mute.toggle() } }, Action(t?.solo == true ? "Unsolo" : "Solo", id: "Solo", ai: "change edit_track", on: plays) { if let t = a.trackID { a.solo(t) } }],
-        [Action("Duplicate Channel", ai: "change duplicate_track", on: plays) { if let t = a.trackID { a.duplicateTrack(t) } }, Action("Delete Channel", ai: "change delete_track", on: plays) { if let t = a.trackID { a.deleteTrack(t) } }],
-    ] }
-    static func view(_ a: AppModel) -> [[Action]] { [
-        [Action("Steps", "1", ai: "show steps") { a.screen = .song; a.tab = .notes; a.pane = .steps }, Action("Piano Roll", "2", ai: "show piano roll") { a.screen = .song; a.tab = .notes; a.pane = .roll }, Action("Mixer", "3", ai: "show mixer") { a.screen = a.screen == .mix ? .song : .mix }, Action("Lyrics", "4", ai: "show lyrics") { if a.writing, Keys.typing || a.singing { a.writing = false } else { a.writing = true; LyricsText.focus() } }, Action("Automation", "6", ai: "show automation", on: a.track != nil) { a.screen = .song; a.tab = a.tab == .automation ? .notes : .automation }, Action("Channel Settings", "7", ai: "show sound") { a.inspecting.toggle() }],
-        [Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) }, Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) }, Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() }],
-        [Action(a.keysOpen ? "Hide Musical Typing" : "Show Musical Typing", id: "Keyboard", "k", ai: "settings keyboard") { a.keysOpen.toggle() }, Action(a.browsing ? "Hide Browser" : "Show Browser", id: "Browser", "s", [.command, .option], ai: "settings browser") { a.toggleBrowser() }, Action(a.panelOpen ? "Hide Panel" : "Show Panel", id: "Panel", "i", [.command, .option], ai: "show sound") { a.panelOpen.toggle() }],
-    ] }
+    static func file(_ a: AppModel) -> [[Action]] {
+        let u = a.songInQuestion
+        let list = a.showStart || !a.isOpen
+        let many = list && !a.songsPicked.isEmpty
+        return [
+            [
+                Action("Rename Song…", ai: "songs rename", on: u != nil) { if list { a.songRenaming = u } else { a.renaming = true } },
+                Action("Duplicate Song", ai: "songs duplicate", on: u != nil) {
+                    if let u, list { a.duplicate(file: u) } else { a.duplicateSong() }
+                },
+                Action("Show in Finder", ai: "songs list", on: u != nil || many) {
+                    NSWorkspace.shared.activateFileViewerSelecting(list ? Array(a.songsPicked) : u.map { [$0] } ?? [])
+                },
+            ],
+            [
+                Action("Move Song to Trash", list ? .delete : nil, ai: "songs trash", on: u != nil || many) {
+                    if let v = NSApp.keyWindow?.firstResponder as? NSTextView {
+                        v.deleteToBeginningOfLine(nil)
+                    } else if list {
+                        a.trash(Array(a.songsPicked))
+                    } else {
+                        a.trashing = u
+                    }
+                }
+            ],
+        ]
+    }
+    static func transport(_ a: AppModel) -> [[Action]] {
+        [
+            [
+                Action(a.playing ? "Stop" : "Play", id: "Play", ai: "play") { a.togglePlay() },
+                Action(a.recording != nil ? "Stop Recording" : "Record", id: "Record", "r", ai: "play record") { a.record() },
+                Action("Capture Last Performance", "r", [.command, .shift], ai: "play keep_last") { a.keepRecent() },
+                Action("Go to Beginning", ai: "play song") { a.rewind() },
+            ],
+            [
+                Action(a.loopSection ? "Switch to Song Mode" : "Switch to Pattern Mode", id: "Mode", "l", ai: "play song") {
+                    a.toggleLoop()
+                },
+                Action(a.loopRange != nil ? "Turn Loop Off" : "Loop", id: "Loop", "l", [.command, .shift], ai: "play loop") {
+                    a.toggleCycle()
+                },
+            ],
+            [
+                Action(
+                    a.metronome ? "Turn Metronome Off" : "Turn Metronome On", id: "Metronome", "m", [.command, .shift],
+                    ai: "settings metronome"
+                ) { a.metronome.toggle() },
+                Action(a.countIn ? "Turn Count-In Off" : "Turn Count-In On", id: "Count-In", ai: "settings count_in") {
+                    a.countIn.toggle()
+                },
+            ],
+        ]
+    }
+    static func song(_ a: AppModel) -> [[Action]] {
+        [
+            [
+                Action("Detect Key", ai: "change song") { a.findKey() }, Action("Transpose Up", ai: "change song") { a.transposeSong(1) },
+                Action("Transpose Down", ai: "change song") { a.transposeSong(-1) },
+            ],
+            [Action("Balance Levels", ai: "change balance", on: !a.balancing) { a.balance() }],
+            [Action("Listen to a Reference Song…", ai: "reference") { a.referencing = true }],
+            [
+                Action("Ask Claude…", "j", ai: "look") { a.assistant.ask() },
+                Action("New Chat with Claude", "j", [.command, .shift], ai: "look") {
+                    a.assistant.open = true
+                    a.assistant.chat.startOver()
+                },
+            ],
+        ]
+    }
+    static func pattern(_ a: AppModel) -> [[Action]] {
+        [
+            [
+                Action("New Pattern", "p", ai: "change add_pattern") { a.newPattern() },
+                Action("New Vocal Pattern", ai: "change add_pattern") { a.newVocalPattern() },
+                Action("Duplicate Pattern", "p", [.command, .shift], ai: "change add_pattern") { a.newPattern(copy: true) },
+            ],
+            [
+                Action("Double Length", ai: "change edit_pattern") { a.doubleSection() },
+                Action("Clear Pattern", ai: "change edit_pattern") { a.clearPattern() },
+            ],
+            [
+                Action("Delete Pattern", ai: "change delete_pattern", on: a.song.sections.count > 1) {
+                    if let id = a.sectionID { a.delete(pattern: id) }
+                }
+            ],
+        ]
+    }
+    static func channel(_ a: AppModel) -> [[Action]] {
+        let t = a.track
+        let plays = t != nil && t?.kind != .master
+        return [
+            [
+                Action("Choose Sound…", "b", ai: "change edit_track", on: a.isPlayable) { a.chooseSound() },
+                Action("Previous Sound", "[", ai: "change edit_track", on: a.isPlayable) { a.stepSound(-1) },
+                Action("Next Sound", "]", ai: "change edit_track", on: a.isPlayable) { a.stepSound(1) },
+            ],
+            [
+                Action("Add Samples…", ai: "samples use") { a.samplePanel() },
+                Action("Add Voice", ai: "change add_track") {
+                    a.addVoice()
+                    a.pane = .roll
+                }, Action("Add Instrument from Audio File…", ai: "samples instrument") { a.importPanel(asSampler: true) },
+            ],
+            [
+                Action(t?.mute == true ? "Unmute" : "Mute", id: "Mute", ai: "change edit_track", on: plays) {
+                    a.editTrack(label: "Mute") { $0.mute.toggle() }
+                },
+                Action(t?.solo == true ? "Unsolo" : "Solo", id: "Solo", ai: "change edit_track", on: plays) {
+                    if let t = a.trackID { a.solo(t) }
+                },
+            ],
+            [
+                Action("Duplicate Channel", ai: "change duplicate_track", on: plays) { if let t = a.trackID { a.duplicateTrack(t) } },
+                Action("Delete Channel", ai: "change delete_track", on: plays) { if let t = a.trackID { a.deleteTrack(t) } },
+            ],
+        ]
+    }
+    static func view(_ a: AppModel) -> [[Action]] {
+        [
+            [
+                Action("Steps", "1", ai: "show steps") {
+                    a.screen = .song
+                    a.tab = .notes
+                    a.pane = .steps
+                },
+                Action("Piano Roll", "2", ai: "show piano roll") {
+                    a.screen = .song
+                    a.tab = .notes
+                    a.pane = .roll
+                }, Action("Mixer", "3", ai: "show mixer") { a.screen = a.screen == .mix ? .song : .mix },
+                Action("Lyrics", "4", ai: "show lyrics") {
+                    if a.writing, Keys.typing || a.singing {
+                        a.writing = false
+                    } else {
+                        a.writing = true
+                        LyricsText.focus()
+                    }
+                },
+                Action("Automation", "6", ai: "show automation", on: a.track != nil) {
+                    a.screen = .song
+                    a.tab = a.tab == .automation ? .notes : .automation
+                }, Action("Channel Settings", "7", ai: "show sound") { a.inspecting.toggle() },
+            ],
+            [
+                Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) },
+                Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) },
+                Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
+            ],
+            [
+                Action(a.keysOpen ? "Hide Musical Typing" : "Show Musical Typing", id: "Keyboard", "k", ai: "settings keyboard") {
+                    a.keysOpen.toggle()
+                },
+                Action(a.browsing ? "Hide Browser" : "Show Browser", id: "Browser", "s", [.command, .option], ai: "settings browser") {
+                    a.toggleBrowser()
+                },
+                Action(a.panelOpen ? "Hide Panel" : "Show Panel", id: "Panel", "i", [.command, .option], ai: "show sound") {
+                    a.panelOpen.toggle()
+                },
+            ],
+        ]
+    }
 }
 struct Menus: Commands {
     var app: AppModel
@@ -76,25 +250,78 @@ struct Menus: Commands {
     @Environment(\.openWindow) private var window
     var body: some Commands {
         CommandGroup(replacing: .help) { Button("Composr Help") { window(id: "help") }.keyboardShortcut("?") }
-        CommandGroup(replacing: .newItem) { MenuItems(groups: Action.new(app), live: !app.sheetUp); Menu("Open Recent") { ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } }.disabled(app.sheetUp) }
+        CommandGroup(replacing: .newItem) {
+            MenuItems(groups: Action.new(app), live: !app.sheetUp)
+            Menu("Open Recent") {
+                ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } }
+            }.disabled(app.sheetUp)
+        }
         // Replacing this group takes the system's Close away as well.
-        CommandGroup(replacing: .saveItem) { Button("Close Window") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w"); Divider(); MenuItems(groups: Array(Action.save(app).prefix(1)), live: live); Divider(); MenuItems(groups: Action.file(app), live: !app.sheetUp); Divider(); MenuItems(groups: Array(Action.save(app).dropFirst()), live: live) }
-        CommandGroup(replacing: .undoRedo) { Button(YouTube.shared.inFront ? "Undo" : app.showStart && !app.trashed.isEmpty ? "Undo Move to Trash" : app.undoName) { if !YouTube.shared.inFront, app.showStart, !app.trashed.isEmpty { app.putBack() } else { typing(false) { app.undo() } } }.keyboardShortcut("z").disabled(!YouTube.shared.inFront && !(app.showStart && !app.trashed.isEmpty) && !app.writing && (!live || !app.canUndo)); Button(YouTube.shared.inFront ? "Redo" : app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!YouTube.shared.inFront && !app.writing && (!live || !app.canRedo)) }
+        CommandGroup(replacing: .saveItem) {
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+            Divider()
+            MenuItems(groups: Array(Action.save(app).prefix(1)), live: live)
+            Divider()
+            MenuItems(groups: Action.file(app), live: !app.sheetUp)
+            Divider()
+            MenuItems(groups: Array(Action.save(app).dropFirst()), live: live)
+        }
+        CommandGroup(replacing: .undoRedo) {
+            Button(YouTube.shared.inFront ? "Undo" : app.showStart && !app.trashed.isEmpty ? "Undo Move to Trash" : app.undoName) {
+                if !YouTube.shared.inFront, app.showStart, !app.trashed.isEmpty { app.putBack() } else { typing(false) { app.undo() } }
+            }.keyboardShortcut("z").disabled(
+                !YouTube.shared.inFront && !(app.showStart && !app.trashed.isEmpty) && !app.writing && (!live || !app.canUndo))
+            Button(YouTube.shared.inFront ? "Redo" : app.redoName) { typing(true) { app.redo() } }.keyboardShortcut(
+                "z", modifiers: [.command, .shift]
+            ).disabled(!YouTube.shared.inFront && !app.writing && (!live || !app.canRedo))
+        }
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.cutOut() != true { app.cutPicked() } } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut("c")
-            Button("Paste") { text(#selector(NSText.paste(_:))) { if app.surface?.pasteIn() != true { app.pasteNotes() } } }.keyboardShortcut("v"); Button("Delete") { text(#selector(NSText.delete(_:))) { if app.surface?.dropSelection() != true { app.deletePicked() } } }; Button("Select All") { text(#selector(NSText.selectAll(_:))) { if app.surface?.pickEverything() != true { app.pickAll() } } }.keyboardShortcut("a"); Divider()
-            Group { Button("Duplicate") { if app.picked.isEmpty { _ = app.surface?.duplicateSelection() } else { app.duplicatePicked() } }.keyboardShortcut("d"); Button("Split at Playhead") { app.splitAtPlayhead() }.keyboardShortcut("t"); Button("Quantize Notes") { app.quantize() }.keyboardShortcut("u") }.disabled(!live)
+            Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.cutOut() != true { app.cutPicked() } } }.keyboardShortcut("x")
+            Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut(
+                "c")
+            Button("Paste") { text(#selector(NSText.paste(_:))) { if app.surface?.pasteIn() != true { app.pasteNotes() } } }
+                .keyboardShortcut("v")
+            Button("Delete") { text(#selector(NSText.delete(_:))) { if app.surface?.dropSelection() != true { app.deletePicked() } } }
+            Button("Select All") { text(#selector(NSText.selectAll(_:))) { if app.surface?.pickEverything() != true { app.pickAll() } } }
+                .keyboardShortcut("a")
+            Divider()
+            Group {
+                Button("Duplicate") { if app.picked.isEmpty { _ = app.surface?.duplicateSelection() } else { app.duplicatePicked() } }
+                    .keyboardShortcut("d")
+                Button("Split at Playhead") { app.splitAtPlayhead() }.keyboardShortcut("t")
+                Button("Quantize Notes") { app.quantize() }.keyboardShortcut("u")
+            }.disabled(!live)
         }
         CommandMenu("Transport") { MenuItems(groups: Action.transport(app), live: live) }
         CommandMenu("Song") { MenuItems(groups: Action.song(app), live: live) }
         CommandMenu("Pattern") { MenuItems(groups: Action.pattern(app), live: live) }
         CommandMenu("Channel") { MenuItems(groups: Action.channel(app), live: live) }
-        CommandGroup(before: .sidebar) { MenuItems(groups: Action.view(app), live: live); Divider() }
+        CommandGroup(before: .sidebar) {
+            MenuItems(groups: Action.view(app), live: live)
+            Divider()
+        }
     }
     /// Undo belongs to the words while you're writing, and to the song otherwise. Typing is a step in both, so the song's own copy of it isn't undone from here: that would bring back what was just taken away.
-    private func typing(_ redo: Bool, else g: () -> Void) { if YouTube.shared.inFront { let u = NSApp.keyWindow?.firstResponder?.undoManager; if redo { u?.redo() } else { u?.undo() } } else if let v = NSApp.keyWindow?.firstResponder as? NSTextView, let u = v.undoManager, !v.isFieldEditor { if redo ? u.canRedo : u.canUndo { redo ? u.redo() : u.undo() } else if (redo ? app.redoName : app.undoName).hasSuffix("Edit Lyrics") { NSSound.beep() } else { g() } } else { g() } }
+    private func typing(_ redo: Bool, else g: () -> Void) {
+        if YouTube.shared.inFront {
+            let u = NSApp.keyWindow?.firstResponder?.undoManager
+            if redo { u?.redo() } else { u?.undo() }
+        } else if let v = NSApp.keyWindow?.firstResponder as? NSTextView, let u = v.undoManager, !v.isFieldEditor {
+            if redo ? u.canRedo : u.canUndo {
+                redo ? u.redo() : u.undo()
+            } else if (redo ? app.redoName : app.undoName).hasSuffix("Edit Lyrics") {
+                NSSound.beep()
+            } else {
+                g()
+            }
+        } else {
+            g()
+        }
+    }
     /// Edit commands belong to a text field while one is being typed in, and to the notes otherwise.
-    private func text(_ a: Selector, else f: () -> Void) { if NSApp.keyWindow?.firstResponder is NSTextView || !live { NSApp.sendAction(a, to: nil, from: nil) } else { f() } }
+    private func text(_ a: Selector, else f: () -> Void) {
+        if NSApp.keyWindow?.firstResponder is NSTextView || !live { NSApp.sendAction(a, to: nil, from: nil) } else { f() }
+    }
 }
 /// Commands with a line between groups.
 struct MenuItems: View {
@@ -110,108 +337,291 @@ struct MenuItems: View {
 
 /// Plain-key shortcuts, and the computer keyboard as a piano.
 @MainActor enum Keys {
-    static let piano: [UInt16: Int] = [0: 0, 13: 1, 1: 2, 14: 3, 2: 4, 3: 5, 17: 6, 5: 7, 16: 8, 4: 9, 32: 10, 38: 11, 40: 12, 31: 13, 37: 14, 35: 15, 41: 16, 39: 17]   // A W S E D F T G Y H U J K O L P ; '
+    static let piano: [UInt16: Int] = [
+        0: 0, 13: 1, 1: 2, 14: 3, 2: 4, 3: 5, 17: 6, 5: 7, 16: 8, 4: 9, 32: 10, 38: 11, 40: 12, 31: 13, 37: 14, 35: 15, 41: 16, 39: 17,
+    ]  // A W S E D F T G Y H U J K O L P ; '
     /// What's printed on the keys that play, from the lowest up. On a German keyboard Z and Y are the other way round, and Ö and Ä follow the L.
-    static var labels: [String] { if let k = printed { return k }; let k = piano.sorted { $0.value < $1.value }.map { Keyboard.name($0.key) }; printed = k; return k }
+    static var labels: [String] {
+        if let k = printed { return k }
+        let k = piano.sorted { $0.value < $1.value }.map { Keyboard.name($0.key) }
+        printed = k
+        return k
+    }
     private static var printed: [String]?
     /// The keys that move an octave down and up.
     static var octaveKeys: (down: String, up: String) { (Keyboard.name(6), Keyboard.name(7)) }
     /// What the brackets that step through sounds are on this keyboard: ⌘Ö and ⌘Ä on a German one. macOS moves them there by itself.
-    static var stepKeys: String { let l = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? [], k = ["Previous Sound", "Next Sound"].compactMap { n in l.first { $0.title == n }?.keyEquivalent.uppercased() }.filter { !$0.isEmpty }; return k.count == 2 ? "⌘\(k[0]) and ⌘\(k[1])" : "The Channel menu" }
+    static var stepKeys: String {
+        let l = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+        let k = ["Previous Sound", "Next Sound"].compactMap { n in l.first { $0.title == n }?.keyEquivalent.uppercased() }.filter {
+            !$0.isEmpty
+        }
+        return k.count == 2 ? "⌘\(k[0]) and ⌘\(k[1])" : "The Channel menu"
+    }
     /// The cursor is in a text.
     static var typing: Bool { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.firstResponder is NSTextView }
     /// Someone was typing when the window stopped being the active one.
     private static var writing = false
     private static var pressed: [UInt16: Int] = [:], installed = false, eraser = false
     static func install(_ app: AppModel) {
-        if installed { return }; installed = true
+        if installed { return }
+        installed = true
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { e in MainActor.assumeIsolated { handle(e, app) } ? nil : e }
         // Text fields hold the keyboard only while they're being edited; otherwise Space must play.
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { e in
             MainActor.assumeIsolated {
                 guard let w = e.window, w.firstResponder is NSTextView, let c = w.contentView else { return }
                 var v = c.hitTest(c.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow)
-                while let x = v { if x is NSTextField || x is NSTextView { return }; v = x.superview }
+                while let x = v {
+                    if x is NSTextField || x is NSTextView { return }
+                    v = x.superview
+                }
                 w.makeFirstResponder(nil)
             }
             return e
         }
-        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if (n.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { if writing { writing = false; pickUp() } else { letGo() } } } }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in
+            MainActor.assumeIsolated {
+                if (n.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true {
+                    if writing {
+                        writing = false
+                        pickUp()
+                    } else {
+                        letGo()
+                    }
+                }
+            }
+        }
         // Coming back from another app, a popover or a sheet, the cursor is where it was. It was cleared once, and the next words played the drums.
-        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if let w = n.object as? NSWindow, w.identifier?.rawValue.hasPrefix("main") == true { writing = wrote && w.firstResponder is NSTextView; pen = (w.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : $0 } } } }
-        NotificationCenter.default.addObserver(forName: NSPopover.willCloseNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { app.popoverClosed = ProcessInfo.processInfo.systemUptime; if !wrote { writing = false; takeBack(app) }; wrote = true } }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { n in
+            MainActor.assumeIsolated {
+                if let w = n.object as? NSWindow, w.identifier?.rawValue.hasPrefix("main") == true {
+                    writing = wrote && w.firstResponder is NSTextView
+                    pen = (w.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : $0 }
+                }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSPopover.willCloseNotification, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                app.popoverClosed = ProcessInfo.processInfo.systemUptime
+                if !wrote {
+                    writing = false
+                    takeBack(app)
+                }
+                wrote = true
+            }
+        }
         // SwiftUI moves the cursor of the window below into a text field as soon as a popover opens, so what counts is where it was before.
-        NotificationCenter.default.addObserver(forName: NSPopover.willShowNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { wrote = window?.firstResponder is NSTextView } }
-        DistributedNotificationCenter.default().addObserver(forName: Keyboard.changed, object: nil, queue: .main) { _ in MainActor.assumeIsolated { printed = nil; app.liveCount += 1 } }
+        NotificationCenter.default.addObserver(forName: NSPopover.willShowNotification, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { wrote = window?.firstResponder is NSTextView }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: Keyboard.changed, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                printed = nil
+                app.liveCount += 1
+            }
+        }
         letGo()
-        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { pressed = [:]; app.releaseAll() } }
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                pressed = [:]
+                app.releaseAll()
+            }
+        }
     }
     /// The text you were in. SwiftUI sometimes lets go of it while the window isn't in front.
     private static weak var pen: NSView?
-    private static func pickUp() { for d in [0.0, 0.1, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard let v = pen, let w = v.window, !(w.firstResponder is NSTextView), !(NSApp.currentEvent.map { $0.type == .leftMouseDown && ProcessInfo.processInfo.systemUptime - $0.timestamp < 1 } ?? false) else { return }; w.makeFirstResponder(v) } } }
+    private static func pickUp() {
+        for d in [0.0, 0.1, 0.3] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) {
+                guard let v = pen, let w = v.window, !(w.firstResponder is NSTextView),
+                    !(NSApp.currentEvent.map { $0.type == .leftMouseDown && ProcessInfo.processInfo.systemUptime - $0.timestamp < 1 }
+                        ?? false)
+                else { return }
+                w.makeFirstResponder(v)
+            }
+        }
+    }
     /// Whether you were in a text when the open popover appeared. Without a popover it says nothing against it.
     private static var wrote = true
     private static var window: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
     /// When something with a text field closes, SwiftUI hands the cursor to the next one it finds, like the message to Claude. The notes you played then were typed there. A field you click or ask for keeps it.
     static func takeBack(_ a: AppModel) {
-        let asked = a.assistant.chat.focus; for d in [0.02, 0.1, 0.3, 0.6] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard a.assistant.chat.focus == asked, NSApp.currentEvent?.type != .leftMouseDown, let w = window, w.firstResponder is NSTextView else { return }; w.makeFirstResponder(nil) } }
+        let asked = a.assistant.chat.focus
+        for d in [0.02, 0.1, 0.3, 0.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) {
+                guard a.assistant.chat.focus == asked, NSApp.currentEvent?.type != .leftMouseDown, let w = window,
+                    w.firstResponder is NSTextView
+                else { return }
+                w.makeFirstResponder(nil)
+            }
+        }
     }
     /// Clears the focus SwiftUI gives the first text field by itself.
-    static func letGo() { for d in [0.0, 0.15, 0.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), !clicked(w) else { return }; w.makeFirstResponder(nil) } } }
-    private static func clicked(_ w: NSWindow) -> Bool { NSApp.currentEvent.map { ($0.type == .leftMouseDown || $0.type == .keyDown) && w.firstResponder is NSTextView } ?? false }
+    static func letGo() {
+        for d in [0.0, 0.15, 0.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) {
+                guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), !clicked(w) else { return }
+                w.makeFirstResponder(nil)
+            }
+        }
+    }
+    private static func clicked(_ w: NSWindow) -> Bool {
+        NSApp.currentEvent.map { ($0.type == .leftMouseDown || $0.type == .keyDown) && w.firstResponder is NSTextView } ?? false
+    }
     private static func handle(_ e: NSEvent, _ a: AppModel) -> Bool {
-        let host = HostTime.host(e.timestamp), k = e.keyCode
-        if e.type == .keyUp { if k == 51 || k == 117 { a.surface?.endErase() }; if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
+        let host = HostTime.host(e.timestamp)
+        let k = e.keyCode
+        if e.type == .keyUp {
+            if k == 51 || k == 117 { a.surface?.endErase() }
+            if let p = pressed.removeValue(forKey: k) {
+                a.up(p, host: host)
+                return true
+            }
+            return false
+        }
         let typing = e.window?.firstResponder is NSTextView
         // From the search field on into what was found.
-        if typing, k == 125, a.browsing, ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField { a.browser.cursor = .list; return true }
-        if typing, k == 125 || k == 126, a.choosing, let f = a.stepFound, e.window?.identifier?.rawValue.hasPrefix("main") != true { f(k == 125 ? 1 : -1); return true }
-        if typing || a.exporting || a.referencing || a.versions || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true { return false }
-        let shift = e.modifierFlags.contains(.shift), opt = e.modifierFlags.contains(.option)
-        // In a list, arrows and Return are the list's, and Delete is nobody's. They used to move and delete what was selected in the song.
-        if e.window?.firstResponder is NSTableView, [36, 51, 117, 123, 124, 125, 126].contains(k) { return k == 51 || k == 117 }
-        if k == 53 { escape(a); return true }
-        // Tapping in the lyrics: the big keys tap. They'd stop the music or jump to its start, just when you mean "now".
-        if a.timingLines != nil, k == 49 || k == 36 { if !e.isARepeat { if a.playing { a.tapLine() } else { a.togglePlay() } }; return true }
-        // Letters always play. Nothing else is ever on a letter.
-        if a.isPlayable, a.screen == .song, let n = piano[k] {
-            if !e.isARepeat, let p = a.isDrums ? padFor(n) : a.octave + n { pressed[k] = p; a.down(p, shift ? 1 : 0.78, host: host) }
+        if typing, k == 125, a.browsing, ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField {
+            a.browser.cursor = .list
             return true
         }
-        if a.isPlayable, !a.isDrums { if k == 6 { a.octave = max(24, a.octave - 12); return true }; if k == 7 { a.octave = min(84, a.octave + 12); return true } }
+        if typing, k == 125 || k == 126, a.choosing, let f = a.stepFound, e.window?.identifier?.rawValue.hasPrefix("main") != true {
+            f(k == 125 ? 1 : -1)
+            return true
+        }
+        if typing || a.exporting || a.referencing || a.versions || a.showStart || !a.isOpen
+            || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true
+        {
+            return false
+        }
+        let shift = e.modifierFlags.contains(.shift)
+        let opt = e.modifierFlags.contains(.option)
+        // In a list, arrows and Return are the list's, and Delete is nobody's. They used to move and delete what was selected in the song.
+        if e.window?.firstResponder is NSTableView, [36, 51, 117, 123, 124, 125, 126].contains(k) { return k == 51 || k == 117 }
+        if k == 53 {
+            escape(a)
+            return true
+        }
+        // Tapping in the lyrics: the big keys tap. They'd stop the music or jump to its start, just when you mean "now".
+        if a.timingLines != nil, k == 49 || k == 36 {
+            if !e.isARepeat { if a.playing { a.tapLine() } else { a.togglePlay() } }
+            return true
+        }
+        // Letters always play. Nothing else is ever on a letter.
+        if a.isPlayable, a.screen == .song, let n = piano[k] {
+            if !e.isARepeat, let p = a.isDrums ? padFor(n) : a.octave + n {
+                pressed[k] = p
+                a.down(p, shift ? 1 : 0.78, host: host)
+            }
+            return true
+        }
+        if a.isPlayable, !a.isDrums {
+            if k == 6 {
+                a.octave = max(24, a.octave - 12)
+                return true
+            }
+            if k == 7 {
+                a.octave = min(84, a.octave + 12)
+                return true
+            }
+        }
         // Space stops whatever is sounding. A sound from the browser counts.
-        if k == 49 { if !e.isARepeat { if !a.playing, a.recording == nil, Preview.shared.playing { Preview.shared.stop() } else { a.togglePlay() } }; return true }
-        if k == 36 { a.rewind(); return true }
-        if k == 51 || k == 117 { remove(a, again: e.isARepeat); return true }
+        if k == 49 {
+            if !e.isARepeat { if !a.playing, a.recording == nil, Preview.shared.playing { Preview.shared.stop() } else { a.togglePlay() } }
+            return true
+        }
+        if k == 36 {
+            a.rewind()
+            return true
+        }
+        if k == 51 || k == 117 {
+            remove(a, again: e.isARepeat)
+            return true
+        }
         if [123, 124, 125, 126].contains(k) { return arrow(k, a, shift, opt) }
         return false
     }
     private static func escape(_ a: AppModel) {
         // Quiet first: a long sound shouldn't have to be waited out.
-        if !a.playing, a.recording == nil { a.engine.silence() }; if Preview.shared.playing { Preview.shared.stop(); return }
-        if a.recording != nil { a.stop() } else if a.timingLines != nil { a.cancelTiming() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.overlap != nil { a.overlap = nil } else if a.assistant.offer != nil { a.assistant.dismiss() } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
+        if !a.playing, a.recording == nil { a.engine.silence() }
+        if Preview.shared.playing {
+            Preview.shared.stop()
+            return
+        }
+        if a.recording != nil {
+            a.stop()
+        } else if a.timingLines != nil {
+            a.cancelTiming()
+        } else if a.tab == .notes, !a.picked.isEmpty {
+            a.picked = []
+        } else if a.surface?.letGo() == true {
+        } else if a.tab == .automation {
+            a.tab = .notes
+        } else if a.review != nil {
+            a.review = nil
+        } else if a.overlap != nil {
+            a.overlap = nil
+        } else if a.assistant.offer != nil {
+            a.assistant.dismiss()
+        } else if a.compare != nil {
+            a.endCompare()
+        } else if a.keysOpen {
+            a.keysOpen = false
+        }
+    }
     /// Home row first: kick, snare, clap, hats. The row above holds the extras.
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
-    private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }
-    static func padLabel(_ pitch: Int) -> String { DrumKit.slots.firstIndex { $0.0 == pitch }.flatMap { i in let o = homeRow + upperRow; return o.indices.contains(i) ? labels[o[i]] : nil } ?? "" }
+    private static func padFor(_ n: Int) -> Int? {
+        (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil }
+    }
+    static func padLabel(_ pitch: Int) -> String {
+        DrumKit.slots.firstIndex { $0.0 == pitch }.flatMap { i in
+            let o = homeRow + upperRow
+            return o.indices.contains(i) ? labels[o[i]] : nil
+        } ?? ""
+    }
     /// Delete takes the selection. With nothing selected it takes what's under the pointer, and sweeps while held.
     private static func remove(_ a: AppModel, again: Bool) {
         guard a.screen == .song else { return }
-        if !again { eraser = false; if a.tab == .notes, !a.picked.isEmpty { a.deletePicked(); return }; if a.surface?.dropSelection() == true { return }; eraser = true }
+        if !again {
+            eraser = false
+            if a.tab == .notes, !a.picked.isEmpty {
+                a.deletePicked()
+                return
+            }
+            if a.surface?.dropSelection() == true { return }
+            eraser = true
+        }
         if eraser { _ = a.surface?.beginErase() }
     }
     private static func arrow(_ k: UInt16, _ a: AppModel, _ shift: Bool, _ opt: Bool) -> Bool {
-        let dx = k == 123 ? -1 : k == 124 ? 1 : 0, dy = k == 126 ? 1 : k == 125 ? -1 : 0
+        let dx = k == 123 ? -1 : k == 124 ? 1 : 0
+        let dy = k == 126 ? 1 : k == 125 ? -1 : 0
         if a.tab != .notes || a.picked.isEmpty, a.screen == .song, a.surface?.nudge(dx, dy, fine: opt) == true { return true }
         if a.tab == .notes, !a.picked.isEmpty {
-            let key = a.song.key, step = opt ? 1.0 / 96 : a.snap
-            a.nudgePicked(Double(dx) * (shift ? a.song.barLength : step)) { p in dy == 0 ? p : shift ? p + dy * 12 : opt || !a.onlyKeyNotes ? p + dy : key.moveInScale(p, by: dy) }
+            let key = a.song.key
+            let step = opt ? 1.0 / 96 : a.snap
+            a.nudgePicked(Double(dx) * (shift ? a.song.barLength : step)) { p in
+                dy == 0 ? p : shift ? p + dy * 12 : opt || !a.onlyKeyNotes ? p + dy : key.moveInScale(p, by: dy)
+            }
             if dy != 0, a.picked.count == 1, let p = a.pickedNotes.first?.pitch { a.hear([p]) }
             return true
         }
-        if dy != 0 { let list = a.song.tracks.filter { $0.kind != .master && $0.kind != .bus }; if let i = list.firstIndex(where: { $0.id == a.trackID }), list.indices.contains(i - dy) { a.trackID = list[i - dy].id }; return true }
+        if dy != 0 {
+            let list = a.song.tracks.filter { $0.kind != .master && $0.kind != .bus }
+            if let i = list.firstIndex(where: { $0.id == a.trackID }), list.indices.contains(i - dy) { a.trackID = list[i - dy].id }
+            return true
+        }
         // Left and right move the playhead by a bar, or a beat with ⌥. They never take what you're working on away.
-        if dx != 0 { guard a.recording == nil else { return true }; let one = opt ? a.song.beatUnit : a.song.barLength, b = a.engine.beat(), to = max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one); if a.loopSection { a.seek(inPattern: min(to, max(0, a.sectionLength - one))) } else { a.seek(to) }; return true }
+        if dx != 0 {
+            guard a.recording == nil else { return true }
+            let one = opt ? a.song.beatUnit : a.song.barLength
+            let b = a.engine.beat()
+            let to = max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one)
+            if a.loopSection { a.seek(inPattern: min(to, max(0, a.sectionLength - one))) } else { a.seek(to) }
+            return true
+        }
         return false
     }
 }

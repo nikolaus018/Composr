@@ -12,12 +12,22 @@ public enum NoteText {
     public struct Failure: Error, Equatable { public var token: String }
 
     public static func parse(_ text: String, chord: Chord?, start: Int = 60) -> Result<[NoteStep], Failure> {
-        var steps: [NoteStep] = [], last = start
-        var tokens: [String] = [], cur = "", depth = 0
+        var steps: [NoteStep] = []
+        var last = start
+        var tokens: [String] = []
+        var cur = ""
+        var depth = 0
         for c in text {
             if c == "[" || c == "{" { depth += 1 }
             if c == "]" || c == "}" { depth -= 1 }
-            if (c.isWhitespace || c == ",") && depth == 0 { if !cur.isEmpty { tokens.append(cur); cur = "" } } else { cur.append(c) }
+            if (c.isWhitespace || c == ",") && depth == 0 {
+                if !cur.isEmpty {
+                    tokens.append(cur)
+                    cur = ""
+                }
+            } else {
+                cur.append(c)
+            }
         }
         if !cur.isEmpty { tokens.append(cur) }
 
@@ -43,8 +53,14 @@ public enum NoteText {
         }
 
         for tok in tokens {
-            var body = tok, times = 1, art: Articulation?, accent = false
-            if let star = body.lastIndex(of: "*"), let n = Int(body[body.index(after: star)...]), (1...64).contains(n) { times = n; body = String(body[..<star]) }
+            var body = tok
+            var times = 1
+            var art: Articulation?
+            var accent = false
+            if let star = body.lastIndex(of: "*"), let n = Int(body[body.index(after: star)...]), (1...64).contains(n) {
+                times = n
+                body = String(body[..<star])
+            }
             suffix: while let l = body.last, body.count > 1 {
                 switch l {
                 case "'": art = Articulation(.short)
@@ -56,14 +72,17 @@ public enum NoteText {
                 body.removeLast()
             }
             var step: NoteStep
-            if body == "." || body == "r" { step = NoteStep([], over: chord) } else if body.hasPrefix("{"), body.hasSuffix("}") {
+            if body == "." || body == "r" {
+                step = NoteStep([], over: chord)
+            } else if body.hasPrefix("{"), body.hasSuffix("}") {
                 guard let c = Chord.parse(String(body.dropFirst().dropLast())) else { return .failure(Failure(token: tok)) }
                 step = NoteStep(Voicing.close.voice([c], center: last)[0], over: c)
             } else if body.hasPrefix("["), body.hasSuffix("]") {
                 var ps: [Int] = []
                 for t in body.dropFirst().dropLast().split(whereSeparator: { $0.isWhitespace || $0 == "," }) {
                     guard let p = pitch(String(t)) else { return .failure(Failure(token: String(t))) }
-                    ps.append(p); last = p
+                    ps.append(p)
+                    last = p
                 }
                 if let f = ps.first { last = f }
                 step = NoteStep(ps, over: chord)
@@ -72,7 +91,8 @@ public enum NoteText {
                 last = p
                 step = NoteStep([p], over: chord)
             }
-            step.articulation = art; step.accent = accent
+            step.articulation = art
+            step.accent = accent
             steps += Array(repeating: step, count: times)
         }
         return .success(steps)
@@ -81,10 +101,19 @@ public enum NoteText {
     public static func format(_ steps: [NoteStep], flats: Bool = false) -> String {
         steps.map { s in
             var t: String
-            if s.isRest { t = "." } else if s.notes.count == 1 { t = Pitch.name(s.notes[0].pitch, flats: flats).lowercased() } else {
+            if s.isRest {
+                t = "."
+            } else if s.notes.count == 1 {
+                t = Pitch.name(s.notes[0].pitch, flats: flats).lowercased()
+            } else {
                 t = "[" + s.notes.map { Pitch.name($0.pitch, flats: flats).lowercased() }.joined(separator: " ") + "]"
             }
-            switch s.articulation?.style { case .short: t += "'"; case .legato: t += "_"; case .ring: t += "~"; default: break }
+            switch s.articulation?.style {
+            case .short: t += "'"
+            case .legato: t += "_"
+            case .ring: t += "~"
+            default: break
+            }
             return s.accent ? t + "!" : t
         }.joined(separator: " ")
     }

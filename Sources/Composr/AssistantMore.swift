@@ -1,135 +1,469 @@
 import AppKit
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
-import ComposrAssist
 
 /// What reaches past the song itself: samples on disk, the transport, what's on screen, versions and the app's own settings.
 extension Assistant {
     private var app: AppModel { AppModel.shared! }
     private func track(_ a: JSON) throws -> Track { try app.song.find(track: a["track"].text, focus, any: true) }
     /// By its name, or the way list writes it, with the date behind it. Several versions can share a name; the newest is meant then.
-    private func version(_ n: String) throws -> Commit { if n.isEmpty { throw AssistError("Say which version. Versions, newest first: \(app.history.log.prefix(20).map(listed).joined(separator: "; ")).") }; if let c = app.history.log.first(where: { listed($0).lowercased() == n.lowercased() }) { return c }; guard let c = app.history.log.first(where: { $0.message.lowercased() == n.lowercased() }) ?? app.history.log.first(where: { $0.message.lowercased().contains(n.lowercased()) }) else { throw AssistError("There's no version called \"\(n)\". Versions, newest first: \(app.history.log.prefix(20).map(listed).joined(separator: "; ")).") }; return c }
+    private func version(_ n: String) throws -> Commit {
+        if n.isEmpty {
+            throw AssistError(
+                "Say which version. Versions, newest first: \(app.history.log.prefix(20).map(listed).joined(separator: "; ")).")
+        }
+        if let c = app.history.log.first(where: { listed($0).lowercased() == n.lowercased() }) { return c }
+        guard
+            let c = app.history.log.first(where: { $0.message.lowercased() == n.lowercased() })
+                ?? app.history.log.first(where: { $0.message.lowercased().contains(n.lowercased()) })
+        else {
+            throw AssistError(
+                "There's no version called \"\(n)\". Versions, newest first: \(app.history.log.prefix(20).map(listed).joined(separator: "; "))."
+            )
+        }
+        return c
+    }
     private func listed(_ c: Commit) -> String { "\(c.message) (\(c.date.formatted(date: .abbreviated, time: .shortened)))" }
 
     func samples(_ a: JSON, _ who: String) async throws -> String {
-        let b = app.browser, q = a["query"].text ?? ""
+        let b = app.browser
+        let q = a["query"].text ?? ""
         switch a["action"].text {
-        case "folders": return b.folders.isEmpty ? "The musician hasn't added any sample folders yet. They can do that in the browser, or name a folder for you to add." : b.folders.joined(separator: "\n")
-        case "add_folder", "remove_folder": guard let p = a["path"].text.map({ ($0 as NSString).expandingTildeInPath }) else { throw AssistError("Which folder?") }; if a["action"].text == "remove_folder" { b.folders.removeAll { $0 == p }; return "Removed from the browser. The files are untouched." }; var d: ObjCBool = false; guard FileManager.default.fileExists(atPath: p, isDirectory: &d), d.boolValue else { throw AssistError("There's no folder at \(p).") }; if !b.folders.contains(p) { b.folders.append(p) }; return "Added \(p) to the browser."
+        case "folders":
+            return b.folders.isEmpty
+                ? "The musician hasn't added any sample folders yet. They can do that in the browser, or name a folder for you to add."
+                : b.folders.joined(separator: "\n")
+        case "add_folder", "remove_folder":
+            guard let p = a["path"].text.map({ ($0 as NSString).expandingTildeInPath }) else { throw AssistError("Which folder?") }
+            if a["action"].text == "remove_folder" {
+                b.folders.removeAll { $0 == p }
+                return "Removed from the browser. The files are untouched."
+            }
+            var d: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: p, isDirectory: &d), d.boolValue else {
+                throw AssistError("There's no folder at \(p).")
+            }
+            if !b.folders.contains(p) { b.folders.append(p) }
+            return "Added \(p) to the browser."
         case "save":
-            guard app.isOpen else { throw AssistError("No song is open.") }; let p = try app.song.find(section: a["pattern"].text, focus), n = a["name"].text, all = app.song.placed.filter { $0.use.section == p.section }, L = app.song.barLength; var u: URL?; app.notice = nil
-            if let b = a["bar"].number { guard let q = all.first(where: { $0.start <= (b - 1) * L + 0.01 && $0.end > (b - 1) * L + 0.01 }) else { throw AssistError("That pattern isn't in the playlist at bar \(Notation.short(b)).") }; u = await app.saveSample(block: q.use.id, named: n) } else if let q = all.first(where: { $0.use.id == p.use }) ?? all.first { u = await app.saveSample(block: q.use.id, named: n) } else { u = await app.saveSample(pattern: p.section, named: n) }
-            guard let u else { throw AssistError(app.notice ?? "That couldn't be saved.") }; return "Saved as the sample \"\(u.deletingPathExtension().lastPathComponent)\". It's under My Samples in the browser, for every song."
+            guard app.isOpen else { throw AssistError("No song is open.") }
+            let p = try app.song.find(section: a["pattern"].text, focus)
+            let n = a["name"].text
+            let all = app.song.placed.filter { $0.use.section == p.section }
+            let L = app.song.barLength
+            var u: URL?
+            app.notice = nil
+            if let b = a["bar"].number {
+                guard let q = all.first(where: { $0.start <= (b - 1) * L + 0.01 && $0.end > (b - 1) * L + 0.01 }) else {
+                    throw AssistError("That pattern isn't in the playlist at bar \(Notation.short(b)).")
+                }
+                u = await app.saveSample(block: q.use.id, named: n)
+            } else if let q = all.first(where: { $0.use.id == p.use }) ?? all.first {
+                u = await app.saveSample(block: q.use.id, named: n)
+            } else {
+                u = await app.saveSample(pattern: p.section, named: n)
+            }
+            guard let u else { throw AssistError(app.notice ?? "That couldn't be saved.") }
+            return
+                "Saved as the sample \"\(u.deletingPathExtension().lastPathComponent)\". It's under My Samples in the browser, for every song."
         case "find":
-            let roots = app.sampleRoots; guard !roots.isEmpty else { throw AssistError("There are no sample folders yet. Ask the musician where their samples are.") }
-            let kind = a["kind"].text.flatMap(SampleIndex.Kind.init), tempo = a["tempo"].number ?? (app.isOpen ? app.song.tempo : nil), key = a["key"].text.flatMap(Key.parse) ?? (app.isOpen ? app.song.key : nil)
-            return await Task.detached { SampleWords.list(SampleIndex.shared.search(q, kind: kind, tempo: tempo, key: key, roots), q, kind, tempo: tempo, key: key, all: SampleIndex.shared.entries(roots)) }.value
+            let roots = app.sampleRoots
+            guard !roots.isEmpty else { throw AssistError("There are no sample folders yet. Ask the musician where their samples are.") }
+            let kind = a["kind"].text.flatMap(SampleIndex.Kind.init)
+            let tempo = a["tempo"].number ?? (app.isOpen ? app.song.tempo : nil)
+            let key = a["key"].text.flatMap(Key.parse) ?? (app.isOpen ? app.song.key : nil)
+            return await Task.detached {
+                SampleWords.list(
+                    SampleIndex.shared.search(q, kind: kind, tempo: tempo, key: key, roots), q, kind, tempo: tempo, key: key,
+                    all: SampleIndex.shared.entries(roots))
+            }.value
         case "use":
-            guard app.isOpen else { throw AssistError("No song is open.") }; let p = try await file(a["path"].text ?? ""), kit = SampleKit(p); let midi = MIDIFile.isMIDI(p); guard kit != nil || midi || SampleFile.types.contains(p.pathExtension.lowercased()) else { throw AssistError("That isn't a sound file, a MIDI file or a folder with a drum kit.") }
-            try await quiet(); let was = (app.trackID, app.laneID, app.pane, app.useID, app.sectionID), old = app.song, n = app.stepMark, name = p.deletingPathExtension().lastPathComponent, how = midi ? "midi" : a["as"].text ?? (kit != nil ? "kit" : SampleTags.read(p).isLoop ? "loop" : "channel"); app.notice = nil; var said = ""
+            guard app.isOpen else { throw AssistError("No song is open.") }
+            let p = try await file(a["path"].text ?? "")
+            let kit = SampleKit(p)
+            let midi = MIDIFile.isMIDI(p)
+            guard kit != nil || midi || SampleFile.types.contains(p.pathExtension.lowercased()) else {
+                throw AssistError("That isn't a sound file, a MIDI file or a folder with a drum kit.")
+            }
+            try await quiet()
+            let was = (app.trackID, app.laneID, app.pane, app.useID, app.sectionID)
+            let old = app.song
+            let n = app.stepMark
+            let name = p.deletingPathExtension().lastPathComponent
+            let how = midi ? "midi" : a["as"].text ?? (kit != nil ? "kit" : SampleTags.read(p).isLoop ? "loop" : "channel")
+            app.notice = nil
+            var said = ""
             if let q = a["pattern"].text { app.loose(try app.song.find(section: q, focus).section) }
             switch how {
-            case "kit": guard let kit else { throw AssistError("\(name) isn't a folder of drums. Look for one with find and kind kit.") }; let on = try a["track"].text.map { _ in try track(a) }; if let on, on.kind != .drums { throw AssistError("\(on.name) isn't a drum track.") }; app.use(kit: p, on: on?.id)
-                said = "\(app.track?.name ?? "Drums") now plays the real \(kit.name) sounds: \(kit.pads.keys.sorted().compactMap { k in DrumKit.slots.first { $0.0 == k }?.1 }.joined(separator: ", ")). The beat stays." + (kit.spare.isEmpty ? "" : " Other hits in it, for as: drum: \(kit.spare.prefix(14).map { $0.deletingPathExtension().lastPathComponent }.joined(separator: "; ")).") + (kit.subs.first.map { " Its own 808, for as: instrument: \($0.deletingPathExtension().lastPathComponent)." } ?? "")
-            case "midi": app.importMIDI(p); said = "\(name) is a new pattern in the playlist, with a channel for each part: \(app.section.map { x in app.song.parts.filter { x.parts[$0.id] != nil }.map(\.name).joined(separator: ", ") } ?? "")."
-            case "loop": let t = SampleTags.read(p); guard t.isLoop else { throw AssistError("\(name) isn't a loop: it doesn't say how many beats it has. Use it as a channel, an instrument or a recording.") }; said = app.addLoop(p, t, leads: a["song_follows"].bool ?? false).map { "\($0). It's on the channel \(app.track?.name ?? name)." } ?? ""
-            case "chops": app.chop(p); let n = app.track?.sound?.sampler?.slices.count ?? 0; said = "\(app.track?.name ?? name) plays \(n) slices on the keys from C2 up, in the order they come in the recording. Write notes for them; eight are there to start with."
-            case "channel": app.addSample(p); said = "\(name) is a new channel of steps, called \(app.track?.name ?? name). Write its steps with the hits op."
-            case "instrument": app.addSample(p); if let t = app.trackID { app.playOnKeys(t) }; let m = app.track?.sound?.sampler; said = "\(app.track?.name ?? name) plays the sample at any pitch, in tune. Its own note is \(Pitch.name(m?.root ?? 60, flats: app.song.key.prefersFlats)). Write notes for it."
-            case "drum": let t = try track(a); guard t.kind == .drums, t.sound?.sampler == nil else { throw AssistError("\(t.name) isn't a drum kit.") }; let d = try Notation.drum(a["drum"].text ?? "", in: app.section?.parts[t.id]); app.trackID = t.id; app.usePad(p, d.pitch, d.name); said = "\(d.name) on \(t.name) now plays \(name)."
-            case "playlist": guard (1...2000).contains(a["bar"].number ?? 1), (1...200).contains(a["row"].number ?? 1) else { throw AssistError("\"bar\" goes from 1 to 2000 and \"row\" from 1 to 200.") }; app.placeAudio(p, at: ((a["bar"].number ?? 1) - 1) * app.song.barLength, row: Int(a["row"].number ?? 1) - 1); said = "\(name) is in the playlist at bar \(Int(a["bar"].number ?? 1))."
-            case "recording": app.importAudio(p); said = "\(name) is a recording in \(app.section?.name ?? "the pattern")."
+            case "kit":
+                guard let kit else { throw AssistError("\(name) isn't a folder of drums. Look for one with find and kind kit.") }
+                let on = try a["track"].text.map { _ in try track(a) }
+                if let on, on.kind != .drums { throw AssistError("\(on.name) isn't a drum track.") }
+                app.use(kit: p, on: on?.id)
+                said =
+                    "\(app.track?.name ?? "Drums") now plays the real \(kit.name) sounds: \(kit.pads.keys.sorted().compactMap { k in DrumKit.slots.first { $0.0 == k }?.1 }.joined(separator: ", ")). The beat stays."
+                    + (kit.spare.isEmpty
+                        ? ""
+                        : " Other hits in it, for as: drum: \(kit.spare.prefix(14).map { $0.deletingPathExtension().lastPathComponent }.joined(separator: "; ")).")
+                    + (kit.subs.first.map { " Its own 808, for as: instrument: \($0.deletingPathExtension().lastPathComponent)." } ?? "")
+            case "midi":
+                app.importMIDI(p)
+                said =
+                    "\(name) is a new pattern in the playlist, with a channel for each part: \(app.section.map { x in app.song.parts.filter { x.parts[$0.id] != nil }.map(\.name).joined(separator: ", ") } ?? "")."
+            case "loop":
+                let t = SampleTags.read(p)
+                guard t.isLoop else {
+                    throw AssistError(
+                        "\(name) isn't a loop: it doesn't say how many beats it has. Use it as a channel, an instrument or a recording.")
+                }
+                said =
+                    app.addLoop(p, t, leads: a["song_follows"].bool ?? false).map {
+                        "\($0). It's on the channel \(app.track?.name ?? name)."
+                    } ?? ""
+            case "chops":
+                app.chop(p)
+                let n = app.track?.sound?.sampler?.slices.count ?? 0
+                said =
+                    "\(app.track?.name ?? name) plays \(n) slices on the keys from C2 up, in the order they come in the recording. Write notes for them; eight are there to start with."
+            case "channel":
+                app.addSample(p)
+                said = "\(name) is a new channel of steps, called \(app.track?.name ?? name). Write its steps with the hits op."
+            case "instrument":
+                app.addSample(p)
+                if let t = app.trackID { app.playOnKeys(t) }
+                let m = app.track?.sound?.sampler
+                said =
+                    "\(app.track?.name ?? name) plays the sample at any pitch, in tune. Its own note is \(Pitch.name(m?.root ?? 60, flats: app.song.key.prefersFlats)). Write notes for it."
+            case "drum":
+                let t = try track(a)
+                guard t.kind == .drums, t.sound?.sampler == nil else { throw AssistError("\(t.name) isn't a drum kit.") }
+                let d = try Notation.drum(a["drum"].text ?? "", in: app.section?.parts[t.id])
+                app.trackID = t.id
+                app.usePad(p, d.pitch, d.name)
+                said = "\(d.name) on \(t.name) now plays \(name)."
+            case "playlist":
+                guard (1...2000).contains(a["bar"].number ?? 1), (1...200).contains(a["row"].number ?? 1) else {
+                    throw AssistError("\"bar\" goes from 1 to 2000 and \"row\" from 1 to 200.")
+                }
+                app.placeAudio(p, at: ((a["bar"].number ?? 1) - 1) * app.song.barLength, row: Int(a["row"].number ?? 1) - 1)
+                said = "\(name) is in the playlist at bar \(Int(a["bar"].number ?? 1))."
+            case "recording":
+                app.importAudio(p)
+                said = "\(name) is a recording in \(app.section?.name ?? "the pattern")."
             default: throw AssistError("\"as\" is kit, loop, chops, channel, instrument, drum, playlist or recording.")
             }
-            guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }; app.markSteps(from: n, by: who, label: "Added \(name)"); wrote(who, "Added \(name)", old, app.song)
+            guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }
+            app.markSteps(from: n, by: who, label: "Added \(name)")
+            wrote(who, "Added \(name)", old, app.song)
             // What the musician was looking at stays where it was.
-            if let s = was.4 { app.loose(s) }; app.useID = was.3; if let t = was.0, app.song.track(t) != nil { app.trackID = t; app.laneID = was.1 }; app.pane = was.2; return said
+            if let s = was.4 { app.loose(s) }
+            app.useID = was.3
+            if let t = was.0, app.song.track(t) != nil {
+                app.trackID = t
+                app.laneID = was.1
+            }
+            app.pane = was.2
+            return said
         default: throw AssistError("\"action\" is find, use, save, folders, add_folder or remove_folder.")
         }
     }
 
     /// A sample by its path, or by its name as find lists it.
     private func file(_ q: String) async throws -> URL {
-        let x = (q as NSString).expandingTildeInPath; if x.hasPrefix("/"), FileManager.default.fileExists(atPath: x) { return URL(fileURLWithPath: x) }
+        let x = (q as NSString).expandingTildeInPath
+        if x.hasPrefix("/"), FileManager.default.fileExists(atPath: x) { return URL(fileURLWithPath: x) }
         if x.hasPrefix("/") { throw AssistError("There's no file at \(x).") }
-        let roots = app.sampleRoots, n = q.lowercased(), all = await Task.detached { SampleIndex.shared.entries(roots) }.value, hit = all.filter { $0.name.lowercased() == n }, near = hit.isEmpty ? all.filter { $0.name.lowercased().contains(n) } : hit
-        guard !q.isEmpty, let f = near.first(where: { $0.kind == .kit }) ?? near.first else { throw AssistError("There's no sample called \"\(q)\". Search with find, then use its exact name.") }; guard hit.count > 0 || near.count == 1 else { throw AssistError("\"\(q)\" could be: \(near.prefix(10).map(\.name).joined(separator: "; ")).") }; return f.url
+        let roots = app.sampleRoots
+        let n = q.lowercased()
+        let all = await Task.detached { SampleIndex.shared.entries(roots) }.value
+        let hit = all.filter { $0.name.lowercased() == n }
+        let near = hit.isEmpty ? all.filter { $0.name.lowercased().contains(n) } : hit
+        guard !q.isEmpty, let f = near.first(where: { $0.kind == .kit }) ?? near.first else {
+            throw AssistError("There's no sample called \"\(q)\". Search with find, then use its exact name.")
+        }
+        guard hit.count > 0 || near.count == 1 else {
+            throw AssistError("\"\(q)\" could be: \(near.prefix(10).map(\.name).joined(separator: "; ")).")
+        }
+        return f.url
     }
 
     func transport(_ a: JSON) throws -> String {
-        for k in ["bar", "to_bar"] where !a[k].isNull { guard let n = a[k].number, (1...2000).contains(n) else { throw AssistError("\"\(k)\" is a bar number from 1 to 2000.") } }
-        let w = a["action"].text ?? "", bar = app.song.barLength, at = a["bar"].number.map { ($0 - 1) * bar }
-        if w == "stop" { app.stop(); return "Stopped." }; guard app.recording == nil else { throw AssistError("The musician is recording, so playback was left alone.") }; if app.showStart { app.showStart = false }
+        for k in ["bar", "to_bar"] where !a[k].isNull {
+            guard let n = a[k].number, (1...2000).contains(n) else { throw AssistError("\"\(k)\" is a bar number from 1 to 2000.") }
+        }
+        let w = a["action"].text ?? ""
+        let bar = app.song.barLength
+        let at = a["bar"].number.map { ($0 - 1) * bar }
+        if w == "stop" {
+            app.stop()
+            return "Stopped."
+        }
+        guard app.recording == nil else { throw AssistError("The musician is recording, so playback was left alone.") }
+        if app.showStart { app.showStart = false }
         switch w {
-        case "song": app.loopSection = false; app.reload(jump: at ?? 0); app.play(from: at ?? 0); return "Playing the song\(at == nil ? "" : " from bar \(Int(a["bar"].number!))")."
-        case "pattern": if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }; app.loopSection = true; app.reload(jump: at ?? 0); app.play(from: at ?? 0); return "Playing \(app.section?.name ?? "the pattern") on repeat."
-        case "loop": guard let at, at >= 0 else { throw AssistError("Say which bars: bar and to_bar.") }; let to = (a["to_bar"].number ?? a["bar"].number!) * bar; guard to > at else { throw AssistError("\"to_bar\" is the last bar in the loop, so it can't come before \"bar\".") }; app.loop(at...to); app.play(from: at); return "Looping bar \(Notation.short(at / bar + 1)) to \(Notation.short(to / bar))."
-        case "loop_off": app.loop(nil); return "The loop is off."
-        case "record": if a["track"].text != nil { app.trackID = try track(a).id }; guard let t = app.track, t.kind != .bus, t.kind != .master else { throw AssistError("Say which channel to record on.") }; app.screen = .song; app.record(); return "Recording on \(t.name)\(app.countIn ? " after a count-in" : ""). The musician stops it with Space, or you with stop."
-        case "keep_last": let n = app.stepMark; app.keepRecent(); guard app.stepMark > n else { throw AssistError("They haven't played anything to keep.") }; return "Kept what they just played."
+        case "song":
+            app.loopSection = false
+            app.reload(jump: at ?? 0)
+            app.play(from: at ?? 0)
+            return "Playing the song\(at == nil ? "" : " from bar \(Int(a["bar"].number!))")."
+        case "pattern":
+            if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }
+            app.loopSection = true
+            app.reload(jump: at ?? 0)
+            app.play(from: at ?? 0)
+            return "Playing \(app.section?.name ?? "the pattern") on repeat."
+        case "loop":
+            guard let at, at >= 0 else { throw AssistError("Say which bars: bar and to_bar.") }
+            let to = (a["to_bar"].number ?? a["bar"].number!) * bar
+            guard to > at else { throw AssistError("\"to_bar\" is the last bar in the loop, so it can't come before \"bar\".") }
+            app.loop(at...to)
+            app.play(from: at)
+            return "Looping bar \(Notation.short(at / bar + 1)) to \(Notation.short(to / bar))."
+        case "loop_off":
+            app.loop(nil)
+            return "The loop is off."
+        case "record":
+            if a["track"].text != nil { app.trackID = try track(a).id }
+            guard let t = app.track, t.kind != .bus, t.kind != .master else { throw AssistError("Say which channel to record on.") }
+            app.screen = .song
+            app.record()
+            return "Recording on \(t.name)\(app.countIn ? " after a count-in" : ""). The musician stops it with Space, or you with stop."
+        case "keep_last":
+            let n = app.stepMark
+            app.keepRecent()
+            guard app.stepMark > n else { throw AssistError("They haven't played anything to keep.") }
+            return "Kept what they just played."
         default: throw AssistError("\"action\" is pattern, song, loop, loop_off, stop, record or keep_last.")
         }
     }
 
     func show(_ a: JSON) throws -> String {
-        if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }; if a["track"].text != nil { app.trackID = try track(a).id }; if app.showStart, !["start", "songs"].contains(a["view"].text) { app.showStart = false }
-        func song() { app.screen = .song; app.tab = .notes }
+        if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }
+        if a["track"].text != nil { app.trackID = try track(a).id }
+        if app.showStart, !["start", "songs"].contains(a["view"].text) { app.showStart = false }
+        func song() {
+            app.screen = .song
+            app.tab = .notes
+        }
         switch a["view"].text {
-        case nil: song(); if a["track"].text != nil { app.showEditor() }
-        case "steps": song(); app.pane = .steps
-        case "piano roll": song(); app.pane = .roll
+        case nil:
+            song()
+            if a["track"].text != nil { app.showEditor() }
+        case "steps":
+            song()
+            app.pane = .steps
+        case "piano roll":
+            song()
+            app.pane = .roll
         case "mixer": app.screen = .mix
-        case "lyrics": app.writing = true; app.singing = false
-        case "sing": app.writing = true; app.singing = true
-        case "sound", "effects", "groove": app.side = a["view"].text == "sound" ? .sound : a["view"].text == "effects" ? .effects : .part; app.inspecting = true; app.assistant.open = false; app.writing = false
+        case "lyrics":
+            app.writing = true
+            app.singing = false
+        case "sing":
+            app.writing = true
+            app.singing = true
+        case "sound", "effects", "groove":
+            app.side = a["view"].text == "sound" ? .sound : a["view"].text == "effects" ? .effects : .part
+            app.inspecting = true
+            app.assistant.open = false
+            app.writing = false
         case "browser": app.browsing = true
         case "versions": app.versions = true
         case "export": app.exporting = true
         case "songs", "start": app.showLibrary()
-        case "automation": let t = try track(a), g = try Controls.id(a["control"].text ?? "volume", t, app.song); app.automate(g, t.id)
-        default: throw AssistError("\"view\" is steps, piano roll, mixer, lyrics, sing, sound, effects, groove, automation, browser, versions, export or songs.")
+        case "automation":
+            let t = try track(a)
+            let g = try Controls.id(a["control"].text ?? "volume", t, app.song)
+            app.automate(g, t.id)
+        default:
+            throw AssistError(
+                "\"view\" is steps, piano roll, mixer, lyrics, sing, sound, effects, groove, automation, browser, versions, export or songs."
+            )
         }
-        if let n = a["notes"].text { guard app.track?.kind == .instrument else { throw AssistError("Only instruments have notes to select.") }; let want = try Notation.notes(n, lane: "", bar: app.song.barLength, length: app.sectionLength); app.picked = Set(app.gridNotes.filter { g in want.contains { $0.pitch == g.pitch && abs($0.time - g.time) < 0.07 } }.map(NoteKey.init)); return "Selected \(app.picked.count) notes." }
+        if let n = a["notes"].text {
+            guard app.track?.kind == .instrument else { throw AssistError("Only instruments have notes to select.") }
+            let want = try Notation.notes(n, lane: "", bar: app.song.barLength, length: app.sectionLength)
+            app.picked = Set(
+                app.gridNotes.filter { g in want.contains { $0.pitch == g.pitch && abs($0.time - g.time) < 0.07 } }.map(NoteKey.init))
+            return "Selected \(app.picked.count) notes."
+        }
         return "They see it now."
     }
 
-    private static let snaps: [(String, Double)] = [("beat", 1), ("1/8", 0.5), ("1/16", 0.25), ("1/32", 0.125), ("triplets", 1.0 / 3), ("off", 1.0 / 96)]
+    private static let snaps: [(String, Double)] = [
+        ("beat", 1), ("1/8", 0.5), ("1/16", 0.25), ("1/32", 0.125), ("triplets", 1.0 / 3), ("off", 1.0 / 96),
+    ]
     func settings(_ a: JSON) throws -> String {
-        let all = Devices.all(); for (k, v) in (a["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) {
-            func on() throws -> Bool { guard let b = v.bool else { throw AssistError("\(k) is on or off.") }; return b }
-            func device(_ input: Bool) throws -> String? { let t = v.text ?? ""; if ["default", "system", "system default"].contains(t.lowercased()) { return nil }; let l = all.filter { (input ? $0.inputs : $0.outputs) > 0 }; guard let d = l.first(where: { $0.name.lowercased() == t.lowercased() }) ?? l.first(where: { $0.name.lowercased().contains(t.lowercased()) }) else { throw AssistError("There's no \(input ? "input" : "output") called \(t). There are: \(l.map(\.name).joined(separator: ", ")), or default.") }; return d.uid }
+        let all = Devices.all()
+        for (k, v) in (a["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) {
+            func on() throws -> Bool {
+                guard let b = v.bool else { throw AssistError("\(k) is on or off.") }
+                return b
+            }
+            func device(_ input: Bool) throws -> String? {
+                let t = v.text ?? ""
+                if ["default", "system", "system default"].contains(t.lowercased()) { return nil }
+                let l = all.filter { (input ? $0.inputs : $0.outputs) > 0 }
+                guard
+                    let d = l.first(where: { $0.name.lowercased() == t.lowercased() })
+                        ?? l.first(where: { $0.name.lowercased().contains(t.lowercased()) })
+                else {
+                    throw AssistError(
+                        "There's no \(input ? "input" : "output") called \(t). There are: \(l.map(\.name).joined(separator: ", ")), or default."
+                    )
+                }
+                return d.uid
+            }
             switch k {
-            case "metronome": app.metronome = try on(); case "count_in": app.countIn = try on(); case "fold_to_scale": app.onlyKeyNotes = try on(); case "ghost_notes": app.ghosts = try on(); case "keyboard": app.keysOpen = try on(); case "browser": app.browsing = try on()
-            case "snap": guard let s = Self.snaps.first(where: { $0.0 == v.text?.lowercased() }) else { throw AssistError("snap is \(Self.snaps.map(\.0).joined(separator: ", ")).") }; app.snap = s.1
-            case "octave": guard let n = v.number, (1...6).contains(n) else { throw AssistError("octave goes from 1 to 6.") }; app.octave = Int(n) * 12 + 12
+            case "metronome": app.metronome = try on()
+            case "count_in": app.countIn = try on()
+            case "fold_to_scale": app.onlyKeyNotes = try on()
+            case "ghost_notes": app.ghosts = try on()
+            case "keyboard": app.keysOpen = try on()
+            case "browser": app.browsing = try on()
+            case "snap":
+                guard let s = Self.snaps.first(where: { $0.0 == v.text?.lowercased() }) else {
+                    throw AssistError("snap is \(Self.snaps.map(\.0).joined(separator: ", ")).")
+                }
+                app.snap = s.1
+            case "octave":
+                guard let n = v.number, (1...6).contains(n) else { throw AssistError("octave goes from 1 to 6.") }
+                app.octave = Int(n) * 12 + 12
             case "output", "input", "buffer_size":
-                guard app.recording == nil else { throw AssistError("Not while they're recording.") }; var s = app.audio; if k == "output" { s.output = try device(false) } else if k == "input" { s.input = try device(true) } else { guard let n = v.number.map({ Int($0) }), [32, 64, 128, 256, 512, 1024].contains(n) else { throw AssistError("buffer_size is 32, 64, 128, 256, 512 or 1024 samples. Smaller feels quicker, larger crackles less.") }; s.buffer = n }; app.use(audio: s)
-            case "recording_delay": guard let n = v.number, (-100...100).contains(n) else { throw AssistError("recording_delay goes from -100 to 100 ms.") }; app.setTrim(n)
-            case "favorite": let t = v.text ?? ""; guard Library.exists(t) else { throw AssistError("There's no sound called \(t).") }; app.browser.stars.formSymmetricDifference([t])
-            default: throw AssistError("There's no setting called \"\(k)\". Settings: metronome, count_in, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite.")
+                guard app.recording == nil else { throw AssistError("Not while they're recording.") }
+                var s = app.audio
+                if k == "output" {
+                    s.output = try device(false)
+                } else if k == "input" {
+                    s.input = try device(true)
+                } else {
+                    guard let n = v.number.map({ Int($0) }), [32, 64, 128, 256, 512, 1024].contains(n) else {
+                        throw AssistError(
+                            "buffer_size is 32, 64, 128, 256, 512 or 1024 samples. Smaller feels quicker, larger crackles less.")
+                    }
+                    s.buffer = n
+                }
+                app.use(audio: s)
+            case "recording_delay":
+                guard let n = v.number, (-100...100).contains(n) else { throw AssistError("recording_delay goes from -100 to 100 ms.") }
+                app.setTrim(n)
+            case "favorite":
+                let t = v.text ?? ""
+                guard Library.exists(t) else { throw AssistError("There's no sound called \(t).") }
+                app.browser.stars.formSymmetricDifference([t])
+            default:
+                throw AssistError(
+                    "There's no setting called \"\(k)\". Settings: metronome, count_in, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite."
+                )
             }
         }
         func name(_ u: String?) -> String { u.flatMap { u in all.first { $0.uid == u }?.name } ?? "system default" }
-        return ["metronome: \(app.metronome ? "on" : "off")", "count_in: \(app.countIn ? "on" : "off")", "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")", "ghost_notes: \(app.ghosts ? "on" : "off")", "keyboard: \(app.keysOpen ? "on" : "off")", "browser: \(app.browsing ? "on" : "off")", "octave: \(app.octave / 12 - 1)", "output: \(name(app.audio.output)) (of \(all.filter { $0.outputs > 0 }.map(\.name).joined(separator: ", ")))", "input: \(name(app.audio.input)) (of \(all.filter { $0.inputs > 0 }.map(\.name).joined(separator: ", ")))", "buffer_size: \(app.audio.buffer) samples", "recording_delay: \(Notation.short(app.trim, 1)) ms", "MIDI: \(app.midiDevices.isEmpty ? "nothing connected" : app.midiDevices.joined(separator: ", "))", "favorites: \(app.browser.stars.isEmpty ? "none" : app.browser.stars.sorted().joined(separator: ", "))"].joined(separator: "\n")
+        return [
+            "metronome: \(app.metronome ? "on" : "off")", "count_in: \(app.countIn ? "on" : "off")",
+            "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",
+            "ghost_notes: \(app.ghosts ? "on" : "off")", "keyboard: \(app.keysOpen ? "on" : "off")",
+            "browser: \(app.browsing ? "on" : "off")", "octave: \(app.octave / 12 - 1)",
+            "output: \(name(app.audio.output)) (of \(all.filter { $0.outputs > 0 }.map(\.name).joined(separator: ", ")))",
+            "input: \(name(app.audio.input)) (of \(all.filter { $0.inputs > 0 }.map(\.name).joined(separator: ", ")))",
+            "buffer_size: \(app.audio.buffer) samples", "recording_delay: \(Notation.short(app.trim, 1)) ms",
+            "MIDI: \(app.midiDevices.isEmpty ? "nothing connected" : app.midiDevices.joined(separator: ", "))",
+            "favorites: \(app.browser.stars.isEmpty ? "none" : app.browser.stars.sorted().joined(separator: ", "))",
+        ].joined(separator: "\n")
     }
 
     func versions(_ a: JSON, _ who: String) async throws -> String {
         let n = a["name"].text?.trimmingCharacters(in: .whitespaces) ?? ""
         switch a["action"].text {
-        case "list": return app.history.log.map { "- " + listed($0) }.joined(separator: "\n") + "\nAlternatives: \(app.history.branches.keys.sorted().map { ($0 == "main" ? "main song" : $0) + ($0 == app.history.head ? " (open)" : "") }.joined(separator: ", "))"
-        case "save": if app.history.isClean(app.song) { return "Nothing has changed since the last version, \"\(app.history.headCommit?.message ?? "")\"." }; app.saveVersion(n.isEmpty ? nil : n); return "Saved version \"\(app.history.headCommit?.message ?? n)\"."
-        case "restore": try await quiet(); let c = try version(n); if !app.history.isClean(app.song) { app.saveVersion("Before going back to \(c.message)") }; let s = try app.history.song(at: c.id), old = app.song; app.edit(label: "Go Back to \(c.message)", by: who) { $0 = s }; wrote(who, "Went back to \(c.message)", old, s); return "The song is back at \"\(c.message)\". What it was before is saved as a version too."
-        case "compare": let c = try version(n), d = SongDiff.changes(from: app.song, to: try app.history.song(at: c.id)); return d.isEmpty ? "\"\(c.message)\" is the same as the song now." : "In \"\(c.message)\", compared with now:\n" + d.map { "- \($0.what)" + ($0.kind == .added ? ": only there" : $0.kind == .removed ? ": missing there" : $0.detail.isEmpty ? "" : ": \($0.detail)") }.joined(separator: "\n")
-        case "bring": let c = try version(n), o = try app.history.song(at: c.id), d = SongDiff.changes(from: app.song, to: o); guard let w = a["what"].text, let x = d.first(where: { $0.what.lowercased() == w.lowercased() }) ?? d.first(where: { $0.what.lowercased().contains(w.lowercased()) }) else { throw AssistError("\"what\" is one of the differences: \(d.map(\.what).joined(separator: ", ")).") }; try await quiet(); let old = app.song, m = app.stepMark; app.compare = (c.id, c.message, o); app.bring(x); app.compare = nil; app.markSteps(from: m, by: who, label: "Brought back \(x.what)"); wrote(who, "Brought back \(x.what)", old, app.song); return "\(x.what) is back the way it was in \"\(c.message)\"."
-        case "hear": let c = try version(n); try await quiet(); app.startCompare(c); if !app.playing { app.play() }; return "They hear \"\(n)\" now. Use hear_now to go back to the song."
-        case "hear_now": app.endCompare(); return "They hear the song as it is."
-        case "new_alternative": guard !n.isEmpty, app.history.branches[n] == nil else { throw AssistError("Give the alternative a name that isn't taken.") }; app.branch(n); return "This is now the alternative \"\(n)\". The main song stays as it was."
-        case "open_alternative": let k = ["main song", "main"].contains(n.lowercased()) ? "main" : app.history.branches.keys.first { $0.lowercased() == n.lowercased() } ?? ""; guard app.history.branches[k] != nil else { throw AssistError("Alternatives: \(app.history.branches.keys.sorted().joined(separator: ", ")).") }; try await quiet(); app.switchTo(branch: k); return "Opened \(k == "main" ? "the main song" : "\"\(k)\"")."
+        case "list":
+            return app.history.log.map { "- " + listed($0) }.joined(separator: "\n")
+                + "\nAlternatives: \(app.history.branches.keys.sorted().map { ($0 == "main" ? "main song" : $0) + ($0 == app.history.head ? " (open)" : "") }.joined(separator: ", "))"
+        case "save":
+            if app.history.isClean(app.song) {
+                return "Nothing has changed since the last version, \"\(app.history.headCommit?.message ?? "")\"."
+            }
+            app.saveVersion(n.isEmpty ? nil : n)
+            return "Saved version \"\(app.history.headCommit?.message ?? n)\"."
+        case "restore":
+            try await quiet()
+            let c = try version(n)
+            if !app.history.isClean(app.song) { app.saveVersion("Before going back to \(c.message)") }
+            let s = try app.history.song(at: c.id)
+            let old = app.song
+            app.edit(label: "Go Back to \(c.message)", by: who) { $0 = s }
+            wrote(who, "Went back to \(c.message)", old, s)
+            return "The song is back at \"\(c.message)\". What it was before is saved as a version too."
+        case "compare":
+            let c = try version(n)
+            let d = SongDiff.changes(from: app.song, to: try app.history.song(at: c.id))
+            return d.isEmpty
+                ? "\"\(c.message)\" is the same as the song now."
+                : "In \"\(c.message)\", compared with now:\n"
+                    + d.map {
+                        "- \($0.what)"
+                            + ($0.kind == .added
+                                ? ": only there" : $0.kind == .removed ? ": missing there" : $0.detail.isEmpty ? "" : ": \($0.detail)")
+                    }.joined(separator: "\n")
+        case "bring":
+            let c = try version(n)
+            let o = try app.history.song(at: c.id)
+            let d = SongDiff.changes(from: app.song, to: o)
+            guard let w = a["what"].text,
+                let x = d.first(where: { $0.what.lowercased() == w.lowercased() })
+                    ?? d.first(where: { $0.what.lowercased().contains(w.lowercased()) })
+            else { throw AssistError("\"what\" is one of the differences: \(d.map(\.what).joined(separator: ", ")).") }
+            try await quiet()
+            let old = app.song
+            let m = app.stepMark
+            app.compare = (c.id, c.message, o)
+            app.bring(x)
+            app.compare = nil
+            app.markSteps(from: m, by: who, label: "Brought back \(x.what)")
+            wrote(who, "Brought back \(x.what)", old, app.song)
+            return "\(x.what) is back the way it was in \"\(c.message)\"."
+        case "hear":
+            let c = try version(n)
+            try await quiet()
+            app.startCompare(c)
+            if !app.playing { app.play() }
+            return "They hear \"\(n)\" now. Use hear_now to go back to the song."
+        case "hear_now":
+            app.endCompare()
+            return "They hear the song as it is."
+        case "new_alternative":
+            guard !n.isEmpty, app.history.branches[n] == nil else { throw AssistError("Give the alternative a name that isn't taken.") }
+            app.branch(n)
+            return "This is now the alternative \"\(n)\". The main song stays as it was."
+        case "open_alternative":
+            let k =
+                ["main song", "main"].contains(n.lowercased())
+                ? "main" : app.history.branches.keys.first { $0.lowercased() == n.lowercased() } ?? ""
+            guard app.history.branches[k] != nil else {
+                throw AssistError("Alternatives: \(app.history.branches.keys.sorted().joined(separator: ", ")).")
+            }
+            try await quiet()
+            app.switchTo(branch: k)
+            return "Opened \(k == "main" ? "the main song" : "\"\(k)\"")."
         case "rename_alternative", "delete_alternative":
-            guard let k = app.history.branches.keys.first(where: { $0.lowercased() == n.lowercased() }), k != "main" else { throw AssistError("Alternatives: \(app.history.branches.keys.filter { $0 != "main" }.sorted().joined(separator: ", ")). The main song can't be renamed here or deleted.") }; try await quiet()
-            if a["action"].text == "delete_alternative" { app.delete(branch: k); return "The alternative \"\(k)\" is off the list. Its versions are still there." }
-            guard let to = a["to"].text?.trimmingCharacters(in: .whitespaces), !to.isEmpty, app.history.branches[to] == nil else { throw AssistError("\"to\" is the new name, one that isn't taken.") }; app.rename(branch: k, to: to); return "It's called \"\(to)\" now."
-        default: throw AssistError("\"action\" is list, save, restore, compare, bring, hear, hear_now, new_alternative, open_alternative, rename_alternative or delete_alternative.")
+            guard let k = app.history.branches.keys.first(where: { $0.lowercased() == n.lowercased() }), k != "main" else {
+                throw AssistError(
+                    "Alternatives: \(app.history.branches.keys.filter { $0 != "main" }.sorted().joined(separator: ", ")). The main song can't be renamed here or deleted."
+                )
+            }
+            try await quiet()
+            if a["action"].text == "delete_alternative" {
+                app.delete(branch: k)
+                return "The alternative \"\(k)\" is off the list. Its versions are still there."
+            }
+            guard let to = a["to"].text?.trimmingCharacters(in: .whitespaces), !to.isEmpty, app.history.branches[to] == nil else {
+                throw AssistError("\"to\" is the new name, one that isn't taken.")
+            }
+            app.rename(branch: k, to: to)
+            return "It's called \"\(to)\" now."
+        default:
+            throw AssistError(
+                "\"action\" is list, save, restore, compare, bring, hear, hear_now, new_alternative, open_alternative, rename_alternative or delete_alternative."
+            )
         }
     }
 }

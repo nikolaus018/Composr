@@ -1,28 +1,51 @@
-import Foundation
 import ComposrCore
 import ComposrEngine
+import Foundation
 
 /// Where an edit lands: a section everywhere it plays, or just one of its appearances.
-public struct Place: Hashable, Sendable { public var section: ID, use: ID?; public init(_ s: ID, use: ID? = nil) { section = s; self.use = use } }
+public struct Place: Hashable, Sendable {
+    public var section: ID, use: ID?
+    public init(_ s: ID, use: ID? = nil) {
+        section = s
+        self.use = use
+    }
+}
 
 /// What the musician has in front of them. Names left out of a request fall back to this.
 public struct Focus: Sendable {
     public var track: ID?, section: ID?, use: ID?, onlyHere = false, picked: [GridNote] = []
     public var playing = false, looping = true, beat = 0.0
-    public init(track: ID? = nil, section: ID? = nil, use: ID? = nil) { self.track = track; self.section = section; self.use = use }
+    public init(track: ID? = nil, section: ID? = nil, use: ID? = nil) {
+        self.track = track
+        self.section = section
+        self.use = use
+    }
 }
 
 extension Song {
     public func part(_ t: ID, _ p: Place) -> Part? { seen(p)?.parts[t] }
     /// The section as it plays there.
-    public func seen(_ p: Place) -> Section? { if let u = p.use, let x = arrangement.first(where: { $0.id == u }) { return effective(x) }; return section(p.section) }
+    public func seen(_ p: Place) -> Section? {
+        if let u = p.use, let x = arrangement.first(where: { $0.id == u }) { return effective(x) }
+        return section(p.section)
+    }
     public func context(_ p: Place) -> SectionContext? { seen(p).map { SectionContext(song: self, section: $0) } }
     public mutating func editPart(_ t: ID, _ at: Place, _ f: (inout Part, inout Song) throws -> Void) rethrows {
         guard let si = sectionIndex(at.section) else { return }
         if let u = at.use, let ui = arrangement.firstIndex(where: { $0.id == u }) {
-            let base = sections[si].parts[t]; var p = effective(arrangement[ui])?.parts[t] ?? Part(feel: groove(of: sections[si])), s = self
-            try f(&p, &s); s.arrangement[ui].variation.setPart(t, base: base, edited: p); self = s
-        } else { var p = sections[si].parts[t] ?? Part(feel: groove(of: sections[si])), s = self; try f(&p, &s); s.sections[si].parts[t] = p.isEmpty ? nil : p; self = s }
+            let base = sections[si].parts[t]
+            var p = effective(arrangement[ui])?.parts[t] ?? Part(feel: groove(of: sections[si]))
+            var s = self
+            try f(&p, &s)
+            s.arrangement[ui].variation.setPart(t, base: base, edited: p)
+            self = s
+        } else {
+            var p = sections[si].parts[t] ?? Part(feel: groove(of: sections[si]))
+            var s = self
+            try f(&p, &s)
+            s.sections[si].parts[t] = p.isEmpty ? nil : p
+            self = s
+        }
     }
     public var parts: [Track] { tracks.filter { $0.kind != .bus && $0.kind != .master } }
     /// Where new tracks go: after the others, before buses and the master.
@@ -39,7 +62,10 @@ extension Song {
         if let t = all.first(where: { $0.id == q }) { return t }
         let hit = match(q, all) { $0.name }
         if hit.count == 1 { return hit[0] }
-        if hit.count > 1 { throw AssistError("\"\(q)\" could be several tracks: \(hit.map { "\($0.name) (id \($0.id))" }.joined(separator: ", ")). Use the id.") }
+        if hit.count > 1 {
+            throw AssistError(
+                "\"\(q)\" could be several tracks: \(hit.map { "\($0.name) (id \($0.id))" }.joined(separator: ", ")). Use the id.")
+        }
         throw AssistError("There's no track called \"\(q)\". Tracks: \(names(all)).")
     }
     private func names(_ t: [Track]) -> String { t.isEmpty ? "none yet" : t.map(\.name).joined(separator: ", ") }
@@ -50,47 +76,92 @@ extension Song {
             if let s = sections.first { return Place(s.id) }
             throw AssistError("This song has no patterns.")
         }
-        let bits = q.split(separator: "@", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }, name = bits.first ?? q
+        let bits = q.split(separator: "@", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        let name = bits.first ?? q
         let played = arrangement.map { ($0, effective($0)?.name ?? "") }
         if bits.count == 2 {
             guard let n = Int(bits[1]), n >= 1 else { throw AssistError("After @ comes a number.") }
             let hits = match(name, played) { $0.1 }
-            guard hits.indices.contains(n - 1) else { throw AssistError("\(name) plays \(hits.count) time\(hits.count == 1 ? "" : "s"), so there's no \"\(q)\".") }
+            guard hits.indices.contains(n - 1) else {
+                throw AssistError("\(name) plays \(hits.count) time\(hits.count == 1 ? "" : "s"), so there's no \"\(q)\".")
+            }
             return Place(hits[n - 1].0.section, use: hits[n - 1].0.id)
         }
         if let s = section(name) { return Place(s.id) }
         let hit = match(name, sections) { $0.name }
-        if let exact = hit.first(where: { $0.name.lowercased() == name.lowercased() }) ?? (hit.count == 1 ? hit[0] : nil) { return Place(exact.id) }
+        if let exact = hit.first(where: { $0.name.lowercased() == name.lowercased() }) ?? (hit.count == 1 ? hit[0] : nil) {
+            return Place(exact.id)
+        }
         // A block can have a name of its own, like an Intro made from the Verse.
-        let own = match(name, played) { $0.1 }; if own.count == 1 { return Place(own[0].0.section, use: own[0].0.id) }
-        throw AssistError("\(hit.count + own.count > 1 ? "\"\(q)\" could be several patterns" : "There's no pattern called \"\(q)\""). Patterns: \(sections.map(\.name).joined(separator: ", ")).")
+        let own = match(name, played) { $0.1 }
+        if own.count == 1 { return Place(own[0].0.section, use: own[0].0.id) }
+        throw AssistError(
+            "\(hit.count + own.count > 1 ? "\"\(q)\" could be several patterns" : "There's no pattern called \"\(q)\""). Patterns: \(sections.map(\.name).joined(separator: ", "))."
+        )
     }
     public func title(_ p: Place) -> String {
-        let n = seen(p)?.name ?? "?"; guard let u = p.use else { return n }
-        let same = arrangement.filter { effective($0)?.name == n }; return same.count > 1 ? "\(n)@\((same.firstIndex { $0.id == u } ?? 0) + 1)" : arrangement.filter { $0.section == p.section }.count > 1 ? "\(n) (only here)" : n
+        let n = seen(p)?.name ?? "?"
+        guard let u = p.use else { return n }
+        let same = arrangement.filter { effective($0)?.name == n }
+        return same.count > 1
+            ? "\(n)@\((same.firstIndex { $0.id == u } ?? 0) + 1)"
+            : arrangement.filter { $0.section == p.section }.count > 1 ? "\(n) (only here)" : n
     }
 }
 
 /// Sets every fader from how loud each part really is, and hears what key it's all in.
 public enum Balancer {
     public static func key(_ s: Song) -> Key? {
-        Listen.key(s.sections.flatMap { x in s.parts.filter { $0.kind == .instrument }.flatMap { t in x.parts[t.id].map { NoteEdit.solid($0, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.length ?? 0.5, velocity: $0.velocity) } } ?? [] } })
+        Listen.key(
+            s.sections.flatMap { x in
+                s.parts.filter { $0.kind == .instrument }.flatMap { t in
+                    x.parts[t.id].map {
+                        NoteEdit.solid($0, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map {
+                            PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.length ?? 0.5, velocity: $0.velocity)
+                        }
+                    } ?? []
+                }
+            })
     }
     enum Role { case drums, bass, chords, lead, pad, voice, other }
     static func role(_ t: Track, _ p: Part?, _ s: Song) -> Role {
-        if t.kind == .drums { return .drums }; if t.kind == .audio { return s.isVoice(t) ? .voice : .lead }   // a loop isn't a singer
-        let c = Library.preset(t.sound?.preset ?? "").category; if c == "Bass" { return .bass }; if ["Pads", "Voices", "Textures", "Strings"].contains(c) { return .pad }
-        guard let l = p?.lanes.first else { return .other }; if case .written = l.source {} else { return .chords }; return l.steps.filter { $0.notes.count > 2 }.count * 2 > l.steps.count ? .chords : .lead
+        if t.kind == .drums { return .drums }
+        if t.kind == .audio { return s.isVoice(t) ? .voice : .lead }  // a loop isn't a singer
+        let c = Library.preset(t.sound?.preset ?? "").category
+        if c == "Bass" { return .bass }
+        if ["Pads", "Voices", "Textures", "Strings"].contains(c) { return .pad }
+        guard let l = p?.lanes.first else { return .other }
+        if case .written = l.source {} else { return .chords }
+        return l.steps.filter { $0.notes.count > 2 }.count * 2 > l.steps.count ? .chords : .lead
     }
     static func target(_ t: Track, _ p: Part?, _ s: Song) -> Double {
-        switch role(t, p, s) { case .drums: -17; case .bass: -19; case .voice: -18; case .lead: -21; case .chords, .other: -22.5; case .pad: -26 }
+        switch role(t, p, s) {
+        case .drums: -17
+        case .bass: -19
+        case .voice: -18
+        case .lead: -21
+        case .chords, .other: -22.5
+        case .pad: -26
+        }
     }
     /// New volumes in decibels. Renders the busiest section, so call it off the main thread.
     public static func levels(_ song: Song, store: AudioStore) -> [ID: Double] {
-        guard let sec = song.sections.max(by: { a, b in a.parts.values.filter { !$0.isEmpty && !$0.muted }.count < b.parts.values.filter { !$0.isEmpty && !$0.muted }.count }) else { return [:] }
-        var out: [ID: Double] = [:], jobs: [(Track, Section)] = []
-        for t in song.parts where !t.mute { if let s = sec.parts[t.id]?.isEmpty == false ? sec : song.sections.first(where: { $0.parts[t.id]?.isEmpty == false }) { jobs.append((t, s)) } }
-        let drumRows = Double(jobs.filter { $0.0.kind == .drums }.count), got = parallel(jobs) { t, s -> Double in Exporter.measure(Exporter.render(song, store: store, scope: .section(s.id, use: nil), stem: t.id, tail: 0)).integrated }
+        guard
+            let sec = song.sections.max(by: { a, b in
+                a.parts.values.filter { !$0.isEmpty && !$0.muted }.count < b.parts.values.filter { !$0.isEmpty && !$0.muted }.count
+            })
+        else { return [:] }
+        var out: [ID: Double] = [:]
+        var jobs: [(Track, Section)] = []
+        for t in song.parts where !t.mute {
+            if let s = sec.parts[t.id]?.isEmpty == false ? sec : song.sections.first(where: { $0.parts[t.id]?.isEmpty == false }) {
+                jobs.append((t, s))
+            }
+        }
+        let drumRows = Double(jobs.filter { $0.0.kind == .drums }.count)
+        let got = parallel(jobs) { t, s -> Double in
+            Exporter.measure(Exporter.render(song, store: store, scope: .section(s.id, use: nil), stem: t.id, tail: 0)).integrated
+        }
         for ((t, s), m) in zip(jobs, got) where m > -70 {
             // Several drum tracks share one drummer's place in the mix.
             let want = target(t, s.parts[t.id], song) - (t.kind == .drums && drumRows > 1 ? 10 * log10(drumRows) : 0)
@@ -102,14 +173,42 @@ public enum Balancer {
     /// Voices are set against the beat they're sung over, by the same measure `listen` judges them with. The one that sings most leads, and of two that sing equally long the louder one.
     /// Doubles and ad-libs that sing along with it keep the distance they were given: how far back they sit is a choice.
     private static func singing(over levels: [ID: Double], _ song: Song, _ store: AudioStore) -> [ID: Double] {
-        var out = levels, beat = song; for i in beat.tracks.indices { if let v = out[beat.tracks[i].id], !song.isVoice(beat.tracks[i]) { beat.tracks[i].volume = v } }
-        func sung(_ t: Track) -> [ClosedRange<Double>] { song.placed.filter { $0.use.muted != true }.flatMap { p in (song.effective(p.use)?.parts[t.id]?.clips ?? []).flatMap { c in c.heard.map { r in let q = c.reach(of: r.take), a = p.origin + c.start + max(r.start, q.lowerBound), b = p.origin + c.start + min(r.end, q.upperBound); return a...max(a, b) } } } }
+        var out = levels
+        var beat = song
+        for i in beat.tracks.indices { if let v = out[beat.tracks[i].id], !song.isVoice(beat.tracks[i]) { beat.tracks[i].volume = v } }
+        func sung(_ t: Track) -> [ClosedRange<Double>] {
+            song.placed.filter { $0.use.muted != true }.flatMap { p in
+                (song.effective(p.use)?.parts[t.id]?.clips ?? []).flatMap { c in
+                    c.heard.map { r in
+                        let q = c.reach(of: r.take)
+                        let a = p.origin + c.start + max(r.start, q.lowerBound)
+                        let b = p.origin + c.start + min(r.end, q.upperBound)
+                        return a...max(a, b)
+                    }
+                }
+            }
+        }
         func long(_ x: [ClosedRange<Double>]) -> Double { x.reduce(0) { $0 + $1.upperBound - $1.lowerBound } }
-        let voices = song.parts.filter { !$0.mute && song.isVoice($0) }.map { ($0, sung($0)) }.filter { long($0.1) > 1 }.sorted { a, b in let x = (long(a.1) / 4).rounded(), y = (long(b.1) / 4).rounded(); return x == y ? a.0.volume > b.0.volume : x > y }; var led: [(Track, [ClosedRange<Double>])] = []
+        let voices = song.parts.filter { !$0.mute && song.isVoice($0) }.map { ($0, sung($0)) }.filter { long($0.1) > 1 }.sorted { a, b in
+            let x = (long(a.1) / 4).rounded()
+            let y = (long(b.1) / 4).rounded()
+            return x == y ? a.0.volume > b.0.volume : x > y
+        }
+        var led: [(Track, [ClosedRange<Double>])] = []
         for (t, mine) in voices {
-            let along = led.first { _, theirs in mine.reduce(0) { n, r in n + theirs.reduce(0) { $0 + max(0, min($1.upperBound, r.upperBound) - max($1.lowerBound, r.lowerBound)) } } > long(mine) * 0.5 }
-            if let (lead, _) = along, let v = out[lead.id] { out[t.id] = tidy(v + t.volume - lead.volume); continue }
-            if let d = Exporter.placing(voice: t.id, from: 0, to: song.totalBeats, in: beat, store: store) { out[t.id] = tidy(t.volume + d) }; led.append((t, mine))
+            let along = led.first { _, theirs in
+                mine.reduce(0) { n, r in
+                    n + theirs.reduce(0) { $0 + max(0, min($1.upperBound, r.upperBound) - max($1.lowerBound, r.lowerBound)) }
+                } > long(mine) * 0.5
+            }
+            if let (lead, _) = along, let v = out[lead.id] {
+                out[t.id] = tidy(v + t.volume - lead.volume)
+                continue
+            }
+            if let d = Exporter.placing(voice: t.id, from: 0, to: song.totalBeats, in: beat, store: store) {
+                out[t.id] = tidy(t.volume + d)
+            }
+            led.append((t, mine))
         }
         return out
     }
@@ -117,6 +216,11 @@ public enum Balancer {
 /// Runs `f` for every item at once, keeping the order.
 func parallel<A, B>(_ x: [A], _ f: (A) -> B) -> [B] {
     var out = [B?](repeating: nil, count: x.count)
-    out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let o = b; nonisolated(unsafe) let g = f; nonisolated(unsafe) let q = x; DispatchQueue.concurrentPerform(iterations: q.count) { o[$0] = g(q[$0]) } }
+    out.withUnsafeMutableBufferPointer { b in
+        nonisolated(unsafe) let o = b
+        nonisolated(unsafe) let g = f
+        nonisolated(unsafe) let q = x
+        DispatchQueue.concurrentPerform(iterations: q.count) { o[$0] = g(q[$0]) }
+    }
     return out.map { $0! }
 }

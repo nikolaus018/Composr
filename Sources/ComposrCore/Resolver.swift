@@ -28,10 +28,17 @@ public struct SectionContext: Sendable {
     /// A block's transpose. Zero for drums and slices, whose keys pick sounds instead of pitches: see `Song.transposes`.
     public var transpose: Int
     public init(chords: [ChordEvent], length: Double, bar: Double, tempo: Double, key: Key, transpose: Int = 0) {
-        self.chords = chords.sorted { $0.beat < $1.beat }; self.length = length; self.bar = bar; self.tempo = tempo; self.key = key; self.transpose = transpose
+        self.chords = chords.sorted { $0.beat < $1.beat }
+        self.length = length
+        self.bar = bar
+        self.tempo = tempo
+        self.key = key
+        self.transpose = transpose
     }
     public init(song: Song, section: Section, transpose: Int = 0) {
-        self.init(chords: section.chords, length: song.length(of: section), bar: song.barLength, tempo: section.tempo ?? song.tempo, key: song.key, transpose: transpose)
+        self.init(
+            chords: section.chords, length: song.length(of: section), bar: song.barLength, tempo: section.tempo ?? song.tempo,
+            key: song.key, transpose: transpose)
     }
     public func chordIndex(at beat: Double) -> Int? {
         guard !chords.isEmpty else { return nil }
@@ -42,24 +49,32 @@ public struct SectionContext: Sendable {
 
 /// Deterministic noise, so "random" choices repeat exactly on every playback and export.
 public func hashUnit(_ parts: UInt64...) -> Double {
-    var h: UInt64 = 0xcbf29ce484222325
-    for p in parts { h ^= p; h = h &* 0x100000001b3; h ^= h >> 29; h = h &* 0xbf58476d1ce4e5b9; h ^= h >> 32 }
+    var h: UInt64 = 0xcbf2_9ce4_8422_2325
+    for p in parts {
+        h ^= p
+        h = h &* 0x100_0000_01b3
+        h ^= h >> 29
+        h = h &* 0xbf58_476d_1ce4_e5b9
+        h ^= h >> 32
+    }
     return Double(h >> 11) / Double(UInt64(1) << 53)
 }
-func stableHash(_ s: String) -> UInt64 { s.utf8.reduce(0xcbf29ce484222325) { ($0 ^ UInt64($1)) &* 0x100000001b3 } }
+func stableHash(_ s: String) -> UInt64 { s.utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 } }
 
 extension Feel {
     /// Where a raw time ends up. `seed` picks the humanising offset.
     /// `step` is the rhythm's own grid. `exact` notes were put where they are on purpose and are only swung and pushed.
     public func time(_ raw: Double, tempo: Double, seed: UInt64, step: Double? = nil, exact: Bool = false) -> Double {
-        let g = tightenGrid(step), gridded = (raw / g).rounded() * g
+        let g = tightenGrid(step)
+        let gridded = (raw / g).rounded() * g
         var t = exact ? raw : raw + (gridded - raw) * tighten
         // Swing bends time inside each pair, so notes between grid lines move proportionally.
         if swing != 50, swingGrid > 0, swings(step) {
             let pair = swingGrid * 2
             // Played timing just ahead of a pair belongs to that pair's downbeat, not the previous off-beat.
             let base = ((t + 1e-9) / pair).rounded(.down) * pair
-            let x = (t - base) / pair, s = min(0.9, max(0.1, swing / 100))
+            let x = (t - base) / pair
+            let s = min(0.9, max(0.1, swing / 100))
             t = base + (x < 0.5 ? x * 2 * s : s + (x - 0.5) * 2 * (1 - s)) * pair
         }
         if !groove.isEmpty { t += groove[mod(Int((raw / grid).rounded()), groove.count)] * grid }
@@ -73,7 +88,8 @@ extension Feel {
     /// Triplets already have their own lilt; bending them again would smear it.
     private func swings(_ step: Double?) -> Bool {
         guard let step, step > 0.01 else { return true }
-        let k = max(step, swingGrid) / min(step, swingGrid); return abs(k - k.rounded()) < 0.001
+        let k = max(step, swingGrid) / min(step, swingGrid)
+        return abs(k - k.rounded()) < 0.001
     }
     /// What timing is tightened to: the feel's grid, unless the rhythm is written in steps that don't fit it, like triplets or 1/32 notes.
     public func tightenGrid(_ step: Double?) -> Double {
@@ -95,7 +111,9 @@ public enum Resolver {
     static func occurrences(_ r: Rhythm, length: Double) -> [Occurrence] {
         guard r.length > 0.01 else { return [] }
         let hits = r.hits.sorted { $0.time < $1.time }
-        var out: [Occurrence] = [], cycle = 0, n = 0
+        var out: [Occurrence] = []
+        var cycle = 0
+        var n = 0
         while Double(cycle) * r.length < length - 1e-6 {
             for h in hits {
                 let t = Double(cycle) * r.length + h.time
@@ -137,11 +155,16 @@ public enum Resolver {
         default: voicings = []
         }
 
-        struct Pending { var o: Occurrence, time: Double, pitches: [StepNote], step: Int, art: Articulation, velocity: Double, tweak: Tweak?, chordIndex: Int? }
+        struct Pending {
+            var o: Occurrence, time: Double, pitches: [StepNote], step: Int, art: Articulation, velocity: Double, tweak: Tweak?,
+                chordIndex: Int?
+        }
         var pending: [Pending] = []
-        var counter = 0, lastKey = -1
+        var counter = 0
+        var lastKey = -1
         for o in occ {
-            let fg = feel.tightenGrid(rhythm.grid), grid = (o.raw / fg).rounded() * fg
+            let fg = feel.tightenGrid(rhythm.grid)
+            let grid = (o.raw / fg).rounded() * fg
             // Chords are looked up at the intended time, so a pushed downbeat still gets the new chord.
             let nominal = o.hit.exact != true && abs(grid - o.raw) < fg * 0.5 ? grid : o.raw
             let ci = cx.chordIndex(at: min(nominal, cx.length - 1e-3))
@@ -152,13 +175,19 @@ public enum Resolver {
             case .bar: restartKey = Int((nominal / cx.bar + 1e-6).rounded(.down))
             case .chord: restartKey = ci ?? 0
             }
-            if restartKey != lastKey { counter = 0; lastKey = restartKey }
+            if restartKey != lastKey {
+                counter = 0
+                lastKey = restartKey
+            }
             let index = counter
             counter += 1
-            let seed = laneSeed &+ UInt64(o.ordinal) &* 0x9e3779b97f4a7c15
+            let seed = laneSeed &+ UInt64(o.ordinal) &* 0x9e37_79b9_7f4a_7c15
             if o.hit.chance < 1, hashUnit(seed, 7) >= o.hit.chance { continue }
 
-            var notes: [StepNote] = [], art = lane.articulation, stepIndex = index, accent = 1.0
+            var notes: [StepNote] = []
+            var art = lane.articulation
+            var stepIndex = index
+            var accent = 1.0
             switch lane.source {
             case .written:
                 guard !lane.steps.isEmpty else { continue }
@@ -173,7 +202,9 @@ public enum Resolver {
                         if lane.follow == .smooth {
                             let moved = Chord.followSmooth(notes.map(\.pitch), to: to)
                             for i in notes.indices { notes[i].pitch = moved[i] }
-                        } else { for i in notes.indices { notes[i].pitch = Chord.follow(notes[i].pitch, from: from, to: to, key: cx.key) } }
+                        } else {
+                            for i in notes.indices { notes[i].pitch = Chord.follow(notes[i].pitch, from: from, to: to, key: cx.key) }
+                        }
                     }
                 }
             case .chords:
@@ -200,7 +231,10 @@ public enum Resolver {
             if let a = tw?.articulation { art = a }
             let t = feel.time(o.raw, tempo: cx.tempo, seed: seed, step: rhythm.grid, exact: o.hit.exact == true) + (tw?.shift ?? 0)
             let v = tw?.velocity ?? feel.velocity(o.hit.velocity * accent, raw: o.raw, seed: seed)
-            pending.append(Pending(o: o, time: max(0, t), pitches: notes, step: stepIndex, art: art, velocity: v * lane.velocity, tweak: tw, chordIndex: ci))
+            pending.append(
+                Pending(
+                    o: o, time: max(0, t), pitches: notes, step: stepIndex, art: art, velocity: v * lane.velocity, tweak: tw, chordIndex: ci
+                ))
         }
         pending.sort { $0.time < $1.time }
 
@@ -233,11 +267,14 @@ public enum Resolver {
                 let len = rolls > 1 ? min(k == rolls - 1 ? max(0.02, length - kt) : slot, length) : length
                 for n in p.pitches {
                     let start = p.time + kt + n.offset
-                    out.append(ResolvedNote(lane: lane.id, ordinal: p.o.ordinal, step: p.step,
-                                            pitch: min(127, max(0, n.pitch + (p.tweak?.pitch ?? 0) + cx.transpose)),
-                                            start: start, length: max(0.02, n.length ?? (len - n.offset)),
-                                            velocity: min(1, max(0.02, p.velocity * n.velocity * (rolls > 1 ? 0.75 + 0.25 * Double(k + 1) / Double(rolls) : 1))),
-                                            raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated))
+                    out.append(
+                        ResolvedNote(
+                            lane: lane.id, ordinal: p.o.ordinal, step: p.step,
+                            pitch: min(127, max(0, n.pitch + (p.tweak?.pitch ?? 0) + cx.transpose)),
+                            start: start, length: max(0.02, n.length ?? (len - n.offset)),
+                            velocity: min(
+                                1, max(0.02, p.velocity * n.velocity * (rolls > 1 ? 0.75 + 0.25 * Double(k + 1) / Double(rolls) : 1))),
+                            raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated))
                 }
             }
         }

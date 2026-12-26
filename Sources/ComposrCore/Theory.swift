@@ -7,7 +7,10 @@ public func newID() -> ID {
     return String((0..<10).map { _ in alphabet.randomElement()! })
 }
 
-@inlinable public func mod(_ a: Int, _ n: Int) -> Int { let r = a % n; return r < 0 ? r + n : r }
+@inlinable public func mod(_ a: Int, _ n: Int) -> Int {
+    let r = a % n
+    return r < 0 ? r + n : r
+}
 
 // MARK: - Pitch names
 
@@ -26,7 +29,8 @@ public enum Pitch {
     /// Reads a letter plus accidentals from the front of `s`, returning the pitch class and characters used.
     public static func parseClass(_ s: [Character]) -> (pc: Int, used: Int)? {
         guard let f = s.first, let base = letters[Character(f.lowercased())] else { return nil }
-        var pc = base, i = 1
+        var pc = base
+        var i = 1
         while i < s.count {
             if s[i] == "#" || s[i] == "♯" { pc += 1 } else if s[i] == "b" || s[i] == "♭" { pc -= 1 } else { break }
             i += 1
@@ -84,7 +88,10 @@ public enum Scale: String, Codable, CaseIterable, Sendable {
 public struct Key: Codable, Hashable, Sendable {
     public var tonic: Int
     public var scale: Scale
-    public init(_ tonic: Int, _ scale: Scale) { self.tonic = mod(tonic, 12); self.scale = scale }
+    public init(_ tonic: Int, _ scale: Scale) {
+        self.tonic = mod(tonic, 12)
+        self.scale = scale
+    }
 
     public func contains(_ midi: Int) -> Bool { scale.steps.contains(mod(midi - tonic, 12)) }
     public var prefersFlats: Bool {
@@ -105,12 +112,19 @@ public struct Key: Codable, Hashable, Sendable {
     }
     public func nearestInScale(_ midi: Int) -> Int {
         if contains(midi) { return midi }
-        for d in 1...6 { if contains(midi - d) { return midi - d }; if contains(midi + d) { return midi + d } }
+        for d in 1...6 {
+            if contains(midi - d) { return midi - d }
+            if contains(midi + d) { return midi + d }
+        }
         return midi
     }
     public func moveInScale(_ midi: Int, by n: Int) -> Int {
-        var p = nearestInScale(midi), left = abs(n)
-        while left > 0 { p += n.signum(); if contains(p) { left -= 1 } }
+        var p = nearestInScale(midi)
+        var left = abs(n)
+        while left > 0 {
+            p += n.signum()
+            if contains(p) { left -= 1 }
+        }
         return p
     }
     /// Diatonic chords, triads or sevenths.
@@ -134,7 +148,8 @@ public struct Chord: Hashable, Sendable, Codable {
     public var bass: Int?
 
     public init(root: Int, suffix: String = "", bass: Int? = nil) {
-        self.root = mod(root, 12); self.suffix = suffix
+        self.root = mod(root, 12)
+        self.suffix = suffix
         self.bass = bass.map { mod($0, 12) }
     }
 
@@ -153,7 +168,8 @@ public struct Chord: Hashable, Sendable, Codable {
     static let aliases: [String: String] = [
         "maj": "", "M": "", "min": "m", "-": "m", "M7": "maj7", "Maj7": "maj7", "Δ": "maj7", "Δ7": "maj7", "min7": "m7", "-7": "m7",
         "ø": "m7b5", "ø7": "m7b5", "min7b5": "m7b5", "o": "dim", "°": "dim", "o7": "dim7", "°7": "dim7", "+": "aug", "sus": "sus4",
-        "7sus": "7sus4", "9sus": "9sus4", "min9": "m9", "M9": "maj9", "min11": "m11", "min6": "m6", "mM7": "mMaj7", "7+": "7#5", "aug7": "7#5",
+        "7sus": "7sus4", "9sus": "9sus4", "min9": "m9", "M9": "maj9", "min11": "m11", "min6": "m6", "mM7": "mMaj7", "7+": "7#5",
+        "aug7": "7#5",
         "6/9": "69", "m(maj7)": "mMaj7", "2": "sus2",
     ]
 
@@ -183,14 +199,17 @@ public struct Chord: Hashable, Sendable, Codable {
     }
 
     public init(from d: Decoder) throws {
-        let c = try d.singleValueContainer(), s = try c.decode(String.self)
+        let c = try d.singleValueContainer()
+        let s = try c.decode(String.self)
         guard let ch = Chord.parse(s) else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unknown chord \(s)") }
         self = ch
     }
-    public func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(symbol()) }
+    public func encode(to e: Encoder) throws {
+        var c = e.singleValueContainer()
+        try c.encode(symbol())
+    }
 
     public func transposed(_ n: Int) -> Chord { Chord(root: root + n, suffix: suffix, bass: bass.map { $0 + n }) }
-
 
     /// Chord degree family of an interval: 0 root, 1 third (or sus), 2 fifth, 3 sixth/seventh, 4 ninth, 5 eleventh, 6 thirteenth.
     static func slot(_ iv: Int) -> Int {
@@ -207,7 +226,8 @@ public struct Chord: Hashable, Sendable, Codable {
 
     /// Chord tone by musical number: 1, 3, 5, 7, 9… as semitones above the root.
     public func tone(number: Int) -> Int {
-        let octave = (number - 1) / 7, n = (number - 1) % 7   // 0-based degree within an octave
+        let octave = (number - 1) / 7
+        let n = (number - 1) % 7  // 0-based degree within an octave
         let ivs = intervals
         switch n {
         case 0: return octave * 12
@@ -243,14 +263,19 @@ public struct Chord: Hashable, Sendable, Codable {
 
     /// Moves a set of notes with the least motion: each lands on the nearest free chord tone.
     public static func followSmooth(_ notes: [Int], to: Chord) -> [Int] {
-        var taken = Set<Int>(), out: [Int] = []
+        var taken = Set<Int>()
+        var out: [Int] = []
         let pcs = Set(to.pitchClasses)
         for p in notes {
             var best = p
             search: for d in 0...12 {
-                for q in d == 0 ? [p] : [p - d, p + d] where pcs.contains(mod(q, 12)) && !taken.contains(q) { best = q; break search }
+                for q in d == 0 ? [p] : [p - d, p + d] where pcs.contains(mod(q, 12)) && !taken.contains(q) {
+                    best = q
+                    break search
+                }
             }
-            taken.insert(best); out.append(best)
+            taken.insert(best)
+            out.append(best)
         }
         return out
     }
@@ -264,12 +289,15 @@ public enum Voicing: String, Codable, CaseIterable, Sendable {
 
     func pitches(_ c: Chord, near center: Int) -> [Int] {
         let iv = c.intervals
-        let third = iv.first { Chord.slot($0) == 1 }, fifth = iv.first { Chord.slot($0) == 2 } ?? 7
-        let seventh = iv.first { Chord.slot($0) == 3 }, exts = iv.filter { Chord.slot($0) >= 4 }
+        let third = iv.first { Chord.slot($0) == 1 }
+        let fifth = iv.first { Chord.slot($0) == 2 } ?? 7
+        let seventh = iv.first { Chord.slot($0) == 3 }
+        let exts = iv.filter { Chord.slot($0) >= 4 }
         let shape: [Int]
         switch self {
         case .close: shape = iv
-        case .open: shape = [0, fifth] + [third.map { $0 + 12 }, seventh.map { $0 + 12 }].compactMap { $0 } + exts.map { $0 + ($0 < 18 ? 12 : 0) }
+        case .open:
+            shape = [0, fifth] + [third.map { $0 + 12 }, seventh.map { $0 + 12 }].compactMap { $0 } + exts.map { $0 + ($0 < 18 ? 12 : 0) }
         case .shell: shape = [0, third, seventh ?? fifth].compactMap { $0 }
         case .rootless: shape = [third, fifth, seventh ?? 12, exts.first ?? 14].compactMap { $0 }
         case .triad: shape = [0, third, fifth].compactMap { $0 }
@@ -286,19 +314,38 @@ public enum Voicing: String, Codable, CaseIterable, Sendable {
         var out: [[Int]] = []
         for c in chords {
             let root = pitches(c, near: center)
-            if self == .open || self == .wide || self == .power || self == .shell { out.append(root); continue }
-            var best = root, bestCost = Double.infinity
+            if self == .open || self == .wide || self == .power || self == .shell {
+                out.append(root)
+                continue
+            }
+            var best = root
+            var bestCost = Double.infinity
             for inv in -root.count...root.count {
                 var v = root
-                if inv > 0 { for _ in 0..<inv { let f = v.removeFirst(); v.append(f + 12) } }
-                if inv < 0 { for _ in 0..<(-inv) { let l = v.removeLast(); v.insert(l - 12, at: 0) } }
+                if inv > 0 {
+                    for _ in 0..<inv {
+                        let f = v.removeFirst()
+                        v.append(f + 12)
+                    }
+                }
+                if inv < 0 {
+                    for _ in 0..<(-inv) {
+                        let l = v.removeLast()
+                        v.insert(l - 12, at: 0)
+                    }
+                }
                 v.sort()
                 let mean = Double(v.reduce(0, +)) / Double(v.count)
                 var cost = abs(mean - Double(center) - 3) * 0.35
                 if let prev = out.last {
                     for n in v { cost += Double(prev.map { abs($0 - n) }.min() ?? 0) / Double(v.count) * 2 }
-                } else { cost += Double(abs(inv)) * 0.5 }
-                if cost < bestCost { bestCost = cost; best = v }
+                } else {
+                    cost += Double(abs(inv)) * 0.5
+                }
+                if cost < bestCost {
+                    bestCost = cost
+                    best = v
+                }
             }
             out.append(best)
         }
@@ -311,9 +358,12 @@ public enum Voicing: String, Codable, CaseIterable, Sendable {
 public enum Progression {
     /// "Am7 | F  C/E | G" — bars split by |, chords share their bar evenly. "%" repeats the bar before.
     public static func parse(_ text: String, barLength: Double) -> [ChordEvent]? {
-        var out: [ChordEvent] = [], beat = 0.0
-        var bars = text.split(separator: "|", omittingEmptySubsequences: false).map { $0.split(whereSeparator: \.isWhitespace).map(String.init) }
-        if bars.count == 1 { bars = bars[0].map { [$0] } }   // no bar lines: one chord per bar
+        var out: [ChordEvent] = []
+        var beat = 0.0
+        var bars = text.split(separator: "|", omittingEmptySubsequences: false).map {
+            $0.split(whereSeparator: \.isWhitespace).map(String.init)
+        }
+        if bars.count == 1 { bars = bars[0].map { [$0] } }  // no bar lines: one chord per bar
         while bars.first?.isEmpty == true { bars.removeFirst() }
         while bars.last?.isEmpty == true { bars.removeLast() }
         guard !bars.isEmpty else { return [] }
@@ -336,7 +386,8 @@ public enum Progression {
             // Pick the coarsest even division that places every chord.
             for n in [1, 2, 3, 4, 6, 8] {
                 let slot = barLength / Double(n)
-                var cells = Array(repeating: ".", count: n), ok = true
+                var cells = Array(repeating: ".", count: n)
+                var ok = true
                 for c in inBar {
                     let i = Int(((c.beat - lo) / slot).rounded())
                     if i < n, abs(lo + Double(i) * slot - c.beat) < 1e-3 { cells[i] = c.chord.symbol(flats: flats) } else { ok = false }

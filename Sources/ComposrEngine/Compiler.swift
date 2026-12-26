@@ -1,5 +1,5 @@
-import Foundation
 import ComposrCore
+import Foundation
 
 /// What to line up on the timeline.
 public enum PlayScope: Hashable, Sendable {
@@ -13,8 +13,15 @@ public struct CompileOptions: Sendable {
     public var wait: Bool
     /// Only this track, with its effects but without master processing; for stems.
     public var stem: ID?
-    public init(scope: PlayScope = .song, loop: ClosedRange<Double>? = nil, slot: Int = 0, jump: Double? = nil, wait: Bool = false, stem: ID? = nil) {
-        self.scope = scope; self.loop = loop; self.slot = slot; self.jump = jump; self.wait = wait; self.stem = stem
+    public init(
+        scope: PlayScope = .song, loop: ClosedRange<Double>? = nil, slot: Int = 0, jump: Double? = nil, wait: Bool = false, stem: ID? = nil
+    ) {
+        self.scope = scope
+        self.loop = loop
+        self.slot = slot
+        self.jump = jump
+        self.wait = wait
+        self.stem = stem
     }
 }
 
@@ -22,22 +29,34 @@ public struct CompileOptions: Sendable {
 public final class Compiler: @unchecked Sendable {
     public let store: AudioStore
     private struct Held<T> { var kind: String, node: T }
-    private var instruments: [String: Held<Instrument>] = [:], strips: [String: Held<Strip>] = [:], effects: [String: Held<Effect>] = [:], aligns: [String: Align] = [:]
+    private var instruments: [String: Held<Instrument>] = [:], strips: [String: Held<Strip>] = [:], effects: [String: Held<Effect>] = [:],
+        aligns: [String: Align] = [:]
     public init(store: AudioStore) { self.store = store }
 
     /// `limit` is how much of the section plays; less than all of it when a block is cut short.
     /// `skip` is how much is left out at its front.
-    struct Placement { var section: Section, start: Double, transpose: Int, limit = Double.infinity, skip = 0.0; var from: Double { start + skip } }
+    struct Placement {
+        var section: Section, start: Double, transpose: Int, limit = Double.infinity, skip = 0.0
+        var from: Double { start + skip }
+    }
     static func placements(_ song: Song, _ scope: PlayScope) -> [Placement] {
         switch scope {
         case .section(let id, let use):
-            if let u = song.arrangement.first(where: { $0.id == use }), let s = song.effective(u) { return [Placement(section: s, start: 0, transpose: u.variation.transpose)] }
+            if let u = song.arrangement.first(where: { $0.id == use }), let s = song.effective(u) {
+                return [Placement(section: s, start: 0, transpose: u.variation.transpose)]
+            }
             return song.section(id).map { [Placement(section: $0, start: 0, transpose: 0)] } ?? []
         case .song:
             return song.placed.filter { $0.use.muted != true }.flatMap { p -> [Placement] in
                 guard let s = song.effective(p.use), p.natural > 0 else { return [] }
                 // A stretched block plays its pattern again and again, and stops where it ends.
-                return stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural).map { k in let at = p.origin + k, left = p.end - at; return Placement(section: s, start: at, transpose: p.use.variation.transpose, limit: left < p.natural - 0.001 ? left : .infinity, skip: max(0, p.start - at)) }
+                return stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural).map { k in
+                    let at = p.origin + k
+                    let left = p.end - at
+                    return Placement(
+                        section: s, start: at, transpose: p.use.variation.transpose, limit: left < p.natural - 0.001 ? left : .infinity,
+                        skip: max(0, p.start - at))
+                }
             }
         }
     }
@@ -46,37 +65,53 @@ public final class Compiler: @unchecked Sendable {
     static func tempoMap(_ song: Song, _ places: [Placement]) -> TempoMap {
         guard places.contains(where: { $0.section.tempo != nil }) else { return TempoMap([(0, song.tempo)]) }
         func end(_ p: Placement) -> Double { p.start + min(p.limit, song.length(of: p.section)) }
-        return TempoMap(Set([0] + places.map(\.from) + places.map(end)).sorted().map { b in (b, places.filter { $0.from <= b + 1e-6 && end($0) > b + 1e-6 }.compactMap(\.section.tempo).first ?? song.tempo) })
+        return TempoMap(
+            Set([0] + places.map(\.from) + places.map(end)).sorted().map { b in
+                (b, places.filter { $0.from <= b + 1e-6 && end($0) > b + 1e-6 }.compactMap(\.section.tempo).first ?? song.tempo)
+            })
     }
-    public static func length(_ song: Song, _ scope: PlayScope) -> Double { if case .song = scope { return song.totalBeats }; return placements(song, scope).last.map { $0.start + song.length(of: $0.section) } ?? 0 }
+    public static func length(_ song: Song, _ scope: PlayScope) -> Double {
+        if case .song = scope { return song.totalBeats }
+        return placements(song, scope).last.map { $0.start + song.length(of: $0.section) } ?? 0
+    }
 
     public func compile(_ song: Song, _ o: CompileOptions) -> Plan {
         store.begin()
         let places = Compiler.placements(song, o.scope)
         let tempo = Compiler.tempoMap(song, places)
-        let order = Compiler.sorted(song), index = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.id, $0) }), master = order.count - 1
-        let buses = song.buses.map(\.id), soloing = song.tracks.contains { $0.solo }, prefix = "\(o.slot)/"
+        let order = Compiler.sorted(song)
+        let index = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.id, $0) })
+        let master = order.count - 1
+        let buses = song.buses.map(\.id)
+        let soloing = song.tracks.contains { $0.solo }
+        let prefix = "\(o.slot)/"
         var live = Set<String>()
 
         // Delay compensation: how late each track's signal is, and how late each bus must wait to be.
-        let chains = order.map { t in t.effects.map { fx -> (EffectSlot, Effect)? in
-            guard !fx.bypass, let k = EffectKind.find(fx.type), !(o.stem != nil && t.kind == .master) else { return nil }
-            let key = prefix + t.id + "/" + fx.id
-            live.insert(key)
-            if effects[key]?.kind != fx.type { effects[key] = Held(kind: fx.type, node: k.make(k)) }
-            return (fx, effects[key]!.node)
-        }.compactMap { $0 } }
-        var arrive = [Int](repeating: 0, count: order.count), leave = arrive
+        let chains = order.map { t in
+            t.effects.map { fx -> (EffectSlot, Effect)? in
+                guard !fx.bypass, let k = EffectKind.find(fx.type), !(o.stem != nil && t.kind == .master) else { return nil }
+                let key = prefix + t.id + "/" + fx.id
+                live.insert(key)
+                if effects[key]?.kind != fx.type { effects[key] = Held(kind: fx.type, node: k.make(k)) }
+                return (fx, effects[key]!.node)
+            }.compactMap { $0 }
+        }
+        var arrive = [Int](repeating: 0, count: order.count)
+        var leave = arrive
         func targets(_ t: Track) -> [(to: Int, gain: Int)] {
-            let out = t.output.flatMap { index[$0] }.flatMap { $0 > index[t.id]! ? $0 : nil } ?? master   // two buses into each other would howl
-            return [(out, -1)] + buses.enumerated().compactMap { k, b in t.sends[b] != nil && b != t.id && index[b]! > index[t.id]! ? (index[b]!, k) : nil }
+            let out = t.output.flatMap { index[$0] }.flatMap { $0 > index[t.id]! ? $0 : nil } ?? master  // two buses into each other would howl
+            return [(out, -1)]
+                + buses.enumerated().compactMap { k, b in t.sends[b] != nil && b != t.id && index[b]! > index[t.id]! ? (index[b]!, k) : nil
+                }
         }
         for (i, t) in order.enumerated() {
             leave[i] = arrive[i] + chains[i].reduce(0) { $0 + $1.1.latency }
             if t.kind != .master { for e in targets(t) { arrive[e.to] = max(arrive[e.to], leave[i]) } }
         }
         // A solo keeps what it's made of and everything it runs through: a soloed bus still hears the tracks inside it.
-        var heard = Set(order.filter(\.solo).map(\.id)); let picked = heard
+        var heard = Set(order.filter(\.solo).map(\.id))
+        let picked = heard
         for t in order.reversed() { if let o = t.output, heard.contains(o) { heard.insert(t.id) } }
         // What only sends to a soloed bus keeps feeding it, but isn't heard itself.
         let feeding = Set(order.filter { t in !heard.contains(t.id) && t.sends.keys.contains { picked.contains($0) } }.map(\.id))
@@ -84,15 +119,34 @@ public final class Compiler: @unchecked Sendable {
 
         var out: [PlanTrack] = []
         for (i, t) in order.enumerated() {
-            let key = prefix + t.id, preset = t.sound.map { Library.preset($0.preset) }
+            let key = prefix + t.id
+            let preset = t.sound.map { Library.preset($0.preset) }
             var ins: Instrument?
             if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums {
                 let kind: String
-                if let sm = s.sampler { kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)" } else { if case .samples(let ids) = p.engine { kind = "rec:\(ids)" } else { kind = p.isDrums ? "kit:\(p.name)" + (s.pads ?? [:]).sorted { $0.key < $1.key }.map { ":\($0.key)=\($0.value)" }.joined() : p.engineName } }
+                if let sm = s.sampler {
+                    kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)"
+                } else {
+                    if case .samples(let ids) = p.engine {
+                        kind = "rec:\(ids)"
+                    } else {
+                        kind =
+                            p.isDrums
+                            ? "kit:\(p.name)" + (s.pads ?? [:]).sorted { $0.key < $1.key }.map { ":\($0.key)=\($0.value)" }.joined()
+                            : p.engineName
+                    }
+                }
                 live.insert(key)
                 if instruments[key]?.kind != kind {
                     let node: Instrument
-                    if let sm = s.sampler { let quiet = [Float](repeating: 0, count: 64); node = SamplerInstrument(store.data(sm.file) ?? AudioData(l: quiet, r: quiet), root: sm.root, slices: sm.slices) } else if case .drums(let k) = p.engine, let own = s.pads, !own.isEmpty { node = DrumInstrument(k, own: own.compactMapValues { store.hit($0) }) } else { node = p.make(wait: o.wait) }
+                    if let sm = s.sampler {
+                        let quiet = [Float](repeating: 0, count: 64)
+                        node = SamplerInstrument(store.data(sm.file) ?? AudioData(l: quiet, r: quiet), root: sm.root, slices: sm.slices)
+                    } else if case .drums(let k) = p.engine, let own = s.pads, !own.isEmpty {
+                        node = DrumInstrument(k, own: own.compactMapValues { store.hit($0) })
+                    } else {
+                        node = p.make(wait: o.wait)
+                    }
                     instruments[key] = Held(kind: kind, node: node)
                 }
                 ins = instruments[key]!.node
@@ -104,71 +158,135 @@ public final class Compiler: @unchecked Sendable {
 
             // Some drums of the kit are soloed, so the others rest.
             let only = t.solo && t.kind == .drums && o.stem == nil ? t.soloPads.flatMap { $0.isEmpty ? nil : $0 } : nil
-            var notes: [TimedNote] = [], regions: [Region] = [], keep: [AnyObject] = [], points: [String: [AutoPoint]] = [:]
+            var notes: [TimedNote] = []
+            var regions: [Region] = []
+            var keep: [AnyObject] = []
+            var points: [String: [AutoPoint]] = [:]
             for pl in places {
                 guard let part = pl.section.parts[t.id] else { continue }
                 let cx = SectionContext(song: song, section: pl.section, transpose: song.transposes(t.id) ? pl.transpose : 0)
                 for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) {
-                    guard n.start < pl.limit - 0.001, pl.skip == 0 || n.start >= pl.skip - 0.001, only?.contains(n.pitch) != false else { continue }
-                    let a = Int(tempo.sample(max(0, pl.start + n.start)).rounded()), b = Int(tempo.sample(pl.start + min(n.end, pl.limit)).rounded())
-                    notes.append(TimedNote(start: a, length: max(1, b - a), pitch: Int32(n.pitch), velocity: Float(n.velocity), tied: n.tied, gated: n.gated))
+                    guard n.start < pl.limit - 0.001, pl.skip == 0 || n.start >= pl.skip - 0.001, only?.contains(n.pitch) != false else {
+                        continue
+                    }
+                    let a = Int(tempo.sample(max(0, pl.start + n.start)).rounded())
+                    let b = Int(tempo.sample(pl.start + min(n.end, pl.limit)).rounded())
+                    notes.append(
+                        TimedNote(
+                            start: a, length: max(1, b - a), pitch: Int32(n.pitch), velocity: Float(n.velocity), tied: n.tied,
+                            gated: n.gated))
                 }
                 if !part.muted {
-                    var feel = song.feel(part.feel); feel?.push += part.push
+                    var feel = song.feel(part.feel)
+                    feel?.push += part.push
                     for c in part.clips where !c.takes.isEmpty && c.start < pl.limit - 0.001 && c.start + c.length > pl.skip + 0.001 {
                         let bpm = pl.section.tempo ?? song.tempo
-                        var job = AudioStore.Job(clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start)
-                        if c.harmonies?.chords == true { job.around = Compiler.chords(around: pl.section, in: song, at: o.scope == .song ? pl.start : nil, pl.transpose) }
-                        if let to = c.align?.to, to != t.id { job.lead = (pl.section.parts[to]?.clips ?? []).filter { $0.start < c.start + c.length && $0.start + $0.length > c.start } }
+                        var job = AudioStore.Job(
+                            clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start)
+                        if c.harmonies?.chords == true {
+                            job.around = Compiler.chords(around: pl.section, in: song, at: o.scope == .song ? pl.start : nil, pl.transpose)
+                        }
+                        if let to = c.align?.to, to != t.id {
+                            job.lead = (pl.section.parts[to]?.clips ?? []).filter {
+                                $0.start < c.start + c.length && $0.start + $0.length > c.start
+                            }
+                        }
                         let own = store.direct(job)
                         guard let d = own?.data ?? store.ready(job, wait: o.wait) else { continue }
                         let source = own?.source ?? 0
-                        let push = c.useFeel ? (feel?.push ?? part.push) : part.push, len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
+                        let push = c.useFeel ? (feel?.push ?? part.push) : part.push
+                        let len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
                         let room = pl.limit.isFinite ? Int(tempo.sample(pl.start + pl.limit) - tempo.sample(pl.start + c.start)) : Int.max
                         // The block's front may be cut in the middle of a recording. Then it starts further in, with a short fade against the click.
-                        let cut = pl.skip > c.start ? Int(tempo.sample(pl.from) - tempo.sample(pl.start + c.start)) : 0, play = min(len, own == nil ? d.count : max(0, d.count - source), room) - cut; guard play > 0 else { continue }
-                        regions.append(Region(start: Int(tempo.sample(pl.start + c.start).rounded()) + cut + Int(push / 1000 * engineRate), length: play, source: source + cut, gain: dbToGainFine(Float(c.gain + (own == nil ? 0 : c.compRegions.first?.take.gain ?? 0))),
-                                              fadeIn: cut > 0 ? 144 : Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r, count: d.count))
+                        let cut = pl.skip > c.start ? Int(tempo.sample(pl.from) - tempo.sample(pl.start + c.start)) : 0
+                        let play = min(len, own == nil ? d.count : max(0, d.count - source), room) - cut
+                        guard play > 0 else { continue }
+                        regions.append(
+                            Region(
+                                start: Int(tempo.sample(pl.start + c.start).rounded()) + cut + Int(push / 1000 * engineRate), length: play,
+                                source: source + cut,
+                                gain: dbToGainFine(Float(c.gain + (own == nil ? 0 : c.compRegions.first?.take.gain ?? 0))),
+                                fadeIn: cut > 0 ? 144 : Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r,
+                                count: d.count))
                         keep.append(d)
                     }
                 }
                 let end = pl.start + min(cx.length, pl.limit)
                 for a in part.automation where !a.points.isEmpty {
                     // Each section's curve holds to its own edges, then hands over.
-                    let sorted = a.points.sorted { $0.beat < $1.beat }, first = pl.skip == 0 ? sorted[0].value : AutomationLane(target: "", points: sorted).value(at: pl.skip) ?? sorted[0].value
+                    let sorted = a.points.sorted { $0.beat < $1.beat }
+                    let first =
+                        pl.skip == 0 ? sorted[0].value : AutomationLane(target: "", points: sorted).value(at: pl.skip) ?? sorted[0].value
                     let ps = sorted.filter { ($0.beat <= pl.limit || $0.beat == sorted[0].beat) && $0.beat >= pl.skip }
-                    func pt(_ b: Double, _ v: Double, _ c: Double, _ h: Bool) -> AutoPoint { AutoPoint(at: tempo.sample(b), value: Float(v), curve: Float(c), hold: h) }
-                    points[a.target, default: []] += [pt(pl.from, first, 0, false)] + ps.map { pt(min(end - 0.001, pl.start + $0.beat), $0.value, $0.curve, $0.hold) } + [pt(end - 0.0005, ps.last?.value ?? first, 0, true)]
+                    func pt(_ b: Double, _ v: Double, _ c: Double, _ h: Bool) -> AutoPoint {
+                        AutoPoint(at: tempo.sample(b), value: Float(v), curve: Float(c), hold: h)
+                    }
+                    points[a.target, default: []] +=
+                        [pt(pl.from, first, 0, false)] + ps.map { pt(min(end - 0.001, pl.start + $0.beat), $0.value, $0.curve, $0.hold) }
+                        + [pt(end - 0.0005, ps.last?.value ?? first, 0, true)]
                 }
             }
             // Where a control isn't automated, its own setting counts again. Otherwise an intro's fade would hold for the rest of the song.
             for target in points.keys.sorted() {
                 guard let still = Compiler.setting(target, t, preset) else { continue }
-                let busy = places.filter { $0.section.parts[t.id]?.automation.contains { $0.target == target && !$0.points.isEmpty } == true }.map { ($0.from, $0.start + min($0.limit, song.length(of: $0.section))) }.sorted { $0.0 < $1.0 }
-                var free = 0.0, gaps: [(Double, Double)] = []; for (x, y) in busy { if x > free + 0.001 { gaps.append((free, x)) }; free = max(free, y) }; let last = Compiler.length(song, o.scope); if last > free + 0.001 { gaps.append((free, last)) }
-                for (x, y) in gaps { points[target]! += [AutoPoint(at: tempo.sample(x), value: still, curve: 0, hold: true), AutoPoint(at: tempo.sample(y - 0.0005), value: still, curve: 0, hold: true)] }
+                let busy = places.filter {
+                    $0.section.parts[t.id]?.automation.contains { $0.target == target && !$0.points.isEmpty } == true
+                }.map { ($0.from, $0.start + min($0.limit, song.length(of: $0.section))) }.sorted { $0.0 < $1.0 }
+                var free = 0.0
+                var gaps: [(Double, Double)] = []
+                for (x, y) in busy {
+                    if x > free + 0.001 { gaps.append((free, x)) }
+                    free = max(free, y)
+                }
+                let last = Compiler.length(song, o.scope)
+                if last > free + 0.001 { gaps.append((free, last)) }
+                for (x, y) in gaps {
+                    points[target]! += [
+                        AutoPoint(at: tempo.sample(x), value: still, curve: 0, hold: true),
+                        AutoPoint(at: tempo.sample(y - 0.0005), value: still, curve: 0, hold: true),
+                    ]
+                }
                 points[target]!.sort { $0.at < $1.at }
             }
-            notes.sort { $0.start < $1.start }; regions.sort { $0.start < $1.start }
+            notes.sort { $0.start < $1.start }
+            regions.sort { $0.start < $1.start }
 
             // Automation, including macros fanned out to the parameters they move.
-            var autos: [AutoLane] = [], driven: [ObjectIdentifier: Set<String>] = [:]
+            var autos: [AutoLane] = []
+            var driven: [ObjectIdentifier: Set<String>] = [:]
             func drive(_ b: ParamBlock, _ id: String, _ ps: [AutoPoint]) {
                 guard let k = b.index[id] else { return }
-                let spec = b.specs[k], bl = Block(ps); keep.append(bl)
+                let spec = b.specs[k]
+                let bl = Block(ps)
+                keep.append(bl)
                 driven[ObjectIdentifier(b), default: []].insert(id)
-                autos.append(AutoLane(target: b.target + k, min: spec.min, max: spec.max, log: spec.kind == .log, stepped: !(spec.kind == .log || spec.kind == .linear), points: bl.p, count: ps.count))
+                autos.append(
+                    AutoLane(
+                        target: b.target + k, min: spec.min, max: spec.max, log: spec.kind == .log,
+                        stepped: !(spec.kind == .log || spec.kind == .linear), points: bl.p, count: ps.count))
             }
             for (target, ps) in points.sorted(by: { $0.key < $1.key }) {
                 let parts = target.split(separator: ".", maxSplits: 2).map(String.init)
                 switch parts[0] {
                 case "volume", "pan", "send": drive(strip.params, target, ps)
                 case "inst" where parts.count > 1: if let ins { drive(ins.params, parts.dropFirst().joined(separator: "."), ps) }
-                case "fx" where parts.count > 2: if let e = chains[i].first(where: { $0.0.id == parts[1] }) { drive(e.1.params, parts[2], ps) }
+                case "fx" where parts.count > 2:
+                    if let e = chains[i].first(where: { $0.0.id == parts[1] }) { drive(e.1.params, parts[2], ps) }
                 case "macro" where parts.count > 1:
                     guard let ins, let p = preset, let s = t.sound, let m = Int(parts[1]), m < p.macros.count else { break }
                     let def = p.macroDefault(m, s)
-                    for tg in p.macros[m].targets { if let sp = p.specs.first(where: { $0.id == tg.param }) { let b = p.base(tg.param, s, sp); drive(ins.params, tg.param, ps.map { var q = $0; q.value = b + ($0.value - def) * tg.amount; return q }) } }
+                    for tg in p.macros[m].targets {
+                        if let sp = p.specs.first(where: { $0.id == tg.param }) {
+                            let b = p.base(tg.param, s, sp)
+                            drive(
+                                ins.params, tg.param,
+                                ps.map {
+                                    var q = $0
+                                    q.value = b + ($0.value - def) * tg.amount
+                                    return q
+                                })
+                        }
+                    }
                 default: break
                 }
             }
@@ -179,43 +297,72 @@ public final class Compiler: @unchecked Sendable {
             var mix: [String: Float] = ["volume": o.stem != nil && t.kind == .master ? 0 : Float(t.volume), "pan": Float(t.pan)]
             for (b, v) in t.sends { mix["send." + b] = Float(v) }
             strip.params.apply(mix, skip: driven[ObjectIdentifier(strip.params)] ?? [])
-            for (slot, fx) in chains[i] { fx.params.apply(slot.params.mapValues { Float($0) }, skip: driven[ObjectIdentifier(fx.params)] ?? []) }
-
-            let edges: [Edge] = t.kind == .master ? [] : targets(t).filter { e in !soloing || o.stem != nil || !feeding.contains(t.id) || heard.contains(order[e.to].id) && e.gain >= 0 }.map { e in
-                let wait = arrive[e.to] - leave[i]
-                guard wait > 0 else { return Edge(to: e.to, gain: e.gain, align: nil) }
-                let ak = key + "/\(order[e.to].id)/\(e.gain)"
-                live.insert(ak)
-                if aligns[ak]?.n != wait { aligns[ak] = Align(wait) }
-                return Edge(to: e.to, gain: e.gain, align: aligns[ak])
+            for (slot, fx) in chains[i] {
+                fx.params.apply(slot.params.mapValues { Float($0) }, skip: driven[ObjectIdentifier(fx.params)] ?? [])
             }
+
+            let edges: [Edge] =
+                t.kind == .master
+                ? []
+                : targets(t).filter { e in
+                    !soloing || o.stem != nil || !feeding.contains(t.id) || heard.contains(order[e.to].id) && e.gain >= 0
+                }.map { e in
+                    let wait = arrive[e.to] - leave[i]
+                    guard wait > 0 else { return Edge(to: e.to, gain: e.gain, align: nil) }
+                    let ak = key + "/\(order[e.to].id)/\(e.gain)"
+                    live.insert(ak)
+                    if aligns[ak]?.n != wait { aligns[ak] = Align(wait) }
+                    return Edge(to: e.to, gain: e.gain, align: aligns[ak])
+                }
             var audible = !t.mute && (!soloing || heard.contains(t.id) || feeding.contains(t.id) || t.kind == .master)
             if let stem = o.stem { audible = t.id == stem || t.kind == .bus || t.kind == .master }
             let side = chains[i].map { $0.0.sidechain.flatMap { index[$0] }.flatMap { $0 == i ? nil : $0 } ?? -1 }
-            out.append(PlanTrack(id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), side: side, notes: notes, regions: regions, autos: autos, edges: edges,
-                                 audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
+            out.append(
+                PlanTrack(
+                    id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), side: side, notes: notes,
+                    regions: regions, autos: autos, edges: edges,
+                    audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
         }
         // Forget nodes no plan of this version uses any more. Plans still playing hold their own references.
         for k in instruments.keys where k.hasPrefix(prefix) && !live.contains(k) { instruments[k] = nil }
         for k in strips.keys where k.hasPrefix(prefix) && !live.contains(k + "/strip") { strips[k] = nil }
         for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }
         for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }
-        return Plan(tracks: out, tempo: tempo, bar: song.barLength, unit: song.beatUnit, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo))
+        return Plan(
+            tracks: out, tempo: tempo, bar: song.barLength, unit: song.beatUnit, lengthBeats: Compiler.length(song, o.scope), loop: o.loop,
+            slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo))
     }
 
     private static func bits(_ pcs: [Int], _ up: Int = 0) -> UInt16 { pcs.reduce(0) { $0 | 1 << UInt16(mod($1 + up, 12)) } }
     /// The chords as they come in the song. Where nobody wrote any, the key's own first chord.
     static func chords(_ song: Song, _ places: [Placement], _ tempo: TempoMap) -> [ChordMark] {
-        let home = ChordMark(at: 0, notes: bits([0, 2, 4].compactMap { let s = song.key.scale.steps; return s.indices.contains($0) ? s[$0] + song.key.tonic : nil }))
-        let m = places.flatMap { p in p.section.chords.filter { $0.beat < p.limit - 0.001 }.sorted { $0.beat < $1.beat }.map { ChordMark(at: tempo.sample(max(p.from, p.start + $0.beat)), notes: bits($0.chord.pitchClasses, p.transpose)) } }
+        let home = ChordMark(
+            at: 0,
+            notes: bits(
+                [0, 2, 4].compactMap {
+                    let s = song.key.scale.steps
+                    return s.indices.contains($0) ? s[$0] + song.key.tonic : nil
+                }))
+        let m = places.flatMap { p in
+            p.section.chords.filter { $0.beat < p.limit - 0.001 }.sorted { $0.beat < $1.beat }.map {
+                ChordMark(at: tempo.sample(max(p.from, p.start + $0.beat)), notes: bits($0.chord.pitchClasses, p.transpose))
+            }
+        }
         return m.isEmpty ? [home] : m.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
     }
     /// The chords that sound around a recording, counted from the pattern it's in. A voice usually has a pattern of its own without chords, and sings over those of the beat.
     static func chords(around s: Section, in song: Song, at start: Double?, _ transpose: Int) -> [ChordEvent] {
-        guard s.chords.isEmpty else { return s.chords }; guard let from = start ?? song.placed.first(where: { $0.use.section == s.id && $0.use.muted != true })?.origin else { return [] }; let end = from + song.length(of: s)
+        guard s.chords.isEmpty else { return s.chords }
+        guard let from = start ?? song.placed.first(where: { $0.use.section == s.id && $0.use.muted != true })?.origin else { return [] }
+        let end = from + song.length(of: s)
         var out: [ChordEvent] = []
-        for p in placements(song, .song) where p.start < end && p.section.id != s.id { let stop = p.start + min(p.limit, song.length(of: p.section)); guard stop > from else { continue }
-            for c in p.section.chords where p.start + c.beat < stop { out.append(ChordEvent(beat: max(p.from, p.start + c.beat) - from, chord: c.chord.transposed(p.transpose - transpose))) } }
+        for p in placements(song, .song) where p.start < end && p.section.id != s.id {
+            let stop = p.start + min(p.limit, song.length(of: p.section))
+            guard stop > from else { continue }
+            for c in p.section.chords where p.start + c.beat < stop {
+                out.append(ChordEvent(beat: max(p.from, p.start + c.beat) - from, chord: c.chord.transposed(p.transpose - transpose)))
+            }
+        }
         return out.sorted { $0.beat < $1.beat }
     }
 
@@ -226,24 +373,35 @@ public final class Compiler: @unchecked Sendable {
         case "volume": return Float((t.volume + 60) / 72)
         case "pan": return Float((t.pan + 1) / 2)
         case "send" where q.count > 1: return Float(((t.sends[q[1]] ?? -60) + 60) / 66)
-        case "macro" where q.count > 1: guard let p = preset, let s = t.sound, let m = Int(q[1]), m < p.macros.count else { return nil }; return s.macros[m].map { Float($0) } ?? p.macroDefault(m, s)
-        case "inst" where q.count > 1: let id = q.dropFirst().joined(separator: "."); guard let p = preset, let s = t.sound, let k = p.specs.first(where: { $0.id == id }) else { return nil }; return k.normalized(p.resolve(s)[id] ?? k.def)
-        case "fx" where q.count > 2: guard let e = t.effects.first(where: { $0.id == q[1] }), let k = EffectKind.find(e.type)?.specs.first(where: { $0.id == q[2] }) else { return nil }; return k.normalized(Float(e.params[q[2]] ?? Double(k.def)))
+        case "macro" where q.count > 1:
+            guard let p = preset, let s = t.sound, let m = Int(q[1]), m < p.macros.count else { return nil }
+            return s.macros[m].map { Float($0) } ?? p.macroDefault(m, s)
+        case "inst" where q.count > 1:
+            let id = q.dropFirst().joined(separator: ".")
+            guard let p = preset, let s = t.sound, let k = p.specs.first(where: { $0.id == id }) else { return nil }
+            return k.normalized(p.resolve(s)[id] ?? k.def)
+        case "fx" where q.count > 2:
+            guard let e = t.effects.first(where: { $0.id == q[1] }), let k = EffectKind.find(e.type)?.specs.first(where: { $0.id == q[2] })
+            else { return nil }
+            return k.normalized(Float(e.params[q[2]] ?? Double(k.def)))
         default: return nil
         }
     }
     /// Sources first, then buses in feeding order, master last. Tracks that key a compressor come before the track they duck.
     static func sorted(_ song: Song) -> [Track] {
-        var out: [Track] = [], state: [ID: Int] = [:]
+        var out: [Track] = []
+        var state: [ID: Int] = [:]
         let rest = song.tracks.filter { $0.kind != .master }
         func visit(_ t: Track) {
             guard state[t.id] == nil else { return }
             state[t.id] = 1
             for k in t.effects.compactMap(\.sidechain) { if let s = rest.first(where: { $0.id == k }) { visit(s) } }
             if t.kind == .bus { for s in rest where s.id != t.id && (s.output == t.id || s.sends[t.id] != nil) { visit(s) } }
-            state[t.id] = 2; out.append(t)
+            state[t.id] = 2
+            out.append(t)
         }
-        rest.filter { $0.kind != .bus }.forEach(visit); rest.filter { $0.kind == .bus }.forEach(visit)
+        rest.filter { $0.kind != .bus }.forEach(visit)
+        rest.filter { $0.kind == .bus }.forEach(visit)
         return out + [song.master ?? Track(id: Song.masterID, name: "Master", kind: .master)]
     }
 }

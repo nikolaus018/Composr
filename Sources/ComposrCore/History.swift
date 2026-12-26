@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 public struct Commit: Codable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -21,7 +21,11 @@ public struct History: Codable, Sendable {
     enum CodingKeys: String, CodingKey { case commits, branches, head }
     public init() {}
 
-    static let encoder: JSONEncoder = { let e = JSONEncoder(); e.outputFormatting = .sortedKeys; return e }()
+    static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        return e
+    }()
 
     public var headCommit: Commit? { branches[head].flatMap { commits[$0] } }
 
@@ -42,7 +46,10 @@ public struct History: Codable, Sendable {
 
     public func song(at id: String) throws -> Song {
         guard let c = commits[id], let d = objects[c.object] else { throw CocoaError(.fileNoSuchFile) }
-        var song = try JSONDecoder().decode(Song.self, from: d); song.repair(); song.numberTakes(); return song
+        var song = try JSONDecoder().decode(Song.self, from: d)
+        song.repair()
+        song.numberTakes()
+        return song
     }
     public func isClean(_ song: Song) -> Bool {
         guard let h = headCommit, let d = try? History.encoder.encode(song) else { return false }
@@ -54,17 +61,20 @@ public struct History: Codable, Sendable {
     public mutating func branch(_ name: String, at commit: String? = nil) -> Bool {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, branches[n] == nil, let c = commit ?? branches[head], commits[c] != nil else { return false }
-        branches[n] = c; head = n
+        branches[n] = c
+        head = n
         return true
     }
     public mutating func checkout(_ name: String) throws -> Song {
         guard let c = branches[name] else { throw CocoaError(.fileNoSuchFile) }
-        let s = try song(at: c); head = name
+        let s = try song(at: c)
+        head = name
         return s
     }
     public mutating func rename(_ a: String, to b: String) -> Bool {
         guard let c = branches[a], branches[b] == nil, !b.isEmpty else { return false }
-        branches[a] = nil; branches[b] = c
+        branches[a] = nil
+        branches[b] = c
         if head == a { head = b }
         return true
     }
@@ -103,11 +113,18 @@ public enum SongDiff {
         if (a.lyrics ?? "") != (b.lyrics ?? "") { add(.changed, "Lyrics") }
 
         for t in b.tracks {
-            guard let o = a.track(t.id) else { add(.added, t.name, "channel", track: t.id); continue }
+            guard let o = a.track(t.id) else {
+                add(.added, t.name, "channel", track: t.id)
+                continue
+            }
             var d: [String] = []
             if o.sound != t.sound { d.append("sound") }
             if o.effects != t.effects { d.append("effects") }
-            if o.volume != t.volume || o.pan != t.pan || o.sends != t.sends || o.mute != t.mute || o.solo != t.solo || o.soloPads != t.soloPads || o.output != t.output { d.append("mix") }
+            if o.volume != t.volume || o.pan != t.pan || o.sends != t.sends || o.mute != t.mute || o.solo != t.solo
+                || o.soloPads != t.soloPads || o.output != t.output
+            {
+                d.append("mix")
+            }
             if o.name != t.name { d.append("renamed from \(o.name)") }
             if !d.isEmpty { add(.changed, t.name, d.joined(separator: ", "), track: t.id) }
         }
@@ -116,22 +133,37 @@ public enum SongDiff {
         let changedRhythms = Set(b.rhythms.filter { r in a.rhythm(r.id).map { $0 != r } ?? false }.map(\.id))
         let changedFeels = Set(b.feels.filter { f in a.feel(f.id).map { $0 != f } ?? false }.map(\.id))
         for s in b.sections {
-            guard let o = a.section(s.id) else { add(.added, s.name, "pattern", section: s.id); continue }
+            guard let o = a.section(s.id) else {
+                add(.added, s.name, "pattern", section: s.id)
+                continue
+            }
             if o.name != s.name { add(.changed, s.name, "renamed from \(o.name)", section: s.id) }
-            if o.tempo != s.tempo { add(.changed, s.name, "tempo \(o.tempo.map(fmt) ?? "as the song") → \(s.tempo.map(fmt) ?? "as the song")", section: s.id) }
+            if o.tempo != s.tempo {
+                add(.changed, s.name, "tempo \(o.tempo.map(fmt) ?? "as the song") → \(s.tempo.map(fmt) ?? "as the song")", section: s.id)
+            }
             if o.chords != s.chords { add(.changed, s.name, "chords", section: s.id) }
             if o.bars != s.bars { add(.changed, s.name, "\(o.bars) → \(s.bars) bars", section: s.id) }
             for id in Set(o.parts.keys).union(s.parts.keys).sorted() {
                 let name = (b.track(id) ?? a.track(id))?.name ?? "?"
-                let pa = o.parts[id] ?? Part(), pb = s.parts[id] ?? Part()
+                let pa = o.parts[id] ?? Part()
+                let pb = s.parts[id] ?? Part()
                 var fields = PartPatch(from: pa, to: pb).changedFields
                 if pb.lanes.contains(where: { changedRhythms.contains($0.rhythm) }), !fields.contains("rhythm") { fields.append("rhythm") }
                 if let f = pb.feel, changedFeels.contains(f), !fields.contains("feel") { fields.append("feel") }
-                if !fields.isEmpty { add(pa.isEmpty ? .added : pb.isEmpty ? .removed : .changed, "\(s.name) · \(name)", fields.joined(separator: ", "), track: id, section: s.id) }
+                if !fields.isEmpty {
+                    add(
+                        pa.isEmpty ? .added : pb.isEmpty ? .removed : .changed, "\(s.name) · \(name)", fields.joined(separator: ", "),
+                        track: id, section: s.id)
+                }
             }
         }
         for s in a.sections where b.section(s.id) == nil { add(.removed, s.name, "pattern", section: s.id) }
-        if a.arrangement != b.arrangement { add(.changed, "Playlist", a.arrangement.count == b.arrangement.count ? "blocks moved or changed" : "\(a.arrangement.count) → \(b.arrangement.count) blocks") }
+        if a.arrangement != b.arrangement {
+            add(
+                .changed, "Playlist",
+                a.arrangement.count == b.arrangement.count
+                    ? "blocks moved or changed" : "\(a.arrangement.count) → \(b.arrangement.count) blocks")
+        }
         return out
     }
     static func fmt(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(format: "%.1f", d) }
@@ -140,19 +172,36 @@ public enum SongDiff {
     public static func take(track id: ID, from src: Song, into dst: Song) -> Song {
         var d = dst
         if let t = src.track(id) {
-            if let i = d.trackIndex(id) { d.tracks[i] = t } else { d.tracks.insert(t, at: d.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? d.tracks.count) }
-        } else { d.tracks.removeAll { $0.id == id } }
+            if let i = d.trackIndex(id) {
+                d.tracks[i] = t
+            } else {
+                d.tracks.insert(t, at: d.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? d.tracks.count)
+            }
+        } else {
+            d.tracks.removeAll { $0.id == id }
+        }
         for i in d.sections.indices {
             guard let s = src.section(d.sections[i].id) else { continue }
             d.sections[i].parts[id] = s.parts[id].map { bring($0, from: src, into: &d) }
         }
         for i in d.arrangement.indices {
             guard let u = src.arrangement.first(where: { $0.id == d.arrangement[i].id }) else { continue }
-            guard var q = u.variation.parts[id] else { d.arrangement[i].variation.parts[id] = nil; continue }
+            guard var q = u.variation.parts[id] else {
+                d.arrangement[i].variation.parts[id] = nil
+                continue
+            }
             // A rhythm that has changed since comes along under a new id, or the block would play today's version of it.
-            func own(_ r: ID) -> ID { guard var x = src.rhythm(r), d.rhythm(r) != x else { return r }; if d.rhythm(r) != nil { x.id = newID() }; d.rhythms.append(x); return x.id }
-            for k in q.lanes.keys.sorted() { if let r = q.lanes[k]?.rhythm { q.lanes[k]?.rhythm = own(r) } }; for k in q.added.indices { q.added[k].rhythm = own(q.added[k].rhythm) }
-            d.arrangement[i].variation.parts[id] = q; do { let p = q
+            func own(_ r: ID) -> ID {
+                guard var x = src.rhythm(r), d.rhythm(r) != x else { return r }
+                if d.rhythm(r) != nil { x.id = newID() }
+                d.rhythms.append(x)
+                return x.id
+            }
+            for k in q.lanes.keys.sorted() { if let r = q.lanes[k]?.rhythm { q.lanes[k]?.rhythm = own(r) } }
+            for k in q.added.indices { q.added[k].rhythm = own(q.added[k].rhythm) }
+            d.arrangement[i].variation.parts[id] = q
+            do {
+                let p = q
                 if let f = p.feel, d.feel(f) == nil, let x = src.feel(f) { d.feels.append(x) }
             }
         }
@@ -164,7 +213,9 @@ public enum SongDiff {
         guard var s = src.section(id) else { return d }
         for (t, p) in s.parts {
             s.parts[t] = bring(p, from: src, into: &d)
-            if d.track(t) == nil, let tr = src.track(t) { d.tracks.insert(tr, at: d.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? d.tracks.count) }
+            if d.track(t) == nil, let tr = src.track(t) {
+                d.tracks.insert(tr, at: d.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? d.tracks.count)
+            }
         }
         if let i = d.sectionIndex(id) { d.sections[i] = s } else { d.sections.append(s) }
         for f in src.files where !d.files.contains(where: { $0.id == f.id }) { d.files.append(f) }
@@ -176,14 +227,19 @@ public enum SongDiff {
         for i in p.lanes.indices {
             guard var r = src.rhythm(p.lanes[i].rhythm), d.rhythm(r.id) != r else { continue }
             if d.rhythm(r.id) != nil {
-                if let same = d.rhythms.first(where: { $0.name == r.name && $0.hits == r.hits && $0.length == r.length }) { p.lanes[i].rhythm = same.id; continue }
+                if let same = d.rhythms.first(where: { $0.name == r.name && $0.hits == r.hits && $0.length == r.length }) {
+                    p.lanes[i].rhythm = same.id
+                    continue
+                }
                 r.id = newID()
             }
-            d.rhythms.append(r); p.lanes[i].rhythm = r.id
+            d.rhythms.append(r)
+            p.lanes[i].rhythm = r.id
         }
         if var f = src.feel(p.feel), d.feel(f.id) != f {
             if d.feel(f.id) != nil { f.id = newID() }
-            d.feels.append(f); p.feel = f.id
+            d.feels.append(f)
+            p.feel = f.id
         }
         return p
     }

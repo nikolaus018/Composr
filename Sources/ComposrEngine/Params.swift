@@ -1,13 +1,27 @@
 import Foundation
 
 public struct ParamSpec: Sendable, Identifiable {
-    public enum Kind: Sendable, Equatable { case linear, log, choice([String]), toggle, integer }
+    public enum Kind: Sendable, Equatable {
+        case linear, log
+        case choice([String])
+        case toggle, integer
+    }
     public var id: String, name: String, group: String
     public var min: Float, max: Float, def: Float
     public var kind: Kind, unit: String
 
-    public init(_ id: String, _ name: String, _ min: Float, _ max: Float, _ def: Float, _ kind: Kind = .linear, _ unit: String = "", group: String = "") {
-        self.id = id; self.name = name; self.min = min; self.max = max; self.def = def; self.kind = kind; self.unit = unit; self.group = group
+    public init(
+        _ id: String, _ name: String, _ min: Float, _ max: Float, _ def: Float, _ kind: Kind = .linear, _ unit: String = "",
+        group: String = ""
+    ) {
+        self.id = id
+        self.name = name
+        self.min = min
+        self.max = max
+        self.def = def
+        self.kind = kind
+        self.unit = unit
+        self.group = group
     }
     public static func pick(_ id: String, _ name: String, _ options: [String], _ def: Int = 0, group: String = "") -> ParamSpec {
         ParamSpec(id, name, 0, Float(options.count - 1), Float(def), .choice(options), group: group)
@@ -58,12 +72,23 @@ public final class ParamBlock: @unchecked Sendable {
     private var fresh = true
 
     init(_ specs: [ParamSpec]) {
-        self.specs = specs; count = specs.count
+        self.specs = specs
+        count = specs.count
         index = Dictionary(uniqueKeysWithValues: specs.enumerated().map { ($1.id, $0) })
-        target = allocate(count + 1); value = allocate(count + 1); stepped = .allocate(capacity: count + 1)
-        for (i, s) in specs.enumerated() { target[i] = s.def; value[i] = s.def; stepped[i] = !(s.kind == .linear || s.kind == .log) }
+        target = allocate(count + 1)
+        value = allocate(count + 1)
+        stepped = .allocate(capacity: count + 1)
+        for (i, s) in specs.enumerated() {
+            target[i] = s.def
+            value[i] = s.def
+            stepped[i] = !(s.kind == .linear || s.kind == .log)
+        }
     }
-    deinit { target.deallocate(); value.deallocate(); stepped.deallocate() }
+    deinit {
+        target.deallocate()
+        value.deallocate()
+        stepped.deallocate()
+    }
 
     /// Main side. Anything not listed returns to its default; `skip` lists parameters automation is driving.
     func apply(_ v: [String: Float], skip: Set<String> = []) {
@@ -71,7 +96,11 @@ public final class ParamBlock: @unchecked Sendable {
     }
     /// Audio side, once per block.
     @inline(__always) func smooth() {
-        if fresh { value.update(from: target, count: count); fresh = false; return }
+        if fresh {
+            value.update(from: target, count: count)
+            fresh = false
+            return
+        }
         for i in 0..<count { value[i] = stepped[i] ? target[i] : value[i] + (target[i] - value[i]) * 0.25 }
     }
     @inline(__always) subscript(_ i: Int) -> Float { value[i] }

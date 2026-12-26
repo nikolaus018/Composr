@@ -18,8 +18,17 @@ public struct LanePatch: Codable, Hashable, Sendable {
 
     init(from a: Lane, to b: Lane) {
         func d<T: Equatable>(_ k: KeyPath<Lane, T>) -> T? { a[keyPath: k] == b[keyPath: k] ? nil : b[keyPath: k] }
-        name = d(\.name); source = d(\.source); steps = d(\.steps); rhythm = d(\.rhythm); articulation = d(\.articulation)
-        follow = d(\.follow); restart = d(\.restart); center = d(\.center); velocity = d(\.velocity); muted = d(\.muted); tweaks = d(\.tweaks)
+        name = d(\.name)
+        source = d(\.source)
+        steps = d(\.steps)
+        rhythm = d(\.rhythm)
+        articulation = d(\.articulation)
+        follow = d(\.follow)
+        restart = d(\.restart)
+        center = d(\.center)
+        velocity = d(\.velocity)
+        muted = d(\.muted)
+        tweaks = d(\.tweaks)
     }
     func apply(to l: Lane) -> Lane {
         var l = l
@@ -65,7 +74,12 @@ public struct PartPatch: Codable, Hashable, Sendable {
     public init(from a: Part, to b: Part) {
         let old = Dictionary(uniqueKeysWithValues: a.lanes.map { ($0.id, $0) })
         for l in b.lanes {
-            if let o = old[l.id] { let p = LanePatch(from: o, to: l); if !p.isEmpty { lanes[l.id] = p } } else { added.append(l) }
+            if let o = old[l.id] {
+                let p = LanePatch(from: o, to: l)
+                if !p.isEmpty { lanes[l.id] = p }
+            } else {
+                added.append(l)
+            }
         }
         removed = Set(old.keys).subtracting(b.lanes.map(\.id))
         if a.feel != b.feel { feel = b.feel }
@@ -113,7 +127,10 @@ public struct Variation: Codable, Hashable, Sendable {
     public func apply(to s: Section) -> Section {
         var s = s
         if let name { s.name = name }
-        for (id, p) in parts { let r = p.apply(to: s.parts[id] ?? Part()); s.parts[id] = r.isEmpty ? nil : r }
+        for (id, p) in parts {
+            let r = p.apply(to: s.parts[id] ?? Part())
+            s.parts[id] = r.isEmpty ? nil : r
+        }
         if let chords { s.chords = chords }
         if let tempo { s.tempo = tempo }
         return s

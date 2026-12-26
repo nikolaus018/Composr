@@ -1,154 +1,420 @@
-import Foundation
 import ComposrCore
+import Foundation
 
 /// What an assistant is told about Composr: when to use what, and how to write music here.
 public enum Tools {
     /// Claude Code cuts what a server says about itself, and each tool's description, after 4096 characters. Everything here stays under `most`, and a test checks it: the part about writing music was once lost that way for days, and nobody noticed.
     public static let most = 3900
     /// Where others find the longer part. Claude in the app has it already.
-    public static let pointer = "Before you write music, read `find` with kind \"how\" once: how a beat gets made here, how to work from a reference, singing, lyrics. In short: listen to a real song first, read the style's craft notes, choose sounds by what `find` says they're like, plan, then write everything in one `change`, `listen`, and close the gaps it reports."
+    public static let pointer =
+        "Before you write music, read `find` with kind \"how\" once: how a beat gets made here, how to work from a reference, singing, lyrics. In short: listen to a real song first, read the style's craft notes, choose sounds by what `find` says they're like, plan, then write everything in one `change`, `listen`, and close the gaps it reports."
     public static let instructions = """
-    Composr is a music app on this Mac. These tools work in the song the musician has open, live and in the background: nothing takes over their screen, playback keeps going, and each call to `change` is one step they can undo.
-    You're a bandmate, not the boss. Do what was asked and leave the rest of their song alone. Never change notes they played unless they ask.
+        Composr is a music app on this Mac. These tools work in the song the musician has open, live and in the background: nothing takes over their screen, playback keeps going, and each call to `change` is one step they can undo.
+        You're a bandmate, not the boss. Do what was asked and leave the rest of their song alone. Never change notes they played unless they ask.
 
-    \(pointer)
+        \(pointer)
 
-    Writing music:
-    - Drum patterns: one character per step, 16 to a bar of 4/4. X accent, x hit, o soft (ghost notes), . rest, 2–9 quick roll, ? plays half the time. Spaces are ignored: "X... x... X..o x...". A pattern shorter than the section repeats.
-    - Notes: "bar:beat pitch length", separated by commas. "1:1 C2 1.5, 1:2.5 Eb2 0.5 v60, 2:1 [C4 Eb4 G4] 2". Beats count from 1 and are quarter notes in every time signature; length is in beats; v is velocity from 1 to 100, normally 80; the musician sees it from 1 to 127, so what they call 100 is v79 here, and v80 is 102 to them. C4 is middle C.
-    - Composr works like FL Studio. A pattern holds what every channel plays (steps and notes). The playlist places patterns at bars, on rows; blocks may overlap and layer, and a block longer than its pattern repeats it. Leave pattern or track out to use what they have open.
-    - Songs grow by layering: put drums, bass and melody that come and go separately into patterns of their own, then place them.
-    - Set `chords` too: the app shows them and checks your notes against them. They're a label, they never move a note.
-    - A bass note that overlaps the next one slides into it. Leave a small gap where you don't want that.
-    - Use a groove (swing, laid back, humanize) rather than nudging notes.
-    - When something is sent back, fix just that: `change` with fix true and only the ops that differ. The rest of the request is still there.
-    - Say things the way the app does: velocity, quantize, swing, humanize, mute, solo, loop, playlist, pattern, channel, sends, automation.
-    """
+        Writing music:
+        - Drum patterns: one character per step, 16 to a bar of 4/4. X accent, x hit, o soft (ghost notes), . rest, 2–9 quick roll, ? plays half the time. Spaces are ignored: "X... x... X..o x...". A pattern shorter than the section repeats.
+        - Notes: "bar:beat pitch length", separated by commas. "1:1 C2 1.5, 1:2.5 Eb2 0.5 v60, 2:1 [C4 Eb4 G4] 2". Beats count from 1 and are quarter notes in every time signature; length is in beats; v is velocity from 1 to 100, normally 80; the musician sees it from 1 to 127, so what they call 100 is v79 here, and v80 is 102 to them. C4 is middle C.
+        - Composr works like FL Studio. A pattern holds what every channel plays (steps and notes). The playlist places patterns at bars, on rows; blocks may overlap and layer, and a block longer than its pattern repeats it. Leave pattern or track out to use what they have open.
+        - Songs grow by layering: put drums, bass and melody that come and go separately into patterns of their own, then place them.
+        - Set `chords` too: the app shows them and checks your notes against them. They're a label, they never move a note.
+        - A bass note that overlaps the next one slides into it. Leave a small gap where you don't want that.
+        - Use a groove (swing, laid back, humanize) rather than nudging notes.
+        - When something is sent back, fix just that: `change` with fix true and only the ops that differ. The rest of the request is still there.
+        - Say things the way the app does: velocity, quantize, swing, humanize, mute, solo, loop, playlist, pattern, channel, sends, automation.
+        """
     /// The longer part, given to Claude in the app with its first words, and to others when they ask for it.
     public static let how = """
-    HOW A BEAT GETS MADE HERE
-    1. Listen first. Before a new beat, always hear one or two real songs with `reference`: the ones they named, or the ones that show the style best. Always give title and artist; if they only said the title, you know from what they talk about who made it. Songs heard before answer at once, a new one takes about a minute, so fetch at most two new ones. Do it however well you think you know them. Beats written from memory come out as the same beat every time.
-    2. Read `find` kind "craft" with the style.
-    3. Choose sounds by what `find` says they're like, and check `samples` for real kits and loops. A wrong sound ruins right notes.
-    4. Decide in this order before you write: tempo, key and mood; what carries it, one part with a rhythm and a gap you could sing; chords; bass; where the drums hit; what is different in the hook, in its second half, and in the second verse. Take one idea that's particular to this song and lean on it.
-    5. Then put it all in one `change`: song, chords, tracks, notes, drums, effects, playlist. Make a whole song, over a minute: intro, hook, verse, hook and an ending. Patterns of 8 bars whose second half answers the first, not 4 bars copied. Only a loop if they ask for a loop.
-    6. Composr checks what you wrote. If it sends something back, fix exactly that with fix true. Never take a part away to get past it. Don't mention it to the musician.
-    7. `listen` to a new beat, close the gaps it reports, and listen again. You can't hear: go by its numbers. Tell the musician what you did, never that it's catchy, warm, hard or addictive. That's for them to say.
+        HOW A BEAT GETS MADE HERE
+        1. Listen first. Before a new beat, always hear one or two real songs with `reference`: the ones they named, or the ones that show the style best. Always give title and artist; if they only said the title, you know from what they talk about who made it. Songs heard before answer at once, a new one takes about a minute, so fetch at most two new ones. Do it however well you think you know them. Beats written from memory come out as the same beat every time.
+        2. Read `find` kind "craft" with the style.
+        3. Choose sounds by what `find` says they're like, and check `samples` for real kits and loops. A wrong sound ruins right notes.
+        4. Decide in this order before you write: tempo, key and mood; what carries it, one part with a rhythm and a gap you could sing; chords; bass; where the drums hit; what is different in the hook, in its second half, and in the second verse. Take one idea that's particular to this song and lean on it.
+        5. Then put it all in one `change`: song, chords, tracks, notes, drums, effects, playlist. Make a whole song, over a minute: intro, hook, verse, hook and an ending. Patterns of 8 bars whose second half answers the first, not 4 bars copied. Only a loop if they ask for a loop.
+        6. Composr checks what you wrote. If it sends something back, fix exactly that with fix true. Never take a part away to get past it. Don't mention it to the musician.
+        7. `listen` to a new beat, close the gaps it reports, and listen again. You can't hear: go by its numbers. Tell the musician what you did, never that it's catchy, warm, hard or addictive. That's for them to say.
 
-    WHEN THERE'S MUSIC ALREADY
-    8. Something they like is worth more than your next idea. "Make it better, catchier, harder" about a beat that exists means `suggest` with 2 or 3 versions that differ in character, each keeping what they liked. Use `change` for clear requests: "drums louder", "take the piano out", "redo everything".
-    9. When they say it's bad or wrong, don't defend it. Work out which is off, mood, tempo, drums, main sound or notes, and replace that whole part. Go back to the reference for it. Don't swing to the opposite: too scary doesn't mean sunny, it means dark without the scary part.
-    10. When they want something back, get the real thing: `undo`, or `versions` (compare, then bring). Never rewrite it from memory.
-    11. Only `play`, open other songs or export when they ask. When they choose something in words ("e minor then", "you pick"), do it: `suggest` with pick keeps or closes the ideas on offer.
+        WHEN THERE'S MUSIC ALREADY
+        8. Something they like is worth more than your next idea. "Make it better, catchier, harder" about a beat that exists means `suggest` with 2 or 3 versions that differ in character, each keeping what they liked. Use `change` for clear requests: "drums louder", "take the piano out", "redo everything".
+        9. When they say it's bad or wrong, don't defend it. Work out which is off, mood, tempo, drums, main sound or notes, and replace that whole part. Go back to the reference for it. Don't swing to the opposite: too scary doesn't mean sunny, it means dark without the scary part.
+        10. When they want something back, get the real thing: `undo`, or `versions` (compare, then bring). Never rewrite it from memory.
+        11. Only `play`, open other songs or export when they ask. When they choose something in words ("e minor then", "you pick"), do it: `suggest` with pick keeps or closes the ideas on offer.
 
-    WORKING FROM A REFERENCE
-    12. Take what makes it feel that way: tempo, swing, where kick and snare fall, how the bass moves, the actual chords and their colour, which instruments carry it, how loud each group is, how bright and wide, and when parts come and go. Match those as closely as they ask, even almost 1:1. When you use its chords, use them, don't trade one for a dramatic chord of your own. The main tune is the exception, always: write a new riff with the same instrument, register, density and mood, but its own notes and rhythm, and never enter the reference's riff note for note. Tell them in half a sentence that the riff is new, so the beat is theirs to release. After that, `listen` compares your beat with that song by itself.
-    13. If YouTube wants a sign-in, the musician sees a button for it. Say so in one sentence and stop there; you'll be asked again once they're signed in. Don't build from guesses meanwhile, unless they tell you to go on.
+        WORKING FROM A REFERENCE
+        12. Take what makes it feel that way: tempo, swing, where kick and snare fall, how the bass moves, the actual chords and their colour, which instruments carry it, how loud each group is, how bright and wide, and when parts come and go. Match those as closely as they ask, even almost 1:1. When you use its chords, use them, don't trade one for a dramatic chord of your own. The main tune is the exception, always: write a new riff with the same instrument, register, density and mood, but its own notes and rhythm, and never enter the reference's riff note for note. Tell them in half a sentence that the riff is new, so the beat is theirs to release. After that, `listen` compares your beat with that song by itself.
+        13. If YouTube wants a sign-in, the musician sees a button for it. Say so in one sentence and stop there; you'll be asked again once they're signed in. Don't build from guesses meanwhile, unless they tell you to go on.
 
-    SINGING AND WORDS
-    14. The musician is the artist, you're the beatmaker and engineer. Every voice in a song is theirs, sung into a microphone. Never make, fake or borrow a singing or rapping voice, and never use vocals from someone else's song. Harmonies, doubles and effects made out of their own take are fine. Help them record, comp, tune and mix instead.
-    15. You do know what they sang. `listen` with the voice's track reads every held note, its distance from pitch, the range and the entries. Be a friendly coach: what was good first, then the one or two places worth singing again, with the words sung there. Never say you can't judge it.
-    16. Recording: one pattern for the voice under the whole beat. Singing again adds takes to it by itself, so don't make new patterns for retakes. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
-    17. "When do I sing what": give every line its place with the lyrics op, mode cues, then open it for them with `show`, view sing. When the words belong to a song you heard, take the times from THE VOICE in its reference. After they sang, move cues to where they came in. Never write times into the lyrics as text, and never judge their timing by cues, only by the beat.
-    18. With lyrics you help, you don't ghostwrite. Read them with `lyrics`, then offer words or single lines there, in their voice and language. Don't write whole verses unless they clearly ask for that, and never paste lyrics into your answer.
-    19. What you learn about the musician for good, like the range that suits their voice, what they love and can't stand, their gear, goes into `remember`, in a few words. It's there in every song.
-    """
+        SINGING AND WORDS
+        14. The musician is the artist, you're the beatmaker and engineer. Every voice in a song is theirs, sung into a microphone. Never make, fake or borrow a singing or rapping voice, and never use vocals from someone else's song. Harmonies, doubles and effects made out of their own take are fine. Help them record, comp, tune and mix instead.
+        15. You do know what they sang. `listen` with the voice's track reads every held note, its distance from pitch, the range and the entries. Be a friendly coach: what was good first, then the one or two places worth singing again, with the words sung there. Never say you can't judge it.
+        16. Recording: one pattern for the voice under the whole beat. Singing again adds takes to it by itself, so don't make new patterns for retakes. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
+        17. "When do I sing what": give every line its place with the lyrics op, mode cues, then open it for them with `show`, view sing. When the words belong to a song you heard, take the times from THE VOICE in its reference. After they sang, move cues to where they came in. Never write times into the lyrics as text, and never judge their timing by cues, only by the beat.
+        18. With lyrics you help, you don't ghostwrite. Read them with `lyrics`, then offer words or single lines there, in their voice and language. Don't write whole verses unless they clearly ask for that, and never paste lyrics into your answer.
+        19. What you learn about the musician for good, like the range that suits their voice, what they love and can't stand, their gear, goes into `remember`, in a few words. It's there in every song.
+        """
 
-    static func o(_ p: [(String, JSON)], need: [String] = []) -> JSON { .object(["type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: p)), "required": .array(need.map { .string($0) }), "additionalProperties": false]) }
-    static func t(_ d: String, _ e: [String]? = nil) -> JSON { var x: [String: JSON] = ["type": "string", "description": .string(d)]; if let e { x["enum"] = .array(e.map { .string($0) }) }; return .object(x) }
+    static func o(_ p: [(String, JSON)], need: [String] = []) -> JSON {
+        .object([
+            "type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: p)), "required": .array(need.map { .string($0) }),
+            "additionalProperties": false,
+        ])
+    }
+    static func t(_ d: String, _ e: [String]? = nil) -> JSON {
+        var x: [String: JSON] = ["type": "string", "description": .string(d)]
+        if let e { x["enum"] = .array(e.map { .string($0) }) }
+        return .object(x)
+    }
     static func n(_ d: String) -> JSON { ["type": "number", "description": .string(d)] }
     static func b(_ d: String) -> JSON { ["type": "boolean", "description": .string(d)] }
     static func list(_ d: String, _ i: JSON) -> JSON { ["type": "array", "description": .string(d), "items": i] }
 
     /// Every op with its fields, in one place, so the model sees exactly what `Changes` accepts.
     static let guide = """
-    Changes the song. "do" lists changes, in order. All happen or none do. Each is an object with "op" and its fields. The ops for channels, sounds, effects, mixing, recordings and words are explained under "do".
-    MUSIC (inside a pattern)
-    - drums {track, pattern, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", groove?, replace?: true to drop drums not listed, bars?: [4, 8] to write one-bar patterns into just those bars}. Only listed drums change; "" removes one.
-    - notes {track, pattern, notes: "1:1 C2 1, 1:3 Eb2 0.5 v60", mode?: replace (default) | add | remove, from?: "3:1", to?: "5:1" to touch only that stretch}
-    - chords {pattern, chords: "Am9 | F C/E | G", or read_from: track} names the harmony, so its notes light up. It plays nothing by itself
-    - hits {track, pattern, drum, hits: "1:1 v100, 1:2.5 v40, 1:4 r3 c50", mode?: replace | add | remove} single hits when a pattern string is too coarse: exact places, v velocity, r roll, c probability in percent
-    - drum_row {track, pattern, drum, name?, change_to?: another drum, muted?, solo?, remove?} · note_length {track, pattern, length: legato | staccato | sustain | played, amount?}
-    - groove {track (or "all"), pattern, preset?: name, swing?: 50–75, delay?: ms, − is early, quantize?: 0–100, how far playing is pulled to the grid, humanize?: 0–25} · quantize {track, pattern, grid?: "1/16"} puts the notes themselves exactly on the grid
-    - velocity {track, pattern, amount: percent, drum?} · move_notes {track, pattern, semitones?, beats?} · clear {track, pattern}
-    - copy_part {track, from: pattern, to: [patterns], to_track?} · mute_part {track, pattern, muted}
-    SONG
-    - song {tempo?, key?: "F minor" or "find", meter?: "4/4", transpose?: semitones}
-    - add_pattern {name, bars? (up to 512), copy?: pattern to start from, chords?, bar?: also place it there, row?} · edit_pattern {pattern, name?, bars?, tempo?, transpose?, color?: 0–9, steps?: "1/16", swing?: 50–75 for everything in it, chords?, double?, clear?} · delete_pattern {pattern}
-    - playlist {blocks: [{pattern, bar, bars?, row?, transpose?, muted?}], add?: true to keep what's there} lays out the song
-    - edit_block {pattern, bar, row?, to_bar?, to_row?, bars?, front?: bar to cut its front to, the music stays in place, split_at?: bar to cut it in two, transpose?, muted?, copy?, unique?: give it a pattern of its own, remove?} changes one block
-    """
+        Changes the song. "do" lists changes, in order. All happen or none do. Each is an object with "op" and its fields. The ops for channels, sounds, effects, mixing, recordings and words are explained under "do".
+        MUSIC (inside a pattern)
+        - drums {track, pattern, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", groove?, replace?: true to drop drums not listed, bars?: [4, 8] to write one-bar patterns into just those bars}. Only listed drums change; "" removes one.
+        - notes {track, pattern, notes: "1:1 C2 1, 1:3 Eb2 0.5 v60", mode?: replace (default) | add | remove, from?: "3:1", to?: "5:1" to touch only that stretch}
+        - chords {pattern, chords: "Am9 | F C/E | G", or read_from: track} names the harmony, so its notes light up. It plays nothing by itself
+        - hits {track, pattern, drum, hits: "1:1 v100, 1:2.5 v40, 1:4 r3 c50", mode?: replace | add | remove} single hits when a pattern string is too coarse: exact places, v velocity, r roll, c probability in percent
+        - drum_row {track, pattern, drum, name?, change_to?: another drum, muted?, solo?, remove?} · note_length {track, pattern, length: legato | staccato | sustain | played, amount?}
+        - groove {track (or "all"), pattern, preset?: name, swing?: 50–75, delay?: ms, − is early, quantize?: 0–100, how far playing is pulled to the grid, humanize?: 0–25} · quantize {track, pattern, grid?: "1/16"} puts the notes themselves exactly on the grid
+        - velocity {track, pattern, amount: percent, drum?} · move_notes {track, pattern, semitones?, beats?} · clear {track, pattern}
+        - copy_part {track, from: pattern, to: [patterns], to_track?} · mute_part {track, pattern, muted}
+        SONG
+        - song {tempo?, key?: "F minor" or "find", meter?: "4/4", transpose?: semitones}
+        - add_pattern {name, bars? (up to 512), copy?: pattern to start from, chords?, bar?: also place it there, row?} · edit_pattern {pattern, name?, bars?, tempo?, transpose?, color?: 0–9, steps?: "1/16", swing?: 50–75 for everything in it, chords?, double?, clear?} · delete_pattern {pattern}
+        - playlist {blocks: [{pattern, bar, bars?, row?, transpose?, muted?}], add?: true to keep what's there} lays out the song
+        - edit_block {pattern, bar, row?, to_bar?, to_row?, bars?, front?: bar to cut its front to, the music stays in place, split_at?: bar to cut it in two, transpose?, muted?, copy?, unique?: give it a pattern of its own, remove?} changes one block
+        """
     /// The rest of the ops, told with the list itself, because one description may only be so long.
     static let rest = """
-    More ops:
-    CHANNELS AND MIX
-    - add_track {name, sound: exact name from find (or kind: "voice" for someone to sing on, which starts with a clean basic vocal chain or like the voice that's there, "audio" for other recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} (10 is a touch, 25 clearly there, 45 deep, more is washed out; drums and bass little or none) · edit_track {track, name?, sound?, volume?, pan?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?} · add_track {name, like: a voice} makes another voice with the same effects, level and input and nothing sung on it · duplicate_track {track, name?} (with everything recorded and played on it) · delete_track {track}
-    - sound {track, set: {"Brightness": 60}} controls from find
-    - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second}
-    - automate {track, pattern, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "1:1 -20, 4:1 0, end 0"} · balance {} sets every fader from measured loudness
-    - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
-    - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch}
-    - recording {track, pattern, recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | off, tempo?, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the pattern, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, remove?}
-    - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", bars of the pattern, or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
-    - vocal_preset {track, preset} sets a whole vocal chain; find effects names them · match_tone {track, to: "balanced" | another voice | a real song by name and artist, amount?} listens to both and sets a Match EQ · the Vocoder effect sings the song's chords, or takes carrier?: track
-    WORDS
-    - lyrics {mode: cues, cues: {"5": "17:1", "6": "19:3"}} says at which bar:beat each line is sung (counted from the lyrics tool's numbers; null takes it away) · lyrics {mode: insert | replace | remove | all, line?, text} only when they ask you to write in their lyrics; otherwise offer with the lyrics tool
-    """
-    static func described(_ j: JSON, _ t: String) -> JSON { var o = j.object ?? [:]; o["description"] = .string(t); return .object(o) }
-    static let ops: JSON = ["type": "array", "items": .object(["type": "object", "properties": .object(["op": t("What to do", Changes.all.keys.sorted())]), "required": ["op"], "additionalProperties": true])]
+        More ops:
+        CHANNELS AND MIX
+        - add_track {name, sound: exact name from find (or kind: "voice" for someone to sing on, which starts with a clean basic vocal chain or like the voice that's there, "audio" for other recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} (10 is a touch, 25 clearly there, 45 deep, more is washed out; drums and bass little or none) · edit_track {track, name?, sound?, volume?, pan?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?} · add_track {name, like: a voice} makes another voice with the same effects, level and input and nothing sung on it · duplicate_track {track, name?} (with everything recorded and played on it) · delete_track {track}
+        - sound {track, set: {"Brightness": 60}} controls from find
+        - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second}
+        - automate {track, pattern, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "1:1 -20, 4:1 0, end 0"} · balance {} sets every fader from measured loudness
+        - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
+        - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch}
+        - recording {track, pattern, recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | off, tempo?, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the pattern, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, remove?}
+        - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", bars of the pattern, or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
+        - vocal_preset {track, preset} sets a whole vocal chain; find effects names them · match_tone {track, to: "balanced" | another voice | a real song by name and artist, amount?} listens to both and sets a Match EQ · the Vocoder effect sings the song's chords, or takes carrier?: track
+        WORDS
+        - lyrics {mode: cues, cues: {"5": "17:1", "6": "19:3"}} says at which bar:beat each line is sung (counted from the lyrics tool's numbers; null takes it away) · lyrics {mode: insert | replace | remove | all, line?, text} only when they ask you to write in their lyrics; otherwise offer with the lyrics tool
+        """
+    static func described(_ j: JSON, _ t: String) -> JSON {
+        var o = j.object ?? [:]
+        o["description"] = .string(t)
+        return .object(o)
+    }
+    static let ops: JSON = [
+        "type": "array",
+        "items": .object([
+            "type": "object", "properties": .object(["op": t("What to do", Changes.all.keys.sorted())]), "required": ["op"],
+            "additionalProperties": true,
+        ]),
+    ]
 
     public struct Tool: Sendable { public var name: String, title: String, about: String, input: JSON, reads: Bool }
     public static let all: [Tool] = [
-        Tool(name: "look", title: "Look at the Song", about: "See the song and what the musician has open. Alone: the overview plus the open part, note for note. With track and/or pattern: exactly what those parts play.", input: o([("track", t("Only this track. \"all\" for every track in the pattern")), ("pattern", t("Only this pattern"))]), reads: true),
-        Tool(name: "find", title: "Find Sounds and Patterns", about: "How a beat gets made here (kind how, once), how a style works (kind craft, before writing music), and what Composr has: 187 sounds, grooves, effects, and the controls of a track's sound and effects with their ranges and current values.", input: o([("kind", t("What to search", Catalog.kinds)), ("query", t("Words to match, like \"dark bass\" or \"trap\". Leave out to see everything")), ("track", t("For controls: whose"))], need: ["kind"]), reads: true),
-        Tool(name: "change", title: "Change the Song", about: guide, input: o([("why", t("What this does, in a few plain words the musician sees and can undo, like \"Added ghost snares\"")), ("do", described(ops, rest)), ("fix", b("After something was sent back: send only the ops that differ. They join the request that's still waiting, in place of the one that failed or at its end, so nothing has to be written twice")), ("sure", b("Only after something was sent back, and only if the musician asked for exactly this. With fix and an empty do, the waiting request goes through as it is"))], need: ["why", "do"]), reads: false),
-        Tool(name: "suggest", title: "Suggest Ideas", about: "Offer the musician 2 to 4 options to audition in the app, over their music. Nothing changes until they keep one. Each option's \"do\" works like change's and starts from the song as it is now. They pick in their own time, so finish your turn; `look` later says what they chose.", input: o([("pick", t("Instead of offering: keep one of the ideas on offer, by its name, because they chose it in words. \"none\" closes them")), ("title", t("What the ideas are for, like \"Hi-hats for the verse\"")), ("options", ["type": "array", "minItems": 1, "maxItems": 6, "items": o([("name", t("Two or three words, like \"Busy triplets\"")), ("do", ops)], need: ["name", "do"])]), ("sure", b("Only if the musician asked for exactly this, plain as it is"))], need: []), reads: false),
-        Tool(name: "listen", title: "Listen", about: "Renders silently in the background and reports loudness, peaks, tonal balance, stereo width, each track's level, and what clashes. For a recorded voice it also tells which notes were sung, how close to pitch and how in time each came in, how loud it is against the beat, and whether it sounds nasal, boxy, dull, harsh or echoey, before and after its effects. Takes a few seconds.", input: o([("pattern", t("Default: the open pattern. \"song\" for the whole playlist")), ("track", t("Only this track"))]), reads: true),
-        Tool(name: "reference", title: "Listen to a Reference Song", about: "Hears a real song and writes down what it's made of: exact tempo, swing, key, chords, the drum pattern step by step, bass line and instrument parts in Composr notation, the layout, and how each instrument sounds. Fetches it, separates the instruments on this Mac and forgets the recording, so the first time takes up to a minute; after that the answer comes at once. Use it whenever a song is named. Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong, more so when the rounds agree less. Melodic parts are there to show how they move, not to be copied.", input: o([("song", t("Name and artist, both, like \"Shook Ones Part II Mobb Deep\", a YouTube, SoundCloud or Bandcamp link, or the full path of a sound file")), ("bars", t("Read just these bars exactly as played, like \"17-24\". Leave out for the whole picture")), ("count", t("Count it half or twice as fast as last time, if the beat was written at the wrong speed", ["half", "double"]))], need: ["song"]), reads: true),
-        Tool(name: "lyrics", title: "Help with Lyrics", about: "Read the musician's lyrics with syllable counts and rhymes, or offer words and lines beside them. They click what they like. Offers for several lines stay there side by side, one call for each line. To write in the lyrics yourself, because they asked for exactly that, use change with the lyrics op.", input: o([("action", t("What to do", ["read", "offer"])), ("kind", t("For offer: words to rhyme or use, lines that could come next, or other ways to say a line", ["words", "next", "replace"])), ("line", n("For offer: which line it's about, counting from 1")), ("items", list("For offer: up to 12 words, or up to 5 single lines", t("One word, phrase or line")))], need: ["action"]), reads: false),
-        Tool(name: "samples", title: "Samples", about: "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, then use by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the open pattern in the song's tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes a pattern with a channel for each part. Files stay where they are; the song gets a copy. save keeps a block of the playlist (pattern, and bar if it's there more than once) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off.", input: o([("action", t("What to do", ["find", "use", "save", "folders", "add_folder", "remove_folder"])), ("name", t("For save: what to call it")), ("query", t("For find: one or two words, like \"trap\", \"guitar dark\", \"piano jazz\"")), ("kind", t("For find: only these", ["kit", "loop", "hit"])), ("tempo", n("For find: the tempo you're going to use, so loops that fit come first. Default: the song's")), ("key", t("For find: the key you're going to use, like \"C minor\"")), ("path", t("For use: the name as find gives it, or a full path. For folders: the path")), ("as", t("For use", ["kit", "loop", "chops", "channel", "instrument", "drum", "playlist", "recording"])), ("pattern", t("For use: which pattern, instead of the open one")), ("song_follows", b("For loop: true sets the song to the loop's tempo and key. Good when the loop is the heart of a new beat")), ("track", t("For kit and drum: which drum track")), ("drum", t("For drum: which one, like Snare")), ("bar", n("For playlist: where it starts. For save: which block")), ("row", n("For playlist"))], need: ["action"]), reads: false),
-        Tool(name: "remember", title: "What You Know About the Musician", about: "Short notes about the musician that are there in every song: the range that suits their voice, styles and sounds they love or can't stand, their gear, how they like to work. Without add or forget it reads them. They can read and edit them in Settings. Only what helps the next song, nothing private, and never a guess.", input: o([("add", t("One line to keep, like \"Sounds best rapping low, A2 to F3\"")), ("forget", t("A line that's no longer true, or enough of it to find it"))]), reads: false),
-        Tool(name: "play", title: "Play, Stop, Record", about: "The transport, through the musician's speakers. Play or record only when they ask. Recording waits for their playing or singing.", input: o([("action", t("pattern repeats a pattern, song plays the playlist, loop repeats some bars of the song (bar to to_bar), loop_off lets it play on, record starts recording, keep_last writes down what they just played", ["pattern", "song", "loop", "loop_off", "stop", "record", "keep_last"])), ("pattern", t("Which one. This also opens it in the app")), ("bar", n("Start here")), ("to_bar", n("For loop: the last bar in it")), ("track", t("For record: on which channel"))], need: ["action"]), reads: false),
-        Tool(name: "show", title: "Show Something", about: "Opens a place in the app for the musician: a pattern, a channel's notes, the mixer and so on, or selects notes. Only when it helps them or they ask; your other tools never need it.", input: o([("view", t("Where to go", ["steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser", "versions", "export", "songs"])), ("pattern", t("Open this pattern")), ("track", t("Select this channel")), ("control", t("For automation: which control")), ("notes", t("Select these notes, written like in the notes op"))]), reads: false),
-        Tool(name: "settings", title: "App Settings", about: "Reads the app's settings, and changes the ones in set: metronome, count_in, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite. Change them only when asked.", input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]), reads: false),
-        Tool(name: "undo", title: "Undo", about: "Takes back your own most recent changes. It stops at anything the musician did after them, unless they ask you to go further.", input: o([("steps", n("How many, normally 1")), ("anyones", b("Also undo the musician's own changes. Only when they ask")), ("redo", b("Do undone changes again instead"))]), reads: false),
-        Tool(name: "songs", title: "Songs", about: "List songs with when they were last changed, length, tempo and key; open one, start a new one, rename or copy any of them, or ask to move one to the Trash (the musician confirms). Opening and starting change what they see, so only when they ask. A song still called Untitled that has a beat in it by now may get a fitting short name from you.", input: o([("action", t("What to do", ["list", "open", "new", "rename", "duplicate", "trash"])), ("name", t("The song, or its new name")), ("song", t("For rename: which song, if not the open one"))], need: ["action"]), reads: false),
-        Tool(name: "versions", title: "Versions", about: "Points to come back to, and separate alternatives of the song. Going back saves the current state first. A version is saved by itself before your first change.", input: o([("action", t("compare lists what differs from now, bring takes one of those differences back, hear lets the musician listen to a version", ["list", "save", "restore", "compare", "bring", "hear", "hear_now", "new_alternative", "open_alternative", "rename_alternative", "delete_alternative"])), ("name", t("The version or alternative")), ("to", t("For rename_alternative: the new name")), ("what", t("For bring: the difference, as compare names it"))], need: ["action"]), reads: false),
-        Tool(name: "export", title: "Export", about: "Writes an audio or MIDI file into Music/Composr/Exports and says where. Never replaces an existing file. Only when asked.", input: o([("what", t("Default: song", ["song", "pattern", "tracks", "midi"])), ("pattern", t("Which pattern, for what: pattern")), ("format", t("Default: wav", ["wav", "m4a", "flac", "aiff"])), ("loudness", n("Target LUFS, like -14 for streaming. Leave out to keep the mix as it is"))]), reads: false),
+        Tool(
+            name: "look", title: "Look at the Song",
+            about:
+                "See the song and what the musician has open. Alone: the overview plus the open part, note for note. With track and/or pattern: exactly what those parts play.",
+            input: o([("track", t("Only this track. \"all\" for every track in the pattern")), ("pattern", t("Only this pattern"))]),
+            reads: true),
+        Tool(
+            name: "find", title: "Find Sounds and Patterns",
+            about:
+                "How a beat gets made here (kind how, once), how a style works (kind craft, before writing music), and what Composr has: 187 sounds, grooves, effects, and the controls of a track's sound and effects with their ranges and current values.",
+            input: o(
+                [
+                    ("kind", t("What to search", Catalog.kinds)),
+                    ("query", t("Words to match, like \"dark bass\" or \"trap\". Leave out to see everything")),
+                    ("track", t("For controls: whose")),
+                ], need: ["kind"]), reads: true),
+        Tool(
+            name: "change", title: "Change the Song", about: guide,
+            input: o(
+                [
+                    ("why", t("What this does, in a few plain words the musician sees and can undo, like \"Added ghost snares\"")),
+                    ("do", described(ops, rest)),
+                    (
+                        "fix",
+                        b(
+                            "After something was sent back: send only the ops that differ. They join the request that's still waiting, in place of the one that failed or at its end, so nothing has to be written twice"
+                        )
+                    ),
+                    (
+                        "sure",
+                        b(
+                            "Only after something was sent back, and only if the musician asked for exactly this. With fix and an empty do, the waiting request goes through as it is"
+                        )
+                    ),
+                ], need: ["why", "do"]), reads: false),
+        Tool(
+            name: "suggest", title: "Suggest Ideas",
+            about:
+                "Offer the musician 2 to 4 options to audition in the app, over their music. Nothing changes until they keep one. Each option's \"do\" works like change's and starts from the song as it is now. They pick in their own time, so finish your turn; `look` later says what they chose.",
+            input: o(
+                [
+                    (
+                        "pick",
+                        t(
+                            "Instead of offering: keep one of the ideas on offer, by its name, because they chose it in words. \"none\" closes them"
+                        )
+                    ), ("title", t("What the ideas are for, like \"Hi-hats for the verse\"")),
+                    (
+                        "options",
+                        [
+                            "type": "array", "minItems": 1, "maxItems": 6,
+                            "items": o([("name", t("Two or three words, like \"Busy triplets\"")), ("do", ops)], need: ["name", "do"]),
+                        ]
+                    ), ("sure", b("Only if the musician asked for exactly this, plain as it is")),
+                ], need: []), reads: false),
+        Tool(
+            name: "listen", title: "Listen",
+            about:
+                "Renders silently in the background and reports loudness, peaks, tonal balance, stereo width, each track's level, and what clashes. For a recorded voice it also tells which notes were sung, how close to pitch and how in time each came in, how loud it is against the beat, and whether it sounds nasal, boxy, dull, harsh or echoey, before and after its effects. Takes a few seconds.",
+            input: o([("pattern", t("Default: the open pattern. \"song\" for the whole playlist")), ("track", t("Only this track"))]),
+            reads: true),
+        Tool(
+            name: "reference", title: "Listen to a Reference Song",
+            about:
+                "Hears a real song and writes down what it's made of: exact tempo, swing, key, chords, the drum pattern step by step, bass line and instrument parts in Composr notation, the layout, and how each instrument sounds. Fetches it, separates the instruments on this Mac and forgets the recording, so the first time takes up to a minute; after that the answer comes at once. Use it whenever a song is named. Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong, more so when the rounds agree less. Melodic parts are there to show how they move, not to be copied.",
+            input: o(
+                [
+                    (
+                        "song",
+                        t(
+                            "Name and artist, both, like \"Shook Ones Part II Mobb Deep\", a YouTube, SoundCloud or Bandcamp link, or the full path of a sound file"
+                        )
+                    ), ("bars", t("Read just these bars exactly as played, like \"17-24\". Leave out for the whole picture")),
+                    (
+                        "count",
+                        t("Count it half or twice as fast as last time, if the beat was written at the wrong speed", ["half", "double"])
+                    ),
+                ], need: ["song"]), reads: true),
+        Tool(
+            name: "lyrics", title: "Help with Lyrics",
+            about:
+                "Read the musician's lyrics with syllable counts and rhymes, or offer words and lines beside them. They click what they like. Offers for several lines stay there side by side, one call for each line. To write in the lyrics yourself, because they asked for exactly that, use change with the lyrics op.",
+            input: o(
+                [
+                    ("action", t("What to do", ["read", "offer"])),
+                    (
+                        "kind",
+                        t(
+                            "For offer: words to rhyme or use, lines that could come next, or other ways to say a line",
+                            ["words", "next", "replace"])
+                    ), ("line", n("For offer: which line it's about, counting from 1")),
+                    ("items", list("For offer: up to 12 words, or up to 5 single lines", t("One word, phrase or line"))),
+                ], need: ["action"]), reads: false),
+        Tool(
+            name: "samples", title: "Samples",
+            about:
+                "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, then use by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the open pattern in the song's tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes a pattern with a channel for each part. Files stay where they are; the song gets a copy. save keeps a block of the playlist (pattern, and bar if it's there more than once) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off.",
+            input: o(
+                [
+                    ("action", t("What to do", ["find", "use", "save", "folders", "add_folder", "remove_folder"])),
+                    ("name", t("For save: what to call it")),
+                    ("query", t("For find: one or two words, like \"trap\", \"guitar dark\", \"piano jazz\"")),
+                    ("kind", t("For find: only these", ["kit", "loop", "hit"])),
+                    ("tempo", n("For find: the tempo you're going to use, so loops that fit come first. Default: the song's")),
+                    ("key", t("For find: the key you're going to use, like \"C minor\"")),
+                    ("path", t("For use: the name as find gives it, or a full path. For folders: the path")),
+                    ("as", t("For use", ["kit", "loop", "chops", "channel", "instrument", "drum", "playlist", "recording"])),
+                    ("pattern", t("For use: which pattern, instead of the open one")),
+                    (
+                        "song_follows",
+                        b("For loop: true sets the song to the loop's tempo and key. Good when the loop is the heart of a new beat")
+                    ), ("track", t("For kit and drum: which drum track")), ("drum", t("For drum: which one, like Snare")),
+                    ("bar", n("For playlist: where it starts. For save: which block")), ("row", n("For playlist")),
+                ], need: ["action"]), reads: false),
+        Tool(
+            name: "remember", title: "What You Know About the Musician",
+            about:
+                "Short notes about the musician that are there in every song: the range that suits their voice, styles and sounds they love or can't stand, their gear, how they like to work. Without add or forget it reads them. They can read and edit them in Settings. Only what helps the next song, nothing private, and never a guess.",
+            input: o([
+                ("add", t("One line to keep, like \"Sounds best rapping low, A2 to F3\"")),
+                ("forget", t("A line that's no longer true, or enough of it to find it")),
+            ]), reads: false),
+        Tool(
+            name: "play", title: "Play, Stop, Record",
+            about:
+                "The transport, through the musician's speakers. Play or record only when they ask. Recording waits for their playing or singing.",
+            input: o(
+                [
+                    (
+                        "action",
+                        t(
+                            "pattern repeats a pattern, song plays the playlist, loop repeats some bars of the song (bar to to_bar), loop_off lets it play on, record starts recording, keep_last writes down what they just played",
+                            ["pattern", "song", "loop", "loop_off", "stop", "record", "keep_last"])
+                    ), ("pattern", t("Which one. This also opens it in the app")), ("bar", n("Start here")),
+                    ("to_bar", n("For loop: the last bar in it")), ("track", t("For record: on which channel")),
+                ], need: ["action"]), reads: false),
+        Tool(
+            name: "show", title: "Show Something",
+            about:
+                "Opens a place in the app for the musician: a pattern, a channel's notes, the mixer and so on, or selects notes. Only when it helps them or they ask; your other tools never need it.",
+            input: o([
+                (
+                    "view",
+                    t(
+                        "Where to go",
+                        [
+                            "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
+                            "versions", "export", "songs",
+                        ])
+                ), ("pattern", t("Open this pattern")), ("track", t("Select this channel")),
+                ("control", t("For automation: which control")), ("notes", t("Select these notes, written like in the notes op")),
+            ]), reads: false),
+        Tool(
+            name: "settings", title: "App Settings",
+            about:
+                "Reads the app's settings, and changes the ones in set: metronome, count_in, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite. Change them only when asked.",
+            input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]
+            ), reads: false),
+        Tool(
+            name: "undo", title: "Undo",
+            about:
+                "Takes back your own most recent changes. It stops at anything the musician did after them, unless they ask you to go further.",
+            input: o([
+                ("steps", n("How many, normally 1")), ("anyones", b("Also undo the musician's own changes. Only when they ask")),
+                ("redo", b("Do undone changes again instead")),
+            ]), reads: false),
+        Tool(
+            name: "songs", title: "Songs",
+            about:
+                "List songs with when they were last changed, length, tempo and key; open one, start a new one, rename or copy any of them, or ask to move one to the Trash (the musician confirms). Opening and starting change what they see, so only when they ask. A song still called Untitled that has a beat in it by now may get a fitting short name from you.",
+            input: o(
+                [
+                    ("action", t("What to do", ["list", "open", "new", "rename", "duplicate", "trash"])),
+                    ("name", t("The song, or its new name")), ("song", t("For rename: which song, if not the open one")),
+                ], need: ["action"]), reads: false),
+        Tool(
+            name: "versions", title: "Versions",
+            about:
+                "Points to come back to, and separate alternatives of the song. Going back saves the current state first. A version is saved by itself before your first change.",
+            input: o(
+                [
+                    (
+                        "action",
+                        t(
+                            "compare lists what differs from now, bring takes one of those differences back, hear lets the musician listen to a version",
+                            [
+                                "list", "save", "restore", "compare", "bring", "hear", "hear_now", "new_alternative", "open_alternative",
+                                "rename_alternative", "delete_alternative",
+                            ])
+                    ), ("name", t("The version or alternative")), ("to", t("For rename_alternative: the new name")),
+                    ("what", t("For bring: the difference, as compare names it")),
+                ], need: ["action"]), reads: false),
+        Tool(
+            name: "export", title: "Export",
+            about:
+                "Writes an audio or MIDI file into Music/Composr/Exports and says where. Never replaces an existing file. Only when asked.",
+            input: o([
+                ("what", t("Default: song", ["song", "pattern", "tracks", "midi"])), ("pattern", t("Which pattern, for what: pattern")),
+                ("format", t("Default: wav", ["wav", "m4a", "flac", "aiff"])),
+                ("loudness", n("Target LUFS, like -14 for streaming. Leave out to keep the mix as it is")),
+            ]), reads: false),
     ]
-    public static var listing: JSON { .array(all.map { ["name": .string($0.name), "title": .string($0.title), "description": .string($0.about), "inputSchema": $0.input, "annotations": .object(["title": .string($0.title), "readOnlyHint": .bool($0.reads), "destructiveHint": false, "openWorldHint": false])] }) }
+    public static var listing: JSON {
+        .array(
+            all.map {
+                [
+                    "name": .string($0.name), "title": .string($0.title), "description": .string($0.about), "inputSchema": $0.input,
+                    "annotations": .object([
+                        "title": .string($0.title), "readOnlyHint": .bool($0.reads), "destructiveHint": false, "openWorldHint": false,
+                    ]),
+                ]
+            })
+    }
 
     /// Everything a person can do with their hands that isn't a menu command, and how the AI does the same. Kept complete on purpose.
     public static let parity: [(person: String, ai: String)] = [
-        ("Click, paint, move and remove steps", "change drums"), ("A step's exact velocity, roll and probability", "change hits"), ("Rename, swap, mute, solo or remove a drum row", "change drum_row"), ("Volume, tune and length of one drum", "change sound"), ("Swing, bars, steps, color of a pattern", "change edit_pattern"), ("Rename and delete patterns", "change delete_pattern"),
-        ("Write, move, copy, resize and delete notes", "change notes"), ("Move selected notes by pitch or time", "change move_notes"), ("Velocity lane", "change notes"), ("Quantize notes", "change quantize"), ("How long notes last", "change note_length"), ("Select notes", "show piano roll"), ("Chords of a pattern", "change chords"), ("Groove, swing, delay, quantize, humanize", "change groove"), ("Copy a part or a row to another pattern", "change copy_part"),
-        ("Place patterns", "change playlist"), ("Move, repeat, trim, split, copy, mute, transpose, separate or remove a block", "change edit_block"), ("Volume, pan, mute, solo, sends, output, order, color, name", "change edit_track"), ("Knobs of a sound", "change sound"), ("Effects: add, set, order, bypass, duck, remove", "change effect"), ("Automation", "change automate"),
-        ("Takes, trims, fades, level and tuning of a recording", "change recording"), ("Hear two takes at once", "change recording"), ("Sample settings, slices and playing on keys", "change sampler"), ("Browse and drag samples", "samples find"), ("Drop a file on a drum, the rack or the playlist", "samples use"), ("Use a folder as a drum kit", "samples kit"), ("Add a loop that fits the song", "samples loop"), ("Chop a recording into slices", "samples chops"), ("Import a MIDI file", "samples use"), ("Save a block or a recording as a sample", "samples save"), ("Listen to a reference song", "reference"), ("What Claude knows about you", "remember add"), ("Browse sounds", "find sounds"), ("Favorites", "settings favorite"),
-        ("Write lyrics", "change lyrics"), ("Rhymes and line ideas", "lyrics offer"), ("Say when each line is sung", "change lyrics"), ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"), ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"), ("Audio devices and timing", "settings output"), ("Compare versions and bring parts back", "versions bring"), ("Alternatives", "versions new_alternative"), ("Rename or delete an alternative", "versions rename_alternative"), ("Rename, copy and trash songs", "songs rename"), ("Sort and search all songs", "songs list"), ("Hear all takes at once, or silence one", "change recording"), ("Move a take in time", "change recording"), ("Take noise out of a recording", "change recording"), ("Isolate a voice, remove the room, breaths and pops", "change recording"), ("Harmonies from a take", "change recording"), ("Align a double to the lead", "change recording"), ("Vocal presets", "change vocal_preset"), ("Match the tone of another voice or song", "change match_tone"), ("Carrier of a vocoder", "change effect"), ("Loudness of the mix", "listen"), ("Open any screen", "show mixer"),
+        ("Click, paint, move and remove steps", "change drums"), ("A step's exact velocity, roll and probability", "change hits"),
+        ("Rename, swap, mute, solo or remove a drum row", "change drum_row"), ("Volume, tune and length of one drum", "change sound"),
+        ("Swing, bars, steps, color of a pattern", "change edit_pattern"), ("Rename and delete patterns", "change delete_pattern"),
+        ("Write, move, copy, resize and delete notes", "change notes"), ("Move selected notes by pitch or time", "change move_notes"),
+        ("Velocity lane", "change notes"), ("Quantize notes", "change quantize"), ("How long notes last", "change note_length"),
+        ("Select notes", "show piano roll"), ("Chords of a pattern", "change chords"),
+        ("Groove, swing, delay, quantize, humanize", "change groove"), ("Copy a part or a row to another pattern", "change copy_part"),
+        ("Place patterns", "change playlist"),
+        ("Move, repeat, trim, split, copy, mute, transpose, separate or remove a block", "change edit_block"),
+        ("Volume, pan, mute, solo, sends, output, order, color, name", "change edit_track"), ("Knobs of a sound", "change sound"),
+        ("Effects: add, set, order, bypass, duck, remove", "change effect"), ("Automation", "change automate"),
+        ("Takes, trims, fades, level and tuning of a recording", "change recording"), ("Hear two takes at once", "change recording"),
+        ("Sample settings, slices and playing on keys", "change sampler"), ("Browse and drag samples", "samples find"),
+        ("Drop a file on a drum, the rack or the playlist", "samples use"), ("Use a folder as a drum kit", "samples kit"),
+        ("Add a loop that fits the song", "samples loop"), ("Chop a recording into slices", "samples chops"),
+        ("Import a MIDI file", "samples use"), ("Save a block or a recording as a sample", "samples save"),
+        ("Listen to a reference song", "reference"), ("What Claude knows about you", "remember add"), ("Browse sounds", "find sounds"),
+        ("Favorites", "settings favorite"),
+        ("Write lyrics", "change lyrics"), ("Rhymes and line ideas", "lyrics offer"), ("Say when each line is sung", "change lyrics"),
+        ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
+        ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
+        ("Audio devices and timing", "settings output"), ("Compare versions and bring parts back", "versions bring"),
+        ("Alternatives", "versions new_alternative"), ("Rename or delete an alternative", "versions rename_alternative"),
+        ("Rename, copy and trash songs", "songs rename"), ("Sort and search all songs", "songs list"),
+        ("Hear all takes at once, or silence one", "change recording"), ("Move a take in time", "change recording"),
+        ("Take noise out of a recording", "change recording"), ("Isolate a voice, remove the room, breaths and pops", "change recording"),
+        ("Harmonies from a take", "change recording"), ("Align a double to the lead", "change recording"),
+        ("Vocal presets", "change vocal_preset"), ("Match the tone of another voice or song", "change match_tone"),
+        ("Carrier of a vocoder", "change effect"), ("Loudness of the mix", "listen"), ("Open any screen", "show mixer"),
     ]
     /// Whether "tool" or "tool something" really exists.
     public static func exists(_ ai: String) -> Bool {
-        let w = ai.split(separator: " ", maxSplits: 1).map(String.init); guard let f = w.first, let t = all.first(where: { $0.name == f }) else { return false }; guard w.count > 1 else { return true }
-        if f == "change" { return Changes.all[w[1]] != nil }; if f == "settings" { return t.about.contains(w[1]) }; let text = String(decoding: t.input.data, as: UTF8.self); return text.contains("\"\(w[1])\"")
+        let w = ai.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let f = w.first, let t = all.first(where: { $0.name == f }) else { return false }
+        guard w.count > 1 else { return true }
+        if f == "change" { return Changes.all[w[1]] != nil }
+        if f == "settings" { return t.about.contains(w[1]) }
+        let text = String(decoding: t.input.data, as: UTF8.self)
+        return text.contains("\"\(w[1])\"")
     }
     public static let prompts: [(name: String, title: String, text: String)] = [
-        ("whats_missing", "What's Missing?", "Look at my song in Composr and work out the one thing it needs most. Suggest two or three different ways to add it that I can listen to."),
-        ("drums_for_this", "Drums for What I Played", "Look at what I played in Composr and suggest three different drum grooves that answer its rhythm and mood."),
-        ("fix_mix", "Fix My Mix", "Listen to my song in Composr, tell me in plain words what's wrong with the mix, and fix it without changing any notes."),
-        ("variation", "Vary This Pattern", "Suggest three variations of the part I have open in Composr: one subtle, one with more space, one surprising."),
+        (
+            "whats_missing", "What's Missing?",
+            "Look at my song in Composr and work out the one thing it needs most. Suggest two or three different ways to add it that I can listen to."
+        ),
+        (
+            "drums_for_this", "Drums for What I Played",
+            "Look at what I played in Composr and suggest three different drum grooves that answer its rhythm and mood."
+        ),
+        (
+            "fix_mix", "Fix My Mix",
+            "Listen to my song in Composr, tell me in plain words what's wrong with the mix, and fix it without changing any notes."
+        ),
+        (
+            "variation", "Vary This Pattern",
+            "Suggest three variations of the part I have open in Composr: one subtle, one with more space, one surprising."
+        ),
     ]
 }
 
 /// What came of a tool call.
-public struct Reply: Sendable, Equatable { public var text: String, failed: Bool; public init(_ t: String, failed: Bool = false) { text = t; self.failed = failed } }
+public struct Reply: Sendable, Equatable {
+    public var text: String, failed: Bool
+    public init(_ t: String, failed: Bool = false) {
+        text = t
+        self.failed = failed
+    }
+}
 
 /// The Model Context Protocol, one JSON message at a time. Knows nothing about where the tools run.
 public final class MCP: @unchecked Sendable {
     let call: @Sendable (String, JSON, String) async -> Reply
-    private let lock = NSLock(); private var name = "An assistant"
+    private let lock = NSLock()
+    private var name = "An assistant"
     /// Claude in the app gets the instructions with its first words, so the helper doesn't repeat them.
     private let inside: Bool
-    public init(inside: Bool = false, call: @escaping @Sendable (String, JSON, String) async -> Reply) { self.inside = inside; self.call = call }
+    public init(inside: Bool = false, call: @escaping @Sendable (String, JSON, String) async -> Reply) {
+        self.inside = inside
+        self.call = call
+    }
     /// The app's own version. A test holds it against Info.plist.
     static let version = "3.2.1"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
@@ -156,25 +422,52 @@ public final class MCP: @unchecked Sendable {
     /// - Returns: the answer, or nil for messages that don't get one.
     public func handle(_ line: Data) async -> Data? {
         guard let m = JSON.parse(line), m.object != nil else { return MCP.error(.null, -32700, "That isn't valid JSON.") }
-        let id = m["id"], method = m["method"].text ?? "", p = m["params"]; if m.object?["id"] == nil { return nil }
+        let id = m["id"]
+        let method = m["method"].text ?? ""
+        let p = m["params"]
+        if m.object?["id"] == nil { return nil }
         func ok(_ r: JSON) -> Data { JSON.object(["jsonrpc": "2.0", "id": id, "result": r]).data }
         switch method {
         case "initialize":
             if let n = p["clientInfo"]["title"].text ?? p["clientInfo"]["name"].text { lock.withLock { name = MCP.nice(n) } }
             let v = p["protocolVersion"].text ?? ""
-            return ok(["protocolVersion": .string(MCP.versions.contains(v) ? v : MCP.versions[0]), "capabilities": ["tools": .object([:]), "prompts": .object([:])], "serverInfo": ["name": "composr", "title": "Composr", "version": .string(MCP.version)], "instructions": .string(inside ? "" : Tools.instructions)])
+            return ok([
+                "protocolVersion": .string(MCP.versions.contains(v) ? v : MCP.versions[0]),
+                "capabilities": ["tools": .object([:]), "prompts": .object([:])],
+                "serverInfo": ["name": "composr", "title": "Composr", "version": .string(MCP.version)],
+                "instructions": .string(inside ? "" : Tools.instructions),
+            ])
         case "ping": return ok(.object([:]))
         case "tools/list": return ok(["tools": Tools.listing])
-        case "prompts/list": return ok(["prompts": .array(Tools.prompts.map { ["name": .string($0.name), "title": .string($0.title), "description": .string($0.text)] })])
-        case "prompts/get": guard let q = Tools.prompts.first(where: { $0.name == p["name"].text }) else { return MCP.error(id, -32602, "There's no prompt by that name.") }; return ok(["description": .string(q.title), "messages": [["role": "user", "content": ["type": "text", "text": .string(q.text)]]]])
+        case "prompts/list":
+            return ok([
+                "prompts": .array(
+                    Tools.prompts.map { ["name": .string($0.name), "title": .string($0.title), "description": .string($0.text)] })
+            ])
+        case "prompts/get":
+            guard let q = Tools.prompts.first(where: { $0.name == p["name"].text }) else {
+                return MCP.error(id, -32602, "There's no prompt by that name.")
+            }
+            return ok([
+                "description": .string(q.title), "messages": [["role": "user", "content": ["type": "text", "text": .string(q.text)]]],
+            ])
         case "tools/call":
-            guard let t = p["name"].text, Tools.all.contains(where: { $0.name == t }) else { return MCP.error(id, -32602, "There's no tool called \(p["name"].text ?? "that").") }
+            guard let t = p["name"].text, Tools.all.contains(where: { $0.name == t }) else {
+                return MCP.error(id, -32602, "There's no tool called \(p["name"].text ?? "that").")
+            }
             let r = await call(t, p["arguments"].isNull ? .object([:]) : p["arguments"], lock.withLock { name })
             return ok(["content": [["type": "text", "text": .string(r.text)]], "isError": .bool(r.failed)])
         default: return MCP.error(id, -32601, "Composr doesn't support \(method).")
         }
     }
-    static func error(_ id: JSON, _ code: Int, _ m: String) -> Data { JSON.object(["jsonrpc": "2.0", "id": id, "error": ["code": .number(Double(code)), "message": .string(m)]]).data }
+    static func error(_ id: JSON, _ code: Int, _ m: String) -> Data {
+        JSON.object(["jsonrpc": "2.0", "id": id, "error": ["code": .number(Double(code)), "message": .string(m)]]).data
+    }
     /// "claude-code" → "Claude Code"; only shown, never trusted.
-    static func nice(_ n: String) -> String { let s = String(n.prefix(40)); return s.contains(" ") ? s : s.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ") }
+    static func nice(_ n: String) -> String {
+        let s = String(n.prefix(40))
+        return s.contains(" ")
+            ? s
+            : s.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
 }

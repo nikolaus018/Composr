@@ -3,7 +3,12 @@ import Foundation
 /// A key press as it arrived, in beats from the start of the section.
 public struct PlayedNote: Hashable, Sendable {
     public var pitch: Int, start: Double, length: Double, velocity: Double
-    public init(pitch: Int, start: Double, length: Double, velocity: Double) { self.pitch = pitch; self.start = start; self.length = length; self.velocity = velocity }
+    public init(pitch: Int, start: Double, length: Double, velocity: Double) {
+        self.pitch = pitch
+        self.start = start
+        self.length = length
+        self.velocity = velocity
+    }
 }
 
 public enum Capture {
@@ -32,7 +37,8 @@ public enum Capture {
         let uniq = Array(Set(ps)).sorted()
         for (a, b) in zip(uniq, uniq.dropFirst()) where b - a > best.gap && a >= 40 && b <= 76 { best = (b - a, b) }
         guard best.gap >= 5 else { return nil }
-        let low = played.filter { $0.pitch < best.at }, high = played.filter { $0.pitch >= best.at }
+        let low = played.filter { $0.pitch < best.at }
+        let high = played.filter { $0.pitch >= best.at }
         return low.count > 1 && high.count > 1 ? (low, high) : nil
     }
 }
