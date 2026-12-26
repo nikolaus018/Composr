@@ -3,8 +3,8 @@
 Each line: the choice, then why.
 
 ## What Composr is
-- **A professional DAW first, with the option to vibemake everything.** Every tool works by hand at industry standard. Producer can do any of it when asked.
-- **You're the artist; Producer is the beatmaker and audio engineer.** You write the words, with help if you want it, and you sing. Producer can make beats, guide recording, edit, tune and mix your takes.
+- **A professional DAW first, with the option to vibemake everything.** Every tool works by hand at industry standard. Claude can do any of it when asked, the way vibecoding works for software.
+- **You're the artist, Claude is the beatmaker and audio engineer.** You write the words, with help if you want it, and you sing. Claude makes beats, sets up and guides recording, edits, tunes and mixes your takes.
 - **Never AI voices.** Composr doesn't generate, clone or imitate singing or rapping, and doesn't take a voice from someone else's song. Every vocal is a person at a microphone.
 - **The result must not be AI slop.** That's what the strict guidelines are for: the critic, style notes from how records are really made, real recordings, listening to references, no stock patterns. A new AI feature has to make beats more particular and human, or it doesn't go in.
 
@@ -44,7 +44,7 @@ Each line: the choice, then why.
 - **A step is at least thirteen points wide,** with bar numbers on top. Longer patterns scroll instead of shrinking to slivers.
 - **Nothing covers an empty piano roll.** The hint sat where the first note goes.
 - **A new song that was only talked about is kept.** It was removed together with its chat.
-- **Provider API keys are separate from consumer subscriptions.** Keys are stored in macOS Keychain and used only with the selected provider API.
+- **Signing out of Claude says what else it does.** Composr uses Claude Code's login, so signing out counts for the whole Mac.
 - **A song with a playlist opens in Song mode.** Pressing Play on a finished song played its first four bars.
 - **A drag across the bar numbers loops, a click moves the playhead.** Looping belongs to Song mode, because a pattern repeats anyway.
 - **A pattern is still a `Section`, a block is still a `SectionUse`** in the code, with a place, a row and a length. Older songs open unchanged and sound the same.
@@ -54,10 +54,10 @@ Each line: the choice, then why.
 - **The lyrics helper offers and never writes.** Syllables and rhymes are counted by ear-like rules, so they work without a dictionary, in more than one language.
 
 ## Working with AI
-- **You and Producer have the same Composr features.** The menus are built from one list, `Action`, where every command names its counterpart for assistants, and a test fails when one is missing.
-- **Producer owns the in-app conversation; providers supply models.** OpenAI, Anthropic and Gemini use separate API-key credentials, while external assistants connect separately over MCP.
+- **You and the AI have exactly the same features.** The menus are built from one list, `Action`, where every command names its counterpart for the AI, and a test fails when one is missing. The AI's words are the interface's words, so what Claude says can be found on screen.
+- **The Claude window inside the app is the main way in.** Outside assistants use the same tools and come second.
 - **A critic reads what assistants write before anyone hears it.** It looks for what an ear catches at once: clashes, a bass off its chord, a groove that never settles. The first critic punished familiar chords and repeated bars, and the beats got strange. It never judges the musician's own playing, and lets a beat through after two rewrites.
-- **Every sound has a plain description of what it's really like.** Language models can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
+- **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
 - **Claude may search the web and read pages, nothing else outside Composr.** Asked about a song it could only guess.
 - **Claude listens to the song you name instead of reading about it.** Asked for a beat like a song it knew, it searched five times, found no chords and guessed. Tempo websites were its best source; the recording is a better one.
 - **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
@@ -65,9 +65,9 @@ Each line: the choice, then why.
 - **The recording is thrown away, and its voice and main tune aren't handed over as parts to use.** A reference is there to learn from. The beat stays yours.
 - **You can sign in to YouTube yourself.** YouTube stopped handing some songs out without. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
 - **A new beat starts from a real song.** Written from memory, they all came out the same.
-- **Only what's broken is written again.** A rejected request waits, and Producer sends the correction. The critic never counts rests, builds, drops and fills as a groove, and small remarks never block.
-- **Every song has its own Producer conversation,** with short notes about you that carry over. Conversation history belongs to Composr, not to a provider session.
-- **Producer reaches for recorded loops and kits where a style is built on them,** says which it used, and writes the rest itself.
+- **Only what's broken is written again.** A rejected request waits, and Claude sends the correction. The critic never counts rests, builds, drops and fills as a groove, and small remarks never block.
+- **Every song has a Claude of its own,** with short notes about you that carry over. One conversation ran through six songs and half a million tokens.
+- **Claude reaches for recorded loops and kits where a style is built on them,** says which it used, and writes the rest itself.
 - **No tool writes music by itself.** Automatic chords and stock patterns were the easy way out, so assistants took it.
 - **Style notes describe habits, not loops.** Otherwise every trap beat would be the same trap beat.
 - **Assistants use the same edits as the interface, over a private socket.** Screen control is slow, breaks easily and takes the Mac away from you. No network port, so no permission dialogs.
@@ -77,9 +77,9 @@ Each line: the choice, then why.
 - **Music is text a musician could read.** `X..x` and `1:2.5 Eb4 0.5` take little space, and what is read can be written back.
 - **Errors say what would have worked,** so an assistant can correct itself without asking.
 - **Edits wait while you record, tap or drag.** Otherwise one of you loses work.
-- **The panel always shows that Producer is working, and for how long.** Between two steps it showed nothing, which looked stuck.
-- **Producer stays with the music.** It's a music app, not a place for personal questions. It's told the country the Mac is set to, so prices and phone numbers fit.
-- **A liked beat is never overwritten.** Asked to make it catchier, Producer offers versions. When it does replace something, the version before is kept and can be brought back.
+- **The panel always shows that Claude is working, and for how long.** Between two steps it showed nothing, which looked stuck.
+- **Claude stays with the music.** It's a music app, not a place for personal questions. It's told the country the Mac is set to, so prices and phone numbers fit.
+- **A liked beat is never overwritten.** Asked to make it catchier, Claude offers versions. When it does replace something, the version before is kept and can be brought back.
 - **A beat is held against the record it's modelled on,** without the record's voice: loudness of drums, bass and tunes, brightness and width.
 - **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
 
@@ -115,7 +115,7 @@ Each line: the choice, then why.
 - **When a line is sung is part of the line** (`▸17.3 words`). It survives editing, can be typed, and the Sing view follows it.
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
 - **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** It should look as if Apple had made it.
-- **One panel on the right, with named tabs: Producer, Lyrics, Channel.** Five look-alike toolbar toggles made people guess. The panel keeps its place and its tab, also between songs.
+- **One panel on the right, with named tabs: Claude, Lyrics, Channel.** Five look-alike toolbar toggles made people guess. The panel keeps its place and its tab, also between songs.
 - **The browser is a real sidebar.** Same look, search field and button as in every other Mac app. In a small window it takes turns with the panel, so there's always room to work.
 - **The message box is always there; suggestions are extras.** New Chat is always visible, and earlier chats are kept with the song.
 - **Content never decides the window's size.** Everything sits in `Steady`, which only takes the space it's given. A new chat once made the panel ask for more height than the screen has, and the whole window came apart.

@@ -30,7 +30,7 @@ struct SaveWarning: View {
     var body: some View { HStack(spacing: 12) { Label("Your song can't be saved. \(why)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow).lineLimit(2); Spacer(); Button("Try Again") { app.retrySave() } }.padding(.horizontal, 16).padding(.vertical, 8).background(.yellow.opacity(0.15)) }
 }
 
-/// Producer beside the song: conversation, tools, suggestions and the composer.
+/// Claude beside the song: the conversation, with every change and idea in the place it happened, and a box to type in at the bottom.
 struct AssistantPanel: View {
     @Environment(AppModel.self) private var app
     @State private var text = ""
@@ -38,10 +38,10 @@ struct AssistantPanel: View {
     @FocusState private var focus: Bool
     private enum Item: Identifiable { case line(Chat.Line), done(Assistant.Entry); var id: UUID { switch self { case .line(let l): l.id; case .done(let e): e.id } }; var at: Date { switch self { case .line(let l): l.at; case .done(let e): e.at } } }
     var body: some View {
-        let a = app.assistant, chat = a.chat, items = (chat.lines.filter { !$0.internalContext }.map(Item.line) + a.log.filter { $0.at >= chat.since }.map(Item.done)).sorted { $0.at < $1.at }, ready = chat.ready
+        let a = app.assistant, chat = a.chat, items = (chat.lines.map(Item.line) + a.log.filter { $0.at >= chat.since }.map(Item.done)).sorted { $0.at < $1.at }, ready = Chat.claude != nil && chat.signedIn != false
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; if chat.past.isEmpty { Text("No Earlier Chats") } else { Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }; Divider(); SettingsLink { Text("Producer Settings…") } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Earlier Producer conversations and settings")
+                Menu("Earlier Chats", systemImage: "clock.arrow.circlepath") { ForEach(chat.past) { o in Button { chat.goBack(to: o.id) } label: { Text(o.title); Text(o.at.formatted(.relative(presentation: .named))) } }; if chat.past.isEmpty { Text("No Earlier Chats") } else { Divider(); Button("Clear Earlier Chats", role: .destructive) { chat.forget() } }; Divider(); SettingsLink { Text("Claude Account…") } }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Earlier chats about this song, and your Claude account")
                 Spacer()
                 Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
             }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
@@ -54,7 +54,7 @@ struct AssistantPanel: View {
                             if chat.busy { Working() }
                             if let o = a.offer { offer(o) }
                             if YouTube.shared.wanted, !chat.busy { SignInToYouTube { chat.ask("I'm signed in to YouTube now, so the song can be fetched. Go on with what I asked for.", shown: "Signed in to YouTube") } }
-                            ForEach(Array(chat.waiting.enumerated()), id: \.0) { i, q in HStack(spacing: 6) { Text(q.shown ?? q.q).lineLimit(2); Button("Remove", systemImage: "xmark.circle.fill") { chat.unqueue(i) }.labelStyle(.iconOnly).buttonStyle(.borderless) }.foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 7).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.line) }.frame(maxWidth: .infinity, alignment: .trailing).help("Sent when Producer is done") }
+                            ForEach(Array(chat.waiting.enumerated()), id: \.0) { i, q in HStack(spacing: 6) { Text(q.shown ?? q.q).lineLimit(2); Button("Remove", systemImage: "xmark.circle.fill") { chat.unqueue(i) }.labelStyle(.iconOnly).buttonStyle(.borderless) }.foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 7).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.line) }.frame(maxWidth: .infinity, alignment: .trailing).help("Sent when Claude is done") }
                             Color.clear.frame(height: 1).id("end")
                         }.padding(.horizontal, 16).padding(.bottom, 12)
                     }.defaultScrollAnchor(.bottom).onChange(of: items.count) { withAnimation { sv.scrollTo("end") } }.onChange(of: chat.writing) { sv.scrollTo("end") }.onChange(of: chat.doing) { sv.scrollTo("end") }.onChange(of: a.offer?.id) { withAnimation { sv.scrollTo("end") } }.onChange(of: YouTube.shared.wanted) { withAnimation { sv.scrollTo("end") } }
@@ -62,7 +62,7 @@ struct AssistantPanel: View {
                 if !ready { Divider(); setup(chat) }
             }
             if ready { input(chat) }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { if ready { toEnd() } }.onChange(of: chat.focus) { toEnd() }.onChange(of: ready) { if ready { toEnd() } else { focus = false } }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { chat.checkSignIn(); if ready { toEnd() } }.onChange(of: chat.focus) { toEnd() }.onChange(of: ready) { if ready { toEnd() } else { focus = false } }
             .overlay { if over { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2).padding(4) } }
             .onDrop(of: [.fileURL], isTargeted: $over) { l in for i in l { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in text += (text.isEmpty ? "" : " ") + "\"\(u.path)\" "; toEnd() } } } }; return true }
     }
@@ -83,9 +83,7 @@ struct AssistantPanel: View {
             Divider().padding(.bottom, 4)
             Sees()
             HStack(alignment: .bottom, spacing: 8) {
-                Menu { ForEach(ProducerProvider.allCases) { provider in Button { chat.selectProvider(provider) } label: { if chat.provider == provider { Label(provider.title, systemImage: "checkmark") } else { Text(provider.title) } } } } label: { Label(chat.provider.title, systemImage: "sparkles").labelStyle(.titleAndIcon) }.menuStyle(.borderlessButton).help("Choose Producer provider")
-                Menu { ForEach(chat.provider.models, id: \.self) { model in Button { chat.model = model } label: { if chat.model == model { Label(model, systemImage: "checkmark") } else { Text(model) } } } } label: { Text(chat.model).lineLimit(1).frame(maxWidth: 105) }.menuStyle(.borderlessButton).help("Choose model")
-                TextField(chat.busy ? "Add something for after this" : "Message Producer", text: $text, axis: .vertical).lineLimit(1...8).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
+                TextField(chat.busy ? "Add something for after this" : "Message Claude", text: $text, axis: .vertical).lineLimit(1...8).textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
                 if chat.busy, text.isEmpty { Button("Stop", systemImage: "stop.circle.fill") { chat.cancel() }.help("Stop") } else { Button("Send", systemImage: "arrow.up.circle.fill", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).help("Send (Return)") }
             }.labelStyle(.iconOnly).buttonStyle(.borderless).imageScale(.large).padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 7).background(Look.well, in: RoundedRectangle(cornerRadius: 16)).overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Look.line) }.padding(.horizontal, 12).padding(.bottom, 12)
         }
@@ -116,14 +114,14 @@ struct AssistantPanel: View {
     private var welcome: some View {
         VStack(spacing: 8) {
             Image(systemName: "sparkles").font(.system(size: 30)).foregroundStyle(.tint)
-            Text("Work with Producer").font(.title3.weight(.semibold)); Text("Choose a provider and ask for help with the song. Producer can use Composr’s music tools for you.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text("Ask Claude").font(.title3.weight(.semibold)); Text("Claude knows this song and can do anything here that you can. Say it in your own words.").foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.padding(.horizontal, 24)
     }
     @ViewBuilder private func setup(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Connect a provider").font(.headline)
-            Text("Add an API key in Settings → Producer. Keys are stored in macOS Keychain.")
-            SettingsLink { Text("Open Producer Settings…") }.buttonStyle(.borderedProminent)
+            if Chat.claude == nil { Text("Work with an AI").font(.headline); Text("Install Claude Code to ask for things right here, or connect another assistant. It works in this song while you keep playing."); SettingsLink { Text("Connect…") } } else if chat.signedIn == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity) } else {
+                Text("Ask Claude from Here").font(.headline); Text("Claude Code is on this Mac but not signed in. Sign in once to ask for things right here."); Button("Sign In…") { chat.signIn() }.buttonStyle(.borderedProminent)
+            }
         }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(16)
     }
 }
@@ -144,7 +142,7 @@ private struct Sees: View {
         HStack(spacing: 5) {
             Image(systemName: "eye").foregroundStyle(.tertiary); Text("Sees \(chat.about ?? seen)").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             if chat.about != nil { Button("Clear", systemImage: "xmark.circle.fill") { chat.about = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary) }
-        }.font(.caption).padding(.horizontal, 16).help("What Producer sees along with your message")
+        }.font(.caption).padding(.horizontal, 16).help("What Claude sees along with your message")
     }
     /// What's open, in a few words.
     private var seen: String { let n = app.picked.count; return [app.section?.name, app.track?.name, n > 0 ? "\(n) note\(n == 1 ? "" : "s") selected" : nil].compactMap { $0 }.joined(separator: ", ") }
@@ -165,18 +163,27 @@ private struct Suggestions: View {
 @MainActor @Observable final class Connections {
     enum State: Equatable { case missing, off, on, stale, busy }
     struct Kind: Identifiable { var id: String, name: String, about: String }
-    static let kinds = [Kind(id: "desktop", name: "Claude Desktop", about: "External MCP client"), Kind(id: "cursor", name: "Cursor", about: "External MCP client")]
+    static let kinds = [Kind(id: "code", name: "Claude Code", about: "In the terminal, your editor, and the Code tab of the Claude app"), Kind(id: "desktop", name: "Claude", about: "Chats in the Claude app. Restart it after connecting."), Kind(id: "cursor", name: "Cursor", about: "Restart it after connecting")]
     private(set) var state: [String: State] = [:]
     var problem: String?
     nonisolated private static let home = FileManager.default.homeDirectoryForCurrentUser
-    private static func file(_ k: String) -> URL? { switch k { case "desktop": home.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json"); case "cursor": home.appendingPathComponent(".cursor/mcp.json"); default: nil } }
+    private static func file(_ k: String) -> URL? { switch k { case "code": home.appendingPathComponent(".claude.json"); case "desktop": home.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json"); case "cursor": home.appendingPathComponent(".cursor/mcp.json"); default: nil } }
     /// Only reads the one entry that's ours.
     func refresh() {
-        for k in Self.kinds { guard let f = Self.file(k.id) else { continue }; let there = FileManager.default.fileExists(atPath: f.deletingLastPathComponent().path)
+        for k in Self.kinds { guard let f = Self.file(k.id) else { continue }; let there = k.id == "code" ? Chat.claude != nil : FileManager.default.fileExists(atPath: f.deletingLastPathComponent().path)
             let p = (try? Data(contentsOf: f)).flatMap { JSON.parse($0) }?["mcpServers"]; let q = p?["composr"]["command"].text; state[k.id] = !there ? .missing : q == nil ? .off : p?["composr"]["command"].text == Chat.helper.path ? .on : .stale }
     }
     func connect(_ k: String, _ on: Bool) {
         problem = nil; state[k] = .busy; let helper = Chat.helper.path
+        if k == "code" {
+            guard let exe = Chat.claude else { refresh(); return }
+            // Claude Code keeps its own settings, so it makes the change itself.
+            Task { let e = await Task.detached { () -> String? in
+                func run(_ a: [String]) -> (Int32, String) { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = a; p.standardOutput = o; p.standardError = o; p.standardInput = FileHandle.nullDevice; p.currentDirectoryURL = Self.home; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") }; do { try p.run() } catch { return (1, error.localizedDescription) }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return (p.terminationStatus, String(decoding: d, as: UTF8.self)) }
+                _ = run(["mcp", "remove", "--scope", "user", "composr"]); guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
+            }.value; problem = e; refresh() }
+            return
+        }
         guard let f = Self.file(k) else { return }
         do {
             var j: [String: JSON] = [:]
@@ -192,25 +199,27 @@ struct AssistantSettings: View {
     @Environment(AppModel.self) private var app
     @State private var c = Connections()
     @State private var copied = false
+    @State private var leaving = false
     @State private var you = ""
-    @State private var keys: [ProducerProvider: String] = [:]
-    @State private var message: String?
-    @State private var validating = false
     var body: some View {
         let a = app.assistant, chat = a.chat
         Form {
-            SwiftUI.Section { Picker("Provider", selection: Binding(get: { chat.provider }, set: { chat.selectProvider($0) })) { ForEach(ProducerProvider.allCases) { Text($0.title).tag($0) } }; Picker("Model", selection: Binding(get: { chat.model }, set: { chat.model = $0 })) { ForEach(chat.provider.models, id: \.self) { Text($0).tag($0) } }; SecureField("API key for \(chat.provider.title)", text: Binding(get: { keys[chat.provider] ?? "" }, set: { keys[chat.provider] = $0 })) .textContentType(.password); HStack { Text(chat.ready ? "API key stored in Keychain" : "No API key stored").foregroundStyle(.secondary); Spacer(); Button("Validate") { let raw = keys[chat.provider] ?? ""; validating = true; message = nil; Task { do { try await chat.validateKey(raw); message = "Provider connection works." } catch { message = error.localizedDescription }; validating = false } }.disabled(validating || (keys[chat.provider] ?? "").isEmpty); if validating { ProgressView().controlSize(.small) }; Button("Save Key") { do { try KeychainStore.shared.set(keys[chat.provider] ?? "", for: chat.provider); message = "Key saved in Keychain." } catch { message = error.localizedDescription }; chat.refreshCredentialState() }.disabled((keys[chat.provider] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty); if chat.ready { Button("Disconnect", role: .destructive) { do { try KeychainStore.shared.remove(chat.provider); message = "Key removed." } catch { message = error.localizedDescription }; chat.refreshCredentialState() } } }; if let message { Text(message).font(.caption).foregroundStyle(.secondary) } } header: { Text("Provider") } footer: { Text("Provider API keys are billed separately from consumer subscriptions. Keys stay in macOS Keychain. OAuth credentials can be added later through the same provider credential interface. Validation sends a short API request and may incur a small charge.") }
-            SwiftUI.Section { TextEditor(text: $you).font(.body).scrollContentBackground(.hidden).padding(.vertical, 2).frame(minHeight: 72, maxHeight: 160).accessibilityLabel("What Producer knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } } } header: { Text("What Producer Knows About You") } footer: { Text("One note per line. Producer reads this in every song and adds what it learns about your voice, your taste and your gear.") }
+            if Chat.claude != nil {
+                SwiftUI.Section {
+                    LabeledContent { if chat.signedIn == nil || chat.signingOut { ProgressView().controlSize(.small) } else if chat.signedIn == true { Button("Sign Out…") { leaving = true } } else { Button("Sign In…") { chat.signIn() } } } label: { Text("Claude"); Text(chat.signedIn == true ? chat.account.map { "Signed in as \($0)" } ?? "Signed in" : chat.signedIn == nil ? "Checking…" : "Not signed in") }
+                } header: { Text("Account") } footer: { Text("Composr uses the Claude Code login on this Mac.") }
+                    .confirmationDialog("Sign out of Claude?", isPresented: $leaving) { Button("Sign Out", role: .destructive) { chat.signOut() } } message: { Text("This also signs you out of Claude Code in the terminal and your editor, because they share one login. Your songs and chats stay.") }
+            }
+            SwiftUI.Section { TextEditor(text: $you).font(.body).scrollContentBackground(.hidden).padding(.vertical, 2).frame(minHeight: 72, maxHeight: 160).accessibilityLabel("What Claude knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } } } header: { Text("What Claude Knows About You") } footer: { Text("One note per line. Claude reads this in every song and adds what it learns about your voice, your taste and your gear.") }
             SwiftUI.Section { LabeledContent { if YouTube.shared.signedIn { Button("Sign Out") { YouTube.shared.signOut() } } else { Button("Sign In…") { YouTube.shared.signIn() } } } label: { Text("YouTube"); Text(YouTube.shared.signedIn ? "Signed in" : "Not signed in") } } footer: { Text("Used only to fetch songs you want Composr to listen to.") }
             SwiftUI.Section { Toggle("Let AI Assistants Help", isOn: Binding(get: { a.on }, set: { a.on = $0 })); if a.busyElsewhere { Label("Another copy of Composr is open, and assistants are talking to that one.", systemImage: "info.circle").foregroundStyle(.secondary) } } footer: { Text("Assistants on this Mac can read and change the open song while you work. They can't see your screen or move your pointer. Every change can be undone, and nothing changes while you're recording.") }
             SwiftUI.Section {
-                Text("External assistants use the same local Composr tool broker over MCP. This connection is separate from the provider used in Producer.").foregroundStyle(.secondary)
                 ForEach(Connections.kinds) { k in let s = c.state[k.id] ?? .off
                     if s != .missing { LabeledContent { switch s { case .busy: ProgressView().controlSize(.small); case .on: HStack { Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green, .primary); Button("Disconnect") { c.connect(k.id, false) } }; case .stale: Button("Connect Again") { c.connect(k.id, true) }; default: Button("Connect") { c.connect(k.id, true) } } } label: { Text(k.name); Text(k.about) } } }
                 LabeledContent { Button(copied ? "Copied" : "Copy Setup") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Connections.setup, forType: .string); copied = true } } label: { Text("Another App"); Text("Paste this into the MCP settings of any app that supports it") }
                 if let p = c.problem { Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow) }
-            } header: { Text("External Assistants / MCP") }.disabled(!a.on)
-        }.formStyle(.grouped).onAppear { c.refresh(); you = Remembered.you }.onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in you = Remembered.you }
+            } header: { Text("Connect") }.disabled(!a.on)
+        }.formStyle(.grouped).onAppear { c.refresh(); chat.checkSignIn(again: true); you = Remembered.you }.onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in you = Remembered.you }
     }
 }
 
@@ -224,7 +233,7 @@ struct HelpView: View {
         ("Playlist", [("Double-click", "Place the open pattern, or open a block"), ("Drag", "Move a block. ⌥ copies"), ("Pull the right edge", "Repeat a pattern, or cut it short"), ("Pull the left edge", "Cut off the front. The music stays in place"), ("⌘T", "Split at the playhead"), ("⌘D", "Duplicate"), ("Bar numbers", "Click to move the playhead, drag to loop")]),
         ("Singing", [("Red button", "Record that voice. The song plays along"), ("Sing it again", "Adds a take. Choose whether you hear the new one, the earlier one, or both at once"), ("Level and tuning", "Set once for a voice. Every later take has them"), ("Microphone", "Choose it and check its level under the voices"), ("Click a take", "Use that take there. Drag across it to use only a part"), ("The speaker on a take", "Play all of it together with the others, or silence it"), ("Noise Reduction", "In the channel settings, for hiss, hum and cheap microphones"), ("Save as Sample", "Two-finger click a block or a recording to have it in every song, like a producer tag")]),
         ("Your Songs", [("⌘O", "All songs, with when you last changed them. Click a column to sort"), ("⌘N", "A new song"), ("Space", "Hear the selected song without opening it"), ("Return", "Open it"), ("⌘⌫", "Move it to the Trash. ⌘Z brings it back")]),
-        ("Everything Else", [("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘6, ⌘7", "Automation, channel settings"), ("⌘P, ⇧⌘P", "New pattern, duplicate this pattern"), ("⌘B", "Choose a sound. The Channel menu steps through them"), ("⌘K", "Musical typing: a keyboard on screen"), ("⌘I", "Import audio or MIDI"), ("⌘J", "Open Producer"), ("Two-finger click a slider", "Automate it, or assign a MIDI controller"), ("⌘S", "Save a version you can come back to. The song itself is always saved")]),
+        ("Everything Else", [("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘6, ⌘7", "Automation, channel settings"), ("⌘P, ⇧⌘P", "New pattern, duplicate this pattern"), ("⌘B", "Choose a sound. The Channel menu steps through them"), ("⌘K", "Musical typing: a keyboard on screen"), ("⌘I", "Import audio or MIDI"), ("⌘J", "Ask Claude"), ("Two-finger click a slider", "Automate it, or assign a MIDI controller"), ("⌘S", "Save a version you can come back to. The song itself is always saved")]),
     ] }
     var body: some View { Form { ForEach(groups, id: \.0) { g in SwiftUI.Section(g.0) { ForEach(g.1, id: \.0) { r in LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) } } } } }.formStyle(.grouped).frame(width: 680).frame(minHeight: 420, idealHeight: 640) }
 }

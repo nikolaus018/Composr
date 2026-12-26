@@ -3,7 +3,7 @@ import ComposrCore
 
 /// What an assistant is told about Composr: when to use what, and how to write music here.
 public enum Tools {
-    /// MCP clients can truncate long server and tool descriptions. Keep each below `most`; a test catches regressions.
+    /// Claude Code cuts what a server says about itself, and each tool's description, after 4096 characters. Everything here stays under `most`, and a test checks it: the part about writing music was once lost that way for days, and nobody noticed.
     public static let most = 3900
     /// Where others find the longer part. Claude in the app has it already.
     public static let pointer = "Before you write music, read `find` with kind \"how\" once: how a beat gets made here, how to work from a reference, singing, lyrics. In short: listen to a real song first, read the style's craft notes, choose sounds by what `find` says they're like, plan, then write everything in one `change`, `listen`, and close the gaps it reports."
@@ -175,6 +175,6 @@ public final class MCP: @unchecked Sendable {
         }
     }
     static func error(_ id: JSON, _ code: Int, _ m: String) -> Data { JSON.object(["jsonrpc": "2.0", "id": id, "error": ["code": .number(Double(code)), "message": .string(m)]]).data }
-    /// Client identifiers are converted to display names only; they are never trusted.
+    /// "claude-code" → "Claude Code"; only shown, never trusted.
     static func nice(_ n: String) -> String { let s = String(n.prefix(40)); return s.contains(" ") ? s : s.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ") }
 }

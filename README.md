@@ -1,13 +1,13 @@
 <p align="center"><img src="docs/images/icon.png" width="96" alt=""></p>
 <h1 align="center">Composr</h1>
-<p align="center">A native Mac app for making beats and songs, with Producer as an optional bandmate.</p>
+<p align="center">A native Mac app for making beats and songs, with Claude as an optional bandmate.</p>
 
-![A song in Composr: the playlist on top, drum steps below, and three ideas from Producer waiting on the right](docs/images/claude.png)
+![A song in Composr: the playlist on top, drum steps below, and three ideas from Claude waiting on the right](docs/images/claude.png)
 
 Composr has what you'd expect from a music program: drum steps, a piano roll, a playlist, a mixer, automation and vocal takes with pitch
 correction. It starts empty, and nothing is written for you unless you ask.
 
-If you do ask, Producer works in the song you have open, with the same features you have. Every change is one step you can undo.
+If you do ask, Claude works in the song you have open, with the same features you have. Every change is one step you can undo.
 **It never makes voices.** Every vocal is a person at a microphone.
 
 - **Everything included:** 187 sounds and 30 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
@@ -80,10 +80,9 @@ later take has them.
 
 ![The piano roll beside lyrics that follow the song](docs/images/piano-roll-and-lyrics.png)
 
-## Work with Producer
-⌘J opens Producer. Choose OpenAI, Anthropic / Claude, or Google Gemini and select a model. Add the provider's API key in Settings › Producer; Composr stores it in macOS Keychain. Provider API usage is billed separately from ChatGPT, Claude, or Google consumer subscriptions. Producer keeps the conversation with the song when you switch providers.
-
-External assistants can use Composr's tools over MCP. Configure them separately in Settings › Producer › External Assistants / MCP. They reach the open app through a local socket.
+## Work with Claude
+⌘J opens the chat. It uses [Claude Code](https://claude.com/claude-code) on your Mac, signed in with your own account. Other assistants that
+speak MCP work too: Settings › AI has Connect buttons and a setup to copy.
 
 Ask in your own words: "drums that answer my piano", "three darker basslines", "why does the mix sound muddy?"
 
@@ -130,7 +129,9 @@ At 380 MB they're too big for this repository, and there's no script yet that co
 | `Structure.mlmodelc` | [All-In-One](https://github.com/mir-aidj/all-in-one) (MIT) | `spec` 1×4×frames×bands → `section`, `function`, with `fixed_frames` in its metadata |
 
 ## Privacy
-Composr has no server, no analytics and no Composr account. When you use Producer, your prompt and the song context it needs go directly to the selected provider using your API key. The provider handles billing under its API terms. MCP assistants reach the app over a local socket available only to your user.
+Composr has no server, no analytics and no account. It goes online only when you use Claude, look for a reference song or sign in to YouTube for one. What you
+ask Claude, and what it reads of your song, goes to Anthropic through Claude Code. Assistants reach the app over a socket file
+that only your user can open.
 
 ## Limits
 - No Audio Units or other plug-ins.

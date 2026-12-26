@@ -3,7 +3,7 @@ import ComposrCore
 import ComposrAssist
 import ComposrReference
 
-/// What Producer keeps from one song to the next.
+/// What Claude keeps from one song to the next. Every song has a chat of its own, so without this it would start from nothing each time.
 @MainActor enum Remembered {
     private static var folder: URL { References.folder.deletingLastPathComponent() }
     private static func write(_ d: Data, _ name: String) { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try? d.write(to: folder.appendingPathComponent(name), options: .atomic) }

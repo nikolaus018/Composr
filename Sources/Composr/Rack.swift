@@ -93,7 +93,7 @@ struct ChannelName: View, @MainActor Equatable {
     @ViewBuilder private func menu(_ t: Track?, _ kit: Bool, _ own: Bool) -> some View {
         Button("Rename…") { pick(); naming = true }
         if row.kind == .notes { Button("Open Piano Roll") { pick(); app.pane = .roll } }
-        Button("Ask Producer About This…") { pick(); app.assistant.point(at: "\(row.name) in \(app.section?.name ?? "")") }
+        Button("Ask Claude About This…") { pick(); app.assistant.point(at: "\(row.name) in \(app.section?.name ?? "")") }
         Button("Sound and Effects…") { pick(); app.side = .sound; app.inspecting = true; app.assistant.open = false }
         if kit { Button("Use Your Own Sound…") { pick(); app.pickPad(row.pitch, row.name) }; if own { Button("Back to the Kit's Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } } }; Menu("Change To") { ForEach(DrumKit.slots, id: \.0) { s in Button(s.1) { pick(); if let l = row.lane { app.editLane(l) { $0.steps = [NoteStep([s.0])]; $0.name = s.1 } } } } } }
         if row.kind == .steps { Divider(); Menu("Fill Every") { ForEach([(1.0, "Beat"), (0.5, "2 Steps"), (0.75, "3 Steps"), (0.25, "Step")], id: \.0) { n in Button(n.1) { fill(n.0) } } }; Button("Shift Right") { shift(1) }; Button("Shift Left") { shift(-1) }; Button("Clear Steps") { edit { $0.hits = [] } } }
