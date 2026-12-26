@@ -72,7 +72,9 @@ extension SelfTest {
             // The first click on a window that wasn't in front only brings it there.
             await press(NSPoint(x: knob.x, y: 24)); let was = one.volume; await press(knob, along: (1...10).map { NSPoint(x: knob.x, y: knob.y - CGFloat($0) * 6) }); await wait(0.3)
             let now = a.song.tracks[0].volume, want = Fader.db(Fader.pos(was) - 60 / H); check(abs(now - want) < 0.6 && a.undoStack.count == steps + 1, "a fader follows the pointer", String(format: "%.1f to %.1f dB, expected %.1f, %d steps", was, now, want, a.undoStack.count - steps))
-            for k in 1...2 { await press(knob, k) }; await wait(0.2); check(a.song.tracks[0].volume == 0, "a double-click brings it to 0"); while a.undoStack.count > steps { a.undo() }
+            for k in 1...2 { await press(knob, k) }; await wait(0.2); check(a.song.tracks[0].volume == 0, "a double-click brings it to 0")
+            // Typing a level: Return is the end of it, and Space plays again. The field once kept the cursor, and Space went into it.
+            let box = NSPoint(x: knob.x, y: f.minY - 20); for k in 1...2 { await press(box, k) }; await wait(0.2); if let e = w.firstResponder as? NSTextView { e.selectAll(nil); e.insertText("-9", replacementRange: NSRange(location: NSNotFound, length: 0)); typing = true; await key(36, "\r"); await wait(0.3); typing = false; check(a.song.tracks[0].volume == -9 && !(w.firstResponder is NSTextView), "a typed level goes in with Return", "\(a.song.tracks[0].volume), cursor in \(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing")"); await key(49, " "); await wait(0.3); check(a.playing, "and Space plays again"); a.stop() } else { check(false, "a level to type into") }; while a.undoStack.count > steps { a.undo() }
         } else { check(false, "a fader on screen") }
         a.screen = .song; await wait(0.4)
         // Writing: ⌘4 puts the cursor in the lyrics, and it's still there after a look at another app.

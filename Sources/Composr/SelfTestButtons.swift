@@ -17,7 +17,9 @@ extension SelfTest {
         a.leave(); exit(0)
     }
     /// Clicks and drags in a window at the back are ignored, as they should be: the first one only brings it forward. This window thinks it's in front, so everything can be tried while somebody works in another app.
-    private static var asked = false, typing = false
+    private static var asked = false
+    /// Whether NSApp says this window has the keyboard.
+    static var typing = false
     static func inFront(_ w: NSWindow) {
         let yes: @convention(block) (AnyObject) -> Bool = { _ in true }, i = imp_implementationWithBlock(yes)
         for (c, n) in [(type(of: w) as AnyClass, "isKeyWindow"), (type(of: w) as AnyClass, "isMainWindow"), (type(of: NSApp!) as AnyClass, "isActive")] { let s = NSSelectorFromString(n); if let m = class_getInstanceMethod(c, s) { class_replaceMethod(c, s, i, method_getTypeEncoding(m)) } }
@@ -75,6 +77,7 @@ extension SelfTest {
         case "type": (w.firstResponder as? NSTextView)?.insertText(p.dropFirst().joined(separator: " "), replacementRange: NSRange(location: NSNotFound, length: 0)); if !(w.firstResponder is NSTextView) { return "nothing to type in" }
         case "focus": w.contentView.flatMap { v in func f(_ v: NSView) -> NSView? { v is NSTableView ? v : v.subviews.lazy.compactMap(f).first }; return f(v) }.map { _ = w.makeFirstResponder($0) }
         case "front": inFront(w); await wait(0.6)
+        case "who": return "cursor in \(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing"), key window \(NSApp.keyWindow.map { $0 === w ? "this one" : "another" } ?? "none")"
         case "size": w.setContentSize(NSSize(width: f(1), height: f(2)))
         case "wait": await wait(f(1))
         case "open": if let id = a.song.sections.first(where: { $0.name == p.dropFirst().joined(separator: " ") })?.id { a.open(pattern: id) } else { a.open(URL(fileURLWithPath: p.dropFirst().joined(separator: " "))) }

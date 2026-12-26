@@ -27,6 +27,8 @@ struct Slide: View {
             .simultaneousGesture(TapGesture(count: 2).onEnded { set(reset) }).accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(text).accessibilityAdjustableAction { set(min(range.upperBound, max(range.lowerBound, value + ($0 == .increment ? 0.05 : -0.05) * (range.upperBound - range.lowerBound)))) }
     }
 }
+/// Takes the cursor out of a text field, so Space plays again. On Return the field takes it back once it's done with the key, so this comes after that.
+@MainActor func letGoOfText() { guard let w = NSApp.keyWindow else { return }; let field = w.firstResponder; w.makeFirstResponder(nil); DispatchQueue.main.async { [weak w, weak field] in if let w, let f = w.firstResponder, f === field || f is NSTextView { w.makeFirstResponder(nil) } } }
 /// A text field that commits on Return or when focus leaves, and puts the old value back if the new one makes no sense.
 struct Field: View {
     var prompt: String, value: String, width: CGFloat?, big: Bool, small: Bool, first: Bool, ok: (String) -> Bool, done: (() -> Void)?
@@ -35,8 +37,8 @@ struct Field: View {
     init(prompt: String = "", value: String, width: CGFloat? = nil, big: Bool = false, small: Bool = false, first: Bool = false, done: (() -> Void)? = nil, ok: @escaping (String) -> Bool) { self.done = done; self.small = small; self.first = first; self.prompt = prompt; self.value = value; self.width = width; self.big = big; self.ok = ok; _draft = State(initialValue: value) }
     var body: some View {
         TextField(prompt, text: $draft, prompt: Text(prompt)).textFieldStyle(.roundedBorder).controlSize(big ? .large : small ? .mini : .regular).labelsHidden().focused($focus).frame(width: width)
-            .onAppear { draft = value; if first { DispatchQueue.main.async { focus = true } } }.onChange(of: value) { if !focus { draft = value } }.onSubmit { if draft != value, !ok(draft) { NSSound.beep() } else { NSApp.keyWindow?.makeFirstResponder(nil); done?() } }
-            .onChange(of: focus) { if !focus, draft != value, !ok(draft) { draft = value } }.onExitCommand { if draft == value, let done { done(); return }; draft = value; NSApp.keyWindow?.makeFirstResponder(nil) }
+            .onAppear { draft = value; if first { DispatchQueue.main.async { focus = true } } }.onChange(of: value) { if !focus { draft = value } }.onSubmit { if draft != value, !ok(draft) { NSSound.beep() } else { letGoOfText(); done?() } }
+            .onChange(of: focus) { if !focus, draft != value, !ok(draft) { draft = value } }.onExitCommand { if draft == value, let done { done(); return }; draft = value; letGoOfText() }
     }
 }
 /// Two bars beside a fader, on the scale printed between them. Made of plain layers: drawn as a picture 24 times a second, ten channels kept a third of a processor core busy.

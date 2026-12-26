@@ -51,7 +51,7 @@ private struct NameField: View {
     @State private var draft = ""
     @FocusState private var focus: Bool
     var body: some View {
-        TextField("Name", text: $draft).focused($focus).onAppear { draft = track.name }.onChange(of: track.name) { if !focus { draft = track.name } }.onSubmit(keep).onChange(of: focus) { if !focus { keep() } }.onDisappear(perform: keep).onExitCommand { draft = track.name; NSApp.keyWindow?.makeFirstResponder(nil) }
+        TextField("Name", text: $draft).focused($focus).onAppear { draft = track.name }.onChange(of: track.name) { if !focus { draft = track.name } }.onSubmit { keep(); letGoOfText() }.onChange(of: focus) { if !focus { keep() } }.onDisappear(perform: keep).onExitCommand { draft = track.name; letGoOfText() }
     }
     private func keep() { let n = draft.trimmingCharacters(in: .whitespaces); guard !n.isEmpty, app.song.track(track.id) != nil else { draft = track.name; return }; if n != app.song.track(track.id)?.name { app.editTrack(track.id, label: "Rename Channel") { $0.name = n } }; draft = n }
 }
