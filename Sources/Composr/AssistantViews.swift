@@ -671,6 +671,7 @@ struct HelpView: View {
                 [
                     ("Red button", "Record that voice. The song plays along"),
                     ("Sing it again", "Adds a take. Choose whether you hear the new one, the earlier one, or both at once"),
+                    ("Sing a few bars again", "Drag across them on the track, then record. Everything around them stays"),
                     ("Level and tuning", "Set once for a voice. Every later take has them"),
                     ("Microphone", "Choose it and check its level under the voices"),
                     ("Click a take", "Use that take there. Drag across it to use only a part"),

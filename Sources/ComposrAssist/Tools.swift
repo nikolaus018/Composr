@@ -271,7 +271,7 @@ public enum Tools {
                     (
                         "action",
                         t(
-                            "part repeats a part of the song or some bars, song plays all of it, loop repeats some bars (bar to to_bar), loop_off lets it play on, record starts recording, keep_last writes down what they just played",
+                            "part repeats a part of the song or some bars, song plays all of it, loop repeats some bars (bar to to_bar), loop_off lets it play on, record starts recording (with part or bars only those are sung again), keep_last writes down what they just played",
                             ["part", "song", "loop", "loop_off", "stop", "record", "keep_last"])
                     ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")), ("bar", n("Start here")),
                     ("to_bar", n("For loop: the last bar in it")), ("track", t("For record: on which track")),
@@ -385,6 +385,7 @@ public enum Tools {
         ("Write lyrics", "change lyrics"), ("Rhymes and line ideas", "lyrics offer"), ("Say when each line is sung", "change lyrics"),
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
+        ("Sing only the selected bars again", "play record"),
         ("Audio devices and timing", "settings output"), ("Compare versions and bring parts back", "versions bring"),
         ("Alternatives", "versions new_alternative"), ("Rename or delete an alternative", "versions rename_alternative"),
         ("Rename, copy and trash songs", "songs rename"), ("Sort and search all songs", "songs list"),

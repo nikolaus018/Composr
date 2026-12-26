@@ -1301,6 +1301,10 @@ enum PartTab: String, CaseIterable {
             seek(0)
             again = was
         }
+        if recording == .audio, let p = punch, engine.beat() > p.upperBound + 0.4 {
+            stop()
+            return
+        }
         if recording == .audio {
             liveTape += engine.tapePeaks(channel: track?.input ?? 0, from: liveTape.count)
             if !placed, let l = engine.recordingLead {
@@ -1351,12 +1355,16 @@ enum PartTab: String, CaseIterable {
             notice = "Composr needs microphone access. Turn it on in System Settings › Privacy & Security › Microphone."
             return
         }
+        // Bars were chosen on this track: only they are sung again. The song comes in a bar earlier, and it stops by itself.
+        punch = isTracked && !cycling ? span.flatMap { t in trackID.map(t.tracks.contains) == true ? t.a...t.b : nil } : nil
+        if let p = punch { engine.seek(max(0, p.lowerBound - song.barLength)) }
+        again = punch == nil ? again : max(0, punch!.lowerBound - song.barLength)
         let from = readyVoice()
         if openEnded { openUp() }
         // Over a beat of a few bars nobody wants to sing into silence: it goes on under the voice for as long as that takes.
         let bar = song.barLength
         let end = (song.totalBeats / bar - 0.01).rounded(.up) * bar
-        under = isTracked && !cycling && song.totalBeats > 0.1 && end <= 8 * bar + 0.01 && !isBlank ? end : nil
+        under = isTracked && !cycling && punch == nil && song.totalBeats > 0.1 && end <= 8 * bar + 0.01 && !isBlank ? end : nil
         if let under {
             var s = song
             s.repeatTime(0, under, tracks: s.everything, times: Int(1600 / under), moving: false, linked: true)
@@ -1386,6 +1394,8 @@ enum PartTab: String, CaseIterable {
     @ObservationIgnored var recordingFrom = 0.0
     /// How long the beat is that goes round while somebody sings over it.
     @ObservationIgnored private var under: Double?
+    /// The bars that are being sung again. What was there before and after stays.
+    private(set) var punch: ClosedRange<Double>?
     private func note(lead: Double?) {
         guard let t = recordingTo, let u = unfinished("json") else { return }
         try? JSONEncoder().encode(
@@ -1494,6 +1504,10 @@ enum PartTab: String, CaseIterable {
         under = (song.totalBeats / bar - 0.01).rounded(.up) * bar
         keepVoice(r, play: false)
     }
+    func again(bars: ClosedRange<Double>, _ r: Recording) {
+        punch = bars
+        keepVoice(r, play: false)
+    }
     /// Puts a finished recording where it belongs.
     /// - Returns: false when it couldn't be written to disk, so the copy made while recording has to stay.
     @discardableResult func keepVoice(_ r: Recording, play hear: Bool = true) -> Bool {
@@ -1584,13 +1598,24 @@ enum PartTab: String, CaseIterable {
             let block = recordingInto.use
             var kept: Song.Kept?
             let earlier = song
+            let bars = punch
+            punch = nil
             edit(label: "Record") { s in
                 for q in sung {
                     if s.isTracked {
+                        var at = r.startBeat + (q.part.lowerBound - q.pass) * tempo / 60
+                        var long = (q.part.upperBound - q.part.lowerBound) * tempo / 60
+                        var offset = q.part.lowerBound
+                        if let p = bars {
+                            // Exactly the chosen bars, also where the singing began earlier or went on.
+                            let a = p.lowerBound
+                            offset += (a - at) * 60 / tempo
+                            at = a
+                            long = p.upperBound - a
+                        }
                         kept = s.keep(
-                            onTrack: t.id, take: file, offset: q.part.lowerBound,
-                            start: r.startBeat + (q.part.lowerBound - q.pass) * tempo / 60,
-                            beats: (q.part.upperBound - q.part.lowerBound) * tempo / 60, tempo: tempo, gain: even, use: !faint)
+                            onTrack: t.id, take: file, offset: max(0, offset), start: at, beats: long, tempo: tempo, gain: even,
+                            use: !faint)
                         continue
                     }
                     kept = s.keep(
@@ -1625,7 +1650,7 @@ enum PartTab: String, CaseIterable {
                     : "That take is almost silent. Turn the microphone up a little."
             } else if sung.count > 1 {
                 notice = "Kept \(sung.count) takes. You hear the last one; pick the best parts of each below."
-            } else if kept.take > 1 {
+            } else if kept.take > 1, bars == nil {
                 offerOverlap(kept, t.id, earlier, start)
             }
             if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }

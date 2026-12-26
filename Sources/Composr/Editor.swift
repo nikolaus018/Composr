@@ -128,9 +128,11 @@ struct EditorBar: View {
             if app.recording != nil {
                 Spacer()
                 Text(
-                    app.openEnded
-                        ? app.recording == .audio ? "Sing or play as long as you like" : "Play as long as you like"
-                        : app.loopSection || app.loopRange != nil ? "Every time round is a take" : "Recording over the song"
+                    app.punch != nil
+                        ? "Only the selected bars are recorded"
+                        : app.openEnded
+                            ? app.recording == .audio ? "Sing or play as long as you like" : "Play as long as you like"
+                            : app.loopSection || app.loopRange != nil ? "Every time round is a take" : "Recording over the song"
                 ).foregroundStyle(.secondary)
                 Button {
                     app.togglePlay()

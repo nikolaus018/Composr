@@ -185,6 +185,18 @@ extension SelfTest {
         await wait(0.1)
         check(on(0).count == 1 && a.song.regions(on: v).isEmpty, "as one step")
         a.edit { $0 = kept }
+        // Four beats in the middle of a recording, sung again. What's around them stays.
+        if let u = a.song.regions(on: v).first(where: { $0.start > 30 }) {
+            let was = a.song.clip(in: u.use.id)!
+            a.again(bars: 42...46, sing(9, from: 38))
+            await wait(0.3)
+            let now = a.song.regions(on: v).first { $0.start == u.start }.flatMap { a.song.clip(in: $0.use.id) }
+            let r = now?.compRegions.map { [$0.start + u.start, $0.end + u.start] } ?? []
+            check(
+                now?.takes.count == was.takes.count + 1 && r.count == 3 && abs(r[1][0] - 42) < 0.01 && abs(r[1][1] - 46) < 0.01,
+                "a few bars are sung again and the rest stays", "\(r)")
+            a.undo()
+        }
         // Notes, played while the song runs.
         a.trackID = a.song.parts[1].id
         a.countIn = false

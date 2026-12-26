@@ -235,6 +235,10 @@ extension Assistant {
             if a["track"].text != nil { app.trackID = try track(a).id }
             guard let t = app.track, t.kind != .bus, t.kind != .master else { throw AssistError("Say which track to record on.") }
             app.screen = .song
+            if app.isTracked, let r = try Changes.stretch(part: a["part"].text, bars: a["bars"].text, app.song) {
+                app.regionsPicked = []
+                app.span = TimeSpan(a: r.from, b: r.to, tracks: [t.id])
+            }
             app.record()
             return "Recording on \(t.name)\(app.countIn ? " after a count-in" : ""). The musician stops it with Space, or you with stop."
         case "keep_last":
