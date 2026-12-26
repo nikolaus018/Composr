@@ -37,4 +37,20 @@ import ComposrCore
         let (s, st) = Self.song(), r = Renderer(); r.publish(Compiler(store: st).compile(s, CompileOptions(loop: 0...3.37, wait: true))); r.commands.push(Command(.play, 0)); var l = [Float](repeating: 0, count: 240_000), q = l
         l.withUnsafeMutableBufferPointer { x in q.withUnsafeMutableBufferPointer { y in r.render(x.baseAddress!, y.baseAddress!, 240_000) } }; let most = l.indices.dropFirst(100).reduce(Float(0)) { max($0, abs(l[$1] - l[$1 - 1])) }; print("click loop: \(most)"); #expect(most < 0.02)
     }
+    /// Notes back to back on an instrument that plays one at a time: the old one makes way for the new one without a step.
+    static func handover(_ ins: Instrument, _ v: [String: Float], pitch: Int32 = 36, at: Int = 30_011, first: Int? = nil) -> (there: Float, elsewhere: Float) {
+        ins.params.apply(v); var l = [Float](repeating: 0, count: 48_000), r = l
+        l.withUnsafeMutableBufferPointer { a in r.withUnsafeMutableBufferPointer { b in for k in stride(from: 0, to: 47_936, by: 64) {
+            if k == 0 { ins.send(NoteEvent(kind: .on, pitch: pitch, value: 0.9, length: first ?? at)) }; if at / 64 == k / 64 { ins.send(NoteEvent(kind: .on, pitch: pitch, value: 0.9, length: 15_000, offset: Int32(at % 64))) }
+            ins.process(a.baseAddress! + k, b.baseAddress! + k, 64) } } }
+        func most(_ i: Range<Int>) -> Float { i.reduce(Float(0)) { max($0, abs(l[$1] - l[$1 - 1])) } }; return (most(at - 4..<at + 60), most(20_000..<29_000))
+    }
+    @Test func oneNoteAfterAnotherDoesntClick() {
+        // A long 808 as a sample, the way people load one: 55 Hz, starting at zero.
+        let low = AudioData(mono: (0..<96_000).map { Float(sin(Double($0) * 2 * .pi * 55 / 48000)) * 0.8 })
+        for at in [30_011, 30_230, 30_450] { let r = Self.handover(SamplerInstrument(low, root: 36, slices: []), ["mono": 1], at: at); print("click mono sample at \(at): \(r)"); #expect(r.there < max(0.02, r.elsewhere * 4), "a step of \(r.there)") }
+        let s = Self.handover(SynthInstrument(), ["mono": 1, "aWave": 0]); print("click mono synth: \(s)"); #expect(s.there < max(0.02, s.elsewhere * 4))
+        // A pluck is a small step by itself. Over a string that still rings it may not be a bigger one than the same pluck out of silence.
+        for at in stride(from: 30_011, to: 30_800, by: 97) { let v: [String: Float] = ["mono": 1, "body": 0, "noise": 0, "glide": 0], over = Self.handover(StringInstrument(), v, at: at), own = Self.handover(StringInstrument(), v, at: at, first: 2000); print("click mono string at \(at): \(over.there), out of silence \(own.there)"); #expect(over.there < own.there + 0.02, "a step of \(over.there), out of silence \(own.there)") }
+    }
 }

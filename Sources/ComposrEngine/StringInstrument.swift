@@ -22,6 +22,8 @@ final class StringInstrument: Instrument, @unchecked Sendable {
     struct Voice {
         var a = Str(), b = Str(), note: Float = 60, target: Float = 60, vel: Float = 1, released = false
         var lfo: Float = 0, fade: Float = 0, energy: Float = 1, age = 0, pan: Float = 0, noise = Noise(), nEnv: Float = 0
+        /// What it last put out, and what's left of the note it took over from.
+        var last = SIMD2<Float>(), rest = SIMD2<Float>()
     }
     private let vs: UnsafeMutablePointer<Voice>, lines: Buf, sine = Wavetable.sine, scratch = allocate(4096)
     private var seed = Noise(4242)
@@ -41,8 +43,8 @@ final class StringInstrument: Instrument, @unchecked Sendable {
             return
         }
         let keep = isMono && reuse && params[17] > 0.001
-        let old = vs[i].note
-        vs[i] = Voice()
+        let old = vs[i].note, last = vs[i].last
+        vs[i] = Voice(); vs[i].rest = last
         vs[i].note = keep ? old : Float(pitch); vs[i].target = Float(pitch); vs[i].vel = velocity
         vs[i].pan = clampf((Float(pitch) - 55) / 70, -0.3, 0.3); vs[i].noise = Noise(seed.s); _ = seed.next(); vs[i].nEnv = 1
         excite(i, 0, Float(pitch), velocity)
@@ -116,13 +118,14 @@ final class StringInstrument: Instrument, @unchecked Sendable {
                 v.nEnv *= 0.9965
                 s += v.noise.next() * v.nEnv * nz
                 e = max(e, abs(s))
-                l[done + k] += s * gl; r[done + k] += s * gr
+                let o = SIMD2(s * gl, s * gr) + v.rest; l[done + k] += o.x; r[done + k] += o.y; v.last = o; v.rest *= 0.99
             }
             done += m
         }
         v.age += n; v.energy = max(e, v.energy * 0.95)
+        let on = v.age < 2400 || v.energy > 0.00015; if !on { v.last = .zero }
         vs[i] = v
-        return v.age < 2400 || v.energy > 0.00015
+        return on
     }
     /// Phase delay in samples of a first-order allpass (−a + z⁻¹)/(1 − a z⁻¹) at angular frequency `w`.
     @inline(__always) private func allpassDelay(_ a: Float, _ w: Float) -> Float {

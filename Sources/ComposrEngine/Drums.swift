@@ -376,7 +376,9 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         ParamSpec("crush", "Lo-fi", 0, 1, 0, .linear, "%", group: "Filter"), .flag("mono", "Mono", group: "Playing"),
         ParamSpec("velocity", "Velocity to loudness", 0, 1, 0.6, .linear, "%", group: "Playing"), ParamSpec("level", "Level", -24, 12, 0, .linear, "dB", group: "Playing"),
     ]
-    struct Voice { var pos = 0.0, lo = 0.0, hi = 0.0, rate = 1.0, vel: Float = 1, env = Env(), fl = SVF(), fr = SVF(), holdL: Float = 0, holdR: Float = 0, hold: Float = 1 }
+    struct Voice { var pos = 0.0, lo = 0.0, hi = 0.0, rate = 1.0, vel: Float = 1, env = Env(), fl = SVF(), fr = SVF(), holdL: Float = 0, holdR: Float = 0, hold: Float = 1
+        /// What it last put out, and what's left of the note it took over from.
+        var last = SIMD2<Float>(), rest = SIMD2<Float>() }
     private let vs: UnsafeMutablePointer<Voice>, data: AudioData, root: Int, slices: UnsafeMutablePointer<Double>, sliceCount: Int
     init(_ d: AudioData, root: Int, slices s: [Double]) {
         data = d; self.root = root; sliceCount = s.count
@@ -390,6 +392,8 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
     override var isMono: Bool { params[12] > 0.5 }
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         var v = Voice(); v.vel = velocity; v.env.start()
+        // A note that's cut off by the next one, as in every bass that plays one at a time, slides over within a few milliseconds instead of clicking.
+        v.rest = vs[i].last
         if sliceCount > 0 {
             let k = pitch - 36
             guard k >= 0, k < sliceCount else { v.env.stage = .off; vs[i] = v; return }
@@ -410,7 +414,7 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         let hs = 1 / (1 + crush * crush * 14), lv = exp2(16 - crush * 11)
         for k in 0..<n {
             if v.pos >= v.hi - 2 || v.pos < v.lo {
-                if loop { v.pos = dir > 0 ? v.lo : v.hi - 3 } else { return false }
+                if loop { v.pos = dir > 0 ? v.lo : v.hi - 3 } else { vs[i].last = .zero; return false }
             }
             let j = Int(v.pos), f = Float(v.pos - Double(j))
             var x = data.l[j] + (data.l[j + 1] - data.l[j]) * f, y = data.r[j] + (data.r[j + 1] - data.r[j]) * f
@@ -422,9 +426,11 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
             // Short ramps at slice edges keep chopped audio free of clicks.
             let edge = Float(min(1, min(abs(v.pos - v.lo), v.hi - v.pos) / 96 + (dir > 0 && v.pos - v.lo < 96 ? 0.02 : 0)))
             let e = v.env.tick() * g * (loop ? 1 : edge)
-            l[k] += v.fl.tick(x).lp * e; r[k] += v.fr.tick(y).lp * e
+            let o = SIMD2(v.fl.tick(x).lp * e, v.fr.tick(y).lp * e) + v.rest
+            l[k] += o.x; r[k] += o.y; v.last = o; v.rest *= 0.99
             v.pos += step
         }
+        if v.env.stage == .off { v.last = .zero }
         vs[i] = v
         return v.env.stage != .off
     }
