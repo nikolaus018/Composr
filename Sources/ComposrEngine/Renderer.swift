@@ -315,7 +315,10 @@ public final class Renderer: @unchecked Sendable {
             guard let p = plan else { continue }
             var ev = e.event
             ev.offset = Int32(max(0, o - at))
-            for t in p.tracks where t.key == e.track { t.instrument?.send(ev) }
+            for t in p.tracks where t.key == e.track {
+                guard let ins = t.instrument else { continue }
+                if let k = t.keys { k.play(ev, ins) } else { ins.send(ev) }
+            }
         }
     }
 
@@ -368,6 +371,7 @@ public final class Renderer: @unchecked Sendable {
                             offset: Int32(max(0, e.start - pos)), tied: e.tied, gated: e.gated))
                 }
             }
+            if let k = t.keys, let ins = t.instrument { k.run(ins, p, at: pos, n, playing: sounding) }
             t.instrument?.process(l, r, n)
             if t.regions.count > 0 || st.clipGain > 0 || st.trail > 0 { clips(t, n, sounding) }
             if t.monitor, let f = input { f.add(t.input, t.stereoInput, l, r, n) }

@@ -198,7 +198,13 @@ public enum MIDIFile {
                                 ))
                         }
                     }
-                    for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
+                    var sounding = Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
+                    if song.track(id)?.kind == .instrument, let fx = NoteEffects(song.track(id)?.noteEffects, key: song.key) {
+                        var feel = song.feel(part.feel)
+                        feel?.push += part.push
+                        sounding = fx.apply(sounding, at: at, length: cx.length, feel: feel, tempo: cx.tempo)
+                    }
+                    for n in sounding
                     where n.start < limit - 0.001 && (skip == 0 || n.start >= skip - 0.001) {
                         let a = Int(((at + n.start) * Double(ppq)).rounded())
                         let b = max(a + 1, Int(((at + min(n.end, limit)) * Double(ppq)).rounded()))

@@ -821,6 +821,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var color: Int
     public var sound: Sound?
     public var effects: [EffectSlot]
+    /// What changes the notes before the instrument plays them.
+    public var noteEffects: [NoteEffect]?
     public var volume: Double  // dB
     public var pan: Double  // −1…1
     public var mute: Bool

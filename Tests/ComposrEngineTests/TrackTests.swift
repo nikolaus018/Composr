@@ -393,3 +393,109 @@ import Testing
         }
     }
 }
+
+/// Note effects, written and live.
+@Suite struct NoteEffectTests {
+    static let c = Key(0, .major)
+    static func note(_ p: Int, _ a: Double, _ l: Double, _ v: Double = 0.8) -> ResolvedNote {
+        ResolvedNote(lane: "l", ordinal: 0, step: 0, pitch: p, start: a, length: l, velocity: v, raw: a, tied: false, gated: true)
+    }
+    static func play(_ e: [NoteEffect], _ n: [ResolvedNote], at: Double = 0) -> [ResolvedNote] {
+        NoteEffects(e, key: c)!.apply(n, at: at, length: 16, feel: nil, tempo: 120)
+    }
+    @Test func chordsFitTheKey() {
+        func chord(_ p: Int, _ shape: Double, _ inv: Double = 0) -> [Int] {
+            Self.play([NoteEffect(.chord, ["shape": shape, "inversion": inv])], [Self.note(p, 0, 1)]).map(\.pitch)
+        }
+        #expect(chord(60, 0) == [60, 64, 67] && chord(62, 0) == [62, 65, 69] && chord(71, 0) == [71, 74, 77])
+        #expect(chord(60, 1) == [60, 64, 67, 71] && chord(67, 1) == [67, 71, 74, 77] && chord(60, 2) == [60, 64, 67, 71, 74])
+        #expect(chord(60, 0, 1) == [64, 67, 72] && chord(60, 0, 2) == [67, 72, 76] && chord(60, 6) == [60, 67])
+        #expect(
+            Self.play([NoteEffect(.transpose, ["semitones": 1, "fit": 1])], [Self.note(60, 0, 1), Self.note(64, 1, 1)]).map(\.pitch) == [
+                60, 65,
+            ])
+    }
+    @Test func arpeggiosFollowTheBeat() {
+        let held = [Self.note(60, 0, 2), Self.note(64, 0, 2), Self.note(67, 0, 2)]
+        func run(_ p: [String: Double], _ n: [ResolvedNote], at: Double = 0) -> [ResolvedNote] {
+            Self.play([NoteEffect(.arp, p)], n, at: at)
+        }
+        let up = run([:], held)
+        #expect(up.map(\.pitch) == [60, 64, 67, 60, 64, 67, 60, 64] && up.map(\.start) == (0..<8).map { Double($0) * 0.25 })
+        #expect(up.allSatisfy { abs($0.length - 0.2) < 1e-9 })
+        #expect(run(["order": 1], held).prefix(4).map(\.pitch) == [67, 64, 60, 67])
+        #expect(run(["order": 2], held).prefix(6).map(\.pitch) == [60, 64, 67, 64, 60, 64])
+        #expect(run(["octaves": 2], held).prefix(7).map(\.pitch) == [60, 64, 67, 72, 76, 79, 60])
+        #expect(run(["order": 5, "rate": 0], held).map(\.pitch) == [60, 64, 67, 60, 64, 67])
+        // Steps stay on the song's beats, also when the region starts between them, and a note pressed slightly late is in time.
+        #expect(run(["rate": 0], [Self.note(60, 0, 3)], at: 0.5).map(\.start) == [0.5, 1.5, 2.5])
+        #expect(run([:], [Self.note(60, 0.04, 0.9)]).map(\.start) == [0, 0.25, 0.5, 0.75])
+        // Random is the same every time.
+        #expect(run(["order": 4], held) == run(["order": 4], held) && Set(run(["order": 4], held).map(\.pitch)).count > 1)
+    }
+    @Test func velocityIsKeptInBounds() {
+        let v = Self.play([NoteEffect(.velocity, ["low": 0.5, "high": 0.7])], [Self.note(60, 0, 1, 0), Self.note(62, 1, 1, 1)]).map(
+            \.velocity)
+        #expect(abs(v[0] - 0.5) < 1e-6 && abs(v[1] - 0.7) < 1e-6)
+    }
+    /// Live keys do what written notes do, and nothing is left hanging whatever is switched while a key is down.
+    @Test func liveKeysPlayTheSameAndNeverHang() {
+        let c = Compiler(store: AudioStore())
+        let r = Renderer()
+        func run(_ n: Int) -> Float {
+            var l = [Float](repeating: 0, count: n)
+            var q = l
+            for i in stride(from: 0, to: n - 255, by: 256) {
+                l.withUnsafeMutableBufferPointer { a in
+                    q.withUnsafeMutableBufferPointer { b in r.render(a.baseAddress! + i, b.baseAddress! + i, 256) }
+                }
+            }
+            return l.suffix(4000).map(abs).max()!
+        }
+        func load(_ e: [NoteEffect]?) {
+            var s = ControllerTests.held([])
+            s.tracks[0].noteEffects = e
+            s.arrangement = []
+            r.publish(c.compile(s, CompileOptions(scope: .song)))
+        }
+        func key(_ on: Bool, _ p: Int32 = 60) { r.play(live: NoteEvent(kind: on ? .on : .off, pitch: p, value: 0.8), track: "k", host: 0) }
+        let kinds: [[NoteEffect]?] = [
+            nil, [NoteEffect(.chord)], [NoteEffect(.arp)],
+            [NoteEffect(.chord), NoteEffect(.arp, ["gate": 1.4, "order": 4, "octaves": 2])],
+            [NoteEffect(.transpose, ["semitones": 7])],
+        ]
+        for a in kinds {
+            for b in kinds {
+                load(a)
+                key(true)
+                #expect(run(24064) > 0.005, "\(String(describing: a))")
+                load(b)
+                _ = run(12032)
+                key(false)
+                #expect(run(96000) < 0.001, "\(String(describing: a)) to \(String(describing: b))")
+            }
+        }
+        // Two keys that share notes of their chords: letting one go leaves the other whole.
+        load([NoteEffect(.chord)])
+        key(true, 60)
+        key(true, 64)
+        _ = run(4864)
+        key(false, 60)
+        #expect(run(48128) > 0.005)
+        key(false, 64)
+        #expect(run(96000) < 0.001)
+    }
+    @Test func songsAndMIDIFilesPlayThem() {
+        var s = ControllerTests.held([], length: 4)
+        #expect(MIDIFile.read(MIDIFile.data(s))!.parts[0].notes.count == 1)
+        s.tracks[0].noteEffects = [NoteEffect(.arp, ["rate": 0])]
+        #expect(MIDIFile.read(MIDIFile.data(s))!.parts[0].notes.map(\.start) == [0, 1, 2, 3])
+        let a = Exporter.render(s, store: AudioStore(), tail: 0)[0]
+        s.writeNoteEffects("k")
+        let b = Exporter.render(s, store: AudioStore(), tail: 0)[0]
+        #expect(s.tracks[0].noteEffects == nil && TrackTests.same([a.map(abs).max()!], [b.map(abs).max()!], 0.02))
+        // Between two steps it's quieter than in the middle of one.
+        let gap = a[Int(1.93 * 24000)..<Int(1.99 * 24000)].map(abs).max()!
+        #expect(gap < 0.6 * ControllerTests.loud(a, 1.2) && ControllerTests.loud(a, 6) < 0.001, "\(gap)")
+    }
+}

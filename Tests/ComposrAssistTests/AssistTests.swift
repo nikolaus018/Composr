@@ -47,6 +47,23 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(s.rhythms.allSatisfy { s.usage(ofRhythm: $0.id) > 0 })
         #expect(Exporter.measure(Exporter.render(s, store: AudioStore(), tail: 0)).integrated > -40)
     }
+    @Test func noteEffectsAreSetAndWrittenOut() throws {
+        var s = beat().toTracks()
+        let k = try s.find(track: "keys", Focus())
+        _ = try Changes.apply([["op": "notes", "track": "Keys", "bar": 1, "notes": "1:1 [C4 Eb4 G4] 2"]], to: &s, Focus())
+        _ = try Changes.apply(
+            [["op": "note_effect", "track": "Keys", "effect": "arpeggiator", "set": ["Rate": "1/8", "Order": "Up & Down"]]], to: &s, Focus()
+        )
+        #expect(s.track(k.id)!.noteEffects == [NoteEffect(.arp, ["rate": 1, "order": 2])])
+        #expect(Describe.overview(s, Focus()).contains("note effects: Arpeggiator"))
+        _ = try Changes.apply([["op": "note_effect", "track": "Keys", "write_notes": true]], to: &s, Focus())
+        #expect(s.track(k.id)!.noteEffects == nil)
+        let x = s.effective(s.regions(on: k.id)[0].use)!
+        let n = NoteEdit.solid(x.parts[k.id]!, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels)
+        #expect(Notation.text(n, bar: 4, flats: true) == "1:1 C4 0.4, 1:1.5 Eb4 0.4, 1:2 G4 0.4, 1:2.5 Eb4 0.4")
+        fails(["op": "note_effect", "track": "Keys", "effect": "Arpeggiator", "set": ["Rate": "1/7"]], "1/16", in: s)
+        fails(["op": "note_effect", "track": "Drums", "effect": "Arpeggiator"], "for instruments", in: s)
+    }
     @Test func notesAreChangedTogether() throws {
         var s = beat().toTracks()
         let k = try s.find(track: "keys", Focus())

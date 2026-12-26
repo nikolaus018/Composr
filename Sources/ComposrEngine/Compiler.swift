@@ -29,6 +29,7 @@ public struct CompileOptions: Sendable {
 public final class Compiler: @unchecked Sendable {
     public let store: AudioStore
     private struct Held<T> { var kind: String, node: T }
+    private var keyStates: [String: KeyState] = [:]
     private var instruments: [String: Held<Instrument>] = [:], strips: [String: Held<Strip>] = [:], effects: [String: Held<Effect>] = [:],
         aligns: [String: Align] = [:]
     public init(store: AudioStore) { self.store = store }
@@ -209,10 +210,17 @@ public final class Compiler: @unchecked Sendable {
             var wheels: [TimedControl] = []
             var keep: [AnyObject] = []
             var points: [String: [AutoPoint]] = [:]
+            let noteFX = t.kind == .instrument ? NoteEffects(t.noteEffects, key: song.key) : nil
             for pl in places {
                 guard let part = pl.section.parts[t.id] else { continue }
                 let cx = SectionContext(song: song, section: pl.section, transpose: song.transposes(t.id) ? pl.transpose : 0)
-                for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels) {
+                var sounding = Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
+                if let noteFX {
+                    var feel = song.feel(part.feel)
+                    feel?.push += part.push
+                    sounding = noteFX.apply(sounding, at: pl.start, length: cx.length, feel: feel, tempo: cx.tempo)
+                }
+                for n in sounding {
                     guard n.start < pl.limit - 0.001, pl.skip == 0 || n.start >= pl.skip - 0.001, only?.contains(n.pitch) != false else {
                         continue
                     }
@@ -416,15 +424,21 @@ public final class Compiler: @unchecked Sendable {
             var audible = !t.mute && (!soloing || heard.contains(t.id) || feeding.contains(t.id) || t.kind == .master)
             if let stem = o.stem { audible = t.id == stem || t.kind == .bus || t.kind == .master }
             let side = chains[i].map { $0.0.sidechain.flatMap { index[$0] }.flatMap { $0 == i ? nil : $0 } ?? -1 }
+            var held: KeyEffects?
+            if ins != nil, t.kind == .instrument {
+                if keyStates[key] == nil { keyStates[key] = KeyState() }
+                held = KeyEffects(noteFX, keyStates[key]!)
+            }
             out.append(
                 PlanTrack(
                     id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
-                    side: side, notes: notes, controls: wheels,
+                    side: side, notes: notes, controls: wheels, keys: held,
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
         }
         // Forget nodes no plan of this version uses any more. Plans still playing hold their own references.
         for k in instruments.keys where k.hasPrefix(prefix) && !live.contains(k) { instruments[k] = nil }
+        for k in keyStates.keys where k.hasPrefix(prefix) && !live.contains(k) { keyStates[k] = nil }
         for k in strips.keys where k.hasPrefix(prefix) && !live.contains(k + "/strip") { strips[k] = nil }
         for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }
         for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }

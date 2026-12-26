@@ -93,6 +93,7 @@ struct Inspector: View {
                     TrackSettings(track: t)
                     // In the mixer it's the effects you came for, beside a pattern it's the sound.
                     if app.screen == .mix { EffectSettings(track: t) }
+                    if t.kind == .instrument { NoteEffectSettings(track: t) }
                     if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
                     if app.screen == .song { if t.kind == .audio { ClipSettings() } else if app.isPlayable { PartSettings() } }
                     if app.screen == .song, app.pane == .roll, t.kind == .instrument { SelectedNotes() }
@@ -360,6 +361,82 @@ struct SamplerRows: View {
         } else {
             Text("\(source.slices.count) slices, on the keys from C2 up").foregroundStyle(.secondary)
         }
+    }
+}
+/// What happens to the notes before the instrument plays them, for what's written and for keys played live.
+struct NoteEffectSettings: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        let on = track.noteEffects ?? []
+        SwiftUI.Section {
+            HStack {
+                Menu("Add Note Effect", systemImage: "plus") {
+                    ForEach(NoteEffect.Kind.allCases, id: \.self) { k in
+                        Button {
+                            app.addNoteEffect(k, to: track.id)
+                        } label: {
+                            Text(k.title)
+                            Text(k.about)
+                        }.disabled(on.contains { $0.kind == k })
+                    }
+                }.fixedSize()
+                if !on.isEmpty {
+                    Button("Turn into Notes") { app.writeNoteEffects(track.id) }.help(
+                        "Writes what these effects play into the regions, where you can change every note, and takes the effects off")
+                }
+            }
+        } header: {
+            Text("Note Effects")
+        }
+        ForEach(NoteEffect.Kind.allCases.compactMap { k in on.first { $0.kind == k } }) { e in
+            SwiftUI.Section {
+                if !e.bypass {
+                    ForEach(e.kind.specs) { sp in
+                        ParamRow(spec: sp, value: Float(e.params[sp.id] ?? Double(sp.def))) { v in
+                            change(e.kind, sp.id) { $0.params[sp.id] = v }
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text(e.kind.title).font(.callout.weight(.semibold)).foregroundStyle(
+                        Color(nsColor: e.bypass ? .tertiaryLabelColor : .labelColor))
+                    Spacer()
+                    Menu("Options", systemImage: "ellipsis.circle") {
+                        Button("Reset") { change(e.kind) { $0.params = [:] } }
+                        Divider()
+                        Button("Remove", role: .destructive) {
+                            app.editTrack(track.id, label: "Remove \(e.kind.title)") { $0.setNoteEffect(e.kind, nil) }
+                        }
+                    }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    Toggle(e.kind.title, isOn: Binding(get: { !e.bypass }, set: { v in change(e.kind) { $0.bypass = !v } })).toggleStyle(
+                        .switch
+                    )
+                    .controlSize(.mini).labelsHidden()
+                }
+            } footer: {
+                if e.bypass { Text(e.kind.about + ".") }
+            }
+        }
+    }
+    private func change(_ k: NoteEffect.Kind, _ key: String? = nil, _ f: @escaping (inout NoteEffect) -> Void) {
+        app.editTrack(track.id, key.map { "note." + k.rawValue + $0 }) { t in
+            guard var e = t.noteEffects?.first(where: { $0.kind == k }) else { return }
+            f(&e)
+            t.setNoteEffect(k, e)
+        }
+    }
+}
+extension AppModel {
+    func addNoteEffect(_ k: NoteEffect.Kind, to t: ID? = nil) {
+        guard let t = t ?? trackID, song.track(t)?.kind == .instrument else { return }
+        editTrack(t, label: "Add \(k.title)") { $0.setNoteEffect(k, NoteEffect(k)) }
+    }
+    func writeNoteEffects(_ t: ID? = nil) {
+        guard let t = t ?? trackID, song.track(t)?.noteEffects != nil else { return }
+        picked = []
+        edit(label: "Turn into Notes") { $0.writeNoteEffects(t) }
     }
 }
 struct EffectSettings: View {

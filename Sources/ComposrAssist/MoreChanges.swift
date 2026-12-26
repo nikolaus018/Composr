@@ -117,6 +117,47 @@ extension Changes {
             guard !did.isEmpty else { throw AssistError("Say what to change: name, change_to, muted, solo or remove.") }
             c.said = "\(d.name): " + did.joined(separator: ", ")
         },
+        "note_effect": Op(keys: ["track", "effect", "set", "on", "remove", "write_notes"]) { c in
+            let t = try c.track()
+            guard t.kind == .instrument else { throw AssistError("Note effects are for instruments, and \(t.name) isn't one.") }
+            if c.o["write_notes"].bool == true {
+                guard t.noteEffects?.isEmpty == false else { throw AssistError("\(t.name) has no note effects.") }
+                c.song.writeNoteEffects(t.id)
+                c.said = "\(t.name): what its note effects played is written into notes now"
+                return
+            }
+            let q = try c.need("effect")
+            let hit = match(q, NoteEffect.Kind.allCases) { $0.title }
+            guard let k = NoteEffect.Kind(rawValue: q.lowercased()) ?? hit.first else {
+                throw AssistError(
+                    "There's no note effect \"\(q)\". There are: \(NoteEffect.Kind.allCases.map(\.title).joined(separator: ", ")).")
+            }
+            if c.o["remove"].bool == true {
+                try c.edit(t.id) { $0.setNoteEffect(k, nil) }
+                c.said = "\(t.name): \(k.title) removed"
+                return
+            }
+            var e = t.noteEffects?.first { $0.kind == k } ?? NoteEffect(k)
+            var did: [String] = []
+            for (n, v) in (c.o["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let h = k.specs.filter { $0.id == n.lowercased() }
+                let all = h.isEmpty ? match(n, k.specs) { $0.name } : h
+                guard let sp = all.first, all.count == 1 else {
+                    throw AssistError(
+                        "\(k.title) has no control called \"\(n)\". It has: \(k.specs.map { "\($0.name) (\(Value.range($0)))" }.joined(separator: "; "))."
+                    )
+                }
+                let x = try Value.parse(v, sp)
+                e.params[sp.id] = sp.kind == .integer ? x.rounded() : x
+                did.append("\(sp.name) \(sp.text(Float(x)))")
+            }
+            if let b = c.o["on"].bool {
+                e.bypass = !b
+                did.append(b ? "on" : "off")
+            }
+            try c.edit(t.id) { $0.setNoteEffect(k, e) }
+            c.said = "\(t.name): \(k.title)" + (did.isEmpty ? "" : " " + did.joined(separator: ", "))
+        },
         "edit_notes": Op(keys: ["track", "pattern", "do", "from", "to"]) { c in
             let t = try c.track()
             let at = try c.place()

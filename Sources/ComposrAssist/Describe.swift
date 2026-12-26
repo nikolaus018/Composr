@@ -85,6 +85,9 @@ public enum Describe {
         for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 {
             if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))") }
         }
+        if let n = t.noteEffects, !n.isEmpty {
+            d.append("note effects: " + n.map { $0.kind.title + ($0.bypass ? " (off)" : "") }.joined(separator: ", "))
+        }
         let fx = t.effects.compactMap { e in
             EffectKind.find(e.type).map {
                 $0.name + (e.bypass ? " (off)" : "")
@@ -242,6 +245,12 @@ public enum Describe {
                         + p.specs.filter { $0.group == g }.map { "\($0.name) = \($0.text(v[$0.id] ?? $0.def)) [\(Value.range($0))]" }
                         .joined(separator: "; "))
             }
+        }
+        for e in t.noteEffects ?? [] {
+            o.append(
+                "Note effect \(e.kind.title)\(e.bypass ? " (off)" : ""): "
+                    + e.kind.specs.map { "\($0.name) = \($0.text(Float(e.params[$0.id] ?? Double($0.def)))) [\(Value.range($0))]" }.joined(
+                        separator: "; "))
         }
         for e in t.effects {
             if let k = EffectKind.find(e.type) {

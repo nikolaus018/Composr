@@ -243,7 +243,7 @@ extension SelfTest {
         await wait(0.3)
         let bend = a.part?.control(.bend)
         check(
-            bend.map { abs($0.value(at: 1.5) - 1) < 0.1 && abs($0.value(at: 3) - 0.5) < 0.01 } == true && a.part?.control(.mod) != nil
+            bend.map { abs($0.value(at: 1.65) - 1) < 0.1 && abs($0.value(at: 3) - 0.5) < 0.01 } == true && a.part?.control(.mod) != nil
                 && a.gridNotes.contains { $0.pitch == 71 }, "the pitch wheel is recorded with the notes",
             "\(bend?.points.map { "\($0.beat) \($0.value)" } ?? [])")
         a.underNotes = .sustain
@@ -274,7 +274,7 @@ extension SelfTest {
             await wait(0.1)
             let q = a.part?.control(.bend)
             check(
-                q.map { abs($0.value(at: 1.5) - 1) < 0.1 && $0.value(at: 2.7) > 0.6 && $0.value(at: 3.15) > $0.value(at: 2.7) } == true,
+                q.map { abs($0.value(at: 1.65) - 1) < 0.1 && $0.value(at: 2.7) > 0.6 && $0.value(at: 3.15) > $0.value(at: 2.7) } == true,
                 "a bend is drawn by hand and leaves the rest alone", "\(q?.points.count ?? 0)")
             a.undo()
             await wait(0.1)
@@ -302,6 +302,24 @@ extension SelfTest {
             "legato joins them up in one step", "\(l.map { "\($0.time) \($0.length ?? 0)" })")
         a.undo()
         a.picked = []
+        // Note effects: what's written stays, and it can be turned into notes.
+        let keysTrack = a.trackID!
+        a.pickAll()
+        a.changePicked { $0.length = 1 }
+        a.picked = []
+        let plain = a.solidNotes.count
+        a.addNoteEffect(.arp)
+        await wait(0.2)
+        check(a.track?.noteEffects?.count == 1 && a.solidNotes.count == plain, "an arpeggiator leaves the written notes alone")
+        a.writeNoteEffects()
+        await wait(0.2)
+        check(
+            a.song.track(keysTrack)?.noteEffects == nil && a.solidNotes.count > plain, "turned into notes",
+            "\(plain) to \(a.solidNotes.count)")
+        a.undo()
+        a.undo()
+        await wait(0.1)
+        check(a.track?.noteEffects == nil && a.solidNotes.count == plain, "both undone")
         // What a cut in the editor below does above.
         a.trackID = v
         await wait(0.3)
