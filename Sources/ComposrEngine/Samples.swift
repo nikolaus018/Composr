@@ -91,6 +91,8 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         var z = 0, pos = 0.0, note: Float = 60, vel: Float = 1, env: Float = 0, left: Float = 1, rel: Float = 1, releasing = false, lpL = SVF(), lpR = SVF(), lowL: Float = 0, lowR: Float = 0, lfo: Float = 0, age = 0
         // The note being left, fading under the new one, so slurred lines join.
         var old = -1, oldPos = 0.0, oldNote: Float = 60, fade: Float = 0
+        /// The recordings weren't there yet when this note began. It joins in as soon as they are.
+        var waiting = false
     }
     private let packs = Mutex<[SamplePack]>([])
     private let table = Atomic<UnsafeRawPointer?>(nil)
@@ -124,7 +126,7 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
     }
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         let v = velocity > 0 ? velocity : vs[i].vel, z = pick(Float(pitch), v)
-        guard z >= 0 else { vs[i] = Voice(); vs[i].z = -1; return }
+        guard z >= 0 else { vs[i] = Voice(); vs[i].z = -1; vs[i].note = Float(pitch); vs[i].vel = v; vs[i].waiting = true; return }
         if tied, reuse, vs[i].z >= 0, vs[i].env > 0.05 {
             // Slurred: skip the new note's attack and cross over quickly.
             vs[i].old = vs[i].z; vs[i].oldPos = vs[i].pos; vs[i].oldNote = vs[i].note; vs[i].fade = 1
@@ -143,7 +145,12 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         let x = c(a); return (x, z.r == z.l ? x : c(b))
     }
     override func render(_ i: Int, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
-        var v = vs[i]; guard v.z >= 0 else { return false }
+        var v = vs[i]
+        if v.z < 0 {
+            // Loading takes a third of a second or less. A key still held then sounds from its start, a written note from where it would be by now, so it stays in time.
+            guard v.waiting, !v.releasing, v.age < 480_000 else { return false }; let z = pick(v.note, v.vel); guard z >= 0 else { vs[i].age += n; return true }
+            let late = st[i].held ? 0 : Double(v.age) * exp2(Double(v.note - zones[z].note) / 12); guard late < Double(zones[z].length - 4) else { return false }; v.z = z; v.pos = late; v.age = 0; v.waiting = false
+        }
         let z = zones[v.z], atk = pole(params[2] * 0.4), dyn = params[5], g = dbToGain(params[9]) * (1 - dyn + dyn * v.vel * (0.35 + 0.65 * v.vel)) * 0.9, bright = params[0], warm = params[1]
         v.lfo += Float(n) / sr * params[7]; v.lfo -= v.lfo.rounded(.down)
         let wob = sinCycles(v.lfo, sine) * (params[6] * 0.35 + mod * 0.4) * min(1, Float(v.age) / 24000)
