@@ -272,7 +272,7 @@ final class TuneCanvas: TimeCanvas {
     /// Pins notes to a pitch, or with nil lets them follow the settings again.
     private func set(_ v: [Double: Double?], _ k: String? = nil) {
         let id = s.clip.id, whose = Dictionary(v.keys.map { ($0, s.take(at: $0)) }) { a, _ in a }; for i in s.notes.indices { if let q = v[s.notes[i].start], let g = q { s.goals[i] = g } }
-        app?.editPart(nil, k ?? key) { p, _ in guard let c = p.clips.firstIndex(where: { $0.id == id }) else { return }; if v.values.contains(where: { $0 != nil }), !p.clips[c].tuning.on { p.clips[c].tuning.on = true; if p.clips[c].stretch == .off { p.clips[c].stretch = .voice } }
+        app?.editPart(nil, k ?? key) { p, _ in guard let c = p.clips.firstIndex(where: { $0.id == id }) else { return }; if v.values.contains(where: { $0 != nil }), !p.clips[c].tuning.on { p.clips[c].tuning.byHand(); if p.clips[c].stretch == .off { p.clips[c].stretch = .voice } }
             for (t, g) in v { let own = whose[t] ?? nil; p.clips[c].tuning.edits.removeAll { abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == own) }; if let g { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: g, take: own)) } } }
     }
     private func put(back k: Set<Double>) { serial += 1; haptic(.levelChange); set(Dictionary(uniqueKeysWithValues: k.map { ($0, Double?.none) })) }

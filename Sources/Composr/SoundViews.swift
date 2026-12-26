@@ -68,7 +68,7 @@ struct ClipSettings: View {
             RepairSection(clip: c) { k, f in change(c, k, f) }
             let u = c.tuning
             SwiftUI.Section("Pitch Correction") {
-                Toggle("Pitch Correction", isOn: Binding(get: { u.on }, set: { v in change(c) { $0.tuning.on = v; if v, $0.stretch == .off { $0.stretch = .voice } } }))
+                Toggle("Pitch Correction", isOn: Binding(get: { u.on }, set: { v in change(c) { $0.tuning.turn(v); if v, $0.stretch == .off { $0.stretch = .voice } } }))
                 if u.on {
                     Picker("Tune To", selection: Binding(get: { u.target }, set: { v in change(c) { $0.tuning.target = v } })) { Text("Scale").tag(PitchCorrection.Target.key); Text("Chords").tag(PitchCorrection.Target.chords); Text("Chromatic").tag(PitchCorrection.Target.chromatic) }
                     Slide(name: "Amount", value: u.strength, range: 0...1, reset: 0.8, text: "\(Int((u.strength * 100).rounded()))%") { v in change(c, "ta") { $0.tuning.strength = v } }

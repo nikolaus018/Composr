@@ -251,6 +251,8 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
         let s = AudioStore(); var c = Self.clip(Self.sing([(60.4, 0.8), (63.7, 0.8), (67.35, 0.8)]), stretch: .voice, s); c.tuning.on = true; c.tuning.strength = 1; c.tuning.glide = 5
         let n = VoiceAnalysis.notes(VoiceAnalysis.track(Self.out(c, s))); #expect(n.count == 3, "\(n)"); for (a, b) in zip(n, [60.0, 64, 67]) { #expect(abs(a.pitch - b) < 0.12, "\(a.pitch) vs \(b)") }
         c.tuning.edits = [PitchEdit(time: 0, pitch: 62)]; let m = VoiceAnalysis.notes(VoiceAnalysis.track(Self.out(c, s))); #expect(abs(m[0].pitch - 62) < 0.15, "\(m)")
+        // A note moved by hand arrives where it was put, however gently the rest is corrected.
+        for a in [0.8, 0.3, 0] { c.tuning.strength = a; let m = VoiceAnalysis.notes(VoiceAnalysis.track(Self.out(c, s))); #expect(abs(m[0].pitch - 62) < 0.15, "at \(a) it's at \(m[0].pitch)") }
     }
     @Test func stretchKeepsPitchAndChangesLength() {
         for mode in [AudioClip.Stretch.voice, .instrument] { let s = AudioStore(), c = Self.clip(Self.sing([(60, 2)]), tempo: 120, stretch: mode, s), x = Self.out(c, s, tempo: 90)

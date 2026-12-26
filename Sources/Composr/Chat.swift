@@ -20,9 +20,9 @@ import ComposrReference
     private(set) var waiting: [(q: String, shown: String?)] = []
     /// Something you pointed at with Ask Claude, until the next message.
     var about: String?
-    /// Counts requests to put the cursor in the box.
     /// The cursor belongs in the message field, and isn't there yet.
     @ObservationIgnored var wanted = false
+    /// Counts requests to put the cursor in the box.
     var focus = 0
     private(set) var signedIn: Bool?
     @ObservationIgnored private var process: Process?
@@ -60,8 +60,13 @@ import ComposrReference
     func signIn() {
         guard let exe = Chat.claude else { return }; let f = FileManager.default.temporaryDirectory.appendingPathComponent("Sign In to Claude.command")
         do { try "#!/bin/zsh\nclear; '\(exe.path)' auth login && echo && echo 'Done. You can close this window and go back to Composr.'\n".write(to: f, atomically: true, encoding: .utf8); try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: f.path); NSWorkspace.shared.open(f) } catch { say("Couldn't open Terminal. Run claude auth login there yourself.", failed: true) }
-        Task { for _ in 0..<100 where signedIn != true { try? await Task.sleep(for: .seconds(3)); checkSignIn() } }
+        // Another account may take the place of the one that's signed in already. Until it does, that one is still there.
+        let was = account; if signedIn != true { Task { for _ in 0..<100 where signedIn != true { try? await Task.sleep(for: .seconds(3)); checkSignIn() } } } else { Task { for _ in 0..<100 where account == was || account == nil { try? await Task.sleep(for: .seconds(3)); checkSignIn(again: true) }; if let a = account, a != was { switched(to: a) } } }
     }
+    /// The Claude that was running still has the old sign-in, so the next message starts a new one. What the old account couldn't answer any more is asked again.
+    func switched(to a: String) { AppModel.shared?.notice = "Claude now uses \(a)."; guard !busy else { return }; quit(); if let l = lines.last, l.failed == true, Chat.isLimit(l.text) { retry() } }
+    /// Claude says the account has used up what its plan allows. That's about the account, and says nothing about the one you may have in another app.
+    static func isLimit(_ t: String) -> Bool { let t = t.lowercased(); return t.contains("limit") && ["hit your", "reached your", "limit reached", "usage limit"].contains { t.contains($0) } || t.contains("out of extra usage") || t.contains("out of usage") }
 
     // MARK: The conversation
 
@@ -177,6 +182,7 @@ import ComposrReference
             // A conversation from long ago may be gone. Then this one starts afresh with the same question.
             if bad, resumed, t.lowercased().contains("no conversation") || t.isEmpty, let a = asked { session = nil; quit(); send(a.q, a.shown); return }
             if bad, t.lowercased().contains("login") || t.lowercased().contains("authenticat") { signedIn = false }
+            if bad, Chat.isLimit(t) { checkSignIn(again: true) }
             bad ? fail(t.isEmpty ? "Something went wrong. Try asking again." : t) : finish(t.isEmpty ? writing : t)
         default: break
         }

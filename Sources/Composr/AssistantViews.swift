@@ -95,7 +95,15 @@ struct AssistantPanel: View {
     private func words(_ t: String) -> some View { Text((try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
     @ViewBuilder private func bubble(_ l: Chat.Line, last: Bool) -> some View {
         if l.mine { Text(l.text).textSelection(.enabled).padding(.horizontal, 12).padding(.vertical, 7).background(.quaternary, in: RoundedRectangle(cornerRadius: 14)).frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 36) } else if l.failed == true {
-            HStack(alignment: .firstTextBaseline) { Label(l.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow); Spacer(minLength: 0); if last { Button("Try Again") { app.assistant.chat.retry() }.controlSize(.small) } }
+            let chat = app.assistant.chat, limit = Chat.isLimit(l.text)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) { Label(l.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow); Spacer(minLength: 0); if last, !limit { Button("Try Again") { chat.retry() }.controlSize(.small) } }
+                // Composr has the sign-in of Claude Code, which can be another one than the Claude app's. Without saying so, an app that still works beside it makes no sense.
+                if last, limit {
+                    Text("Composr uses \(chat.account.map { "the account \($0)" } ?? "an account"), signed in with Claude Code. The Claude app can have another one.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack { Button("Try Again") { chat.retry() }; Button("Switch Account…") { chat.signIn() }.help("Opens Terminal and your browser to sign in to Claude Code with another account") }.controlSize(.small)
+                }
+            }
         } else { words(l.text) }
     }
     /// One change, where it happened in the conversation. Click it to see the part.
@@ -209,8 +217,8 @@ struct AssistantSettings: View {
         Form {
             if Chat.claude != nil {
                 SwiftUI.Section {
-                    LabeledContent { if chat.signedIn == nil { ProgressView().controlSize(.small) } else if chat.signedIn == false { Button("Sign In…") { chat.signIn() } } } label: { Text("Claude"); Text(chat.signedIn == true ? chat.account.map { "Signed in as \($0)" } ?? "Signed in" : chat.signedIn == nil ? "Checking…" : "Not signed in") }
-                } header: { Text("Account") } footer: { Text("Composr uses the Claude Code login on this Mac.") }
+                    LabeledContent { if chat.signedIn == nil { ProgressView().controlSize(.small) } else if chat.signedIn == false { Button("Sign In…") { chat.signIn() } } else { Button("Switch Account…") { chat.signIn() } } } label: { Text("Claude"); Text(chat.signedIn == true ? chat.account.map { "Signed in as \($0)" } ?? "Signed in" : chat.signedIn == nil ? "Checking…" : "Not signed in") }
+                } header: { Text("Account") } footer: { Text("Composr uses the sign-in of Claude Code on this Mac. The Claude app has its own, so the two can be different accounts.") }
             }
             SwiftUI.Section { TextEditor(text: $you).font(.body).scrollContentBackground(.hidden).padding(.vertical, 2).frame(minHeight: 72, maxHeight: 160).accessibilityLabel("What Claude knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } } } header: { Text("What Claude Knows About You") } footer: { Text("One note per line. Claude reads this in every song and adds what it learns about your voice, your taste and your gear.") }
             SwiftUI.Section { LabeledContent { if YouTube.shared.signedIn { Button("Sign Out") { YouTube.shared.signOut() } } else { Button("Sign In…") { YouTube.shared.signIn() } } } label: { Text("YouTube"); Text(YouTube.shared.signedIn ? "Signed in" : "Not signed in") } } footer: { Text("Used only to fetch songs you want Composr to listen to.") }

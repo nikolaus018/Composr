@@ -274,13 +274,15 @@ public enum Tuner {
         let h = Double(PitchTrack.hop) / engineRate, smooth = tuning.glide < 1 ? 1 : Float(1 - exp(-h * 1000 / tuning.glide))
         for n in VoiceAnalysis.notes(t) {
             let a = Int(n.start / h), b = min(t.midi.count, Int(n.end / h))
-            let goal = tuning.edits.min { abs($0.time - n.start) < abs($1.time - n.start) }.flatMap { abs($0.time - n.start) < 0.05 ? $0.pitch : nil } ?? target(n.pitch, tuning.target, key, chords.last { $0.beat <= beat((n.start + n.end) / 2) }?.chord ?? chords.first?.chord)
+            // A note moved by hand goes all the way there. The amount is for the ones that are only corrected; it once held both back, so a moved note was drawn in tune and sounded flat.
+            let put = tuning.edits.min { abs($0.time - n.start) < abs($1.time - n.start) }.flatMap { abs($0.time - n.start) < 0.05 ? $0.pitch : nil }, much = Float(put == nil ? tuning.strength : 1)
+            let goal = put ?? target(n.pitch, tuning.target, key, chords.last { $0.beat <= beat((n.start + n.end) / 2) }?.chord ?? chords.first?.chord)
             var off: Float = 0
             for i in a..<b {
                 // Move the note's centre, then flatten what remains around it by however much vibrato should go.
                 let wobble = t.midi[i] - Float(n.pitch), want = Float(goal - n.pitch) - wobble * Float(1 - tuning.vibrato)
                 off += (want - off) * smooth
-                out[i] = off * Float(tuning.strength) + Float(tuning.transpose)
+                out[i] = off * much + Float(tuning.transpose)
             }
         }
         return out

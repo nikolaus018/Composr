@@ -79,7 +79,7 @@ struct AudioBar: View {
         @Bindable var app = app
         if let clips = app.part?.clips, let c = clips.first(where: { $0.id == app.clipID }) ?? clips.first {
             if clips.count > 1 { Picker("Recording", selection: Binding(get: { c.id }, set: { app.clipID = $0 })) { ForEach(clips) { x in Text("\(x.name), Bar \(Int(x.start / app.song.barLength) + 1)").tag(x.id) } }.labelsHidden().fixedSize() }
-            if app.tuning, less < 2 { Toggle(less < 1 ? "Pitch Correction" : "Tune", isOn: Binding(get: { c.tuning.on }, set: { v in app.editPart { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { p.clips[i].tuning.on = v; if v, p.clips[i].stretch == .off { p.clips[i].stretch = .voice } } } })).toggleStyle(.switch).controlSize(.small) }
+            if app.tuning, less < 2 { Toggle(less < 1 ? "Pitch Correction" : "Tune", isOn: Binding(get: { c.tuning.on }, set: { v in app.editPart { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { p.clips[i].tuning.turn(v); if v, p.clips[i].stretch == .off { p.clips[i].stretch = .voice } } } })).toggleStyle(.switch).controlSize(.small) }
             if app.tuning, c.voices.count > 1 { Picker("Takes", selection: Binding(get: { min(app.tuneVoice, c.voices.count - 1) }, set: { app.tuneVoice = $0 })) { ForEach(c.voices.indices, id: \.self) { n in Text(c.voices[n].map(\.take.name).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")).tag(n) } }.labelsHidden().fixedSize().help("These takes sound together. Choose which one to tune.") }
             Picker("View", selection: $app.tuning) { Text(c.takes.count > 1 ? "Takes" : "Waveform").tag(false); Text("Pitch").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
         }

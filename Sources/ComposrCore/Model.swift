@@ -297,6 +297,10 @@ public struct PitchCorrection: Codable, Hashable, Sendable {
     public var formant = 0.0
     public var edits: [PitchEdit] = []
     public init() {}
+    /// Switched on by you, it does something: after notes were only moved by hand the amount is 0.
+    public mutating func turn(_ v: Bool) { on = v; if v, strength < 0.005 { strength = 0.8 } }
+    /// Moving one note leaves the others as they were sung.
+    public mutating func byHand() { if !on { on = true; strength = 0 } }
 }
 
 /// Repairs to a recording, before anything else is done with it. Each from 0, off, to 1.
@@ -436,7 +440,7 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
 /// What was set up on a recording and belongs to the voice rather than to one take: its level, repairs, pitch correction, harmonies, and how it follows the tempo.
 public struct TakeStyle: Codable, Hashable, Sendable {
     public var gain: Double, tuning: PitchCorrection, stretch: AudioClip.Stretch, useFeel: Bool, denoise: Double?, repair: VoiceRepair?, harmonies: Harmonies?, align: Alignment?
-    public init(_ c: AudioClip) { repair = c.repair; harmonies = c.harmonies?.only == nil ? c.harmonies : nil; align = c.align; gain = c.gain; tuning = c.tuning; tuning.edits = []; stretch = c.stretch; useFeel = c.useFeel; denoise = c.denoise }
+    public init(_ c: AudioClip) { repair = c.repair; harmonies = c.harmonies?.only == nil ? c.harmonies : nil; align = c.align; gain = c.gain; tuning = c.tuning; tuning.edits = []; if tuning.strength < 0.005 { tuning.on = false }; stretch = c.stretch; useFeel = c.useFeel; denoise = c.denoise }
 }
 public extension AudioClip {
     /// The same recording, sounding like the ones before it on its channel.
