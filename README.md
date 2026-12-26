@@ -159,5 +159,5 @@ that only your user can open.
 Build and test in release. Unoptimised, the sound can't keep up with real time.
 
 ## Licence
-The code has no open-source licence yet, so all rights are reserved. The recorded instruments have licences of their own, CC0 and CC BY: see
-[SOUNDS.md](SOUNDS.md).
+The code is under the [MIT licence](LICENSE). The recorded instruments in `Resources/Packs` have licences of their own, CC0 and CC BY: see
+[SOUNDS.md](SOUNDS.md). So do the [models](#models) in the download, one of which is for non-commercial use only.
