@@ -153,9 +153,15 @@ struct MenuItems: View {
         let host = HostTime.host(e.timestamp), k = e.keyCode
         if e.type == .keyUp { if k == 51 || k == 117 { a.surface?.endErase() }; if let p = pressed.removeValue(forKey: k) { a.up(p, host: host); return true }; return false }
         let typing = e.window?.firstResponder is NSTextView
+        // From the search field on into what was found.
+        if typing, k == 125, a.browsing, ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField { a.browser.cursor = .list; return true }
         if typing || a.exporting || a.referencing || a.versions || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true { return false }
         let shift = e.modifierFlags.contains(.shift), opt = e.modifierFlags.contains(.option)
+        // In a list, arrows and Return are the list's, and Delete is nobody's. They used to move and delete what was selected in the song.
+        if e.window?.firstResponder is NSTableView, [36, 51, 117, 123, 124, 125, 126].contains(k) { return k == 51 || k == 117 }
         if k == 53 { escape(a); return true }
+        // Tapping in the lyrics: the big keys tap. They'd stop the music or jump to its start, just when you mean "now".
+        if a.timingLines != nil, k == 49 || k == 36 { if !e.isARepeat { if a.playing { a.tapLine() } else { a.togglePlay() } }; return true }
         // Letters always play. Nothing else is ever on a letter.
         if a.isPlayable, a.screen == .song, let n = piano[k] {
             if !e.isARepeat, let p = a.isDrums ? padFor(n) : a.octave + n { pressed[k] = p; a.down(p, shift ? 1 : 0.78, host: host) }
@@ -172,7 +178,7 @@ struct MenuItems: View {
     private static func escape(_ a: AppModel) {
         // Quiet first: a long sound shouldn't have to be waited out.
         if !a.playing, a.recording == nil { a.engine.silence() }; if Preview.shared.playing { Preview.shared.stop(); return }
-        if a.recording != nil { a.stop() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.overlap != nil { a.overlap = nil } else if a.assistant.offer != nil { a.assistant.dismiss() } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
+        if a.recording != nil { a.stop() } else if a.timingLines != nil { a.cancelTiming() } else if a.tab == .notes, !a.picked.isEmpty { a.picked = [] } else if a.surface?.letGo() == true {} else if a.tab == .automation { a.tab = .notes } else if a.review != nil { a.review = nil } else if a.overlap != nil { a.overlap = nil } else if a.assistant.offer != nil { a.assistant.dismiss() } else if a.compare != nil { a.endCompare() } else if a.keysOpen { a.keysOpen = false } }
     /// Home row first: kick, snare, clap, hats. The row above holds the extras.
     private static let homeRow = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17], upperRow = [1, 3, 6, 8, 10, 13, 15]
     private static func padFor(_ n: Int) -> Int? { (homeRow + upperRow).firstIndex(of: n).flatMap { DrumKit.slots.indices.contains($0) ? DrumKit.slots[$0].0 : nil } }

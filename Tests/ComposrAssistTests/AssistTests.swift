@@ -124,6 +124,13 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
         try ops([["op": "drum_row", "track": "Drums", "drum": "Kick", "solo": true]], &s); #expect(s.track(d)!.solo && s.track(d)!.soloPads == [36]); try ops([["op": "drum_row", "track": "Drums", "drum": "Kick", "solo": false]], &s); #expect(!s.track(d)!.solo && s.track(d)!.soloPads == nil)
         try ops([["op": "notes", "track": "Keys", "notes": "1:1.1 C4 1, 1:2.95 E4 1"], ["op": "quantize", "track": "Keys", "grid": "1/8"], ["op": "groove", "track": "Keys", "swing": 58, "humanize": 6, "delay": -8]], &s); #expect(NoteEdit.notes(s.sections[0].parts[k]!, in: s.context(Place(s.sections[0].id))!, rhythms: s.rhythms).map(\.time) == [0, 2] && s.feel(s.sections[0].parts[k]!.feel)!.push == -8)
     }
+    @Test func notesTunedByHandAreSeen() throws {
+        // Setting notes replaces the ones that are there, so an assistant has to know about them. It once wiped them without a word.
+        var s = Song(name: "v", tempo: 120, key: Key(0, .major)); let t = Track(id: "v", name: "Voice", kind: .audio); s.tracks = [t, Track(id: Song.masterID, name: "M", kind: .master)]
+        var c = AudioClip(name: "Voice", start: 0, length: 16, takes: [Take(id: "1", name: "Take 1", file: "x", offset: 0)], tempo: 120); c.tuning.on = true; c.tuning.edits = [PitchEdit(time: 2, pitch: 64, take: "1"), PitchEdit(time: 0.75, pitch: 57, take: "1")]
+        var x = Section(id: "a", name: "a", bars: 4); x.parts["v"] = Part(clips: [c]); s.sections = [x]; s.arrangement = [SectionUse(section: "a", at: 0, row: 0)]
+        let said = Describe.part(t, Place("a"), s); #expect(said.contains("notes tuned by hand: 1:2.5 A3, 2:1 E4"), "\(said)")
+    }
     @Test func recordingsAndWords() throws {
         var s = beat(); let t = Track(name: "Voice", kind: .audio); s.tracks.insert(t, at: 0); s.sections[0].parts[t.id] = Part(clips: [AudioClip(name: "Take", start: 0, length: 16, takes: [Take(name: "Take 1", file: "a", offset: 0), Take(name: "Take 2", file: "a", offset: 8)], tempo: 100)])
         try ops([["op": "recording", "track": "Voice", "level": -3, "fade_in": "200 ms", "use_takes": [["take": "Take 1", "from": "1:1", "to": "3:1"]], "tune": ["to": "chords", "amount": 60, "notes": "2:1 C4"]]], &s); let c = s.sections[0].parts[t.id]!.clips[0]; #expect(c.gain == -3 && c.fadeIn == 0.2 && c.comp.count == 2 && c.comp[0].take == c.takes[0].id && c.tuning.on && c.tuning.strength == 0.6 && c.tuning.edits[0].pitch == 60)

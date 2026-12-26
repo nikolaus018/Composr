@@ -9,6 +9,9 @@ import ComposrEngine
     var kind = Kind.sounds
     var query = ""
     var open: Set<String> = []
+    /// Where the keyboard should go next. The list takes it and forgets it.
+    enum Cursor { case search, list }
+    var cursor: Cursor?
     /// Counts samples saved from songs, so the list shows them.
     var saved = 0
     var folders: [String] = UserDefaults.standard.stringArray(forKey: "sampleFolders") ?? [] { didSet { UserDefaults.standard.set(folders, forKey: "sampleFolders") } }
@@ -35,11 +38,13 @@ struct BrowserView: View {
     @Environment(AppModel.self) private var app
     @State private var pick: String?
     @State private var found: [SampleFile] = []
+    @FocusState private var focus: Browser.Cursor?
     var body: some View {
         @Bindable var b = app.browser
         VStack(spacing: 0) {
             Picker("Browse", selection: $b.kind) { ForEach(Browser.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.bottom, 8)
-            List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).searchable(text: $b.query, placement: .sidebar, prompt: b.kind == .sounds ? "Search Sounds" : "Search Samples")
+            List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).searchable(text: $b.query, placement: .sidebar, prompt: b.kind == .sounds ? "Search Sounds" : "Search Samples").searchFocused($focus, equals: .search).focused($focus, equals: .list).onSubmit(of: .search) { b.cursor = .list }
+                .onChange(of: b.cursor, initial: true) { guard let c = b.cursor else { return }; b.cursor = nil; if c == .list { guard let x = first(b) else { NSSound.beep(); return }; if pick == nil || !b.query.isEmpty { pick = x } }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { focus = c } }
                 .contextMenu(forSelectionType: String.self) { s in if let x = s.first { if Library.exists(x) { if app.isPlayable, Library.preset(x).isDrums == app.isDrums { Button("Use for \(app.track?.name ?? "")") { app.swap(app.trackID ?? "", Library.preset(x)) } }; Button("Add as New Channel") { app.addSound(Library.preset(x)) }; Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") { b.stars.formSymmetricDifference([x]) } } else { let u = URL(fileURLWithPath: x); if SampleKit(u) != nil { Button("Use as Drum Kit") { app.use(sample: u) } } else if !u.hasDirectoryPath { if SampleTags.read(u).isLoop { Button("Add Loop to Pattern") { app.use(sample: u) } }; Button("Add as Channel") { app.addSample(u) }; Button("Use as Instrument") { app.asOne("Add \(u.deletingPathExtension().lastPathComponent)") { app.addSample(u); if let t = app.trackID { app.playOnKeys(t) } } }; Button("Slice to Instrument") { app.chop(u) } }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x)]) } } } } primaryAction: { s in if let x = s.first { use(x) } }
                 .onChange(of: pick) { if let x = pick { Preview.shared.play(x) } else { Preview.shared.close() } }.onChange(of: b.kind) { pick = nil; Preview.shared.close() }.background(ClickAgain { if pick != nil { Preview.shared.toggle() } })
             PreviewBar()
@@ -52,7 +57,12 @@ struct BrowserView: View {
             SwiftUI.Section("All Sounds") { ForEach(["Drums"] + Library.categories.filter { $0 != "Drums" }, id: \.self) { c in DisclosureGroup(isExpanded: Binding(get: { b.open.contains(c) }, set: { if $0 { b.open.insert(c) } else { b.open.remove(c) } })) { ForEach(Library.presets.filter { $0.category == c }) { sound($0) } } label: { Label(c == "Drums" ? "Drum Kits" : c, systemImage: SoundList.icon(c)) } } }
         }
     }
-    private func sound(_ p: Preset) -> some View { Text(p.name).lineLimit(1).tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) } }
+    /// What the keyboard comes to first.
+    private func first(_ b: Browser) -> String? {
+        if b.kind == .samples { return b.query.isEmpty ? pick : found.first?.url.path }; if !b.query.isEmpty { return Library.search(b.query).first?.name }
+        let now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil; return now.flatMap { n in b.open.contains(Library.preset(n).category) ? n : nil } ?? Library.presets.first { b.stars.contains($0.name) || b.open.contains($0.category) }?.name
+    }
+    private func sound(_ p: Preset) -> some View { HStack { Text(p.name).lineLimit(1); if app.isPlayable, app.track?.sound?.sampler == nil, app.track?.sound?.preset == p.name { Spacer(minLength: 4); Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("On this channel") } }.tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) } }
     @ViewBuilder private func samples(_ b: Browser) -> some View {
         let mac = b.hidesMac ? [] : SampleIndex.onThisMac, _ = b.saved, mine = AppModel.hasSamples ? SampleFile.list(AppModel.mySamples) : []
         if b.folders.isEmpty, mac.isEmpty, mine.isEmpty { Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary).font(.callout).lineLimit(nil).fixedSize(horizontal: false, vertical: true) } else if !b.query.isEmpty { if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }; ForEach(found) { file($0) } } else {

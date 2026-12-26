@@ -13,6 +13,7 @@ extension AppModel {
     // Tapping the lines in while the song plays.
     func startTiming() { guard recording == nil else { return }; let l = (lyrics ?? "").components(separatedBy: "\n"); timingLines = l.indices.filter { !Lyrics.isHeading(l[$0]) && !Lyrics.words(l[$0]).trimmingCharacters(in: .whitespaces).isEmpty }; guard !timingLines!.isEmpty else { timingLines = nil; return }; timed = [:]; if loopSection { loopSection = false }; reload(jump: 0); play(from: 0) }
     func tapLine() { guard let l = timingLines, timed.count < l.count else { return }; timed[l[timed.count]] = max(0, (songBeat * 2).rounded() / 2); if timed.count == l.count { finishTiming() } }
+    func cancelTiming() { timingLines = nil; timed = [:]; stop() }
     func finishTiming() { let t = timed; timingLines = nil; timed = [:]; stop(); if !t.isEmpty { setCues(t.mapValues { $0 }) } }
     /// Has to match what's sung to: the line to sing now, and the next one with the beats left until it.
     func prompt(at b: Double) -> (now: Int?, next: Int?, left: Double) { let unit = song.beatUnit; let c = cues.sorted { $0.beat < $1.beat }, i = c.lastIndex { $0.beat <= b + 0.05 }, n = c.first { $0.beat > b + 0.05 }; return (i.map { c[$0].line }, n?.line, n.map { ($0.beat - b) / unit } ?? .infinity) }
@@ -37,7 +38,7 @@ struct SingView: View {
 struct SingTools: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        if app.timingLines != nil { Button("Cancel") { app.timingLines = nil; app.timed = [:]; app.stop() }.controlSize(.small) } else {
+        if app.timingLines != nil { Button("Cancel") { app.cancelTiming() }.controlSize(.small) } else {
             Menu("Timing", systemImage: "metronome") { Button("Tap the Lines In…") { app.startTiming() }; Button("Ask Claude to Time Them") { app.assistant.open = true; app.assistant.chat.ask("Time my lyrics to the song with the cues mode, one place for every line, so I can follow them in the Sing view while it plays.", shown: "Time my lyrics to the song") }; Divider(); Button("Remove All Times", role: .destructive) { app.setCues(Dictionary(uniqueKeysWithValues: app.cues.map { ($0.line, Double?.none) }), label: "Remove Lyric Times") }.disabled(app.cues.isEmpty) }
                 .labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("When each line is sung")
         }
@@ -69,9 +70,9 @@ struct TimingView: View {
     var body: some View {
         let todo = app.timingLines ?? [], k = app.timed.count
         VStack(spacing: 16) {
-            Spacer(); Text("Tap when this line starts").foregroundStyle(.secondary)
+            Spacer(); Text(app.playing ? "Press Space when this line starts" : "Press Space to go on").foregroundStyle(.secondary)
             Text(k < todo.count ? Lyrics.words(lines.indices.contains(todo[k]) ? lines[todo[k]] : "") : "").font(.title2.weight(.bold)).multilineTextAlignment(.center).frame(minHeight: 70)
-            Button { app.tapLine() } label: { Text("Tap").frame(maxWidth: .infinity).padding(.vertical, 14) }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.return, modifiers: [])
+            Button { app.tapLine() } label: { Text("Tap").frame(maxWidth: .infinity).padding(.vertical, 14) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!app.playing)
             if k + 1 < todo.count { Text("Then: " + Lyrics.words(lines.indices.contains(todo[k + 1]) ? lines[todo[k + 1]] : "")).font(.callout).foregroundStyle(.tertiary).lineLimit(2).multilineTextAlignment(.center) }
             Spacer(); HStack { Text("\(k) of \(todo.count)").monospacedDigit().foregroundStyle(.secondary); Spacer(); Button("One Back") { if k > 0 { app.timed[todo[k - 1]] = nil } }.disabled(k == 0); Button("Done") { app.finishTiming() }.disabled(k == 0) }.font(.callout)
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)

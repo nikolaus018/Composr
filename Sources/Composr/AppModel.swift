@@ -451,7 +451,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     }
     /// An instrument's sounds open beside its name in the piano roll. A kit has no piano roll, so its kits open in the browser.
     func chooseSound() {
-        screen = .song; tab = .notes; if isDrums { pane = .steps; browser.kind = .sounds; browser.query = ""; browser.open.insert("Drums"); browsing = true } else { pane = .roll; choosing.toggle() }
+        screen = .song; tab = .notes; if isDrums { pane = .steps; browser.kind = .sounds; browser.query = ""; browser.open.insert("Drums"); browsing = true; browser.cursor = .search } else { pane = .roll; choosing.toggle() }
     }
     func setMacro(_ i: Int, _ v: Double) { editTrack(nil, "macro\(i)") { $0.sound?.macros[i] = v } }
     func setParam(_ id: String, _ v: Double) { editTrack(nil, "param" + id) { $0.sound?.params[id] = v } }
