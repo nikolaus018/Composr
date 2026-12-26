@@ -123,6 +123,13 @@ final class Delegate: NSObject, NSApplicationDelegate {
             ],
             [
                 Action(
+                    a.autoWrite == .off ? "Record Automation" : "Stop Recording Automation", id: "Record Automation", "a",
+                    [.command, .control],
+                    ai: "settings record_automation", on: a.isTracked
+                ) { a.autoWrite = a.autoWrite == .off ? .touch : .off }
+            ],
+            [
+                Action(
                     a.metronome ? "Turn Metronome Off" : "Turn Metronome On", id: "Metronome", "m", [.command, .shift],
                     ai: "settings metronome"
                 ) { a.metronome.toggle() },

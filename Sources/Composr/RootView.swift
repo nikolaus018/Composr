@@ -237,6 +237,13 @@ struct MainToolbar: ToolbarContent {
                 Toggle(isOn: Bindable(app).countIn) { Text("1234").font(.caption.weight(.semibold).monospacedDigit()) }.help(
                     "Count-in: clicks before recording. How many bars is in the tempo settings"
                 ).accessibilityLabel("Count-In")
+                // Only there while it's on, so nobody writes automation without knowing.
+                if app.autoWrite != .off {
+                    Toggle(
+                        "Record Automation", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                        isOn: Binding(get: { true }, set: { _ in app.autoWrite = .off })
+                    ).tint(.red).help("Controls you move while the song plays write automation. Click to stop that")
+                }
             }
         }
         ToolbarItem(placement: .primaryAction) {

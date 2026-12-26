@@ -93,12 +93,15 @@ struct ChannelStrip: View {
             }  // the same height everywhere, so the faders line up
             HStack(spacing: 5) {
                 Text("Pan").font(.caption2).foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
-                Slider(
-                    value: Binding(
-                        get: { track.pan },
-                        set: { v in app.editTrack(track.id, "pan", label: "Change Pan") { $0.pan = abs(v) < 0.04 ? 0 : v } }), in: -1...1,
-                    neutralValue: 0
-                ) { Text("Pan") }.controlSize(.mini).labelsHidden().resets {
+                Following(track: track.id, target: "pan") { n in
+                    Slider(
+                        value: Binding(
+                            get: { n.map { $0 * 2 - 1 } ?? track.pan },
+                            set: { v in app.editTrack(track.id, "pan", label: "Change Pan") { $0.pan = abs(v) < 0.04 ? 0 : v } }),
+                        in: -1...1,
+                        neutralValue: 0
+                    ) { Text("Pan") }
+                }.controlSize(.mini).labelsHidden().resets {
                     app.editTrack(track.id, "pan", label: "Change Pan") { $0.pan = 0 }
                 }
             }.help("Pan").contextMenu {
@@ -106,7 +109,11 @@ struct ChannelStrip: View {
                 Button("Automate…") { app.automate("pan", track.id) }
             }
             HStack(spacing: 6) {
-                Fader(db: track.volume, tint: tint) { v in app.editTrack(track.id, "vol", label: "Change Volume") { $0.volume = v } }.frame(
+                Following(track: track.id, target: "volume") { n in
+                    Fader(db: n.map { $0 * 72 - 60 } ?? track.volume, tint: tint) { v in
+                        app.editTrack(track.id, "vol", label: "Change Volume") { $0.volume = v }
+                    }
+                }.frame(
                     width: 34
                 ).contextMenu {
                     Button("Set to 0 dB") { app.editTrack(track.id) { $0.volume = 0 } }

@@ -233,9 +233,10 @@ enum EffectLibrary {
                 ]
             ) { PitchShift($0) },
             EffectKind(
-                id: "width", name: "Stereo width", category: "Space", about: "Narrow, widen, mono the bass",
+                id: "width", name: "Stereo width", category: "Space", about: "Narrow, widen, mono the bass, turn a side's phase around",
                 specs: [
                     ParamSpec("width", "Width", 0, 2, 1.2, .linear, "%"), ParamSpec("monoBelow", "Mono below", 20, 500, 100, .log, "Hz"),
+                    .flag("swap", "Swap Left and Right"), .flag("flipL", "Invert Left"), .flag("flipR", "Invert Right"),
                 ]
             ) { Width($0) },
         ] + VoiceEffects.kinds
@@ -1067,6 +1068,16 @@ final class Width: Effect, @unchecked Sendable {
     var f = SVF()
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         f.set(p(1), 0.6)
+        // Before anything else, so a badly wired microphone is right again for the width.
+        if p(2) > 0.5 {
+            for i in 0..<n {
+                let x = l[i]
+                l[i] = r[i]
+                r[i] = x
+            }
+        }
+        if p(3) > 0.5 { for i in 0..<n { l[i] = -l[i] } }
+        if p(4) > 0.5 { for i in 0..<n { r[i] = -r[i] } }
         for i in 0..<n {
             let m = (l[i] + r[i]) * 0.5
             var s = (l[i] - r[i]) * 0.5 * p(0)

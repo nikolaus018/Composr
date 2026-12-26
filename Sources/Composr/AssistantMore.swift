@@ -363,6 +363,11 @@ extension Assistant {
                 } else {
                     app.countIn = try on()
                 }
+            case "record_automation":
+                guard let m = AutomationMode(rawValue: v.text?.lowercased() ?? "") else {
+                    throw AssistError("record_automation is off, touch or latch.")
+                }
+                app.autoWrite = m
             case "click_sound":
                 guard let i = ["click", "wood block", "tone"].firstIndex(of: v.text?.lowercased() ?? "") else {
                     throw AssistError("click_sound is click, wood block or tone.")
@@ -410,7 +415,7 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, count_in, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite."
+                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite."
                 )
             }
         }
@@ -418,6 +423,7 @@ extension Assistant {
         return [
             "metronome: \(app.metronome ? "on" : "off")",
             "count_in: \(app.countIn ? "\(app.countInBars) bar\(app.countInBars == 1 ? "" : "s")" : "off")",
+            "record_automation: \(app.autoWrite.rawValue)",
             "click_sound: \(["click", "wood block", "tone"][min(2, app.click.sound)])", "click_split: \(app.click.split)",
             "click_volume: \(Int(app.click.volume * 100))",
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",

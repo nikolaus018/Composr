@@ -57,6 +57,18 @@ extension AutomationLane {
         o += p.filter { $0.beat > b + 1e-6 }
         points = o
     }
+    /// Writes points between two beats of the song. What's outside keeps its values.
+    public mutating func overwrite(_ pts: [AutomationPoint], from a: Double, to b: Double) {
+        guard let f = pts.first else { return }
+        var n = AutomationLane(target: target, points: pts)
+        for i in n.points.indices { n.points[i].beat -= a }
+        // Nothing lies before the beginning of the song.
+        if a < 0.001 { points.removeAll { $0.beat < 0.001 } }
+        let open = b >= 1e6
+        replace(a, b, with: n)
+        if open { points.removeAll { $0.beat >= b - 1e-6 } }
+        if a < 0.001, points.first?.beat ?? 0 > 0.001 { points.insert(AutomationPoint(0, f.value), at: 0) }
+    }
     /// Moves everything from a beat on. With a negative number the stretch before it disappears.
     mutating func shift(from a: Double, by d: Double) {
         if d < 0 {

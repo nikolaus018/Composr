@@ -334,6 +334,11 @@ enum PartTab: String, CaseIterable {
     // Panels
     var exporting = false
     var tunerOpen = false
+    /// Whether moving a control while the song plays writes automation.
+    var autoWrite = AutomationMode.off { didSet { if autoWrite != oldValue { endWriting() } } }
+    @ObservationIgnored var inHand: [String: Written] = [:]
+    @ObservationIgnored var writeSerial = 0
+    @ObservationIgnored var writtenTo = 0.0
     var referencing = false
     var versions = false
     var showStart = true {
@@ -963,6 +968,7 @@ enum PartTab: String, CaseIterable {
     }
     func editTrack(_ id: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Track) -> Void) {
         guard let id = id ?? trackID else { return }
+        if autoWrite != .off, writes(id, f) { return }
         edit(key.map { $0 + id }, label: label) { s in if let i = s.trackIndex(id) { f(&s.tracks[i]) } }
     }
 
@@ -1321,6 +1327,7 @@ enum PartTab: String, CaseIterable {
         engine.revive()
         let c = engine.renderer.clock.playing
         if playing, !c, recording == nil { playing = false } else if !playing, c { playing = true }
+        watchWriting()
         if playing, !loopSection, engine.beat() > max(song.totalBeats, loopRange?.upperBound ?? 0) + 2, recording == nil {
             stop()
             let was = again

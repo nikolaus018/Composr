@@ -21,9 +21,26 @@ struct Plain: ButtonStyle {
 /// A slider row for forms and popovers.
 struct Slide: View {
     var name: String, value: Double, range: ClosedRange<Double>, reset: Double, text: String, neutral: Double? = nil, help: String = "",
-        over: (track: ID, target: String)? = nil, learn: String? = nil, set: (Double) -> Void
+        over: (track: ID, target: String)? = nil, learn: String? = nil, say: ((Double) -> String)? = nil, set: (Double) -> Void
     @Environment(AppModel.self) private var app
     var body: some View {
+        if let o = over { Following(track: o.track, target: o.target) { n in row(n) } } else { row(nil) }
+    }
+    /// What automation says, on this slider's own scale and in its own words.
+    private func place(_ n: Double) -> (Double, String?) {
+        let t = over?.target ?? ""
+        if t == "volume" { return (Fader.pos(n * 72 - 60), n < 0.008 ? "−∞" : dB(n * 72 - 60)) }
+        if t == "pan" {
+            let p = n * 2 - 1
+            return (p, abs(p) < 0.02 ? "Center" : "\(Int((abs(p) * 100).rounded())) \(p < 0 ? "Left" : "Right")")
+        }
+        if t.hasPrefix("send.") { return (Send.percent(n * 66 - 60) / 100, Send.text(n * 66 - 60)) }
+        return (n, say?(n))
+    }
+    @ViewBuilder private func row(_ n: Double?) -> some View {
+        let now = n.map(place)
+        let value = now?.0 ?? value
+        let text = now?.1 ?? text
         let auto = over.map { o in app.automation(o.track).contains { $0.target == o.target } } ?? false
         VStack(alignment: .leading, spacing: 2) {
             LabeledContent {

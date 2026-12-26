@@ -151,7 +151,7 @@ struct ParamRow: View {
         default:
             Slide(
                 name: spec.name, value: Double(spec.normalized(value)), range: 0...1, reset: Double(spec.normalized(def ?? spec.def)),
-                text: spec.text(value), neutral: spec.middle, over: over
+                text: spec.text(value), neutral: spec.middle, over: over, say: { spec.text(spec.value(Float($0))) }
             ) { set(Double(spec.value(Float($0)))) }
         }
     }
@@ -289,7 +289,8 @@ struct SoundSettings: View {
                 let sp = p.specs.first { $0.id == m.targets[0].param }
                 Slide(
                     name: m.name, value: min(1, max(0, x)), range: 0...1, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "",
-                    neutral: sp?.middle, over: (track.id, "macro.\(i)"), learn: "macro.\(i)"
+                    neutral: sp?.middle, over: (track.id, "macro.\(i)"), learn: "macro.\(i)",
+                    say: { n in sp.map { $0.text($0.value(Float(n))) } ?? "" }
                 ) { app.setMacro(i, $0) }
             }
             if !sound.macros.isEmpty || !sound.params.isEmpty {

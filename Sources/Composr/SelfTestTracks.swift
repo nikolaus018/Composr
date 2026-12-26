@@ -334,6 +334,49 @@ extension SelfTest {
             await wait(0.1)
             check(a.song.regions(on: v).count == k + 1, "a piece cut out leaves two regions")
         }
+        // Automation written by moving a control while it plays.
+        let fader = a.song.parts[1].id
+        let set = a.song.track(fader)!.volume
+        a.autoWrite = .touch
+        if a.loopRange != nil { a.toggleCycle() }
+        a.seek(8)
+        a.play(from: 8)
+        while a.engine.beat() < 9 || a.engine.beat() > 12 { await wait(0.02) }
+        let mark = a.stepMark
+        let from = a.engine.beat()
+        for k in 1...12 {
+            a.editTrack(fader, "vol", label: "Change Volume") { $0.volume = set - Double(k) }
+            await wait(0.05)
+        }
+        check(a.song.track(fader)!.volume == set - 12, "the fader stays under the hand")
+        let to = a.engine.beat()
+        while a.engine.beat() < to + 3 { await wait(0.02) }
+        let lane = a.song.track(fader)!.automation?.first { $0.target == "volume" }
+        func db(_ b: Double) -> Double { (lane?.value(at: b) ?? 0) * 72 - 60 }
+        check(
+            a.song.track(fader)!.volume == set && a.stepMark == mark + 1, "let go, it goes back, and all of it is one step",
+            "\(a.stepMark - mark)")
+        check(
+            abs(db(to - 0.05) - (set - 12)) < 2.5 && abs(db((from + to) / 2) - (set - 6)) < 2.5, "what the hand did is written down",
+            "\(from) to \(to): \(lane?.points.map { "\($0.beat) \($0.value * 72 - 60)\($0.off == true ? " off" : "")" } ?? [])")
+        check(
+            lane?.points.first?.off == true && lane?.points.last?.off == true && lane!.points.count < 20,
+            "around it the track's own level counts",
+            "\(lane?.points.count ?? 0)")
+        a.autoWrite = .latch
+        while a.engine.beat() < to + 5 { await wait(0.02) }
+        a.editTrack(fader, "pan", label: "Change Pan") { $0.pan = -0.5 }
+        await wait(0.9)
+        a.stop()
+        await wait(0.2)
+        let pan = a.song.track(fader)!.automation?.first { $0.target == "pan" }
+        let held = (pan?.points.last?.beat ?? 0) - (pan?.points.dropFirst().first?.beat ?? 0)
+        check(held > 1 && a.song.track(fader)!.pan != -0.5, "latch writes until the song stops", "\(held)")
+        a.autoWrite = .off
+        a.undo()
+        a.undo()
+        await wait(0.1)
+        check(a.song.track(fader)!.automation?.isEmpty != false && a.song.track(fader)!.volume == set, "both undone")
         // Everything is saved and comes back.
         let all = a.song
         a.saveNow()
