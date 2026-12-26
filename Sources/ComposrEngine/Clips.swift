@@ -73,16 +73,17 @@ public enum AudioFiles {
 public final class AudioStore: @unchecked Sendable {
     public var folder: URL?
     private let lock = NSLock()
-    private var files: [ID: [[Float]]] = [:], shared: [ID: AudioData] = [:], done: [String: AudioData] = [:], order: [String] = [], latest: [ID: AudioData] = [:], busy = Set<String>()
+    /// Every recording once, in the form it's played from.
+    private var files: [ID: AudioData] = [:], done: [String: AudioData] = [:], order: [String] = [], latest: [ID: AudioData] = [:], busy = Set<String>()
     private var tracks: [String: PitchTrack] = [:]
     private let queue = DispatchQueue(label: "composr.clips", qos: .userInitiated, attributes: .concurrent)
     /// Called when a background clip render finishes.
     public var onReady: (@Sendable () -> Void)?
     public init(folder: URL? = nil) { self.folder = folder }
 
-    public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; cleaned = [:]; shared = [:]; done = [:]; used = [:]; order = []; latest = [:]; tracks = [:] } }
+    public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; cleaned = [:]; done = [:]; used = [:]; order = []; latest = [:]; tracks = [:] } }
     public func url(_ id: ID) -> URL? { folder?.appendingPathComponent(id + ".wav") }
-    public func insert(_ id: ID, _ chans: [[Float]]) { lock.withLock { files[id] = chans; shared[id] = nil; cleaned = cleaned.filter { !$0.key.hasPrefix(id + "|") } } }
+    public func insert(_ id: ID, _ chans: [[Float]]) { let d = AudioData(chans); lock.withLock { files[id] = d; cleaned = cleaned.filter { !$0.key.hasPrefix(id + "|") } } }
     /// A drum hit from the user's own file: from its first sound on, as loud as the kit's own hits.
     func hit(_ id: ID) -> AudioData? {
         guard let c = channels(id), let n = c.first?.count, n > 32 else { return nil }; let r = c.count > 1 ? c[1] : c[0]
@@ -91,9 +92,9 @@ public final class AudioStore: @unchecked Sendable {
         return AudioData(l: c[0][first..<end].map { $0 * g }, r: r[first..<end].map { $0 * g })
     }
     public func channels(_ id: ID) -> [[Float]]? {
-        if let c = lock.withLock({ files[id] }) { return c }
+        if let d = lock.withLock({ files[id] }) { return d.arrays }
         guard let u = url(id), let r = try? AudioFiles.read(u) else { return nil }
-        lock.withLock { files[id] = r.channels }
+        let d = AudioData(r.channels); lock.withLock { files[id] = d }
         return r.channels
     }
     /// A recording with its steady noise taken out, or as it is. Kept for the last few amounts, so dragging the slider doesn't pile them up.
@@ -111,20 +112,17 @@ public final class AudioStore: @unchecked Sendable {
         }
     }
     func data(_ id: ID) -> AudioData? {
-        if let d = lock.withLock({ shared[id] }) { return d }
-        guard let c = channels(id) else { return nil }
-        let d = AudioData(l: c[0], r: c.count > 1 ? c[1] : c[0])
-        lock.withLock { shared[id] = d }
-        return d
+        if let d = lock.withLock({ files[id] }) { return d }
+        guard channels(id) != nil else { return nil }; return lock.withLock { files[id] }
     }
 
     /// Everything that's heard in a recording as one piece, with short crossfades at the joins.
     public func flatten(_ clip: AudioClip) -> [[Float]] { flatten(clip, clip.heard) }
     func flatten(_ clip: AudioClip, _ regions: [AudioClip.Region]) -> [[Float]] {
         let spb = 60 / clip.tempo * engineRate, n = max(1, Int(clip.length * spb)), xf = 240
-        var out = [[Float](repeating: 0, count: n), [Float](repeating: 0, count: n)], stereo = false
+        var out = [[Float](repeating: 0, count: n), [Float](repeating: 0, count: n)], stereo = false, had: [ID: [[Float]]] = [:]
         for rg in regions {
-            guard let c = source(rg.take.file, clip) else { continue }
+            guard let c = had[rg.take.file] ?? source(rg.take.file, clip) else { continue }; had[rg.take.file] = c
             stereo = stereo || c.count > 1
             let a = Int(rg.start * spb), b = min(n, Int(rg.end * spb)), off = Int(rg.take.offset * engineRate)
             let lo = a <= 0 ? a : max(0, a - xf), hi = b >= n ? b : min(n, b + xf)
@@ -180,7 +178,7 @@ public final class AudioStore: @unchecked Sendable {
         }
         if let d = lock.withLock({ latest[j.clip.id] }) { return d }
         // The recording as it is will do until then. Mending it here would hold everything up.
-        var raw = j.clip; raw.repair = nil; raw.denoise = nil; let f = flatten(raw); return AudioData(l: f[0], r: f.last!)
+        var raw = j.clip; raw.repair = nil; raw.denoise = nil; return AudioData(flatten(raw))
     }
     /// Processed recordings in memory, by which version of the song last played them.
     private var used: [String: Int] = [:], round = 0
@@ -188,13 +186,15 @@ public final class AudioStore: @unchecked Sendable {
     func begin() { lock.withLock { round += 1 } }
     /// Dragging a tuning slider makes a new copy at every step. Old ones go as soon as they take up real room, but never one that's playing.
     private func trim() {
-        var bytes = done.values.reduce(0) { $0 + $1.count * 8 }; var i = 0
-        while bytes > 256_000_000, i < order.count { let k = order[i]; if used[k] ?? 0 >= round - 1 { i += 1; continue }; bytes -= (done[k]?.count ?? 0) * 8; done[k] = nil; used[k] = nil; order.remove(at: i) }
+        var bytes = done.values.reduce(0) { $0 + $1.bytes }; var i = 0
+        while bytes > 256_000_000, i < order.count { let k = order[i]; if used[k] ?? 0 >= round - 1 { i += 1; continue }; bytes -= done[k]?.bytes ?? 0; done[k] = nil; used[k] = nil; order.remove(at: i) }
     }
     /// Whether something is still being worked out.
     public var working: Bool { lock.withLock { !busy.isEmpty } }
     /// How much room they take, for tests.
-    var held: Int { lock.withLock { done.values.reduce(0) { $0 + $1.count * 8 } } }
+    var held: Int { lock.withLock { done.values.reduce(0) { $0 + $1.bytes } } }
+    /// The same for the recordings themselves.
+    var stored: Int { lock.withLock { files.values.reduce(0) { $0 + $1.bytes } } }
     private func keep(_ k: String, _ d: AudioData, _ clip: ID) {
         lock.withLock { done[k] = d; latest[clip] = d; order.removeAll { $0 == k }; order.append(k); used[k] = round; trim() }
     }
@@ -211,7 +211,7 @@ public final class AudioStore: @unchecked Sendable {
     }
     private func render(_ j: Job, _ regions: [AudioClip.Region], _ voice: Int) -> AudioData {
         let flat = flatten(j.clip, AudioStore.still(j) ? j.clip.heard : regions)
-        if AudioStore.still(j) { return AudioData(l: flat[0], r: flat.last!) }
+        if AudioStore.still(j) { return AudioData(flat) }
         let secs = Double(flat[0].count) / engineRate, ratio = j.clip.stretch == .off ? 1 : j.clip.tempo / j.tempo, outLen = Int(secs * ratio * engineRate)
         var map = TimeMap(out: [0, secs * ratio], src: [0, secs])
         if j.clip.useFeel, let feel = j.feel, j.clip.stretch != .off {
@@ -238,7 +238,7 @@ public final class AudioStore: @unchecked Sendable {
             let tr = pitch(j.clip, voice: voice), curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, beat: beat)
             out = Stretcher.voice(flat, track: tr, map: map, length: outLen, shift: { at(curve, $0) }, formant: tu.formant)
         } else { out = Stretcher.instrument(flat, map: map, length: outLen) }
-        guard let h = j.clip.harmonies, !h.voices.isEmpty else { return AudioData(l: out[0], r: out.last!) }
+        guard let h = j.clip.harmonies, !h.voices.isEmpty else { return AudioData(out) }
         // Harmonies sing to the notes the lead ends up on, a little behind it and never twice the same, like other people would.
         let tr = pitch(j.clip, voice: voice), chords = j.chords.isEmpty ? j.around : j.chords, goals = Tuner.goals(tr, tuning: set, key: j.key, chords: chords, beat: beat); var l = out[0], r = out.last!; let n = l.count, made = Mutex([Int: [Float]]())
         let mono = flat.count > 1 ? zip(flat[0], flat[1]).map { ($0 + $1) * 0.5 } : flat[0], still = AudioStore.unmoved(j) ? TimeMap(out: [0, secs], src: [0, secs]) : map

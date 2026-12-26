@@ -22,10 +22,20 @@ final class SamplePack: @unchecked Sendable {
     let l: UnsafeMutablePointer<Int16>, r: UnsafeMutablePointer<Int16>, count: Int
     /// For keys that were let go early: where a held note goes round, by zone.
     private(set) var rings: [Int: (from: Int, to: Int, wrap: Float)] = [:]
-    init(index: PackIndex, channels: [[Float]]) {
-        self.index = index; count = channels[0].count
-        func copy(_ x: [Float]) -> UnsafeMutablePointer<Int16> { let p = UnsafeMutablePointer<Int16>.allocate(capacity: x.count + 8); p.initialize(repeating: 0, count: x.count + 8); for i in x.indices { p[i] = Int16(max(-1, min(1, x[i])) * 32767) }; return p }
-        l = copy(channels[0]); r = channels.count > 1 ? copy(channels[1]) : l
+    /// Reads a pack a little at a time, straight into the form it's played from. As one piece in full precision, the grand piano took 300 MB of room for a moment, and macOS went on counting it.
+    init?(index: PackIndex, _ url: URL) {
+        guard let f = try? AVAudioFile(forReading: url), f.processingFormat.sampleRate == engineRate, f.length > 9600, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 65536) else { return nil }
+        let two = f.processingFormat.channelCount > 1, all = Int(f.length); func room() -> UnsafeMutablePointer<Int16> { let p = UnsafeMutablePointer<Int16>.allocate(capacity: all + 9608); p.initialize(repeating: 0, count: all + 9608); return p }
+        let a = room(), z = two ? room() : a; var at = 0, off = 0
+        while at < all {
+            b.frameLength = 0; guard (try? f.read(into: b, frameCount: 65536)) != nil, b.frameLength > 0, let d = b.floatChannelData else { break }; let n = Int(b.frameLength)
+            // The encoder pads the front; a click at a known place says by how much.
+            if at == 0 { off = ((0..<min(9600, n)).max { abs(d[0][$0]) < abs(d[0][$1]) } ?? 4800) - 4800 }
+            for (c, p) in (two ? [a, z] : [a]).enumerated() { let x = d[c]; for i in max(0, off - at)..<max(max(0, off - at), n) { let v = x[i]; p[at + i - off] = v.isFinite ? Int16(max(-1, min(1, v)) * 32767) : 0 } }
+            at += n
+        }
+        guard at > 9600 else { if two { z.deallocate() }; a.deallocate(); return nil }
+        self.index = index; count = at - off; l = a; r = z
         guard ["rhodes", "upright"].contains(index.name) else { return }
         let zs = index.zones, lock = NSLock(); nonisolated(unsafe) let x = l; let total = count
         nonisolated(unsafe) var found: [Int: (from: Int, to: Int, wrap: Float)] = [:]
@@ -46,11 +56,8 @@ final class SamplePack: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         recent.removeAll { $0 == id }; recent.append(id)
         if let p = loaded[id] { return p }
-        guard let f = folder, let d = try? Data(contentsOf: f.appendingPathComponent(id + ".json")), let i = try? JSONDecoder().decode(PackIndex.self, from: d), let a = try? AudioFiles.read(f.appendingPathComponent(id + ".m4a")) else { return nil }
-        // The encoder pads the front; a click at a known place says by how much.
-        let head = a.channels[0].prefix(9600), at = head.indices.max { abs(head[$0]) < abs(head[$1]) } ?? 4800, off = at - 4800
-        let ch = a.channels.map { c -> [Float] in off > 0 ? Array(c[off...]) : off < 0 ? [Float](repeating: 0, count: -off) + c : c }
-        let p = SamplePack(index: i, channels: ch); loaded[id] = p
+        guard let f = folder, let d = try? Data(contentsOf: f.appendingPathComponent(id + ".json")), let i = try? JSONDecoder().decode(PackIndex.self, from: d), let p = SamplePack(index: i, f.appendingPathComponent(id + ".m4a")) else { return nil }
+        loaded[id] = p
         while recent.count > keep { loaded[recent.removeFirst()] = nil }
         return p
     }

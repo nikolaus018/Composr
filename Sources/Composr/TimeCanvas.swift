@@ -102,6 +102,10 @@ class TimeCanvas: NSView, EditSurface {
     func zoom(_ k: CGFloat, at p: CGPoint) { let dx = p.x - visibleRect.minX, b = p.x / beatW; zoomX = min(960, max(fit, beatW * k)); resize(); scrollTo(x: b * beatW - dx) }
     func zoomStep(_ k: CGFloat) { let v = visibleRect; zoom(k, at: pointer.flatMap { v.contains($0) ? $0 : nil } ?? CGPoint(x: v.midX, y: v.midY)) }
     func zoomToFit() { zoomX = nil; resize(); scrollTo(x: 0) }
+    /// The name its zoom and place are kept under while it's off screen. Without one it starts afresh every time.
+    var home: String? { nil }
+    func comeBack() { guard let k = home, let p = app?.places[k] else { return }; zoomX = p.zoomX; resize(); scrollTo(x: p.at.x, y: p.at.y) }
+    override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil, window != nil, let k = home, let v = enclosingScrollView?.contentView.bounds, v.width > 20 { app?.places[k] = AppModel.Place(zoomX: zoomX, at: v.origin) } }
     override func magnify(with e: NSEvent) { let k = 1 + e.magnification; if k > 0.1 { zoom(k, at: convert(e.locationInWindow, from: nil)) } }
     override func smartMagnify(with e: NSEvent) { if beatW > fit * 1.05 { zoomToFit() } else { zoom(max(2, view.width / (bar * 2) / beatW), at: convert(e.locationInWindow, from: nil)) } }
 
@@ -188,7 +192,7 @@ final class SideView: NSView {
     override func draw(_ r: NSRect) { canvas.drawSide(bounds.size, top: canvas.enclosingScrollView?.contentView.bounds.minY ?? 0) }
 }
 final class TimeHost<V: TimeCanvas>: NSView {
-    let canvas: V, scroll = TimeScroll(), names: SideView, ruler: TimeRuler; private var size = NSSize.zero
+    let canvas: V, scroll = TimeScroll(), names: SideView, ruler: TimeRuler; private var size = NSSize.zero, settled = false
     init(_ c: V) {
         canvas = c; names = SideView(c); ruler = TimeRuler(app: c.app, scroll); super.init(frame: .zero); c.sideView = names; if c.ruled { ruler.beatW = { [weak c] in c?.beatW ?? 20 }; ruler.side = c.side; c.ruler = ruler; addSubview(ruler) }; if c.side > 0 { addSubview(names) }; scroll.documentView = c; scroll.canvas = c; scroll.drawsBackground = false; scroll.hasHorizontalScroller = true; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.usesPredominantAxisScrolling = true; addSubview(scroll)
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -196,7 +200,7 @@ final class TimeHost<V: TimeCanvas>: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-    override func layout() { super.layout(); let top = canvas.ruled ? TimeRuler.height : 0; ruler.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top); names.frame = NSRect(x: 0, y: top, width: canvas.side, height: max(0, bounds.height - top)); scroll.frame = NSRect(x: canvas.side, y: top, width: max(0, bounds.width - canvas.side), height: max(0, bounds.height - top)); if size != bounds.size { size = bounds.size; canvas.resize() } }
+    override func layout() { super.layout(); let top = canvas.ruled ? TimeRuler.height : 0; ruler.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top); names.frame = NSRect(x: 0, y: top, width: canvas.side, height: max(0, bounds.height - top)); scroll.frame = NSRect(x: canvas.side, y: top, width: max(0, bounds.width - canvas.side), height: max(0, bounds.height - top)); if size != bounds.size { size = bounds.size; canvas.resize(); if !settled, scroll.frame.width > 20, scroll.frame.height > 20 { settled = true; canvas.comeBack() } } }
 }
 /// Bar numbers above an editor. Click or drag to move the playhead.
 final class TimeRuler: NSView {

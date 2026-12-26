@@ -228,13 +228,21 @@ enum DrumSynth {
 
 /// Audio held for playback. Memory lives as long as any plan or instrument refers to it.
 public final class AudioData: @unchecked Sendable {
+    /// With one channel both sides are the same memory. A voice held twice was most of what a song with many takes needed.
     public let l: Buf, r: Buf, count: Int
     public init(l a: [Float], r b: [Float]) {
         count = a.count; l = allocate(count + 8); r = allocate(count + 8)
         a.withUnsafeBufferPointer { if count > 0 { l.update(from: $0.baseAddress!, count: count) } }
         b.withUnsafeBufferPointer { if count > 0 { r.update(from: $0.baseAddress!, count: min(count, b.count)) } }
     }
-    deinit { l.deallocate(); r.deallocate() }
+    public init(mono a: [Float]) { count = a.count; l = allocate(count + 8); r = l; a.withUnsafeBufferPointer { if count > 0 { l.update(from: $0.baseAddress!, count: count) } } }
+    /// One channel or two.
+    public convenience init(_ c: [[Float]]) { if c.count > 1 { self.init(l: c[0], r: c[1]) } else { self.init(mono: c.first ?? []) } }
+    public var channels: Int { l == r ? 1 : 2 }
+    public var bytes: Int { count * 4 * channels }
+    /// The same sound as arrays, for work that needs them. They're gone again when that's done.
+    public var arrays: [[Float]] { (channels == 1 ? [l] : [l, r]).map { Array(UnsafeBufferPointer(start: $0, count: count)) } }
+    deinit { if r != l { r.deallocate() }; l.deallocate() }
     public var seconds: Double { Double(count) / engineRate }
 }
 

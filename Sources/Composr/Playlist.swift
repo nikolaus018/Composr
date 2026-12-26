@@ -83,7 +83,11 @@ final class PlaylistCanvas: TimeCanvas {
     private(set) var s = PlaylistState(); private(set) var picked = Set<ID>()
     static let ruler: CGFloat = 22, row: CGFloat = 46
     private enum Act { case none, seek, cycle, cycleEdge(Double), cycleMove(ClosedRange<Double>), press, move, size, front, box(Set<ID>) }
-    private var act = Act.none, hit: PlaylistState.Block?, base: [PlaylistState.Block] = [], frameBox: NSRect?, copied = false, clipboard: [Song.Placed] = []
+    private var act = Act.none, hit: PlaylistState.Block?, base: [PlaylistState.Block] = [], frameBox: NSRect?, copied = false
+    /// Where the next paste lands: the last empty spot you clicked, as in the piano roll.
+    private(set) var mark: (beat: Double, row: Int)?
+    override var home: String? { "playlist" }
+    private var clipboard: [Song.Placed] { get { app?.blockClip ?? [] } set { app?.blockClip = newValue } }
     override init(app: AppModel) { super.init(app: app); app.playlist = self; registerForDraggedTypes([.string, .fileURL]) }
     required init?(coder: NSCoder) { fatalError() }
     func show(_ n: PlaylistState) {
@@ -112,9 +116,9 @@ final class PlaylistCanvas: TimeCanvas {
         guard let app else { return }; app.picked = []; act = .none; frameBox = nil; copied = false; base = s.blocks
         if inRuler(p) { let b = Double(p.x / beatW); act = cycleEnd(p).map { .cycleEdge($0) } ?? (s.cycling && s.cycle!.contains(b) ? .cycleMove(s.cycle!) : .seek); return }
         if let b = block(p) {
-            hit = b; if !f.intersection([.shift, .command]).isEmpty { picked.formSymmetricDifference([b.id]) } else if !picked.contains(b.id) { picked = [b.id] }
+            mark = nil; hit = b; if !f.intersection([.shift, .command]).isEmpty { picked.formSymmetricDifference([b.id]) } else if !picked.contains(b.id) { picked = [b.id] }
             if app.useID != b.id { app.select(use: b.id) }; act = onEdge(p, b) ? .size : onFront(p, b) ? .front : .press
-        } else if clicks % 2 == 0, let id = app.sectionID { if let u = app.place(pattern: id, at: cell(p.x, f), row: rowAt(p.y)) { picked = [u]; haptic() } } else { act = .box(f.contains(.shift) ? picked : []); if !f.contains(.shift) { picked = [] } }
+        } else if clicks % 2 == 0, let id = app.sectionID { mark = nil; if let u = app.place(pattern: id, at: cell(p.x, f), row: rowAt(p.y)) { picked = [u]; haptic() } } else { act = .box(f.contains(.shift) ? picked : []); if !f.contains(.shift) { picked = []; mark = (cell(p.x, f), rowAt(p.y)) } }
     }
     private func seek(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { guard let app, app.recording == nil else { return }; if app.loopSection { app.loopSection = false; app.reload() }; app.seek(cell(p.x, f)) }
     override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
@@ -139,7 +143,7 @@ final class PlaylistCanvas: TimeCanvas {
         case .size:
             guard let h = hit else { return }; NSCursor.resizeLeftRight.set(); let ids = picked.contains(h.id) ? picked : [h.id], d = (((h.start + h.length) + dx / beatW) / u).rounded() * u - (h.start + h.length)
             onStep("\(d)") { let at = Dictionary(uniqueKeysWithValues: base.map { ($0.id, $0) }); app.change(blocks: ids, key, label: "Change Block Length") { x in if let b = at[x.id] { let l = max(min(u, b.length), b.length + d); x.span = abs(l - (b.natural - b.skip)) < 0.01 ? nil : l } } }
-        case .box(let kept): let b = NSRect(x: min(from.x, p.x), y: min(from.y, p.y), width: max(1, abs(dx)), height: max(1, abs(p.y - from.y))); frameBox = b; let got = kept.union(s.blocks.filter { rect($0).intersects(b) }.map(\.id)); if got.count > picked.count { haptic() }; picked = got
+        case .box(let kept): mark = nil; let b = NSRect(x: min(from.x, p.x), y: min(from.y, p.y), width: max(1, abs(dx)), height: max(1, abs(p.y - from.y))); frameBox = b; let got = kept.union(s.blocks.filter { rect($0).intersects(b) }.map(\.id)); if got.count > picked.count { haptic() }; picked = got
         }
     }
     override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { if case .press = act, clicks % 2 == 0 { app?.showEditor() }; switch act { case .seek, .cycleMove, .cycleEdge: if !moved { seek(p, f) }; default: break }; act = .none; frameBox = nil; hit = nil }
@@ -149,8 +153,8 @@ final class PlaylistCanvas: TimeCanvas {
     override func pickEverything() -> Bool { picked = Set(s.blocks.map(\.id)); needsDisplay = true; return true }
     override func copyOut() -> Bool { guard !picked.isEmpty else { return false }; clipboard = app?.song.placed.filter { picked.contains($0.use.id) } ?? []; return !clipboard.isEmpty }
     override func pasteIn() -> Bool {
-        guard let app, let a = clipboard.map(\.start).min(), let e = clipboard.map(\.end).max() else { return false }; let to = s.blocks.filter { picked.contains($0.id) }.map { $0.start + $0.length }.max() ?? (e / bar).rounded(.up) * bar
-        let new = clipboard.filter { c in app.song.section(c.use.section) != nil }.map { c -> SectionUse in var u = c.use; u.id = newID(); u.at = c.start - a + to; return u }; guard !new.isEmpty else { return true }; app.edit(label: "Paste") { $0.pin(); $0.arrangement += new }; picked = Set(new.map(\.id)); return true
+        guard let app, let a = clipboard.map(\.start).min(), let e = clipboard.map(\.end).max() else { return false }; let down = mark.map { $0.row - (clipboard.map { $0.use.row ?? 0 }.min() ?? 0) } ?? 0, to = mark?.beat ?? s.blocks.filter { picked.contains($0.id) }.map { $0.start + $0.length }.max() ?? (e / bar).rounded(.up) * bar
+        let new = clipboard.filter { c in app.song.section(c.use.section) != nil }.map { c -> SectionUse in var u = c.use; u.id = newID(); u.at = c.start - a + to; u.row = (u.row ?? 0) + down; return u }; guard !new.isEmpty else { return true }; app.edit(label: "Paste") { $0.pin(); $0.arrangement += new }; picked = Set(new.map(\.id)); mark = nil; return true
     }
     override func duplicateSelection() -> Bool { guard !picked.isEmpty, let app else { return false }; picked = app.duplicate(blocks: picked); return true }
     override func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool {
@@ -166,7 +170,7 @@ final class PlaylistCanvas: TimeCanvas {
             m.sub("Transpose") { n in for k in [12, 7, 5, 3, 2, 1, 0, -1, -2, -3, -5, -7, -12] { n.add(k == 0 ? "0" : String(format: "%+d", k), check: b.transpose == k) { app.change(blocks: many, label: "Transpose Block") { $0.variation.transpose = k } } } }
             m.add(b.muted ? "Unmute" : "Mute") { app.change(blocks: many, label: b.muted ? "Unmute" : "Mute") { $0.muted = b.muted ? nil : true } }; m.line(); m.add("Save as Sample") { app.keepSample { await app.saveSample(block: b.id) } }; m.line(); m.add("Delete") { app.remove(blocks: many) }; m.line(); m.add("Ask Claude About This…") { app.assistant.point(at: many.count > 1 ? "\(many.count) blocks in the playlist" : "the block \(b.name) at bar \(Int(b.start / self.bar) + 1)") }
         } else {
-            let at = cell(p.x), r = rowAt(p.y); for x in app.song.sections.prefix(24) { m.add("Place \(x.name)") { app.place(pattern: x.id, at: at, row: r) } }; m.line(); m.add("Play from Here") { if app.loopSection { app.loopSection = false; app.reload() }; app.play(from: at) }; m.add("Paste", on: !clipboard.isEmpty) { [weak self] in _ = self?.pasteIn() }; m.add("Zoom to Fit") { [weak self] in self?.zoomToFit() }
+            let at = cell(p.x), r = rowAt(p.y); for x in app.song.sections.prefix(24) { m.add("Place \(x.name)") { app.place(pattern: x.id, at: at, row: r) } }; m.line(); m.add("Play from Here") { if app.loopSection { app.loopSection = false; app.reload() }; app.play(from: at) }; m.add("Paste", on: !clipboard.isEmpty) { [weak self] in self?.mark = (at, r); _ = self?.pasteIn() }; m.add("Zoom to Fit") { [weak self] in self?.zoomToFit() }
         }
     }
     // Patterns and sound files can be dropped in.
@@ -212,6 +216,7 @@ final class PlaylistCanvas: TimeCanvas {
             NSGraphicsContext.restoreGraphicsState()
             if on { let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), xRadius: 4.5, yRadius: 4.5); o.lineWidth = 2; NSColor.controlAccentColor.setStroke(); o.stroke() }
         }
+        if let m = mark, !clipboard.isEmpty { NSColor.controlAccentColor.withAlphaComponent(0.8).setFill(); NSRect(x: m.beat * beatW - 0.5, y: Self.ruler + CGFloat(m.row) * Self.row + 2, width: 1.5, height: Self.row - 4).fill(using: .sourceOver) }
         if let b = frameBox { box(b) }
         // Bar numbers stay on top while the rows scroll under them.
         NSColor.windowBackgroundColor.setFill(); NSRect(x: dirty.minX, y: v.minY, width: dirty.width, height: Self.ruler).fill(); if let c = s.cycle { let r = NSRect(x: c.lowerBound * beatW, y: v.minY + 1.5, width: (c.upperBound - c.lowerBound) * beatW, height: Self.ruler - 4); (s.cycling ? NSColor.controlAccentColor.withAlphaComponent(0.45) : ink.withAlphaComponent(0.09)).setFill(); NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill() }

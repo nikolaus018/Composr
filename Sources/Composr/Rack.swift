@@ -180,6 +180,7 @@ final class RackCanvas: TimeCanvas {
     override var headBeat: Double? { super.headBeat.map { $0.truncatingRemainder(dividingBy: max(0.25, length)) } }
     /// Bar numbers on top, as in the other editors: a long pattern scrolls, and a click there moves the playhead.
     override var ruled: Bool { true }
+    override var home: String? { "steps" }
     /// Thirteen points a step: comfortable on a trackpad.
     override var least: CGFloat { guard let g = s.rows.filter({ $0.kind == .steps }).map(\.rhythm.grid).min() else { return 0 }; return min(80, 13 / max(0.1, g)) }
     private var pitchY: CGFloat { s.tall + RackView.gap }

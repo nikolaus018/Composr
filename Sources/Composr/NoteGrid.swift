@@ -75,7 +75,7 @@ final class GridHost: NSView {
         guard bounds.width > w + 20, bounds.height > 20, size != bounds.size else { return }
         // Whatever is in the middle stays in the middle when the space changes, and notes that were all in sight stay in sight.
         let taller = size.height != bounds.height; size = bounds.size; if settled, taller, inside { canvas.fitRows() }; canvas.resize()
-        if settled, let mid { canvas.scrollTo(y: mid * canvas.rowH - scroll.contentView.bounds.height / 2); if inside, !canvas.notesInView { canvas.centerRows() } } else { settled = true; canvas.center() }
+        if settled, let mid { canvas.scrollTo(y: mid * canvas.rowH - scroll.contentView.bounds.height / 2); if inside, !canvas.notesInView { canvas.centerRows() } } else { settled = true; if !canvas.comeBack() { canvas.center() } }
         names.needsDisplay = true
     }
 }
@@ -222,6 +222,9 @@ final class NoteCanvas: NSView {
     }
     func zoomStep(_ k: CGFloat) { let v = visibleRect; zoom(k, 1, at: pointer.flatMap { v.contains($0) ? $0 : nil } ?? CGPoint(x: v.midX, y: v.midY)) }
     func zoomToFit() { zoomX = nil; zoomY = nil; autoY = nil; resize(); center() }
+    /// The same notes as last time are shown the way you left them.
+    func comeBack() -> Bool { guard let p = app?.places["roll" + state.place] else { return false }; zoomX = p.zoomX; zoomY = p.zoomY; if zoomY == nil { fitRows() }; resize(); scrollTo(x: p.at.x, y: p.at.y); return true }
+    override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil, window != nil, let v = enclosingScrollView?.contentView.bounds, v.width > 20 { app?.places["roll" + state.place] = AppModel.Place(zoomX: zoomX, zoomY: zoomY, at: v.origin) } }
     private var pinch = (x: true, y: true)
     override func magnify(with e: NSEvent) {
         if e.phase.contains(.began) {

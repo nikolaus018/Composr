@@ -113,6 +113,6 @@ public enum Exporter {
 }
 
 extension Exporter {
-    /// Builds wavetables and drum hits ahead of first use, so nothing stalls later.
-    public static func warmUp() { _ = Wavetable.all; if let k = Presets.kits.first(where: { $0.name == "Studio Kit" }) { _ = KitCache.shared.get(k) }; _ = SamplePack.get("grand"); _ = SamplePack.get("fingerbass") }
+    /// Builds the wavetables and the kit every new song starts with ahead of first use, so nothing stalls later. Recorded instruments load in a third of a second or less, so they wait until a song needs them: the grand piano alone is 150 MB.
+    public static func warmUp() { _ = Wavetable.all; if let k = Presets.kits.first(where: { $0.name == "808 Kit" }) { _ = KitCache.shared.get(k) } }
 }
