@@ -646,6 +646,8 @@ struct HelpView: View {
                     ("Double-click", "Add a note, or delete one. Keep holding and drag to set its length"),
                     ("Drag", "Move a note, or pull either end. ⌥ copies, ⌘ ignores the grid"),
                     ("⌘U", "Quantize: put notes exactly on the grid"), ("Velocity", "Drag across the bars at the bottom"),
+                    ("Click “Velocity”", "Draw pitch bend, modulation or the sustain pedal there instead. ⇧ draws a straight line"),
+                    ("⌃M", "Mute the selected notes. Edit › Change Notes has legato, strum, reverse and more"),
                     ("Arrow keys", "Move selected notes. ⇧ moves by an octave or a bar"),
                     ("Delete", "Remove what's selected, or what's under the pointer"),
                     ("⌘C and ⌘V", "Copy notes. They land where you last clicked"),

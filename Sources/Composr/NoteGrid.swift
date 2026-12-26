@@ -205,7 +205,7 @@ final class VelocityLane: NSView {
         // The pitch wheel falls into its middle, as a real one does.
         return k == .bend && abs(v - 0.5) < 0.06 ? 0.5 : v
     }
-    private func choose(_ e: NSEvent) {
+    private var choices: NSMenu {
         let m = NSMenu()
         func add(_ t: String, _ k: ControlLane.Kind?) {
             let i = NSMenuItem(title: t, action: #selector(pick(_:)), keyEquivalent: "")
@@ -222,7 +222,7 @@ final class VelocityLane: NSView {
             i.target = self
             m.addItem(i)
         }
-        m.popUp(positioning: nil, at: NSPoint(x: 4, y: 20), in: self)
+        return m
     }
     @objc private func pick(_ i: NSMenuItem) {
         canvas.app?.underNotes = (i.representedObject as? String).flatMap(ControlLane.Kind.init)
@@ -232,10 +232,7 @@ final class VelocityLane: NSView {
         guard let k = canvas.state.under else { return }
         canvas.app?.setControl(ControlLane(k), label: "Clear \(k.title)")
     }
-    override func menu(for e: NSEvent) -> NSMenu? {
-        choose(e)
-        return nil
-    }
+    override func menu(for e: NSEvent) -> NSMenu? { choices }
     private func drawLane(_ k: ControlLane.Kind) {
         let s = canvas.state
         let l = s.controls.first { $0.kind == k } ?? ControlLane(k)
@@ -348,7 +345,10 @@ final class VelocityLane: NSView {
         a.surface = canvas
         let p = convert(e.locationInWindow, from: nil)
         if p.x < KeyNames.width {
-            choose(e)
+            // An open menu waits for somebody to choose, and in a test nobody does.
+            if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == nil {
+                choices.popUp(positioning: nil, at: NSPoint(x: 4, y: 20), in: self)
+            }
             return
         }
         serial += 1

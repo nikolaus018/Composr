@@ -233,9 +233,12 @@ extension SelfTest {
         a.seek(48)
         a.record()
         await press(a, 71, at: 48.6)
+        // Each with the time it was turned at, so a busy Mac changes nothing.
+        let t0 = HostTime.now
+        let b0 = a.engine.beat(at: t0)
         for (b, w) in [(49.0, 0.2), (49.2, 0.7), (49.5, 1.0), (49.8, 0.0)] {
-            while a.engine.beat() < b { await wait(0.01) }
-            a.midi(MIDIMessage(kind: .bend, a: 0, b: w, host: HostTime.now))
+            let s = HostTime.seconds(t0) + (b - b0) / a.beatsPerSecond
+            a.midi(MIDIMessage(kind: .bend, a: 0, b: w, host: HostTime.host(s)))
         }
         a.midi(MIDIMessage(kind: .control, a: 1, b: 0.6, host: HostTime.now))
         a.finishNotes(stop: true)
