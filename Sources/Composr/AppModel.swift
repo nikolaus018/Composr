@@ -728,6 +728,7 @@ enum PartTab: String, CaseIterable {
         f(&s)
         s.absorb()
         s.prune()
+        s = AppModel.asTracks(s)
         guard s != song else { return }
         if !marked {
             marked = true
@@ -808,7 +809,7 @@ enum PartTab: String, CaseIterable {
     /// Whatever comes next is a step of its own.
     func endStep() { lastKey = nil }
     private func restore(_ s: Song) {
-        song = s
+        song = AppModel.asTracks(s)
         edits += 1
         lastKey = nil
         hearingOther = false
@@ -1115,6 +1116,8 @@ enum PartTab: String, CaseIterable {
         updateMIDITarget()
     }
     /// Pattern mode repeats the open pattern. Song mode plays the playlist.
+    /// Versions from before are made of patterns. They come back as tracks.
+    static func asTracks(_ s: Song) -> Song { tracksOn && !s.isTracked ? s.toTracks() : s }
     /// Songs open as tracks. The way before, with patterns, is only there for the tests that still go through it.
     static let tracksOn = ProcessInfo.processInfo.environment["COMPOSR_PATTERNS"] == nil
     func toggleLoop() {
@@ -1984,7 +1987,7 @@ enum PartTab: String, CaseIterable {
     }
     func startCompare(_ c: Commit) {
         do {
-            compare = (c.id, c.message, try history.song(at: c.id))
+            compare = (c.id, c.message, AppModel.asTracks(try history.song(at: c.id)))
             hearingOther = true
             reload()
         } catch { notice = "Couldn't open that version." }

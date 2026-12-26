@@ -412,14 +412,14 @@ extension Assistant {
             try await quiet()
             let c = try version(n)
             if !app.history.isClean(app.song) { app.saveVersion("Before going back to \(c.message)") }
-            let s = try app.history.song(at: c.id)
+            let s = AppModel.asTracks(try app.history.song(at: c.id))
             let old = app.song
             app.edit(label: "Go Back to \(c.message)", by: who) { $0 = s }
             wrote(who, "Went back to \(c.message)", old, s)
             return "The song is back at \"\(c.message)\". What it was before is saved as a version too."
         case "compare":
             let c = try version(n)
-            let d = SongDiff.changes(from: app.song, to: try app.history.song(at: c.id))
+            let d = SongDiff.changes(from: app.song, to: AppModel.asTracks(try app.history.song(at: c.id)))
             return d.isEmpty
                 ? "\"\(c.message)\" is the same as the song now."
                 : "In \"\(c.message)\", compared with now:\n"
@@ -430,7 +430,7 @@ extension Assistant {
                     }.joined(separator: "\n")
         case "bring":
             let c = try version(n)
-            let o = try app.history.song(at: c.id)
+            let o = AppModel.asTracks(try app.history.song(at: c.id))
             let d = SongDiff.changes(from: app.song, to: o)
             guard let w = a["what"].text,
                 let x = d.first(where: { $0.what.lowercased() == w.lowercased() })

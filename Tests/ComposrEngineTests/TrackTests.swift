@@ -26,6 +26,11 @@ import Testing
             let b = a.toTracks()
             #expect(b.isTracked && b.sections.allSatisfy { $0.track != nil && $0.parts.count == 1 && $0.parts[$0.track!] != nil })
             #expect(Self.same(Self.levels(a), Self.levels(b)), "\(x)")
+            // Converted twice it's the same song, so versions can be compared.
+            let c = a.toTracks()
+            #expect(
+                c.sections.map(\.id) == b.sections.map(\.id) && c.arrangement == b.arrangement && c.markers == b.markers
+                    && c.arrangement.count == Set(c.arrangement.map(\.id)).count)
             #expect((b.markers?.isEmpty == false || b.arrangement.isEmpty) && abs(b.totalBeats - a.totalBeats) < 0.01)
         }
     }
@@ -73,14 +78,18 @@ import Testing
         let bars = s.totalBeats
         s.repeatTime(8, 24, tracks: s.everything, times: 2, moving: true)
         #expect(abs(s.totalBeats - bars - 32) < 1e-6)
-        let per = 60 / s.tempo * 20
-        let l = Self.levels(s)
-        let a = Int(8 * per) + 1
-        let n = Int(16 * per) - 8
+        // Each round measured from its own first sample, or the windows would fall differently on the hits. Drums take turns between samples, so a few windows differ.
+        let y = Exporter.render(s, store: AudioStore(), tail: 0.5)[0]
+        func round(_ k: Int) -> [Float] {
+            let a = Int((8 + 16 * Double(k)) * 60 / s.tempo * engineRate) + 24000
+            return stride(from: a, to: a + Int(16 * 60 / s.tempo * engineRate) - 48000, by: 4800).map { i in
+                10 * log10(y[i..<i + 4800].reduce(0) { $0 + $1 * $1 } / 4800 + 1e-7)
+            }
+        }
+        let first = round(0)
         for k in 1...2 {
-            let b = Int((8 + 16 * Double(k)) * per) + 1
-            let far = zip(l[a + 8..<a + n], l[b + 8..<b + n]).filter { max($0, $1) > -45 && abs($0 - $1) > 3 }.count
-            #expect(far < n / 12, "round \(k): \(far) of \(n)")
+            let far = zip(first, round(k)).filter { max($0, $1) > -45 && abs($0 - $1) > 3 }.count
+            #expect(far <= first.count / 8, "round \(k): \(far) of \(first.count)")
         }
         #expect(s.markers!.count > Self.song.markers!.count)
         for (x, y) in zip(s.markers!, s.markers!.dropFirst()) { #expect(x.end <= y.at + 1e-6) }

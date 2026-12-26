@@ -56,6 +56,9 @@ extension Song {
 
     // MARK: From patterns to tracks
 
+    /// The same name every time, so two versions of a song that are converted can still be compared.
+    static func name(_ key: String) -> ID { "t" + String(stableHash(key), radix: 36) }
+
     /// The same song as tracks. It sounds the same: patterns become regions on the tracks they play on, still linked where they were repeated.
     public func toTracks() -> Song {
         guard !isTracked else { return self }
@@ -75,7 +78,7 @@ extension Song {
         /// Puts one track's part of a pattern on its track, and returns what it's called there. `key` is the same for linked copies.
         func content(_ x: Section, _ t: ID, _ key: String, _ part: Part, beats: Double?) -> ID {
             if let id = made[key] { return id }
-            let id = newID()
+            let id = Song.name(key)
             made[key] = id
             var p = part
             p.automation = []
@@ -101,7 +104,9 @@ extension Song {
                     var notes = part
                     notes.clips = []
                     let id = content(x, t, key, notes, beats: nil)
-                    var u = SectionUse(section: id, at: p.start, span: abs(p.length - (p.natural - p.skip)) < 1e-6 ? nil : p.length)
+                    var u = SectionUse(
+                        id: Song.name("\(p.use.id)|\(t)"), section: id, at: p.start,
+                        span: abs(p.length - (p.natural - p.skip)) < 1e-6 ? nil : p.length)
                     u.skip = p.skip > 1e-6 ? p.skip : nil
                     u.variation.transpose = v.transpose
                     u.muted = p.use.muted == true || part.muted ? true : nil
@@ -122,7 +127,9 @@ extension Song {
                         let a = max(p.start, at + c.start)
                         let b = min(limit, at + c.end)
                         guard b > a + 0.001 else { continue }
-                        var u = SectionUse(section: id, at: a, span: abs(b - a - c.length) < 1e-6 ? nil : b - a)
+                        var u = SectionUse(
+                            id: Song.name("\(p.use.id)|\(t)|\(c.id)|\(Int(k * 100))"), section: id, at: a,
+                            span: abs(b - a - c.length) < 1e-6 ? nil : b - a)
                         u.skip = a - at - c.start > 1e-6 ? a - at - c.start : nil
                         u.variation.transpose = v.transpose
                         u.muted = p.use.muted == true || part.muted ? true : nil
@@ -221,7 +228,7 @@ extension Song {
                 o[l].length = max(o[l].length, to - o[l].at)
             } else if o.last.map({ $0.end > b + 1e-6 && $0.end >= to - 1e-6 }) != true || o.last?.name == x.name {
                 if let l = o.indices.last, o[l].end > b { o[l].length = b - o[l].at }
-                o.append(Marker(name: x.name, at: b, length: to - b, color: x.color))
+                o.append(Marker(id: Song.name("\(x.id)|\(q.use.id)"), name: x.name, at: b, length: to - b, color: x.color))
             }
         }
         return o.filter { $0.length > 0.01 }
