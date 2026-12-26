@@ -34,6 +34,8 @@ Each line: the choice, then why.
 - **Repeating a whole part pushes the rest along.** On single tracks it goes over what's there.
 - **Automation, chords and tempo belong to the song, not to regions.**
 - **A song of up to eight bars goes round by itself.** That's how a beat gets made.
+- **A short beat goes on under the voice, and stays there.** Singing into silence after four bars helps nobody, and the song should sound the way it did while singing.
+- **Selected bars are the punch range.** No extra mode to learn: choose them, record, done.
 - **Notes ring on through a split.** Cutting a region in two is never heard.
 - **Assistants count in bars of the song.** They write a new beat as patterns, because that's short, and it arrives as tracks.
 - **Nothing premade in the interface.** No styles, patterns, progressions or auto-arranging. A song starts with four empty drum rows. The old starters remain only as test material.
