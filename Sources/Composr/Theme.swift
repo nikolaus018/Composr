@@ -24,8 +24,12 @@ struct Slide: View {
         let auto = over.map { o in app.section?.parts[o.track]?.automation.contains { $0.target == o.target } == true } ?? false
         VStack(alignment: .leading, spacing: 2) { LabeledContent { Text(text).monospacedDigit().foregroundStyle(.secondary) } label: { HStack(spacing: 5) { Text(name); if auto, let o = over { Button("Automated", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { app.automate(o.target, o.track) }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption).help("This is automated. Click to see the curve.") } } }; Slider(value: Binding(get: { value }, set: set), in: range, neutralValue: neutral) { Text(name) }.labelsHidden().controlSize(.small) }.help(help)
             .contextMenu { Button("Reset to Default") { set(reset) }; if let o = over { Button("Automate…") { app.automate(o.target, o.track) } }; if let k = learn { Divider(); Button("Assign MIDI Controller…") { app.learn = k }; if app.controllers.values.contains(k) { Button("Remove MIDI Assignment") { app.controllers = app.controllers.filter { $0.value != k } } } } }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { set(reset) }).accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(text).accessibilityAdjustableAction { set(min(range.upperBound, max(range.lowerBound, value + ($0 == .increment ? 0.05 : -0.05) * (range.upperBound - range.lowerBound)))) }
+            .resets { set(reset) }.accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(text).accessibilityAdjustableAction { set(min(range.upperBound, max(range.lowerBound, value + ($0 == .increment ? 0.05 : -0.05) * (range.upperBound - range.lowerBound)))) }
     }
+}
+extension View {
+    /// A double-click puts it back, on every slider and fader.
+    func resets(_ f: @escaping () -> Void) -> some View { simultaneousGesture(TapGesture(count: 2).onEnded(f)) }
 }
 /// Takes the cursor out of a text field, so Space plays again. On Return the field takes it back once it's done with the key, so this comes after that.
 @MainActor func letGoOfText() { guard let w = NSApp.keyWindow else { return }; let field = w.firstResponder; w.makeFirstResponder(nil); DispatchQueue.main.async { [weak w, weak field] in if let w, let f = w.firstResponder, f === field || f is NSTextView { w.makeFirstResponder(nil) } } }
