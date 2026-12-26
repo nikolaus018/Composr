@@ -10,7 +10,7 @@ struct RootView: View {
         @Bindable var app = app
         Group {
             if app.isOpen, !app.showStart {
-                NavigationSplitView(columnVisibility: Binding(get: { app.browsing ? .all : .detailOnly }, set: { v in let on = v != .detailOnly; if on != app.browsing { app.browsing = on } })) {
+                NavigationSplitView(columnVisibility: Binding(get: { app.browsing ? .all : .detailOnly }, set: { v in let on = v != .detailOnly; if on != app.browsing { app.toggleBrowser() } })) {
                     BrowserView().navigationSplitViewColumnWidth(min: 190, ideal: 216, max: 320)
                 } detail: {
                     Steady(width: 420) { VStack(spacing: 0) {

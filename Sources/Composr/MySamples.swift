@@ -34,5 +34,5 @@ extension AppModel {
         } catch { notice = "Couldn't save the sample: \(error.localizedDescription)"; return nil }
     }
     /// Saves it and shows where it went.
-    func keepSample(_ make: @escaping () async -> URL?) { Task { guard let u = await make() else { return }; browser.query = ""; browser.kind = .samples; browsing = true; notice = "\u{201C}\(u.deletingPathExtension().lastPathComponent)\u{201D} is under My Samples in the browser, for every song." } }
+    func keepSample(_ make: @escaping () async -> URL?) { Task { guard let u = await make() else { return }; if !browser.query.isEmpty { browser.query = ""; browser.cursor = .list }; browser.kind = .samples; browsing = true; notice = "\u{201C}\(u.deletingPathExtension().lastPathComponent)\u{201D} is under My Samples in the browser, for every song." } }
 }

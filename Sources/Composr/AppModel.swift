@@ -450,6 +450,11 @@ enum PartTab: String, CaseIterable { case notes, automation
         if audition, !playing { let id = trackID!; let notes = p.isDrums ? [36] : [p.center, p.center + 4, p.center + 7]; Task { engine.flush(); for (i, n) in notes.enumerated() { engine.audition(id, n, seconds: p.isDrums ? 0.4 : 1.1 - Double(i) * 0.1); if p.isDrums { try? await Task.sleep(for: .milliseconds(180)); engine.audition(id, 38) } } } }
     }
     /// An instrument's sounds open beside its name in the piano roll. A kit has no piano roll, so its kits open in the browser.
+    /// Closed, the browser gives the keyboard back to the song. SwiftUI would hand it to the next text it finds, and Space and the notes you play went into the lyrics.
+    func toggleBrowser() {
+        browsing.toggle(); guard !browsing else { return }
+        for d in [0.05, 0.3, 0.6] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in guard let self, !self.browsing, NSApp.currentEvent?.type != .leftMouseDown, let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), w.firstResponder is NSTextView else { return }; w.makeFirstResponder(nil) } }
+    }
     func chooseSound() {
         screen = .song; tab = .notes; if isDrums { pane = .steps; browser.kind = .sounds; browser.query = ""; browser.open.insert("Drums"); browsing = true; browser.cursor = .search } else { pane = .roll; choosing.toggle() }
     }
