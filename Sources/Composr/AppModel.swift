@@ -729,6 +729,8 @@ enum PartTab: String, CaseIterable {
         s.absorb()
         s.prune()
         s = AppModel.asTracks(s)
+        // The song's own tempo is the one it begins with.
+        if s.tempo != song.tempo, s.tempoTrack == song.tempoTrack, s.tempoTrack?.first?.beat ?? 1 < 0.01 { s.tempoTrack![0].bpm = s.tempo }
         guard s != song else { return }
         if !marked {
             marked = true

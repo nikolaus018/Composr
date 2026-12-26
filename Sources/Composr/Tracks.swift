@@ -37,6 +37,7 @@ struct TracksView: View {
         o.snap = app.regionSnap
         o.playing = app.playing
         o.markers = s.markers ?? []
+        o.tempos = s.tempoTrack ?? []
         o.end = s.totalBeats
         o.open = app.useID
         o.track = app.trackID
@@ -536,6 +537,36 @@ extension AppModel {
                     open(region: made)
                 }
             }
+        }
+    }
+
+    // MARK: Tempo
+    func askTempo(at b: Double) {
+        named = Notation.short(song.bpm(at: b), 2)
+        naming = Naming(title: "Tempo from Bar \(Int(b / song.barLength) + 1)", ask: "Beats per minute, from 20 to 300") { [weak self] t in
+            guard let self, let v = number(t), (20...300).contains(v) else {
+                NSSound.beep()
+                return
+            }
+            self.edit(label: "Change Tempo") { $0.setTempo(v, from: b) }
+        }
+    }
+    /// Whether the tempo moves evenly up to a change, or jumps there.
+    func glides(to b: Double) -> Bool {
+        let t = song.tempoTrack ?? []
+        return t.last { $0.beat < b - 0.01 }?.glide == true
+    }
+    func glide(to b: Double) {
+        edit(label: "Even Tempo Change") { s in
+            if let i = s.tempoTrack?.lastIndex(where: { $0.beat < b - 0.01 }) {
+                s.tempoTrack![i].glide = s.tempoTrack![i].glide == true ? nil : true
+            }
+        }
+    }
+    func removeTempo(at b: Double) {
+        edit(label: "Remove Tempo Change") { s in
+            let t = (s.tempoTrack ?? []).filter { abs($0.beat - b) > 0.01 }
+            s.tempoTrack = t.count > 1 || t.first.map({ $0.bpm != s.tempo }) == true ? t : nil
         }
     }
 

@@ -18,7 +18,8 @@ struct TracksState: Equatable {
         var end: Double { start + length }
         var loops: Bool { length > natural - skip + 0.001 }
     }
-    var lanes: [Lane] = [], blocks: [Block] = [], markers: [Marker] = [], bar = 4.0, snap = 1.0, playing = false, end = 0.0
+    var lanes: [Lane] = [], blocks: [Block] = [], markers: [Marker] = [], tempos: [TempoChange] = [], bar = 4.0, snap = 1.0,
+        playing = false, end = 0.0
     var open: ID?, track: ID?, picked: Set<ID> = [], span: TimeSpan?, cycle: ClosedRange<Double>?, cycling = false, tall: CGFloat = 60
 }
 
@@ -390,6 +391,12 @@ final class TracksCanvas: TimeCanvas {
             m.add(app.loopRange == nil ? "Loop" : "Turn Loop Off") { app.toggleCycle() }
             if let t = s.span { m.add("Loop Selection") { app.loop(t.a...t.b) } }
             m.line()
+            m.add("Change Tempo Here…") { app.askTempo(at: (at / self.bar).rounded(.down) * self.bar) }
+            if let t = s.tempos.last(where: { $0.beat <= at + 0.01 && $0.beat > 0.01 }) {
+                m.add("Even Change up to \(place(t.beat))", check: app.glides(to: t.beat)) { app.glide(to: t.beat) }
+                m.add("Remove the Tempo Change at \(place(t.beat))") { app.removeTempo(at: t.beat) }
+            }
+            m.line()
             m.add("Insert a Bar Here") { app.insertBars(1, at: (at / self.bar).rounded(.down) * self.bar) }
             return
         case .marker(let id), .markerEnd(let id):
@@ -644,6 +651,21 @@ final class TracksCanvas: TimeCanvas {
             i += every
         }
         let y0 = v.minY + Self.ruler
+        // Where the tempo changes, a small sign says to what.
+        for (i, t) in s.tempos.enumerated() {
+            let from = i > 0 && s.tempos[i - 1].glide == true
+            let q = NSAttributedString(
+                string: (from ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1),
+                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
+            let z = q.size()
+            let r = NSRect(x: t.beat * beatW + 24, y: v.minY + 5, width: z.width + 8, height: 13)
+            guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }
+            NSColor.windowBackgroundColor.setFill()
+            r.fill()
+            NSColor.systemOrange.withAlphaComponent(0.3).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
+            q.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
+        }
         for m in s.markers + (part.map { q in if case .newMarker = zone, moved { return [q] } else { return [] } } ?? []) {
             let r = NSRect(x: m.at * beatW + 0.5, y: y0 + 1, width: max(3, m.length * beatW - 1.5), height: Self.parts - 3)
             guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }

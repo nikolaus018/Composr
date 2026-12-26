@@ -213,6 +213,10 @@ import Testing
         #expect(abs(m.sample(16) / engineRate - secs) < 0.002)
         s.insertTime(at: 32, 4)
         #expect(s.bpm(at: 40) == 140)
+        s.tempoTrack = nil
+        s.setTempo(150, from: 16)
+        #expect(s.bpm(at: 0) == s.tempo && s.bpm(at: 16) == 150 && s.tempoTrack!.count == 2)
+        #expect(MIDIFile.data(s).count > 100)
     }
 }
 

@@ -46,6 +46,14 @@ extension Song {
         guard t[i].glide == true, i + 1 < t.count, t[i + 1].beat > t[i].beat else { return t[i].bpm }
         return t[i].bpm + (t[i + 1].bpm - t[i].bpm) * (beat - t[i].beat) / (t[i + 1].beat - t[i].beat)
     }
+    /// Another tempo from a beat on, until the next change.
+    public mutating func setTempo(_ v: Double, from b: Double) {
+        var t = tempoTrack ?? [TempoChange(beat: 0, bpm: tempo)]
+        if let i = t.firstIndex(where: { abs($0.beat - b) < 0.01 }) { t[i].bpm = v } else { t.append(TempoChange(beat: max(0, b), bpm: v)) }
+        t.sort { $0.beat < $1.beat }
+        if b < 0.01 { tempo = v }
+        tempoTrack = t.count > 1 ? t : nil
+    }
     /// The chords between two beats, counted from the first of them. What already sounds there counts from the start.
     public func chords(from a: Double, to b: Double) -> [ChordEvent] {
         guard let h = harmony, !h.isEmpty else { return [] }

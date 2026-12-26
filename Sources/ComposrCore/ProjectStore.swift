@@ -131,6 +131,7 @@ extension Song {
     }
     /// Where the tempo changes along the playlist. When blocks overlap, the one that started first decides, the same as in playback.
     var tempos: [(Double, Double)] {
+        if isTracked { return tempoTrack.map { t in (t[0].beat > 0.01 ? [(0, tempo)] : []) + t.map { ($0.beat, $0.bpm) } } ?? [(0, tempo)] }
         let p = placed.filter { $0.use.muted != true && $0.natural > 0 }
         var o: [(Double, Double)] = []
         for b in Set([0] + p.map(\.start) + p.map(\.end)).sorted() {
