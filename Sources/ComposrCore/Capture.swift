@@ -23,30 +23,6 @@ public enum Capture {
         return Rhythm(name: name, length: length, grid: grid, hits: hits.sorted { $0.time < $1.time })
     }
 
-    /// Splits a performance into its notes and its rhythm. Near-simultaneous keys become one step, keeping their spread.
-    public static func split(_ played: [PlayedNote], name: String, length: Double, grid: Double, chords: [ChordEvent],
-                             window: Double = 0.09) -> (steps: [NoteStep], rhythm: Rhythm) {
-        let sorted = played.sorted { $0.start < $1.start }
-        var groups: [[PlayedNote]] = []
-        for n in sorted {
-            if let g = groups.last, n.start - g[0].start <= window, !g.contains(where: { $0.pitch == n.pitch }) { groups[groups.count - 1].append(n) } else { groups.append([n]) }
-        }
-        var steps: [NoteStep] = [], hits: [Hit] = []
-        for g in groups {
-            var t = g[0].start
-            if t < 0 || length - t < grid * 0.25 { if t < 0 { t = 0 } else { continue } }
-            guard t < length else { continue }
-            let top = g.map(\.velocity).max()!
-            let nominal = (t / grid).rounded() * grid
-            let over = chords.last { $0.beat <= nominal + 1e-6 }?.chord ?? chords.first?.chord
-            var s = NoteStep([], over: over)
-            s.notes = g.sorted { $0.pitch < $1.pitch }.map { StepNote($0.pitch, offset: $0.start - g[0].start, velocity: $0.velocity / max(0.01, top)) }
-            steps.append(s)
-            hits.append(Hit(t, velocity: top, length: g.map(\.length).max()!))
-        }
-        return (steps, Rhythm(name: name, length: length, grid: grid, hits: hits))
-    }
-
     /// Splits a two-handed performance at a pitch so each hand gets its own rhythm.
     public static func hands(_ played: [PlayedNote]) -> (low: [PlayedNote], high: [PlayedNote])? {
         let ps = played.map(\.pitch).sorted()

@@ -191,21 +191,6 @@ public struct Chord: Hashable, Sendable, Codable {
 
     public func transposed(_ n: Int) -> Chord { Chord(root: root + n, suffix: suffix, bass: bass.map { $0 + n }) }
 
-    public func roman(in key: Key) -> String {
-        let names = ["I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII"]
-        var n = names[mod(root - key.tonic, 12)]
-        if key.scale.isMinorish {
-            // In minor keys the natural third, sixth and seventh are the unaltered numerals.
-            n = ["I", "bII", "II", "III", "#III", "IV", "#IV", "V", "VI", "#VI", "VII", "#VII"][mod(root - key.tonic, 12)]
-        }
-        let ivs = intervals
-        let minor = ivs.contains(3)
-        var tail = suffix
-        if minor { n = n.lowercased().replacingOccurrences(of: "B", with: "b") }
-        if suffix == "m" { tail = "" } else if suffix.hasPrefix("m"), !suffix.hasPrefix("maj") { tail = String(suffix.dropFirst()) }
-        if suffix == "dim" { tail = "°" }
-        return n + tail
-    }
 
     /// Chord degree family of an interval: 0 root, 1 third (or sus), 2 fifth, 3 sixth/seventh, 4 ninth, 5 eleventh, 6 thirteenth.
     static func slot(_ iv: Int) -> Int {
@@ -360,19 +345,5 @@ public enum Progression {
             }
             return inBar.map { $0.chord.symbol(flats: flats) }.joined(separator: " ")
         }.joined(separator: " | ")
-    }
-    /// Chords that work well next, best first: functional moves, then borrowed colours.
-    public static func suggestions(after chord: Chord?, key: Key) -> [Chord] {
-        let d = key.diatonicChords(sevenths: chord.map { $0.intervals.count > 3 } ?? false)
-        guard let chord, let i = d.firstIndex(where: { $0.root == chord.root }) else { return d }
-        let next: [[Int]] = [[3, 4, 5, 1], [4, 6, 0], [5, 3, 1], [4, 0, 1, 5], [0, 5, 3], [3, 1, 4, 2], [0, 2, 5]]
-        var out = next[i].map { d[$0] }
-        let t = key.tonic
-        let borrowed = key.scale.isMinorish
-            ? [Chord(root: t + 7, suffix: "7"), Chord(root: t + 5), Chord(root: t + 1), Chord(root: t + 2, suffix: "m7b5")]
-            : [Chord(root: t + 5, suffix: "m"), Chord(root: t + 10), Chord(root: t + 8), Chord(root: t + 4, suffix: "7"), Chord(root: t + 2, suffix: "7")]
-        out += borrowed + d
-        var seen = Set<Chord>([chord])
-        return out.filter { seen.insert($0).inserted }
     }
 }

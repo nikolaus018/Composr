@@ -61,7 +61,6 @@ public final class ProjectStore: @unchecked Sendable {
         let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .prettyPrinted]
         try e.encode(song).write(to: url.appendingPathComponent("song.json"), options: .atomic); saved = song
     }
-    public static let fileExtension = "composr"
 }
 
 extension Song {

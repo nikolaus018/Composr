@@ -49,7 +49,7 @@ Listening to reference songs needs [models that aren't in this repository](#mode
    your Mac, its drum kits and loops are there already.
 3. **Write or record notes** in the piano roll. The first recording in an empty song sets its length, then it loops.
 4. **New pattern** (⌘P) for the next idea. Double-click in the playlist to place it, pull its right edge to repeat it, its left edge to cut
-   the front, and split it at the playhead (⌘T). Drag across the bar numbers to loop part of the song.
+   the front, and split it at the playhead (⌘T). Copied blocks land where you click. Drag across the bar numbers to loop part of the song.
 5. **Mix** (⌘3), then **export** (⌘E): WAV, AIFF, FLAC, AAC, stems or MIDI, with loudness targets if you want them.
 
 ![The mixer, with effects, sends, faders and meters for every channel](docs/images/mixer.png)
@@ -135,7 +135,7 @@ that only your user can open.
 
 ## Limits
 - No Audio Units or other plug-ins.
-- One time signature for a whole song.
+- One time signature for a whole song, but any you like, from 2/4 to 7/8 and 12/8.
 - Audio is held in memory, about 11 MB per mono minute.
 - Not checked with a physical MIDI keyboard yet, only with a virtual one.
 - Listening to reference songs takes up to a minute the first time. Drums, bass and chords are reliable; single notes in dense parts can be wrong.

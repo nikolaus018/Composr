@@ -41,10 +41,6 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(Progression.parse("C G Am F", barLength: 4)!.map(\.beat) == [0, 4, 8, 12])
         #expect(Progression.parse("C | what", barLength: 4) == nil)
     }
-    @Test func romanNumerals() {
-        #expect(Chord.parse("Am")!.roman(in: Key(0, .major)) == "vi"); #expect(Chord.parse("G7")!.roman(in: Key(0, .major)) == "V7"); #expect(Chord.parse("F")!.roman(in: Key(9, .minor)) == "VI")
-    }
-    @Test func suggestionsAreUsable() { for k in Scale.allCases { let s = Progression.suggestions(after: Key(2, k).diatonicChords()[0], key: Key(2, k)); #expect(s.count >= 6); #expect(Set(s).count == s.count) } }
 }
 
 @Suite struct NoteTextTests {
@@ -56,13 +52,9 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         guard case .success(let d) = NoteText.parse("1 3 5 8", chord: Chord.parse("Am")) else { Issue.record("degrees"); return }
         #expect(d.map { $0.notes[0].pitch } == [57, 60, 64, 69])
     }
-    @Test func roundTripsAndKeepsHiddenData() {
-        guard case .success(var s) = NoteText.parse("c4 [e4 g4] . bb3!", chord: Chord.parse("C")) else { return }
+    @Test func roundTrips() {
+        guard case .success(let s) = NoteText.parse("c4 [e4 g4] . bb3!", chord: Chord.parse("C")) else { Issue.record("parse"); return }
         #expect(NoteText.parse(NoteText.format(s), chord: Chord.parse("C")) == .success(s))
-        s[1].notes[1].offset = 0.03
-        guard case .success(let e) = NoteText.parse("c4 [e4 g4] d4 bb3!", chord: Chord.parse("G")) else { return }
-        let m = NoteText.merge(e, into: s)
-        #expect(m[1].notes[1].offset == 0.03); #expect(m[2].notes[0].pitch == 62); #expect(m[0].over == Chord.parse("C"))
     }
 }
 
@@ -207,13 +199,6 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
     @Test func tapsKeepRawTiming() {
         let r = Capture.rhythm(taps: [PlayedNote(pitch: 0, start: 0.02, length: 0.1, velocity: 0.8), PlayedNote(pitch: 0, start: 1.04, length: 0.1, velocity: 0.8), PlayedNote(pitch: 0, start: 3.97, length: 0.1, velocity: 0.8)], name: "t", length: 4)
         #expect(r.hits.map(\.time) == [0, 1.04])     // the last tap is an early downbeat and replaces the first
-    }
-    @Test func performanceSplitsAndPlaysBackIdentically() {
-        let played = [(48, 0.01, 1.8), (64, 0.0, 0.9), (67, 0.02, 0.9), (72, 1.03, 0.4), (71, 1.52, 0.3), (65, 2.0, 1.5)].map { PlayedNote(pitch: $0.0, start: $0.1, length: $0.2, velocity: 0.7) }
-        let (s, r) = Capture.split(played, name: "p", length: 4, grid: 0.25, chords: []); #expect(s.count == 4); #expect(s[0].notes.count == 3)
-        let back = play(Lane(steps: s, rhythm: r.id, articulation: Articulation(.played), follow: .off), r, feel: Feel(id: "f", name: "", tighten: 0))
-        #expect(back.count == 6)
-        for p in played { #expect(back.contains { $0.pitch == p.pitch && near($0.start, p.start) }, "\(p.pitch)") }
     }
     @Test func midiFilesComeBackAsTheyWentOut() {
         var s = Song(name: "m", tempo: 93); s.setMeter(3, 4); let r = Rhythm(name: "r", length: 6, hits: [Hit(0, velocity: 1, length: 1, exact: true), Hit(1.5, velocity: 0.5, length: 0.5, exact: true)]); s.rhythms = [r]; s.tracks = [Track(id: "k", name: "Keys", kind: .instrument), Track(id: "d", name: "Kit", kind: .drums)]

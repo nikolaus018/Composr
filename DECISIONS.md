@@ -50,6 +50,10 @@ Each line: the choice, then why.
 - **A drag across the bar numbers loops, a click moves the playhead.** Looping belongs to Song mode, because a pattern repeats anyway.
 - **A pattern is still a `Section`, a block is still a `SectionUse`** in the code, with a place, a row and a length. Older songs open unchanged and sound the same.
 - **Blocks without a place follow each other,** as before. Moving one writes every place down first.
+- **Paste lands where you last clicked, in every editor.** The playlist, the piano roll, automation and recordings each did it differently, and one of them not at all.
+- **Coming back from the mixer, everything is where you left it:** zoom, place and what was copied.
+- **A block grows with its pattern only as far as there's room.** Making a pattern longer let its block slide over the next one, and both played at once. Laying blocks over each other on purpose is still possible.
+- **A beat is what the time signature says.** Everything counted quarter notes, so in 7/8 the metronome was off the bar line from the second bar on. For assistants a beat stays a quarter note in every meter, because that's how notes are written there.
 - **Rack rows show the whole pattern.** What you see is what plays, with no hidden shorter loops.
 - **A sample is a row of steps** until you choose to play it on the keys.
 - **The lyrics helper offers and never writes.** Syllables and rhymes are counted by ear-like rules, so they work without a dictionary, in more than one language.
@@ -83,6 +87,8 @@ Each line: the choice, then why.
 - **Claude stays with the music.** It's a music app, not a place for personal questions. It's told the country the Mac is set to, so prices and phone numbers fit.
 - **A liked beat is never overwritten.** Asked to make it catchier, Claude offers versions. When it does replace something, the version before is kept and can be brought back.
 - **A beat is held against the record it's modelled on,** without the record's voice: loudness of drums, bass and tunes, brightness and width.
+- **Balancing and judging a voice use one measure.** Balance Levels set a voice to a fixed loudness, and Listen then said it was buried. A double keeps the distance it was given from the lead.
+- **Everything wrong with the fields of a request is said at once.** One at a time, three slips cost three rounds of thinking.
 - **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
 
 ## Interface
@@ -152,6 +158,8 @@ Each line: the choice, then why.
 - **`~/Music/Composr`, saved continuously, and a song's name is its file name.** Nothing to remember, and Finder shows the same names.
 
 ## Sound
+- **What changes while it plays is faded over, a few milliseconds long.** Recordings that were made louder and effects that were switched jumped from one sample to the next, which is a click. Where nothing changes, nothing is touched.
+- **Meters use the scale printed beside the fader.** They had one of their own, so −0.8 dB looked like +10.
 - **A loop in the middle of a song picks up what's already sounding at its start,** and stops what hangs over its end. Otherwise pads go missing in the second round.
 - **Notes with a length of their own are always struck anew; only overlapping ones slide.** Back-to-back 808 notes used to be one hit that faded through the whole line.
 - **Logic Pro's and GarageBand's sounds are read where they are.** Songs get copies of what they use; nothing of Apple's is in this repo.
@@ -168,7 +176,9 @@ Each line: the choice, then why.
 - **Audio thread reads an immutable plan swapped by one atomic pointer.** No locks; old plans are freed on the main side.
 - **Notes carry their length into the voice.** There are no note-off events to lose, so edits during playback can't leave stuck notes.
 - **A processed recording is filed under a name with a fixed key order.** Without it the same clip was never found again and rendered for ever, on every core.
-- **Audio clips are held in RAM.** Keeps file access off the audio thread; costs about 11 MB per mono minute.
+- **Audio clips are held in RAM,** once each. Keeps file access off the audio thread; costs about 11 MB per mono minute.
+- **Recorded instruments are loaded when a song needs them.** The grand piano was loaded at every start, 150 MB for people who never play it. It takes a third of a second.
+- **Meters are layers with one clock, and rest when nothing sounds.** Drawn by SwiftUI, ten channels kept 40% of a processor core busy.
 - **Signed with the Apple Development certificate when there is one, ad hoc otherwise.** Permissions then survive rebuilds.
 - **Swift 5 language mode.** Real-time code needs unchecked sharing that strict concurrency can't express usefully.
 - **Always build and test with `-c release`.** Debug DSP is far too slow for real time.

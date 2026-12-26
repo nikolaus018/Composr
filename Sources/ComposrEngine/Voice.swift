@@ -130,7 +130,6 @@ struct TimeMap {
         let d = out[i + 1] - out[i]
         return src[i] + (d > 0 ? (t - out[i]) / d : 0) * (src[i + 1] - src[i])
     }
-    var isIdentity: Bool { zip(out, src).allSatisfy { abs($0 - $1) < 1e-5 } }
 }
 extension Array {
     func partitionIndex(_ p: (Element) -> Bool) -> Int { var lo = 0, hi = count; while lo < hi { let m = (lo + hi) / 2; if p(self[m]) { hi = m } else { lo = m + 1 } }; return lo }

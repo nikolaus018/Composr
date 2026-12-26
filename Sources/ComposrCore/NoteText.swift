@@ -88,17 +88,4 @@ public enum NoteText {
             return s.accent ? t + "!" : t
         }.joined(separator: " ")
     }
-
-    /// Re-reads edited text while keeping everything text can't show (original chord, rolled offsets, velocities) for unchanged steps.
-    public static func merge(_ new: [NoteStep], into old: [NoteStep]) -> [NoteStep] {
-        let diff = new.map(\.key).difference(from: old.map(\.key))
-        var result = old.map(Optional.some)
-        for c in diff { if case .remove(let i, _, _) = c { result[i] = nil } }
-        var kept = result.compactMap { $0 }
-        for c in diff { if case .insert(let i, _, _) = c { kept.insert(new[i], at: i) } }
-        return kept
-    }
-}
-private extension NoteStep {
-    var key: String { NoteText.format([self]) }
 }
