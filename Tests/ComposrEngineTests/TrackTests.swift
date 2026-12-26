@@ -1,0 +1,208 @@
+import Foundation
+import Testing
+
+@testable import ComposrCore
+@testable import ComposrEngine
+
+/// Songs made of tracks: converting, and working on regions and stretches of time.
+@Suite struct TrackTests {
+    static func levels(_ s: Song, _ st: AudioStore = AudioStore()) -> [Float] {
+        let y = Exporter.render(s, store: st, tail: 0.5)
+        return stride(from: 0, to: y[0].count - 2400, by: 2400).map { i in
+            var a: Float = 0
+            for k in i..<i + 2400 { a += y[0][k] * y[0][k] + y[1][k] * y[1][k] }
+            return 10 * log10(a / 4800 + 1e-7)
+        }
+    }
+    static func same(_ a: [Float], _ b: [Float], _ by: Float = 0.3) -> Bool {
+        abs(a.count - b.count) <= 1 && zip(a, b).allSatisfy { abs($0 - $1) < by }
+    }
+    static let old = Library.song(Starter.all[1])
+    static let song = old.toTracks()
+
+    @Test func patternsBecomeTracksAndSoundTheSame() {
+        for (i, x) in Starter.all.enumerated() where i % 3 == 0 {
+            let a = Library.song(x)
+            let b = a.toTracks()
+            #expect(b.isTracked && b.sections.allSatisfy { $0.track != nil && $0.parts.count == 1 && $0.parts[$0.track!] != nil })
+            #expect(Self.same(Self.levels(a), Self.levels(b)), "\(x)")
+            #expect((b.markers?.isEmpty == false || b.arrangement.isEmpty) && abs(b.totalBeats - a.totalBeats) < 0.01)
+        }
+    }
+    @Test func aSplitIsNeverHeardAndCanBeJoined() {
+        var s = Self.song
+        let was = Self.levels(s)
+        for b in [3.0, 9.5, 17.25] { s.split(tracks: s.everything, at: b) }
+        #expect(s.arrangement.count > Self.song.arrangement.count + 6)
+        #expect(Self.same(was, Self.levels(s)))
+        // Joined again, track by track.
+        for t in s.tracks where t.kind != .bus && t.kind != .master {
+            let r = s.regions(on: t.id).filter { $0.start < 24 }
+            guard r.count > 1 else { continue }
+            #expect(s.join(r.map(\.use.id)) != nil, "\(t.name)")
+            #expect(s.regions(on: t.id).filter { $0.start < 24 }.count == 1)
+        }
+        // Humanized notes fall a little differently, but each second is as loud as before.
+        func seconds(_ l: [Float]) -> [Float] {
+            stride(from: 0, to: l.count - 20, by: 20).map { i in l[i..<i + 20].reduce(0) { $0 + pow(10, $1 / 10) } }.map { 10 * log10($0) }
+        }
+        #expect(Self.same(seconds(was), seconds(Self.levels(s)), 1.5), "\(zip(seconds(was), seconds(Self.levels(s))).map { $0 - $1 })")
+    }
+    @Test func timePutInAndTakenOutLeavesNothingBehind() {
+        var s = Self.song
+        s.lyrics = "▸2.1 one\n▸9.1 two"
+        s.tracks[0].automation = [AutomationLane(target: "volume", points: [AutomationPoint(0, 0.5), AutomationPoint(40, 0.9)])]
+        let was = Self.levels(s)
+        let bars = s.totalBeats
+        s.insertTime(at: 16, 8)
+        #expect(abs(s.totalBeats - bars - 8) < 1e-6 && s.lyrics == "▸2.1 one\n▸11.1 two")
+        #expect(!s.placed.contains { $0.start < 24 - 0.01 && $0.end > 16 + 0.01 })
+        s.deleteTime(16, 24)
+        #expect(abs(s.totalBeats - bars) < 1e-6 && s.lyrics == "▸2.1 one\n▸9.1 two")
+        #expect(Self.same(was, Self.levels(s)))
+        let v = s.tracks[0].automation![0]
+        #expect(abs(v.value(at: 20)! - 0.7) < 0.01 && abs(v.value(at: 40)! - 0.9) < 0.01, "\(v.points)")
+    }
+    /// The four bars from bar 3 on, three more times: what everybody means by repeating a part.
+    @Test func aStretchRepeatsExactly() {
+        var s = Self.song
+        for i in s.tracks.indices {
+            s.tracks[i].effects = []
+            s.tracks[i].sends = [:]
+        }
+        let bars = s.totalBeats
+        s.repeatTime(8, 24, tracks: s.everything, times: 2, moving: true)
+        #expect(abs(s.totalBeats - bars - 32) < 1e-6)
+        let per = 60 / s.tempo * 20
+        let l = Self.levels(s)
+        let a = Int(8 * per) + 1
+        let n = Int(16 * per) - 8
+        for k in 1...2 {
+            let b = Int((8 + 16 * Double(k)) * per) + 1
+            let far = zip(l[a + 8..<a + n], l[b + 8..<b + n]).filter { max($0, $1) > -45 && abs($0 - $1) > 3 }.count
+            #expect(far < n / 12, "round \(k): \(far) of \(n)")
+        }
+        #expect(s.markers!.count > Self.song.markers!.count)
+        for (x, y) in zip(s.markers!, s.markers!.dropFirst()) { #expect(x.end <= y.at + 1e-6) }
+        // Over what's there instead, the song stays as long as it was.
+        var o = Self.song
+        o.repeatTime(0, 8, tracks: [o.tracks[0].id], times: 1, moving: false)
+        #expect(
+            abs(o.totalBeats - bars) < 1e-6
+                && Set(o.regions(on: o.tracks[1].id).map(\.start)) == Set(Self.song.regions(on: o.tracks[1].id).map(\.start)))
+    }
+    @Test func copiesAreFreeAndLinkedOnesShare() {
+        var s = Self.song
+        let t = s.tracks.first { $0.kind == .instrument && !s.regions(on: $0.id).isEmpty }!.id
+        let u = s.regions(on: t)[0].use
+        let n = s.copy([u.id], by: 400)
+        #expect(n.count == 1 && s.region(n[0])!.use.section != u.section && s.region(n[0])!.start == s.region(u.id)!.start + 400)
+        let l = s.copy([u.id], by: 800, linked: true)
+        #expect(s.region(l[0])!.use.section == u.section && s.isLinked(u.section))
+        s.unlink(l[0])
+        #expect(s.region(l[0])!.use.section != u.section)
+        let r = s.repeated(n, times: 3)
+        #expect(r.count == 3 && s.region(r[2])!.start == s.region(n[0])!.start + 3 * s.region(n[0])!.length)
+    }
+    @Test func whatIsUnderneathGivesWay() {
+        var s = Self.song
+        let d = s.tracks.first { $0.kind == .drums }!.id
+        s.arrangement = s.arrangement.filter { s.track(of: $0) != d }
+        let a = s.newRegion(on: d, at: 0, length: 16)!
+        let b = s.newRegion(on: d, at: 20, length: 4)!
+        s.move([b], by: -14)
+        let r = s.regions(on: d).map { [$0.start, $0.end] }
+        #expect(r == [[0, 6], [6, 10], [10, 16]], "\(r)")
+        s.move([a], by: 2)
+        #expect(!zip(s.regions(on: d), s.regions(on: d).dropFirst()).contains { $0.end > $1.start + 1e-6 })
+        // Drums can't go to a voice, and nothing goes before the start.
+        s.move([b], by: -100)
+        #expect(s.region(b)!.start == 0)
+    }
+    @Test func recordingsCrossfadeOnATrack() {
+        let st = AudioStore()
+        var n = Noise(4)
+        st.insert("f", [(0..<96000 * 2).map { _ in n.next() * 0.3 }])
+        var s = Song(name: "t", tempo: 120)
+        s.tracked = true
+        s.tracks = [
+            Track(id: "v", name: "V", kind: .audio), Track(id: "w", name: "W", kind: .audio),
+            Track(id: Song.masterID, name: "M", kind: .master),
+        ]
+        var x = Section(id: "x", name: "V")
+        x.track = "v"
+        x.beats = 8
+        x.parts = [
+            "v": Part(clips: [
+                AudioClip(
+                    id: "c", name: "V", start: 0, length: 8, takes: [Take(id: "a", name: "Take 1", file: "f", offset: 0)], tempo: 120,
+                    stretch: .off)
+            ])
+        ]
+        s.sections = [x]
+        s.arrangement = [SectionUse(id: "u", section: "x", at: 0)]
+        let was = Exporter.render(s, store: st, tail: 0)[0]
+        let u2 = s.split("u", at: 3)!
+        let cut = Exporter.render(s, store: st, tail: 0)[0]
+        #expect(was.count == cut.count && zip(was, cut).enumerated().allSatisfy { abs($1.0 - $1.1) < 0.001 || abs($0 - 72000) < 200 })
+        s.move([u2], by: -1)
+        let a = s.clip(in: "u")!
+        let b = s.clip(in: u2)!
+        #expect(a.fadeOutCurve == .cross && b.fadeInCurve == .cross && abs(a.fadeOut - 0.5) < 1e-6 && abs(b.fadeIn - 0.5) < 1e-6)
+        s.move([u2], by: 1)
+        #expect(s.clip(in: "u")!.fadeOutCurve == nil && s.clip(in: u2)!.fadeInCurve == nil)
+        #expect(s.join(["u", u2]) == "u" && s.arrangement.count == 1)
+        #expect(zip(was, Exporter.render(s, store: st, tail: 0)[0]).allSatisfy { abs($0 - $1) < 0.001 })
+        // Trimmed in front the sound stays where it is; on another track it's the same.
+        s.trim("u", start: 2)
+        #expect(s.region("u")!.start == 2 && s.clip(in: "u")!.takes[0].offset == 1)
+        s.trim("u", start: 1)
+        #expect(s.move(["u"], by: 0, tracks: 1) && s.track(of: s.arrangement[0]) == "w")
+        let y = Exporter.render(s, store: st, tail: 0)[0]
+        #expect((30000..<y.count).allSatisfy { abs(y[$0] - was[$0]) < 0.001 })
+    }
+    @Test func longerRegionsDontRepeatNotes() {
+        var s = Self.song
+        let t = s.tracks.first { k in
+            k.kind == .instrument
+                && s.regions(on: k.id).contains { p in s.section(p.use.section)!.parts[k.id]!.lanes.allSatisfy { $0.source == .written } }
+        }!.id
+        let u = s.regions(on: t).first { p in s.section(p.use.section)!.parts[t]!.lanes.allSatisfy { $0.source == .written } }!.use.id
+        func notes() -> Int {
+            let x = s.section(s.region(u)!.use.section)!
+            return NoteEdit.notes(x.parts[t]!, in: s.regionContext(u)!, rhythms: s.rhythms).count
+        }
+        let n = notes()
+        let p = s.region(u)!
+        s.trim(u, end: p.end + 8)
+        #expect(notes() == n && s.region(u)!.length == p.length + 8)
+        s.trim(u, end: p.end)
+        s.loop(u, until: p.start + p.length * 2)
+        #expect(s.region(u)!.length == p.length * 2)
+    }
+    @Test func aPartOfTheSongMovesWithEverythingInIt() {
+        var s = Self.song
+        let m = s.markers!
+        #expect(m.count > 2)
+        let bars = s.totalBeats
+        let e = s.excerpt(m[1].at, m[1].end, tracks: s.everything)
+        s.move(part: m[1].id, to: 0)
+        #expect(
+            s.markers![0].name == m[1].name && s.markers![0].at == 0 && abs(s.totalBeats - bars) < 1e-6,
+            "\(s.markers!.map { ($0.name, $0.at, $0.length) })")
+        #expect(s.placed.filter { $0.start < m[1].length - 0.01 }.count == e.regions.count)
+        s.copy(part: s.markers![0].id, to: s.totalBeats)
+        #expect(abs(s.totalBeats - bars - m[1].length) < 1e-6 && s.markers!.last!.name == m[1].name)
+    }
+    @Test func tempoCurvesPlayAndConvert() {
+        var s = Self.song
+        s.tempoTrack = [TempoChange(beat: 0, bpm: 100, glide: true), TempoChange(beat: 16, bpm: 140)]
+        #expect(abs(s.bpm(at: 8) - 120) < 1e-9 && s.bpm(at: 30) == 140)
+        let m = Compiler.tempoMap(s, .song)
+        // Halfway through an even change the average counts: ∫ 60/(100+2.5b) db.
+        let secs = 60 / 2.5 * log(140.0 / 100)
+        #expect(abs(m.sample(16) / engineRate - secs) < 0.002)
+        s.insertTime(at: 32, 4)
+        #expect(s.bpm(at: 40) == 140)
+    }
+}

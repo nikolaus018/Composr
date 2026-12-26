@@ -37,6 +37,8 @@ public final class Compiler: @unchecked Sendable {
     /// `skip` is how much is left out at its front.
     struct Placement {
         var section: Section, start: Double, transpose: Int, limit = Double.infinity, skip = 0.0
+        /// How far notes may ring when the region goes on in the next one, as it does after a split.
+        var ring: Double?
         var from: Double { start + skip }
     }
     static func placements(_ song: Song, _ scope: PlayScope) -> [Placement] {
@@ -47,7 +49,19 @@ public final class Compiler: @unchecked Sendable {
             }
             return song.section(id).map { [Placement(section: $0, start: 0, transpose: 0)] } ?? []
         case .song:
-            return song.placed.filter { $0.use.muted != true }.flatMap { p -> [Placement] in
+            let all = song.placed.filter { $0.use.muted != true }
+            /// Where a region that was split ends as a whole.
+            func rings(_ p: Song.Placed) -> Double? {
+                guard song.isTracked else { return nil }
+                var end = p.end
+                while let q = all.first(where: {
+                    $0.use.section == p.use.section && abs($0.start - end) < 1e-6 && abs($0.origin - p.origin) < 1e-6
+                }) {
+                    end = q.end
+                }
+                return end > p.end ? end - p.origin : nil
+            }
+            return all.flatMap { p -> [Placement] in
                 guard var s = song.effective(p.use), p.natural > 0 else { return [] }
                 if song.isTracked {
                     // Chords and tempo belong to the song.
@@ -56,6 +70,7 @@ public final class Compiler: @unchecked Sendable {
                         s.chords = Compiler.shifted(song.chords(from: p.origin, to: p.end), -p.use.variation.transpose)
                     }
                 }
+                let ringing = rings(p)
                 // A stretched block plays its pattern again and again, and stops where it ends.
                 return stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural).map { k in
                     let at = p.origin + k
@@ -66,7 +81,7 @@ public final class Compiler: @unchecked Sendable {
                     }
                     return Placement(
                         section: s, start: at, transpose: p.use.variation.transpose, limit: left < p.natural - 0.001 ? left : .infinity,
-                        skip: max(0, p.start - at))
+                        skip: max(0, p.start - at), ring: p.length <= p.natural + 0.001 ? ringing : nil)
                 }
             }
         }
@@ -201,7 +216,7 @@ public final class Compiler: @unchecked Sendable {
                         continue
                     }
                     let a = Int(tempo.sample(max(0, pl.start + n.start)).rounded())
-                    let b = Int(tempo.sample(pl.start + min(n.end, pl.limit)).rounded())
+                    let b = Int(tempo.sample(pl.start + min(n.end, pl.ring ?? pl.limit)).rounded())
                     notes.append(
                         TimedNote(
                             start: a, length: max(1, b - a), pitch: Int32(n.pitch), velocity: Float(n.velocity), tied: n.tied,
