@@ -247,7 +247,8 @@ extension SelfTest {
             a.trash([o]); check(!FileManager.default.fileExists(atPath: o.path) && !a.recents.contains { $0.lastPathComponent == "Other Name.composr" } && a.isOpen, "it goes to the Trash"); a.putBack(); check(FileManager.default.fileExists(atPath: o.path) && a.recents.contains { $0.lastPathComponent == "Other Name.composr" }, "and Undo brings it back"); try? FileManager.default.removeItem(at: o); a.findRecents()
         }
         // How long one change takes, there and back
-        let t0 = Date(); for i in 0..<20 { _ = await h.tool("change", ["why": "Tempo", "do": [["op": "song", "tempo": .number(Double(90 + i))]]]) }; let ms = Date().timeIntervalSince(t0) * 50; check(ms < 60, "a change takes \(Int(ms)) ms")
+        var ms = Double.infinity   // the best of three: other tests share the Mac, and that can only make it slower
+        for _ in 0..<3 { let t0 = Date(); for i in 0..<20 { _ = await h.tool("change", ["why": "Tempo", "do": [["op": "song", "tempo": .number(Double(90 + i))]]]) }; ms = min(ms, Date().timeIntervalSince(t0) * 50) }; check(ms < 60, "a change takes \(Int(ms)) ms")
         // Leftovers
         let n = a.recents.count; a.create(Starter.all[0]); a.create(Starter.all[1]); a.findRecents(); check(a.recents.count == n + 1 && !FileManager.default.fileExists(atPath: AppModel.home.appendingPathComponent("Untitled.composr").path), "an untouched song leaves nothing behind", "\(n) \(a.recents.count)"); a.edit { $0.tempo = 101 }; let u = a.store!.url; a.create(Starter.all[0]); check(FileManager.default.fileExists(atPath: u.path), "a changed one stays")
         h.i.fileHandleForWriting.closeFile(); for _ in 0..<20 where h.p.isRunning { await wait(0.1) }; check(!h.p.isRunning, "the helper ends with its assistant"); print(failures == 0 ? "all fine" : "\(failures) failed"); a.leave(); exit(failures == 0 ? 0 : 1)
