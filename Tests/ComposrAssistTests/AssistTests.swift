@@ -260,4 +260,15 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
         for (q, n) in [("rhodes", "Suitcase EP"), ("wurli", "Reed EP"), ("e-piano", "Electric Piano"), ("hammond", "Jazz Organ"), ("vibes", "Vibraphone"), ("supersaw", "Super Saw"), ("tr-808", "808 Sub")] { #expect(SoundNotes.named(q).contains { $0.name == n }, "\(q)"); #expect(try Catalog.find("sounds", q, track: nil, nil).contains(n), "\(q) for an assistant") }
         #expect(SoundNotes.named("zzz").isEmpty); #expect(SoundNotes.named("grand").first?.name == "Grand Piano"); #expect(SoundNotes.named("gr").allSatisfy { ($0.name + $0.category + $0.tags.joined()).lowercased().contains("gr") })
     }
+    /// A recording that begins at bar 3 is talked about in bars of the pattern, as it's drawn, also inside it.
+    @Test func placesInARecordingAreBarsOfThePattern() throws {
+        var s = Song(name: "v", tempo: 120, key: Key(0, .major)); let t = Track(id: "v", name: "Voice", kind: .audio); s.tracks = [t, Track(id: Song.masterID, name: "M", kind: .master)]; s.sections = [Section(id: "a", name: "a", bars: 4)]; s.arrangement = [SectionUse(section: "a", at: 0, row: 0)]
+        var c = AudioClip(name: "Voice", start: 8, length: 8, takes: [Take(id: "1", name: "Take 1", file: "x", offset: 0), Take(id: "2", name: "Take 2", file: "y", offset: 0)], tempo: 120); c.comp = [CompSpan(start: 0, take: "2")]; s.sections[0].parts["v"] = Part(clips: [c])
+        func now() -> AudioClip { s.sections[0].parts["v"]!.clips[0] }; func run(_ o: [String: JSON]) throws { var q = o; q["op"] = "recording"; q["track"] = "Voice"; try Changes.apply([.object(q)], to: &s, Focus(section: "a")) }
+        try run(["use_takes": [["take": "Take 1", "from": "3:1", "to": "4:1"]], "tune": ["notes": "4:2 C4"]])
+        #expect(now().comp.map(\.take) == ["1", "2"] && now().comp.map(\.start) == [0, 4]); #expect(abs((now().tuning.edits.first?.time ?? 0) - 2.5) < 1e-6 && now().tuning.edits.first?.take == "2")
+        #expect(now().tuning.on && now().tuning.strength == 0, "one note tuned by hand doesn't correct the others"); try run(["tune": ["on": true]]); #expect(now().tuning.strength == 0.8)
+        let d = Describe.part(t, Place("a"), s); #expect(d.contains("Take 1 3:1 to 4:1") && d.contains("4:2 C4"), "\(d)")
+        #expect(throws: AssistError.self) { try run(["use_takes": [["take": "Take 1", "from": "1:1", "to": "2:1"]]]) }; #expect(throws: AssistError.self) { try run(["tune": ["notes": "1:2 C4"]]) }
+    }
 }
