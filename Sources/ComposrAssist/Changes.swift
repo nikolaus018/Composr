@@ -257,7 +257,8 @@ public enum Changes {
             if let n = try c.number("position", 1...40) { try c.edit(t.id) { x in guard let i = x.effects.firstIndex(where: { $0.id == e.id }) else { return }; let y = x.effects.remove(at: i); x.effects.insert(y, at: min(Int(n) - 1, x.effects.count)) }; did.append("number \(Int(n)) in the chain") }
             c.said = "\(t.name): \(k.name) \(had == nil ? "added" : "changed")" + (did.isEmpty ? "" : " (\(did.joined(separator: ", ")))")
         },
-        "automate": Op(keys: ["track", "pattern", "target", "points", "hold"]) { c in
+        "automate": Op(keys: ["track", "pattern", "target", "control", "points", "hold"]) { c in
+            if c.o["target"].isNull, let k = c.text("control") { var o = c.o.object ?? [:]; o["target"] = .string(k); c.o = .object(o) }   // `show` calls it control
             var t = try c.track(any: true); let at = try c.place(), bar = c.song.barLength
             // The one everybody asks for. It's added wide open, so nothing changes where the curve doesn't reach.
             if ["filter cutoff", "cutoff", "filter"].contains(c.text("target")?.lowercased() ?? ""), !t.effects.contains(where: { $0.type == "filter" }) { try c.edit(t.id) { $0.effects.insert(EffectSlot("filter", ["cutoff": 20000]), at: 0) }; t = c.song.track(t.id)!; c.notes.append("a Filter was added to \(t.name) for this, open everywhere else") }
