@@ -51,6 +51,7 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Noise reduction | Unit tests; on eight real takes with singing the noise goes down by about 22 dB and the level of the voice stays the same. Measured, not heard |
 | Songs that are damaged or gone, and absurd numbers from an assistant | Unit tests; tried in the running app |
 | A build from a fresh clone, without the listening models and without a certificate | Built, and all unit tests passed there |
+| Memory errors | 207 unit tests under Address Sanitizer: none |
 | Songs sound as before | Eight real songs rendered with 2.2 and 3.0. Nothing in the sound has changed since |
 | New, earlier or both takes; settings that carry over; saved samples | `selftest.sh voice`; unit tests |
 

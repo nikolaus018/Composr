@@ -200,7 +200,7 @@ public enum PackBuilder {
         try AudioFiles.write(all, to: out.appendingPathComponent(id + ".m4a"), format: .m4a)
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys; try e.encode(PackIndex(name: id, layers: ls.count, channels: ch, zones: zs)).write(to: out.appendingPathComponent(id + ".json"))
         let size = (try? FileManager.default.attributesOfItem(atPath: out.appendingPathComponent(id + ".m4a").path)[.size] as? Int) ?? 0
-        let ns = items.map(\.note); return String(format: "%-14@ %3d recordings, %d layers, notes %.1f–%.1f, octave %+.0f, %5.1f s, %.1f MB, %d looped", id as NSString, items.count, ls.count, ns.min()!, ns.max()!, shift, Double(all[0].count) / engineRate, Double(size ?? 0) / 1e6, items.filter { $0.ls != nil }.count)
+        let ns = items.map(\.note); return String(format: "%-14@ %3d recordings, %d layers, notes %.1f–%.1f, octave %+.0f, %5.1f s, %.1f MB, %d looped", id as NSString, items.count, ls.count, ns.min()!, ns.max()!, shift, Double(all[0].count) / engineRate, Double(size) / 1e6, items.filter { $0.ls != nil }.count)
     }
     static func pitch(_ x: [Float]) -> Double {
         let m = VoiceAnalysis.track(Array(x.dropFirst(2400).prefix(72000))).midi.filter { $0 > 0 }.sorted(); return m.count > 25 && m[m.count * 3 / 4] - m[m.count / 4] < 0.8 ? Double(m[m.count / 2]) : 0

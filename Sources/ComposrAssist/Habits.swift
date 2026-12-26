@@ -21,7 +21,7 @@ public struct Habits: Codable, Sendable, Equatable {
         func say(_ s: [Int]) -> String { s.map { Notation.short(Double($0) / 4 + 1) }.joined(separator: ", ") }
         let use = "Find it a rhythm of its own: sing it first, leave a real gap, start off the beat or hold a note, and let the second bar answer the first."
         if x.filter({ $0 == Habits.crutch }).count * 2 >= all.count { return "strikes on \(say(Habits.crutch)) in every bar, the rhythm that turns up whenever nobody has thought of one. \(use)" }
-        guard let top = Dictionary(grouping: x) { $0 }.max(by: { ($0.value.count, $1.key.count) < ($1.value.count, $0.key.count) }), top.value.count * 2 >= all.count, let o = songs.last(where: { $0.song != here && $0.rhythms.contains(top.key) }) else { return nil }
+        guard let top = Dictionary(grouping: x, by: { $0 }).max(by: { ($0.value.count, $1.key.count) < ($1.value.count, $0.key.count) }), top.value.count * 2 >= all.count, let o = songs.last(where: { $0.song != here && $0.rhythms.contains(top.key) }) else { return nil }
         return "has the same rhythm as a part in \"\(o.song)\" (\(say(top.key))). \(use)"
     }
     /// Takes down what a song is made of. Only the newest ten count: nobody remembers further back.

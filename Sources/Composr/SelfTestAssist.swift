@@ -103,6 +103,7 @@ extension SelfTest {
             let m = a.song.files.count; a.saveNow(); try? AudioFiles.write(half, to: u.appendingPathComponent("unfinished.caf")); a.newSong(named: "Between"); a.open(u); await wait(0.2); check(a.song.files.count == m + 1 && a.part?.clips.isEmpty == false, "even when nobody knows where it belonged", a.notice ?? "")
             // One that can't be read is set aside, never deleted: someone sang it.
             let took = a.song.files.count; a.saveNow(); try? Data(repeating: 7, count: 400_000).write(to: u.appendingPathComponent("unfinished.caf")); a.newSong(named: "Between"); a.open(u); await wait(0.2); let aside = ((try? FileManager.default.contentsOfDirectory(atPath: u.path)) ?? []).filter { $0.hasPrefix("damaged take") }; check(aside.count == 1 && a.song.files.count == took && !FileManager.default.fileExists(atPath: u.appendingPathComponent("unfinished.caf").path), "a take that can't be read is kept", a.notice ?? "")
+            a.newSong(); let still = a.store!.url; a.open(u.deletingLastPathComponent().appendingPathComponent("Gone.composr")); check(a.store?.url == still && FileManager.default.fileExists(atPath: still.path) && a.notice != nil, "a song that can't be opened leaves the open one alone", a.notice ?? ""); a.open(u)
             try? FileManager.default.removeItem(at: u)
             a.open(singer)
         }

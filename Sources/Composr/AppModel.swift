@@ -224,8 +224,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     }
     func open(_ url: URL) {
         if url.standardizedFileURL == store?.url.standardizedFileURL { showStart = false; return }
-        leave()
-        do { let st = try ProjectStore(opening: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = when } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
+        // Read first, and only then let go of the song that's open. If this one can't be read, nothing has changed.
+        do { let st = try ProjectStore(opening: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); leave(); adopt(st, s, h); marked = false; opened = when } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
@@ -306,7 +306,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// Every change to the song goes through here. Repeats of the same `key` in quick succession undo as one.
     func edit(_ key: String? = nil, label: String? = nil, by: String? = nil, _ f: (inout Song) -> Void) {
         var s = song; f(&s); s.prune()
-        guard s != song else { return }; if !marked { marked = true; if !history.isClean(song) { try? history.commit(song, message: "Where you left off", date: opened) } }
+        guard s != song else { return }; if !marked { marked = true; if !history.isClean(song) { _ = try? history.commit(song, message: "Where you left off", date: opened) } }
         // A drag, a sweep and trying out ideas are one step each, however long they take.
         let whole = ["grid", "erase", "offer"].contains { key?.hasPrefix($0) == true }
         if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && !whole { undoStack.append(Step(song: song, label: label, by: by)); if undoStack.count > 1000 { undoStack.removeFirst(); forgotten += 1 } } else if let label, !undoStack.isEmpty { undoStack[undoStack.count - 1].label = label }

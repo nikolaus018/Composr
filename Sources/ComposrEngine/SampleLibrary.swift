@@ -139,7 +139,7 @@ public final class SampleIndex: @unchecked Sendable {
         if let k = lock.withLock({ known[root] }), Date().timeIntervalSince(k.at) < 300 { return k.list }
         var files: [URL] = []; if let e = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) { for case let u as URL in e where SampleKit.types.contains(u.pathExtension.lowercased()) { files.append(u); if files.count >= 60_000 { break } } }
         let base = root.count, n = files.count; var out = [Entry?](repeating: nil, count: n)
-        out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let o = b; nonisolated(unsafe) let f = files
+        out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let o = b; let f = files
             DispatchQueue.concurrentPerform(iterations: (n + 63) / 64) { c in for i in c * 64..<min(n, c * 64 + 64) { let u = f[i], t = SampleTags.read(u); o[i] = Entry(url: u, name: u.deletingPathExtension().lastPathComponent, kind: t.isLoop ? .loop : .hit, tags: t, words: (String(u.path.dropFirst(base)) + " \(t.genre) \(t.family) \(t.instrument) \(t.moods.joined(separator: " ")) \(t.minor.map { $0 ? "minor" : "major" } ?? "")").lowercased()) } } }
         var l = out.compactMap { $0 }
         for (d, fs) in Dictionary(grouping: files, by: { $0.deletingLastPathComponent() }) { if let k = SampleKit(name: d.lastPathComponent, files: fs.sorted { $0.lastPathComponent.lowercased() < $1.lastPathComponent.lowercased() }) { l.append(Entry(url: d, name: k.name, kind: .kit, tags: SampleTags(), words: String(d.path.dropFirst(base)).lowercased())) } }
