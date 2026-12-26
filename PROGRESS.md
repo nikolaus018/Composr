@@ -75,7 +75,7 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 - Hearing yourself through effects while recording (needs headphones).
 - Recording alignment in the latest build: the speakers were muted. It measured 0.0 ms off in an earlier build, and that code hasn't changed.
 - The slide animations of the panels: the display was asleep during the last round, so only the layout at rest was checked.
-- The Connect buttons for Claude Code, Claude and Cursor: they change those apps' settings, so no test presses them.
+- The Connect buttons for Claude and Cursor: they change those apps' settings, so no test presses them.
 - What a beat is worth musically. It's measured, compared with rules of the style and rewritten when it's generic, but taste has no test.
 - Dragging from the browser and from Finder by hand.
 - The save and open dialogs and drag and drop by hand; the code behind them is tested, except for replacing an existing file on export.

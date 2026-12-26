@@ -163,35 +163,36 @@ private struct Suggestions: View {
 @MainActor @Observable final class Connections {
     enum State: Equatable { case missing, off, on, stale, busy }
     struct Kind: Identifiable { var id: String, name: String, about: String }
-    static let kinds = [Kind(id: "code", name: "Claude Code", about: "In the terminal, your editor, and the Code tab of the Claude app"), Kind(id: "desktop", name: "Claude", about: "Chats in the Claude app. Restart it after connecting."), Kind(id: "cursor", name: "Cursor", about: "Restart it after connecting")]
+    static let kinds = [Kind(id: "claude", name: "Claude", about: "The Claude app and Claude Code. Restart the app after connecting."), Kind(id: "cursor", name: "Cursor", about: "Restart it after connecting")]
     private(set) var state: [String: State] = [:]
     var problem: String?
     nonisolated private static let home = FileManager.default.homeDirectoryForCurrentUser
     private static func file(_ k: String) -> URL? { switch k { case "code": home.appendingPathComponent(".claude.json"); case "desktop": home.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json"); case "cursor": home.appendingPathComponent(".cursor/mcp.json"); default: nil } }
+    /// Claude keeps two lists of its own, one for the app and one for Claude Code. Here they're one thing: connecting sets both.
+    private static func parts(_ k: String) -> [String] { (k == "claude" ? ["code", "desktop"] : [k]).filter { p in p == "code" ? Chat.claude != nil : file(p).map { FileManager.default.fileExists(atPath: $0.deletingLastPathComponent().path) } == true } }
     /// Only reads the one entry that's ours.
+    private static func look(_ part: String) -> State {
+        let q = file(part).flatMap { try? Data(contentsOf: $0) }.flatMap { JSON.parse($0) }?["mcpServers"]["composr"]["command"].text; return q == nil ? .off : q == Chat.helper.path ? .on : .stale
+    }
     func refresh() {
-        for k in Self.kinds { guard let f = Self.file(k.id) else { continue }; let there = k.id == "code" ? Chat.claude != nil : FileManager.default.fileExists(atPath: f.deletingLastPathComponent().path)
-            let p = (try? Data(contentsOf: f)).flatMap { JSON.parse($0) }?["mcpServers"]; let q = p?["composr"]["command"].text; state[k.id] = !there ? .missing : q == nil ? .off : p?["composr"]["command"].text == Chat.helper.path ? .on : .stale }
+        for k in Self.kinds { let all = Self.parts(k.id).map(Self.look); state[k.id] = all.isEmpty ? .missing : all.allSatisfy { $0 == .on } ? .on : all.allSatisfy { $0 == .off } ? .off : .stale }
     }
     func connect(_ k: String, _ on: Bool) {
-        problem = nil; state[k] = .busy; let helper = Chat.helper.path
-        if k == "code" {
-            guard let exe = Chat.claude else { refresh(); return }
-            // Claude Code keeps its own settings, so it makes the change itself.
-            Task { let e = await Task.detached { () -> String? in
-                func run(_ a: [String]) -> (Int32, String) { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = a; p.standardOutput = o; p.standardError = o; p.standardInput = FileHandle.nullDevice; p.currentDirectoryURL = Self.home; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") }; do { try p.run() } catch { return (1, error.localizedDescription) }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return (p.terminationStatus, String(decoding: d, as: UTF8.self)) }
-                _ = run(["mcp", "remove", "--scope", "user", "composr"]); guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
-            }.value; problem = e; refresh() }
-            return
-        }
-        guard let f = Self.file(k) else { return }
-        do {
-            var j: [String: JSON] = [:]
-            if let d = try? Data(contentsOf: f), !d.isEmpty { guard let o = JSON.parse(d)?.object else { throw AssistError("\(f.lastPathComponent) has a mistake in it, so it was left alone. Fix it, or add Composr by hand with Copy Setup.") }; j = o; try d.write(to: f.appendingPathExtension("before-composr"), options: .atomic) }
-            var s = j["mcpServers"]?.object ?? [:]; s["composr"] = on ? .object(["command": .string(helper)]) : nil; j["mcpServers"] = .object(s)
-            let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; try e.encode(JSON.object(j)).write(to: f, options: .atomic)
-        } catch { problem = error.localizedDescription }
-        refresh()
+        problem = nil; state[k] = .busy; let parts = Self.parts(k)
+        for p in parts where p != "code" { if let f = Self.file(p) { do { try Self.write(f, on) } catch { problem = error.localizedDescription } } }
+        // Claude Code keeps its own settings, so it makes the change itself.
+        guard parts.contains("code"), let exe = Chat.claude else { refresh(); return }; let helper = Chat.helper.path
+        Task { let e = await Task.detached { () -> String? in
+            func run(_ a: [String]) -> (Int32, String) { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = a; p.standardOutput = o; p.standardError = o; p.standardInput = FileHandle.nullDevice; p.currentDirectoryURL = Self.home; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") }; do { try p.run() } catch { return (1, error.localizedDescription) }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return (p.terminationStatus, String(decoding: d, as: UTF8.self)) }
+            _ = run(["mcp", "remove", "--scope", "user", "composr"]); guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.value; if let e { problem = e }; refresh() }
+    }
+    /// Changes our entry in an app's settings and nothing else. How they were is kept beside them.
+    private static func write(_ f: URL, _ on: Bool) throws {
+        var j: [String: JSON] = [:]
+        if let d = try? Data(contentsOf: f), !d.isEmpty { guard let o = JSON.parse(d)?.object else { throw AssistError("\(f.lastPathComponent) has a mistake in it, so it was left alone. Fix it, or add Composr by hand with Copy Setup.") }; j = o; try d.write(to: f.appendingPathExtension("before-composr"), options: .atomic) }
+        var s = j["mcpServers"]?.object ?? [:]; s["composr"] = on ? .object(["command": .string(Chat.helper.path)]) : nil; j["mcpServers"] = .object(s)
+        let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; try e.encode(JSON.object(j)).write(to: f, options: .atomic)
     }
     static var setup: String { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]; return (try? e.encode(JSON.object(["mcpServers": ["composr": ["command": .string(Chat.helper.path)]]]))).map { String(decoding: $0, as: UTF8.self) } ?? "" }
 }
@@ -199,16 +200,14 @@ struct AssistantSettings: View {
     @Environment(AppModel.self) private var app
     @State private var c = Connections()
     @State private var copied = false
-    @State private var leaving = false
     @State private var you = ""
     var body: some View {
         let a = app.assistant, chat = a.chat
         Form {
             if Chat.claude != nil {
                 SwiftUI.Section {
-                    LabeledContent { if chat.signedIn == nil || chat.signingOut { ProgressView().controlSize(.small) } else if chat.signedIn == true { Button("Sign Out…") { leaving = true } } else { Button("Sign In…") { chat.signIn() } } } label: { Text("Claude"); Text(chat.signedIn == true ? chat.account.map { "Signed in as \($0)" } ?? "Signed in" : chat.signedIn == nil ? "Checking…" : "Not signed in") }
+                    LabeledContent { if chat.signedIn == nil { ProgressView().controlSize(.small) } else if chat.signedIn == false { Button("Sign In…") { chat.signIn() } } } label: { Text("Claude"); Text(chat.signedIn == true ? chat.account.map { "Signed in as \($0)" } ?? "Signed in" : chat.signedIn == nil ? "Checking…" : "Not signed in") }
                 } header: { Text("Account") } footer: { Text("Composr uses the Claude Code login on this Mac.") }
-                    .confirmationDialog("Sign out of Claude?", isPresented: $leaving) { Button("Sign Out", role: .destructive) { chat.signOut() } } message: { Text("This also signs you out of Claude Code in the terminal and your editor, because they share one login. Your songs and chats stay.") }
             }
             SwiftUI.Section { TextEditor(text: $you).font(.body).scrollContentBackground(.hidden).padding(.vertical, 2).frame(minHeight: 72, maxHeight: 160).accessibilityLabel("What Claude knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } } } header: { Text("What Claude Knows About You") } footer: { Text("One note per line. Claude reads this in every song and adds what it learns about your voice, your taste and your gear.") }
             SwiftUI.Section { LabeledContent { if YouTube.shared.signedIn { Button("Sign Out") { YouTube.shared.signOut() } } else { Button("Sign In…") { YouTube.shared.signIn() } } } label: { Text("YouTube"); Text(YouTube.shared.signedIn ? "Signed in" : "Not signed in") } } footer: { Text("Used only to fetch songs you want Composr to listen to.") }

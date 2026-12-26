@@ -44,7 +44,8 @@ Each line: the choice, then why.
 - **A step is at least thirteen points wide,** with bar numbers on top. Longer patterns scroll instead of shrinking to slivers.
 - **Nothing covers an empty piano roll.** The hint sat where the first note goes.
 - **A new song that was only talked about is kept.** It was removed together with its chat.
-- **Signing out of Claude says what else it does.** Composr uses Claude Code's login, so signing out counts for the whole Mac.
+- **Composr has no way to sign out of Claude.** It uses Claude Code's login, which belongs to the whole Mac and not to a music app.
+- **Claude is one entry under Connect.** The Claude app and Claude Code keep separate lists, but that's nobody's problem but ours.
 - **A song with a playlist opens in Song mode.** Pressing Play on a finished song played its first four bars.
 - **A drag across the bar numbers loops, a click moves the playhead.** Looping belongs to Song mode, because a pattern repeats anyway.
 - **A pattern is still a `Section`, a block is still a `SectionUse`** in the code, with a place, a row and a length. Older songs open unchanged and sound the same.
