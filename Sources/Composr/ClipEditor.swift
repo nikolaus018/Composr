@@ -63,7 +63,7 @@ final class ClipCanvas: TimeCanvas {
     private func fadeX(_ c: AudioClip) -> (CGFloat, CGFloat) { let a = c.start * beatW, b = (c.start + c.length) * beatW; return (a + max(11, c.fadeIn / spb(c) * beatW), b - max(11, c.fadeOut / spb(c) * beatW)) }
 
     /// The button that plays a take or silences it. It stays in view while the timeline scrolls.
-    private func speaker(_ c: AudioClip, _ i: Int) -> NSRect { NSRect(x: min(max(c.start * beatW, visibleRect.minX) + 6, max(c.start * beatW, (c.start + c.length) * beatW - 26)), y: row(i).y + 5, width: 20, height: 18) }
+    private func speaker(_ c: AudioClip, _ i: Int) -> NSRect { NSRect(x: min(max(c.start * beatW, visibleRect.minX) + 22, max(c.start * beatW, (c.start + c.length) * beatW - 26)), y: row(i).y + 5, width: 20, height: 18) }
     /// Whether every take can be heard in full.
     static func help(_ h: AudioClip.Heard) -> String { switch h { case .all: "Heard. Click to silence this take."; case .part: "Partly heard. Click to hear all of it, together with the other takes."; case .none: "Not heard. Click to hear it, together with the other takes." } }
     func find(_ p: CGPoint) -> (AudioClip, Zone)? {

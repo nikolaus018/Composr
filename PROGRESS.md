@@ -2,6 +2,7 @@
 
 Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, with nothing premade.
 Renamed from Composr to Composr on 2026-12-25. Songs, chats and settings moved along.
+Finished on 2026-12-26 as version 3.0: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
 ## Done and checked
@@ -47,6 +48,10 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Recording into the open pattern, retakes, equal loudness, words that follow | `selftest.sh voice`, with a made-up voice; unit tests. Not with a real microphone |
 | Singing feedback | The made-up voice's melody is read back note for note; slides, timing, vibrato and cut parts unit tested; compared on real takes |
 | Recordings that stay in time | Simulated dropouts, stalls and drifting clocks: at most a few ms off afterwards (unit tests). Not with a real dropout |
+| The list of songs: sort, listen, copy, rename, trash, Undo, true dates | Self-test, and by hand on copies of 34 real songs |
+| Several takes heard at once, silenced, nudged, moved to a channel and back | Unit tests; `selftest.sh voice`; real Claude in a copy of the song where it had failed |
+| Noise reduction | Unit tests; on eight real takes with singing the noise goes down by about 22 dB and the level of the voice stays the same. Measured, not heard |
+| Songs sound as before | Eight real songs rendered with 2.2 and 3.0 |
 | New, earlier or both takes; settings that carry over; saved samples | `selftest.sh voice`; unit tests |
 
 ## Falls short

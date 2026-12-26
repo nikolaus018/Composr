@@ -107,15 +107,15 @@ struct StartView: View {
                     Button(on ? "Stop" : "Listen", systemImage: on ? "stop.fill" : "play.fill") { on ? Preview.shared.close() : Preview.shared.play(s.url.path) }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 14).foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).help(on ? "Stop" : "Hear the fullest part of this song").opacity(on && !Preview.shared.sounding ? 0.4 : 1)
                     Text(s.name).lineLimit(1).fontWeight(open(s) ? .semibold : .regular); if open(s) { Text("Open").font(.caption).foregroundStyle(.secondary) }
                 }.help(s.first.map { "\u{201C}\($0)\u{201D}" } ?? s.name)
-            }.width(min: 150, ideal: 220).customizationID("name").disabledCustomizationBehavior(.visibility)
-            TableColumn("Last Modified", value: \.modified) { s in Text(when(s.modified)).foregroundStyle(.secondary) }.width(min: 90, ideal: 130).customizationID("modified")
+            }.width(min: 140, ideal: 220).customizationID("name").disabledCustomizationBehavior(.visibility)
+            TableColumn("Last Modified", value: \.modified) { s in Text(when(s.modified)).foregroundStyle(.secondary) }.width(min: 112, ideal: 130).customizationID("modified")
             TableColumn("Length", value: \.seconds) { s in Text(s.length).monospacedDigit().foregroundStyle(.secondary) }.width(min: 46, ideal: 54).customizationID("length")
             TableColumn("Tempo", value: \.bpm) { s in Text(s.tempo.map { String(format: "%g", $0) } ?? "–").monospacedDigit().foregroundStyle(.secondary) }.width(min: 46, ideal: 54).customizationID("tempo")
             TableColumn("Key", value: \.key) { s in Text(s.key).foregroundStyle(.secondary) }.width(min: 60, ideal: 80).customizationID("key")
             TableColumn("Takes", value: \.recordings) { s in Text(s.recordings == 0 ? "–" : "\(s.recordings)").monospacedDigit().foregroundStyle(.secondary) }.width(min: 40, ideal: 48).customizationID("takes")
             TableColumn("Channels", value: \.channels) { s in Text("\(s.channels)").monospacedDigit().foregroundStyle(.secondary) }.width(min: 50, ideal: 62).customizationID("channels").defaultVisibility(.hidden)
             TableColumn("Created", value: \.created) { s in Text(when(s.created)).foregroundStyle(.secondary) }.width(min: 90, ideal: 130).customizationID("created").defaultVisibility(.hidden)
-            TableColumn("Size", value: \.bytes) { s in Text(s.size).monospacedDigit().foregroundStyle(.secondary) }.width(min: 56, ideal: 70).customizationID("size")
+            TableColumn("Size", value: \.bytes) { s in Text(s.size).monospacedDigit().foregroundStyle(.secondary) }.width(min: 68, ideal: 74).customizationID("size")
         }.focused($list).contextMenu(forSelectionType: URL.self) { s in
             if let u = s.first {
                 if s.count == 1 { Button("Open") { app.open(u) }; Button("Listen") { Preview.shared.play(u.path) }; Divider(); Button("Rename…") { ask(u) }; Button("Duplicate") { copy(u) } }
@@ -144,5 +144,5 @@ struct StartView: View {
     private func rename() { guard let u = app.songRenaming else { return }; app.rename(file: u, to: name); let to = u.deletingLastPathComponent().appendingPathComponent(AppModel.fileName(name) + ".composr"); if let there = app.recents.first(where: { $0.standardizedFileURL == to.standardizedFileURL }) { picked = [there] } }
     private func copy(_ u: URL) { app.duplicate(file: u) }
     /// Today and yesterday by name with the time, as in Finder.
-    private func when(_ d: Date) -> String { let c = Calendar.current, t = d.formatted(date: .omitted, time: .shortened); return c.isDateInToday(d) ? "Today, \(t)" : c.isDateInYesterday(d) ? "Yesterday, \(t)" : d.formatted(date: .abbreviated, time: .shortened) }
+    private func when(_ d: Date) -> String { let c = Calendar.current, t = d.formatted(date: .omitted, time: .shortened); return c.isDateInToday(d) ? "Today, \(t)" : c.isDateInYesterday(d) ? "Yesterday, \(t)" : c.isDate(d, equalTo: Date(), toGranularity: .year) ? "\(d.formatted(.dateTime.day().month(.abbreviated))), \(t)" : d.formatted(date: .abbreviated, time: .omitted) }
 }

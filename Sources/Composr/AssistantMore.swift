@@ -123,7 +123,11 @@ extension Assistant {
         case "hear_now": app.endCompare(); return "They hear the song as it is."
         case "new_alternative": guard !n.isEmpty, app.history.branches[n] == nil else { throw AssistError("Give the alternative a name that isn't taken.") }; app.branch(n); return "This is now the alternative \"\(n)\". The main song stays as it was."
         case "open_alternative": let k = ["main song", "main"].contains(n.lowercased()) ? "main" : app.history.branches.keys.first { $0.lowercased() == n.lowercased() } ?? ""; guard app.history.branches[k] != nil else { throw AssistError("Alternatives: \(app.history.branches.keys.sorted().joined(separator: ", ")).") }; try await quiet(); app.switchTo(branch: k); return "Opened \(k == "main" ? "the main song" : "\"\(k)\"")."
-        default: throw AssistError("\"action\" is list, save, restore, compare, bring, hear, hear_now, new_alternative or open_alternative.")
+        case "rename_alternative", "delete_alternative":
+            guard let k = app.history.branches.keys.first(where: { $0.lowercased() == n.lowercased() }), k != "main" else { throw AssistError("Alternatives: \(app.history.branches.keys.filter { $0 != "main" }.sorted().joined(separator: ", ")). The main song can't be renamed here or deleted.") }; try await quiet()
+            if a["action"].text == "delete_alternative" { app.delete(branch: k); return "The alternative \"\(k)\" is off the list. Its versions are still there." }
+            guard let to = a["to"].text?.trimmingCharacters(in: .whitespaces), !to.isEmpty, app.history.branches[to] == nil else { throw AssistError("\"to\" is the new name, one that isn't taken.") }; app.rename(branch: k, to: to); return "It's called \"\(to)\" now."
+        default: throw AssistError("\"action\" is list, save, restore, compare, bring, hear, hear_now, new_alternative, open_alternative, rename_alternative or delete_alternative.")
         }
     }
 }

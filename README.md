@@ -12,6 +12,10 @@ open build/Composr.app
 ```
 Needs macOS 26 and Xcode's command-line tools. Songs are saved by themselves in `~/Music/Composr`.
 
+**Your songs** (⌘O) are in one list with when you last changed them, length, tempo, key, takes and size. Click a column to sort, search by name, key or first line,
+press Space to hear the fullest twenty seconds of a song without opening it. Rename, duplicate or move songs to the Trash from the toolbar, the File menu or
+with a two-finger click; ⌘Z brings back what you threw away.
+
 ## How it works
 - **A pattern** holds what every channel plays. Drums and samples have steps, everything else has a piano roll.
 - **The playlist** places patterns in the song. They can overlap, repeat, and be cut short.
@@ -35,8 +39,8 @@ rhymes, a next line, or another way to say one. You click what you like; it neve
 ## Singing
 Make a pattern for your voice, open it and press Record: the song plays underneath. Choose the microphone and check its level right there.
 Singing again adds a take to the same pattern. Where it covers an earlier one you pick which you hear: the new one, the earlier one, or both
-at once on two voices. In a loop, every time round is a take. A voice is set up once: level, pitch correction and effects carry over to every
-later take. If the microphone or the Mac stumbles, that moment is silent and the rest stays in time. Every take is written to disk while you
+at once. The speaker beside each take plays all of it together with the others, or silences it, whenever you like. A take can be nudged in time, or moved to a channel of its own and back. In a loop, every time round is a take. A voice is set up once: level, pitch correction, noise reduction and effects carry over to every
+later take. **Noise Reduction** in the channel settings takes out hiss, hum and cheap microphones, also under the words. If the microphone or the Mac stumbles, that moment is silent and the rest stays in time. Every take is written to disk while you
 sing, so a crash doesn't cost you one. Channel › **Vocal Feedback** says how close to pitch and how in
 time you were, measured against the beat itself. In Lyrics, **Sing** follows the song and counts you in; tap the lines in once, or let Claude time them.
 

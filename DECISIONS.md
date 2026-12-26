@@ -89,7 +89,12 @@ Each line: the choice, then why.
 - **Add Voice copies the sound, not the singing.** Duplicate Channel copies both.
 - **Level and tuning belong to the voice, not to the take.** They sat on each recording, so every new part came in raw and quiet and had to be fixed again. New recordings start like the newest one on their channel.
 - **The first take is put at the level of the beat.** Measured over the moments with singing in them. It matched mixes that were already found good to within 1.5 dB.
-- **Covering an earlier take asks: new, earlier or both.** A canon was cut off, because takes on one channel replace each other as in every DAW. Both moves the take to a voice of its own.
+- **Covering an earlier take asks: new, earlier or both.** A canon was cut off, because takes on one channel replace each other as in every DAW. Both plays them on the same channel.
+- **Every take has a speaker.** Newer takes silently covered older ones, and "why is take 8 muted" had no answer on screen. Now each take says whether it's heard, partly heard or silent, and a click changes it. Takes that sound together are tuned and timed one by one, because two voices at once have no pitch.
+- **Both used to make a new channel, and doesn't any more.** The user wanted all takes audible in the channel they were sung on, and asked for them to be moved back. A channel of its own is still there for a take that needs its own level or effects.
+- **A note pinned by hand belongs to its take.** Pins stayed where they were in time, so they bent the next take sung over them.
+- **Which part of a take has singing in it is kept with the take.** Without it, playing all of a take would also play the minutes of waiting.
+- **Noise reduction works on the recording, not as an effect.** It can learn the noise from the whole take, costs nothing while playing, and carries over to later takes. A gate only helps between the words.
 - **A recording is put back in time from timestamps.** Both devices note when each block came. A gap becomes silence, a stall and drifting clocks are taken out. A phone as microphone once dropped out and shifted the rest of a take.
 - **A silent input is checked against its neighbour.** On some interfaces the microphone is input 2. Only the first two count, because later ones may loop the song back.
 - **Being in time is judged by the beat, never by lyric cues.** Those are a rough reading guide, and judging by them called good timing late.
@@ -112,6 +117,8 @@ Each line: the choice, then why.
 - **Views listen only to what they show.** The toolbar and menus follow `head`, a small copy of the song's name, tempo and key. Reading the whole song there rebuilt the window on every note.
 - **A random user is part of the tests.** `selftest.sh monkey` clicks, drags, types and undoes at random, and checks the window, the song, undo and saving after each step. It found bugs that planned tests hadn't, a crash among them.
 - **Volume, mute and solo are always visible, in the same place.** They used to appear under the pointer, and balancing meant leaving the song.
+- **One list of all songs is the first thing you see,** as a plain Mac table: sort, search, rename, duplicate, trash with Undo. The narrow list before it had no columns, and with "Untitled 12" to "Untitled 19" nobody could tell which was which. Space plays a song's fullest part, because names don't say how something sounds.
+- **A song that was only opened isn't saved again.** The date in the list says when you last worked on it.
 - **A song nobody changed is removed when you leave it.** The folder used to fill up with "Untitled 27".
 - **A failed save stays on screen until it works.** It used to be recorded and never shown.
 - **The Add row never changes.** Buttons that come and go make people miss.
@@ -128,6 +135,7 @@ Each line: the choice, then why.
 - **Test songs live outside Documents, and builds are signed with one certificate.** Otherwise macOS asks for permission again after every build.
 - **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.
 - **The first recording has no fixed length.** You don't have to know how long the idea is before playing it.
+- **Exports are As Mixed unless you choose otherwise.** The old default turned a finished, loud mix down to −14.
 - **Exports are written elsewhere and moved into place when complete.** Cancelling must never cost you the older file.
 - **`~/Music/Composr`, saved continuously, and a song's name is its file name.** Nothing to remember, and Finder shows the same names.
 

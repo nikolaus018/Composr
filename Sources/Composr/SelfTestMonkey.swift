@@ -50,7 +50,7 @@ extension SelfTest {
         func button() -> String {
             if Int.random(in: 0...3, using: &d) == 0, let v = pick(canvases().compactMap { $0 as? TimeCanvas }), let q = pick(v.spots) { q.press(); return "VoiceOver: \(q.label)" }
             var o: [(NSAccessibilityProtocol, String)] = []; func go(_ x: Any, _ depth: Int) { guard depth < 40, o.count < 400, let e = x as? NSAccessibilityProtocol else { return }; let r = e.accessibilityRole(), t = e.accessibilityLabel() ?? e.accessibilityTitle() ?? ""; if r == .button || r == .checkBox || r == .radioButton, e.isAccessibilityEnabled(), !t.isEmpty { o.append((e, t)) }; (e.accessibilityChildren() ?? []).forEach { go($0, depth + 1) } }; go(w, 0)
-            let no = ["open", "import", "folder", "sign", "connect", "install", "quit", "close", "minimize", "zoom", "full screen", "export", "finder", "trash", "…", "record", "show sounds"]; guard let (e, t) = pick(o.filter { x in !no.contains { x.1.lowercased().contains($0) } }) else { return "no buttons" }; _ = e.accessibilityPerformPress(); return "press \(t)"
+            let no = ["open", "import", "folder", "sign", "connect", "install", "quit", "close", "minimize", "zoom", "full screen", "export", "finder", "trash", "…", "record", "show sounds", "songs", "new beat", "instrument"]; guard let (e, t) = pick(o.filter { x in !no.contains { x.1.lowercased().contains($0) } }) else { return "no buttons" }; _ = e.accessibilityPerformPress(); return "press \(t)"
         }
         func act() -> String {
             let s = a.song, ids = s.tracks.map(\.id), pats = s.sections.map(\.id)
@@ -65,7 +65,7 @@ extension SelfTest {
             case 28: if let u = pick(s.arrangement.map(\.id)) { a.makeUnique(u) }; return "make unique"; case 29: a.setChords(Progression.parse(pick(["Am | F | C | G", "Dm7 G7 | C", "Eb | Bb/D"])!, barLength: s.barLength)!.filter { $0.beat < a.sectionLength - 0.01 }); return "chords"; case 30: if s.files.count < 6 { a.addSample(wav) }; return "sample"
             case 33: a.splitAtPlayhead(); return "split"; case 34: a.quantize(); return "quantize"; case 35: a.toggleCycle(); return "loop"; case 36: if let u = pick(s.arrangement.map(\.id)) { a.pullFront(u, to: num(0...40)) }; return "trim the front"; case 37: if let t = pick(ids) { a.solo(t, pad: pick([36, 38, nil])!) }; return "solo"; case 38: a.seek(inPattern: num(0...8)); return "move the playhead"
             case 31: if s.files.count < 6 { a.placeAudio(wav, at: Double(Int.random(in: 0...8, using: &d)) * 4, row: Int.random(in: 0...4, using: &d)) }; return "sound into the playlist"; case 32: a.clearPattern(); return "clear"
-            default: let k = Action.all(a).filter { !$0.title.contains("…") && !["Record", "Show in Finder", "Duplicate Song", "Capture Last Performance", "Detect Key", "Balance Levels"].contains($0.title) && $0.on }; if let x = pick(k) { x.run(); return "command \(x.title)" }; return ""
+            default: let k = Action.all(a).filter { !$0.title.contains("…") && !["New Song", "Move Song to Trash", "Record", "Show in Finder", "Duplicate Song", "Capture Last Performance", "Detect Key", "Balance Levels"].contains($0.title) && $0.on }; if let x = pick(k) { x.run(); return "command \(x.title)" }; return ""
             }
         }
         let end = Date().addingTimeInterval(secs), was = a.song; var start = was, lost = a.stepMark - a.undoStack.count

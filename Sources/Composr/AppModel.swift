@@ -227,7 +227,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     func open(_ url: URL) {
         if url.standardizedFileURL == store?.url.standardizedFileURL { showStart = false; return }
         leave()
-        do { let st = try ProjectStore(url: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = "Where you left off on \(when.formatted(.dateTime.day().month(.wide))), \(when.formatted(date: .omitted, time: .shortened))" } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
+        do { let st = try ProjectStore(url: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = when } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
@@ -308,13 +308,13 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// Every change to the song goes through here. Repeats of the same `key` in quick succession undo as one.
     func edit(_ key: String? = nil, label: String? = nil, by: String? = nil, _ f: (inout Song) -> Void) {
         var s = song; f(&s); s.prune()
-        guard s != song else { return }; if !marked { marked = true; if !history.isClean(song) { try? history.commit(song, message: opened) } }
+        guard s != song else { return }; if !marked { marked = true; if !history.isClean(song) { try? history.commit(song, message: "Where you left off", date: opened) } }
         // A drag, a sweep and trying out ideas are one step each, however long they take.
         let whole = ["grid", "erase", "offer"].contains { key?.hasPrefix($0) == true }
         if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && !whole { undoStack.append(Step(song: song, label: label, by: by)); if undoStack.count > 1000 { undoStack.removeFirst(); forgotten += 1 } } else if let label, !undoStack.isEmpty { undoStack[undoStack.count - 1].label = label }
         if key != "record" { if review != nil { review = nil }; if overlap != nil { overlap = nil } }   // choosing another pass now would take this change back
         lastKey = key; lastEdit = Date(); redoStack = []
-        song = s; hearingOther = false; if key != "offer" { assistant.edited() }
+        song = s; edits += 1; hearingOther = false; if key != "offer" { assistant.edited() }
         settle(); reload(); saveSoon()
     }
     /// Taking the song back while something is being recorded into it would pull the floor away.
@@ -328,7 +328,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     @ObservationIgnored private var forgotten = 0
     /// Undo ends when a song is closed. So the way it was when you came back is kept as a version, once you change something.
     @ObservationIgnored private var marked = true
-    @ObservationIgnored private var opened = ""
+    @ObservationIgnored private var opened = Date()
     /// Makes everything since `n` one step, with an assistant's name on it if one did it.
     func markSteps(from n: Int, by: String?, label: String) { let n = max(0, n - forgotten); guard undoStack.count > n else { return }; undoStack.removeSubrange((n + 1)...); undoStack[n].by = by; undoStack[n].label = label; lastKey = nil }
     /// Several changes that are one thing to the person making them.
@@ -338,7 +338,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// Whatever comes next is a step of its own.
     func endStep() { lastKey = nil }
     private func restore(_ s: Song) {
-        song = s; lastKey = nil; hearingOther = false; assistant.edited(undone: true)
+        song = s; edits += 1; lastKey = nil; hearingOther = false; assistant.edited(undone: true)
         picked = []; review = nil; overlap = nil; settle(); reload(); saveSoon()
     }
     /// Keeps the selection pointing at things that exist.
@@ -771,6 +771,11 @@ enum PartTab: String, CaseIterable { case notes, automation
         let c = SongDiff.changes(from: old, to: song); return c.isEmpty ? "Saved version" : c.prefix(2).map { $0.detail.isEmpty ? $0.what : "\($0.what): \($0.detail)" }.joined(separator: ", ") + (c.count > 2 ? " +\(c.count - 2) more" : "")
     }
     func branch(_ name: String) { if !history.isClean(song) { saveVersion() }; if !history.branch(name) { notice = "There's already an alternative called \(name)." }; saveSoon() }
+    /// Counts changes, for what was measured before one.
+    @ObservationIgnored private(set) var edits = 0
+    func rename(branch b: String, to n: String) { let n = n.trimmingCharacters(in: .whitespaces); guard n != b, !n.isEmpty else { return }; if !history.rename(b, to: n) { notice = "There's already an alternative called \(n)." }; saveSoon() }
+    /// Takes an alternative off the list. Its versions stay, so nothing in it is lost.
+    func delete(branch b: String) { guard b != "main" else { return }; if history.head == b { switchTo(branch: "main") }; _ = history.deleteBranch(b); saveSoon() }
     func switchTo(branch: String) { if !history.isClean(song) { saveVersion() }; do { let s = try history.checkout(branch); undoStack.append(Step(song: song, label: "Switch", by: nil)); redoStack = []; restore(s) } catch { notice = "Couldn't open that alternative." } }
     func startCompare(_ c: Commit) { do { compare = (c.id, c.message, try history.song(at: c.id)); hearingOther = true; reload() } catch { notice = "Couldn't open that version." } }
     func endCompare() { compare = nil; hearingOther = false; reload() }

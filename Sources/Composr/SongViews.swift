@@ -38,7 +38,7 @@ struct ChannelStrip: View {
                 Field(value: track.volume <= -59.5 ? "−∞" : String(format: "%.1f", track.volume), width: 46, small: true) { t in guard let v = number(t.replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "dB", with: "")), v <= 12 else { return false }; app.editTrack(track.id, label: "Change Volume") { $0.volume = max(-60, v) }; return true }.help("Volume in dB. Type a number, or double-click the fader for 0.")
                 PeakLabel(strip: strip).frame(width: 40)
             }
-            if track.kind != .master { HStack(spacing: 6) { LetterToggle(letter: "M", name: "Mute", on: track.mute, tint: .red) { app.editTrack(track.id, label: "Mute") { $0.mute.toggle() } }; LetterToggle(letter: "S", name: "Solo", on: track.solo, tint: .yellow) { app.solo(track.id) } } } else { Loud() }
+            if track.kind != .master { HStack(spacing: 6) { LetterToggle(letter: "M", name: "Mute", on: track.mute, tint: .red) { app.editTrack(track.id, label: "Mute") { $0.mute.toggle() } }; LetterToggle(letter: "S", name: "Solo", on: track.solo, tint: .yellow) { app.solo(track.id) } } } else { Loud(mark: app.edits) }
             HStack(spacing: 5) { Circle().fill(tint).frame(width: 8, height: 8); if naming { Field(value: track.name, small: true) { n in naming = false; guard !n.isEmpty else { return false }; app.editTrack(track.id, label: "Rename Channel") { $0.name = n }; return true } } else { Text(track.name).font(.callout.weight(.medium)).lineLimit(1) } }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture(count: 2) { if track.kind != .master { naming = true } }.help(track.kind == .master ? "" : "Double-click to rename")
         }.padding(.horizontal, 10).padding(.vertical, 12).frame(width: 118).background(on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)).contentShape(Rectangle()).simultaneousGesture(TapGesture().onEnded { if app.trackID != track.id { app.trackID = track.id } })
             .contextMenu { if track.kind != .master { Button("Rename…") { naming = true }; if !app.song.buses.isEmpty { Picker("Output", selection: Binding(get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })) { Text("Master").tag(""); ForEach(app.song.buses.filter { $0.id != track.id }) { Text($0.name).tag($0.id) } } }; if track.kind != .bus { Button("Move Left") { app.moveTrack(track.id, by: -1) }; Button("Move Right") { app.moveTrack(track.id, by: 1) } }; Button("Duplicate") { app.duplicateTrack(track.id) }; Button("Ask Claude About This…") { app.trackID = track.id; app.assistant.point(at: "\(track.name) in the mix") }; Button("Delete", role: .destructive) { app.deleteTrack(track.id) } }; Divider(); Button("Add Effects Bus") { app.addTrack(.bus) }; Button("Balance Levels") { app.balance() }.disabled(app.balancing) }
@@ -83,11 +83,13 @@ struct Fader: View {
 /// Measures the loudness of the open section with the export's own meter.
 struct Loud: View {
     @Environment(AppModel.self) private var app
+    /// A number from before the last change would be wrong.
+    var mark = 0
     @State private var value: Double?
     @State private var busy = false
     var body: some View {
         Button { busy = true; let s = app.song, st = app.engine.store, sc = app.scope; Task { value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value; busy = false } } label: { Text(busy ? "Measuring…" : value.map { $0 <= -90 ? "Silent" : String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption).lineLimit(1).minimumScaleFactor(0.8) }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help(app.loopSection ? "Measures how loud this pattern is, in LUFS. Streaming services play at about −14." : "Measures how loud the whole song is, in LUFS. Streaming services play at about −14.")
-            .onChange(of: app.loopSection) { value = nil }.onChange(of: app.sectionID) { if app.loopSection { value = nil } }
+            .onChange(of: mark) { value = nil }.onChange(of: app.loopSection) { value = nil }.onChange(of: app.sectionID) { if app.loopSection { value = nil } }
     }
 }
 
@@ -97,13 +99,14 @@ struct VersionsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picked: String?
     @State private var naming: Naming?
+    @State private var deleting: String?
     @State private var name = ""
-    enum Naming { case version, alternate }
+    enum Naming { case version, alternate, rename }
     var body: some View {
         let h = app.history, clean = h.isClean(app.song), names = h.branches.keys.sorted { $0 == "main" || ($1 != "main" && $0 < $1) }
         HStack(spacing: 0) {
             List(selection: $picked) {
-                SwiftUI.Section("Versions") { ForEach(h.log) { c in VStack(alignment: .leading, spacing: 2) { Text(c.message).lineLimit(1); Text(c.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }.tag(c.id).padding(.vertical, 2) } }
+                SwiftUI.Section("Versions") { ForEach(h.log) { c in VStack(alignment: .leading, spacing: 2) { Text(c.message).lineLimit(2); Text(c.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }.tag(c.id).padding(.vertical, 2) } }
             }.listStyle(.sidebar).frame(width: 250)
             Divider()
             VStack(spacing: 0) {
@@ -118,14 +121,15 @@ struct VersionsView: View {
         }.safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) { Divider(); HStack {
                 Button("Save Version…") { name = ""; naming = .version }.disabled(clean)
-                Menu(h.head == "main" ? "Main Song" : h.head) { ForEach(names, id: \.self) { b in Button { if b != h.head { app.switchTo(branch: b); picked = nil; app.endCompare() } } label: { if b == h.head { Label(b == "main" ? "Main Song" : b, systemImage: "checkmark") } else { Text(b == "main" ? "Main Song" : b) } } }; Divider(); Button("New Alternative…") { name = ""; naming = .alternate } }.fixedSize().help("Alternatives: separate versions of the same song you can switch between")
+                Menu(h.head == "main" ? "Main Song" : h.head) { ForEach(names, id: \.self) { b in Button { if b != h.head { app.switchTo(branch: b); picked = nil; app.endCompare() } } label: { if b == h.head { Label(b == "main" ? "Main Song" : b, systemImage: "checkmark") } else { Text(b == "main" ? "Main Song" : b) } } }; Divider(); Button("New Alternative…") { name = ""; naming = .alternate }; if h.head != "main" { Button("Rename \u{201C}\(h.head)\u{201D}…") { name = h.head; naming = .rename }; Button("Delete \u{201C}\(h.head)\u{201D}…", role: .destructive) { deleting = h.head } } }.fixedSize().help("Alternatives: separate versions of the same song you can switch between")
                 Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }.padding(14) }.background(.bar)
         }
         .onChange(of: picked) { if let c = picked.flatMap({ h.commits[$0] }) { app.startCompare(c); app.flip() } else { app.endCompare() } }.onDisappear { if app.compare != nil { app.endCompare() } }.onExitCommand { dismiss() }
-        .alert(naming == .alternate ? "New Alternative" : "Save Version", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField(naming == .alternate ? "Name" : app.defaultVersionName(), text: $name); Button(naming == .alternate ? "Create" : "Save") { if naming == .alternate { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { app.branch(n) } } else { app.saveVersion(name) } }; Button("Cancel", role: .cancel) {}
-        } message: { Text(naming == .alternate ? "Your main song stays exactly as it is. You can switch between them at any time." : "Your song is always saved. A version is a point you can come back to.") }
+        .confirmationDialog("Delete the alternative \u{201C}\(deleting ?? "")\u{201D}?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) { Button("Delete", role: .destructive) { if let b = deleting { app.delete(branch: b); picked = nil } } } message: { Text("You go back to the main song. What the alternative was like stays in the list of versions.") }
+        .alert(naming == .alternate ? "New Alternative" : naming == .rename ? "Rename Alternative" : "Save Version", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField(naming == .version ? app.defaultVersionName() : "Name", text: $name); Button(naming == .alternate ? "Create" : naming == .rename ? "Rename" : "Save") { if naming == .rename { app.rename(branch: h.head, to: name) } else if naming == .alternate { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { app.branch(n) } } else { app.saveVersion(name) } }; Button("Cancel", role: .cancel) {}
+        } message: { Text(naming == .rename ? "" : naming == .alternate ? "Your main song stays exactly as it is. You can switch between them at any time." : "Your song is always saved. A version is a point you can come back to.") }
     }
 }
 
@@ -134,13 +138,13 @@ struct ExportView: View {
     enum What: Hashable { case song, section, stems, midi }
     @State private var what = What.song
     @State private var o = ExportOptions()
-    @State private var loud = Loudest.streaming
+    @AppStorage("exportLoudness") private var loud = Loudest.asMixed
     @State private var progress = 0.0
     @State private var busy = false
     @State private var done: (String, URL)?
     @State private var failed: String?
     @State private var cancel = Flag()
-    enum Loudest: String, CaseIterable { case asMixed = "As mixed", streaming = "Streaming, −14 LUFS", loud = "Loud, −9 LUFS", quiet = "Quiet, −18 LUFS"; var target: Double? { switch self { case .asMixed: nil; case .streaming: -14; case .loud: -9; case .quiet: -18 } } }
+    enum Loudest: String, CaseIterable { case asMixed = "As Mixed", streaming = "Streaming, −14 LUFS", loud = "Loud, −9 LUFS", quiet = "Quiet, −18 LUFS"; var target: Double? { switch self { case .asMixed: nil; case .streaming: -14; case .loud: -9; case .quiet: -18 } } }
     final class Flag: @unchecked Sendable { var on = false }
     var body: some View {
         VStack(spacing: 0) {
