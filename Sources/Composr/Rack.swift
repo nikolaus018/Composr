@@ -458,6 +458,7 @@ struct MicChoice: View {
                     }
                 }.help("Sing a little and see how loud it comes in")
             }
+            Button("Tuner", systemImage: "tuningfork") { app.tuner() }.help("Shows which note comes in, and how far it's off")
         }.disabled(app.recording != nil).onAppear(perform: look).onChange(of: app.recording == nil, look).onChange(of: app.audio, look)
             .onReceive(NotificationCenter.default.publisher(for: AppModel.devicesChanged)) { _ in look() }
     }

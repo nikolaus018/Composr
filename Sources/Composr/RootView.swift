@@ -203,7 +203,9 @@ struct MainToolbar: ToolbarContent {
             Button(
                 app.recording != nil ? "Finish Recording" : "Record",
                 systemImage: app.recording != nil ? "record.circle.fill" : "record.circle"
-            ) { app.record() }.foregroundStyle(.red).help("Record on the selected track (⌘R)")
+            ) { app.record() }.foregroundStyle(.red).help("Record on the selected track (⌘R)").popover(
+                isPresented: Bindable(app).tunerOpen, arrowEdge: .bottom
+            ) { TunerView() }
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help(
                 "Loop part of the song (⇧⌘L). Drag across the bar numbers to choose which.")
         }
@@ -233,7 +235,7 @@ struct MainToolbar: ToolbarContent {
             ToolbarItemGroup(placement: .principal) {
                 Toggle("Metronome", systemImage: "metronome", isOn: Bindable(app).metronome).help("Metronome (⇧⌘M)")
                 Toggle(isOn: Bindable(app).countIn) { Text("1234").font(.caption.weight(.semibold).monospacedDigit()) }.help(
-                    "Count-in: one bar of clicks before recording"
+                    "Count-in: clicks before recording. How many bars is in the tempo settings"
                 ).accessibilityLabel("Count-In")
             }
         }
@@ -295,7 +297,32 @@ struct SongSettings: View {
                 }
             }
             Toggle("Metronome", isOn: Bindable(app).metronome)
-            Toggle("Count-In Before Recording", isOn: Bindable(app).countIn)
+            Picker("Clicks", selection: Bindable(app).click.split) {
+                Text("Every Beat").tag(1)
+                Text("Twice a Beat").tag(2)
+                Text("Three Times a Beat").tag(3)
+                Text("Four Times a Beat").tag(4)
+            }
+            Picker("Click Sound", selection: Bindable(app).click.sound) {
+                Text("Click").tag(0)
+                Text("Wood Block").tag(1)
+                Text("Tone").tag(2)
+            }
+            LabeledContent("Click Volume") { Slider(value: Bindable(app).click.volume, in: 0.1...1).frame(width: 130) }
+            Picker(
+                "Count-In",
+                selection: Binding(
+                    get: { app.countIn ? app.countInBars : 0 },
+                    set: {
+                        app.countIn = $0 > 0
+                        if $0 > 0 { app.countInBars = $0 }
+                    })
+            ) {
+                Text("Off").tag(0)
+                Text("1 Bar").tag(1)
+                Text("2 Bars").tag(2)
+                Text("4 Bars").tag(4)
+            }
             LabeledContent("Tap Tempo") {
                 Button("Tap") {
                     let n = Date()

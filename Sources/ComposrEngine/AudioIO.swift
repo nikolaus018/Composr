@@ -191,6 +191,15 @@ final class InputUnit: @unchecked Sendable {
     private var taped = 0
     let recording = Atomic<Bool>(false), firstHost = Atomic<UInt64>(0), dropped = Atomic<Int>(0)
     let levels: [RTFloat]
+    /// The last moments of every input, going round, for the tuner.
+    static let kept = 16384
+    private let lately: [Buf], latelyAt = Atomic<Int>(0)
+    func latest(_ c: Int, _ n: Int) -> [Float] {
+        let b = lately[min(max(0, c), channels - 1)]
+        let at = latelyAt.load(ordering: .acquiring)
+        guard at >= n else { return [] }
+        return (0..<n).map { b[(at - n + $0) & (Self.kept - 1)] }
+    }
     private let extra: UInt64, bufs: [Buf], list: UnsafeMutableAudioBufferListPointer
     init(_ dev: AudioDeviceID, buffer: Int) throws {
         device = dev
@@ -201,6 +210,7 @@ final class InputUnit: @unchecked Sendable {
         feed = InputFeed(channels: channels, rate: rate)
         tape = Ring(capacity: Int(rate) * channels * 4)
         bufs = (0..<channels).map { _ in allocate(8192) }
+        lately = (0..<channels).map { _ in allocate(Self.kept) }
         list = AudioBufferList.allocate(maximumBuffers: channels)
         // A phone or a headset sends its sound in bursts. Asking for tiny pieces only makes gaps.
         setBuffer(dev, Devices.wireless(dev) ? max(1024, buffer) : buffer)
@@ -234,9 +244,14 @@ final class InputUnit: @unchecked Sendable {
         for c in 0..<channels {
             feed.write(c, bufs[c], m)
             var pk: Float = 0
-            for i in 0..<m { pk = max(pk, abs(bufs[c][i])) }
+            let at = latelyAt.load(ordering: .relaxed)
+            for i in 0..<m {
+                pk = max(pk, abs(bufs[c][i]))
+                lately[c][(at + i) & (Self.kept - 1)] = bufs[c][i]
+            }
             levels[c].peak(pk)
         }
+        latelyAt.add(m, ordering: .releasing)
         feed.advance(m)
         if recording.load(ordering: .acquiring) {
             if firstHost.load(ordering: .relaxed) == 0 {
@@ -267,6 +282,7 @@ final class InputUnit: @unchecked Sendable {
     deinit {
         stop()
         bufs.forEach { $0.deallocate() }
+        lately.forEach { $0.deallocate() }
         free(list.unsafeMutablePointer)
     }
 }

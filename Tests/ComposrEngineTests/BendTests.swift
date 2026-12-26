@@ -220,3 +220,40 @@ extension AudioClipTests {
         #expect(VoiceTone.spectrum([Float](repeating: 0, count: 480_000)) == nil)
     }
 }
+
+@Suite struct PitchMeterTests {
+    /// From the lowest string of a bass to a high whistle, within two cents, and nothing for noise or silence.
+    @Test func readsEveryStringExactly() {
+        for (m, rate) in [
+            (23.0, 48000.0), (28, 44100), (40.12, 48000), (45, 48000), (55.4, 96000), (64, 48000), (69, 44100), (83.8, 48000),
+        ] {
+            let hz = Pitch.frequency(m)
+            let x = (0..<Int(8192 * rate / 48000)).map { i -> Float in
+                let p = 2 * .pi * hz * Double(i) / rate
+                return Float(0.2 * sin(p) + 0.15 * sin(2 * p + 1) + 0.1 * sin(3 * p + 2) + 0.05 * sin(5 * p))
+            }
+            let r = PitchMeter.read(x, rate: rate)
+            #expect(r.map { abs($0 - m) < 0.02 } == true, "\(m) at \(rate): \(r ?? -1)")
+        }
+        var n = Noise(9)
+        #expect(PitchMeter.read((0..<8192).map { _ in n.next() * 0.3 }, rate: 48000) == nil)
+        #expect(PitchMeter.read([Float](repeating: 0, count: 8192), rate: 48000) == nil)
+    }
+    @Test func theClickCanBeDivided() {
+        let r = Renderer()
+        r.publish(Compiler(store: AudioStore()).compile(TrackTakeTests.empty(), CompileOptions(scope: .song)))
+        r.commands.push(Command(.metronome, 1))
+        r.commands.push(Command(.clickSound, 1, 2))
+        r.commands.push(Command(.play, 0))
+        var l = [Float](repeating: 0, count: 96000)
+        var q = l
+        for i in stride(from: 0, to: 95744, by: 256) {
+            l.withUnsafeMutableBufferPointer { a in
+                q.withUnsafeMutableBufferPointer { b in r.render(a.baseAddress! + i, b.baseAddress! + i, 256) }
+            }
+        }
+        // Four beats of half a second, each with a softer one in between.
+        func top(_ i: Int) -> Float { l[i..<i + 2000].map(abs).max()! }
+        for b in 0..<4 { #expect(top(b * 24000) > 0.1 && top(b * 24000 + 12000) > 0.04 && top(b * 24000 + 12000) < top(b * 24000) * 0.8) }
+    }
+}

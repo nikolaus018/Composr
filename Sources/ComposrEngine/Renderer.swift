@@ -3,7 +3,7 @@ import Foundation
 import Synchronization
 
 public struct Command: BitwiseCopyable {
-    public enum Kind: UInt8, BitwiseCopyable { case play, stop, seek, metronome, silence, clickGain }
+    public enum Kind: UInt8, BitwiseCopyable { case play, stop, seek, metronome, silence, clickGain, clickSound }
     public var kind: Kind, a: Double = 0, b: Double = 0
     public init(_ kind: Kind, _ a: Double = 0, _ b: Double = 0) {
         self.kind = kind
@@ -30,6 +30,8 @@ public final class Renderer: @unchecked Sendable {
     private(set) var playing = false
     private var pos = 0, startAt = 0
     private var metronome = false, clickGain: Float = 0.35
+    /// Which sound the metronome has, and into how many clicks a beat is divided.
+    private var clickKind = 0, clickSplit = 1.0, clickSoft: Float = 1, clickFall: Float = 0.9965
     private var clickPhase: Float = 0, clickEnv: Float = 0, clickHz: Float = 1500
     private var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, hard = false, turn = Turn()
     private let monL = allocate(maxBlock * 8), monR = allocate(maxBlock)
@@ -249,6 +251,9 @@ public final class Renderer: @unchecked Sendable {
             if playing { chase(p) }
         case .metronome: metronome = c.a > 0
         case .clickGain: clickGain = Float(c.a)
+        case .clickSound:
+            clickKind = Int(c.a)
+            clickSplit = max(1, c.b)
         case .silence: if let p = plan { for t in p.tracks { t.instrument?.send(NoteEvent(kind: .kill)) } }
         }
     }
@@ -537,20 +542,30 @@ public final class Renderer: @unchecked Sendable {
         for i in 0..<n {
             let s = Double(pos + i)
             let b = p.beat(s)
-            let next = (b / p.unit).rounded(.up) * p.unit
+            let part = p.unit / clickSplit
+            let next = (b / part).rounded(.up) * part
             // A click starts on the first sample at or after each beat.
             if clickEnv < 0.5, Int(p.sample(next).rounded()) == pos + i {
                 let inBar = next.truncatingRemainder(dividingBy: p.bar)
                 clickEnv = 1
                 clickPhase = 0
-                clickHz = abs(inBar) < 0.001 || abs(abs(inBar) - p.bar) < 0.001 ? 2100 : 1400
+                let first = abs(inBar) < 0.001 || abs(abs(inBar) - p.bar) < 0.001
+                let whole = abs((next / p.unit).rounded() - next / p.unit) < 0.001
+                // A click, a wood block, or a low, round tone that hides least in a loud beat.
+                clickHz = clickKind == 1 ? (first ? 1250 : 880) : clickKind == 2 ? (first ? 880 : 440) : first ? 2100 : 1400
+                clickFall = clickKind == 1 ? 0.9935 : clickKind == 2 ? 0.9985 : 0.9965
+                clickSoft = whole ? 1 : 0.45
             }
             if clickEnv > 0.0005 {
-                let y = sinCycles(clickPhase, sine) * clickEnv * clickGain
+                var y = sinCycles(clickPhase, sine) * clickEnv
+                if clickKind == 1 {
+                    y = y * 0.7 + sinCycles((clickPhase * 2.41).truncatingRemainder(dividingBy: 1), sine) * clickEnv * clickEnv * 0.5
+                }
+                y *= clickGain * clickSoft
                 l[i] += y
                 r[i] += y
                 clickPhase += clickHz / sr
-                clickEnv *= 0.9965
+                clickEnv *= clickFall
             }
         }
     }

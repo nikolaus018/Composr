@@ -282,6 +282,21 @@ enum PartTab: String, CaseIterable {
     private(set) var cycling = false
     var metronome = false { didSet { engine.metronome(metronome || recording == .notes) } }
     var countIn = true
+    /// How many bars are counted in before a recording begins.
+    var countInBars = max(1, UserDefaults.standard.object(forKey: "countInBars") as? Int ?? 1) {
+        didSet { UserDefaults.standard.set(countInBars, forKey: "countInBars") }
+    }
+    var countInBeats: Double { countIn ? Double(countInBars) * song.barLength : 0 }
+    /// The metronome: its sound, clicks for each beat and volume. The same in every song.
+    struct Click: Codable, Equatable { var sound = 0, split = 1, volume = 0.6 }
+    var click =
+        UserDefaults.standard.data(forKey: "click").flatMap { try? JSONDecoder().decode(Click.self, from: $0) } ?? Click()
+    {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(click), forKey: "click")
+            engine.click(sound: click.sound, split: click.split, volume: click.volume)
+        }
+    }
     var recording: RecordKind?
     enum RecordKind { case notes, audio }
     // Playing in
@@ -318,6 +333,7 @@ enum PartTab: String, CaseIterable {
     var liveCount = 0
     // Panels
     var exporting = false
+    var tunerOpen = false
     var referencing = false
     var versions = false
     var showStart = true {
@@ -366,6 +382,7 @@ enum PartTab: String, CaseIterable {
             }
         }  // a keyboard pulled out mid-note can't send its key-up
         let e = engine
+        e.click(sound: click.sound, split: click.split, volume: click.volume)
         let target = midiTarget
         engine.midi.onMessage = { m in
             // Sound first, on this thread; bookkeeping follows on the main one.
@@ -1378,7 +1395,7 @@ enum PartTab: String, CaseIterable {
         let input = track?.input ?? 0
         guard
             engine.record(
-                from: from, countIn: countIn ? song.barLength : 0, loop: round, spool: unfinished("caf"),
+                from: from, countIn: countInBeats, loop: round, spool: unfinished("caf"),
                 channels: track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input)
         else { return }
         liveTape = []
@@ -1828,6 +1845,25 @@ enum PartTab: String, CaseIterable {
     }
     var measuring = false
     @ObservationIgnored var lastLags: [Double] = []
+    /// Opens the microphone and shows which note comes in.
+    func tuner() {
+        if track?.kind != .audio, let t = song.parts.first(where: { $0.kind == .audio }) { trackID = t.id }
+        // Tests look at it without a microphone, so macOS has nothing to ask.
+        if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil {
+            tunerOpen = true
+            return
+        }
+        AudioEngine.requestMicrophone { ok in
+            Task { @MainActor in
+                guard let m = AppModel.shared else { return }
+                if ok, m.engine.openInput() {
+                    m.tunerOpen = true
+                } else if !ok {
+                    m.notice = "Composr needs microphone access. Turn it on in System Settings › Privacy & Security › Microphone."
+                }
+            }
+        }
+    }
     func toggleMonitor() {
         guard let t = track, t.kind == .audio else { return }
         if t.monitor {

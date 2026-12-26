@@ -239,6 +239,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.addVoice()
                     a.pane = .roll
                 }, Action("Add Instrument from Audio File…", ai: "samples instrument") { a.importPanel(asSampler: true) },
+                Action("Tuner…", ai: "show tuner") { a.tuner() },
             ],
             [
                 Action(t?.mute == true ? "Unmute" : "Mute", id: "Mute", ai: "change edit_track", on: plays) {

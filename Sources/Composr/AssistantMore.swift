@@ -285,6 +285,7 @@ extension Assistant {
             song()
             app.pane = .roll
         case "mixer": app.screen = .mix
+        case "tuner": app.tuner()
         case "lyrics":
             app.writing = true
             app.singing = false
@@ -345,7 +346,24 @@ extension Assistant {
             }
             switch k {
             case "metronome": app.metronome = try on()
-            case "count_in": app.countIn = try on()
+            case "count_in":
+                if let n = v.number, [1, 2, 4].contains(n) {
+                    app.countIn = true
+                    app.countInBars = Int(n)
+                } else {
+                    app.countIn = try on()
+                }
+            case "click_sound":
+                guard let i = ["click", "wood block", "tone"].firstIndex(of: v.text?.lowercased() ?? "") else {
+                    throw AssistError("click_sound is click, wood block or tone.")
+                }
+                app.click.sound = i
+            case "click_split":
+                guard let n = v.number, (1...4).contains(n) else { throw AssistError("click_split is 1 to 4 clicks for each beat.") }
+                app.click.split = Int(n)
+            case "click_volume":
+                guard let n = v.number, (0...100).contains(n) else { throw AssistError("click_volume goes from 0 to 100.") }
+                app.click.volume = max(0.1, n / 100)
             case "fold_to_scale": app.onlyKeyNotes = try on()
             case "ghost_notes": app.ghosts = try on()
             case "keyboard": app.keysOpen = try on()
@@ -382,13 +400,16 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, count_in, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite."
+                    "There's no setting called \"\(k)\". Settings: metronome, count_in, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite."
                 )
             }
         }
         func name(_ u: String?) -> String { u.flatMap { u in all.first { $0.uid == u }?.name } ?? "system default" }
         return [
-            "metronome: \(app.metronome ? "on" : "off")", "count_in: \(app.countIn ? "on" : "off")",
+            "metronome: \(app.metronome ? "on" : "off")",
+            "count_in: \(app.countIn ? "\(app.countInBars) bar\(app.countInBars == 1 ? "" : "s")" : "off")",
+            "click_sound: \(["click", "wood block", "tone"][min(2, app.click.sound)])", "click_split: \(app.click.split)",
+            "click_volume: \(Int(app.click.volume * 100))",
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",
             "ghost_notes: \(app.ghosts ? "on" : "off")", "keyboard: \(app.keysOpen ? "on" : "off")",
             "browser: \(app.browsing ? "on" : "off")", "octave: \(app.octave / 12 - 1)",

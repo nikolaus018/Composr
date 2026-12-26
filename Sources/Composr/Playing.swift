@@ -175,7 +175,7 @@ extension AppModel {
         let bar = song.barLength
         let here = isTracked ? ((max(0, engine.beat()) + 0.3) / bar).rounded(.down) * bar : nil
         recordingFrom = loopRange?.lowerBound ?? here ?? 0
-        engine.play(from: loopSection || openEnded ? 0 : loopRange?.lowerBound ?? here, countIn: countIn ? song.barLength : 0)
+        engine.play(from: loopSection || openEnded ? 0 : loopRange?.lowerBound ?? here, countIn: countInBeats)
         playing = true
     }
     func finishNotes(stop: Bool) {

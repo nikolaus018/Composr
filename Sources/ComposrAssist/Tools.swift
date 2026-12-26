@@ -287,7 +287,7 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs",
+                            "versions", "export", "songs", "tuner",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Select this track")),
@@ -296,7 +296,7 @@ public enum Tools {
         Tool(
             name: "settings", title: "App Settings",
             about:
-                "Reads the app's settings, and changes the ones in set: metronome, count_in, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite. Change them only when asked.",
+                "Reads the app's settings, and changes the ones in set: metronome, count_in (on, off, or 1, 2 or 4 bars), click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite. Change them only when asked.",
             input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]
             ), reads: false),
         Tool(
@@ -386,7 +386,8 @@ public enum Tools {
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"),
-        ("Audio devices and timing", "settings output"), ("Compare versions and bring parts back", "versions bring"),
+        ("Audio devices and timing", "settings output"), ("Sound, division and volume of the metronome, count-in", "settings click_sound"),
+        ("Compare versions and bring parts back", "versions bring"),
         ("Alternatives", "versions new_alternative"), ("Rename or delete an alternative", "versions rename_alternative"),
         ("Rename, copy and trash songs", "songs rename"), ("Sort and search all songs", "songs list"),
         ("Hear all takes at once, or silence one", "change recording"), ("Move a take in time", "change recording"),
@@ -395,6 +396,7 @@ public enum Tools {
         ("Vocal presets", "change vocal_preset"), ("Copy effects to another channel, save chains", "change chain"),
         ("Saved settings of an effect", "change effect"), ("Match the tone of another voice or song", "change match_tone"),
         ("Carrier of a vocoder", "change effect"), ("Loudness of the mix", "listen"), ("Open any screen", "show mixer"),
+        ("Tuner", "show tuner"),
     ]
     /// Whether "tool" or "tool something" really exists.
     public static func exists(_ ai: String) -> Bool {

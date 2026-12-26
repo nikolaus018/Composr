@@ -250,6 +250,8 @@ public final class AudioEngine: @unchecked Sendable {
         }
     }
     public var inputReady: Bool { inp != nil }
+    /// The note that's coming in right now, as a MIDI number with cents after the point.
+    public func inputPitch(_ c: Int) -> Double? { inp.flatMap { PitchMeter.read($0.latest(c, 8192), rate: $0.rate) } }
     /// How loud one input is right now. Other inputs of the same interface may carry something else, even the song itself.
     public func inputLevel(_ c: Int) -> Float {
         guard let l = inp?.levels, !l.isEmpty else { return 0 }
@@ -352,6 +354,11 @@ public final class AudioEngine: @unchecked Sendable {
     public func seek(_ b: Double) {
         if lock.withLock({ scheduled }) { flush() }
         renderer.commands.push(Command(.seek, b))
+    }
+    /// The metronome's sound (0 click, 1 wood block, 2 tone), clicks for each beat, and how loud it is from 0 to 1.
+    public func click(sound: Int, split: Int, volume: Double) {
+        renderer.commands.push(Command(.clickSound, Double(sound), Double(split)))
+        renderer.commands.push(Command(.clickGain, volume * volume))
     }
     public func metronome(_ on: Bool) { renderer.commands.push(Command(.metronome, on ? 1 : 0)) }
     public func currentPlan() -> Plan? { lock.withLock { plan } }
