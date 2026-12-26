@@ -361,6 +361,7 @@ extension Song {
                 rhythms.append(r)
             }
         }
+        q.controls = q.controls?.map { $0.cut(from: p.skip, to: p.skip + p.length) }
         new.parts = [t: q]
         sections.append(new)
         arrangement[i].section = new.id
@@ -471,6 +472,31 @@ extension Song {
             var cx = SectionContext(song: self, section: x)
             cx.length = b - a
             var part = x.parts[t]!
+            // Wheels and pedal go on from one piece to the next.
+            for k in ControlLane.Kind.allCases {
+                var l = ControlLane(k)
+                for p in all where quiet || p.use.muted != true {
+                    guard let c = effective(p.use)?.parts[t]?.control(k) else { continue }
+                    for z in stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural) {
+                        let from = max(0, p.start - p.origin - z)
+                        let to = min(p.natural, p.end - p.origin - z)
+                        guard to > from + 0.001 else { continue }
+                        l.points += c.cut(from: from, to: to).points.map {
+                            var q = $0
+                            q.beat += p.origin + z + from - a
+                            return q
+                        }
+                        // As it sounded: at the end of each round it lets go.
+                        if abs(c.value(at: to) - k.rest) > 0.004 {
+                            l.points.append(AutomationPoint(p.origin + z + to - a - 0.002, c.value(at: to), hold: true))
+                            l.points.append(AutomationPoint(p.origin + z + to - a - 0.001, k.rest, hold: true))
+                        } else if let last = l.points.indices.last {
+                            l.points[last].hold = true
+                        }
+                    }
+                }
+                part.setControl(l)
+            }
             part.lanes = rows.map { q in
                 if track(t)?.kind == .drums {
                     let r = Rhythm(name: q.lane.name, length: b - a, grid: q.grid, hits: q.hits.sorted { $0.time < $1.time })

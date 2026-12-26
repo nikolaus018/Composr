@@ -47,6 +47,25 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(s.rhythms.allSatisfy { s.usage(ofRhythm: $0.id) > 0 })
         #expect(Exporter.measure(Exporter.render(s, store: AudioStore(), tail: 0)).integrated > -40)
     }
+    @Test func wheelsAndPedal() throws {
+        var s = beat().toTracks()
+        _ = try Changes.apply(
+            [
+                [
+                    "op": "controllers", "track": "Keys", "bar": 1, "pitch_bend": "1:1 0, 1:3 2, 2:1 0", "sustain": "1:1 down, 1:4 up",
+                    "mod_wheel": "1:1 0, 2:1 60",
+                ]
+            ], to: &s, Focus())
+        let k = try s.find(track: "keys", Focus())
+        let p = s.effective(s.regions(on: k.id)[0].use)!.parts[k.id]!
+        #expect(p.control(.bend)!.value(at: 2) == 1 && p.control(.bend)!.value(at: 1) == 0.75)
+        #expect(
+            p.control(.sustain)!.value(at: 2.9) == 1 && p.control(.sustain)!.value(at: 3.1) == 0 && p.control(.mod)!.value(at: 4) == 0.6)
+        _ = try Changes.apply([["op": "controllers", "track": "Keys", "bar": 1, "pitch_bend": "", "mod_wheel": ""]], to: &s, Focus())
+        #expect(s.effective(s.regions(on: k.id)[0].use)!.parts[k.id]!.controls?.map(\.kind) == [.sustain])
+        fails(["op": "controllers", "track": "Keys", "bar": 1, "pitch_bend": "1:1 5"], "-2 to 2", in: s)
+        fails(["op": "controllers", "track": "Drums", "bar": 1, "sustain": "1:1 down"], "isn't an instrument", in: s)
+    }
     @Test func notationRoundTrips() throws {
         for t in ["1:1 [C2 Eb2] 1.5, 1:2.5 G2 0.5 v60, 4:4.75 Bb3 0.25 v100", "2:1.333 C4 0.333", "1:1 C4 16"] {
             let n = try Notation.notes(t, lane: "l", bar: 4, length: 16)

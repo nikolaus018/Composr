@@ -3,7 +3,9 @@ import Foundation
 extension MIDIFile {
     /// What's in a standard MIDI file: one part for every track and channel that plays something.
     public struct Contents: Sendable {
-        public struct Part: Sendable { public var name: String, drums: Bool, program: Int, notes: [PlayedNote] }
+        public struct Part: Sendable {
+            public var name: String, drums: Bool, program: Int, notes: [PlayedNote], controls: [ControlLane] = []
+        }
         public var parts: [Part] = [], tempo: Double?, meter: (top: Int, bottom: Int)?
         /// Beats until the last note ends.
         public var length: Double { parts.flatMap(\.notes).map { $0.start + $0.length }.max() ?? 0 }
@@ -34,6 +36,10 @@ extension MIDIFile {
             var program = [Int](repeating: 0, count: 16)
             var open: [Int: [(tick: Int, velocity: Double)]] = [:]
             var notes: [Int: [PlayedNote]] = [:]
+            var turns: [Int: [ControlLane.Kind: [AutomationPoint]]] = [:]
+            func turn(_ ch: Int, _ k: ControlLane.Kind, _ v: Double) {
+                turns[ch, default: [:]][k, default: []].append(AutomationPoint(Double(tick) / Double(ppq), v, hold: true))
+            }
             func length() -> Int? {
                 var v = 0
                 for _ in 0..<4 {
@@ -101,6 +107,9 @@ extension MIDIFile {
                     case 0x90 where v > 0: open[ch << 8 | a, default: []].append((tick, Double(v) / 127))
                     case 0x80, 0x90: finish(ch, a, tick)
                     case 0xC0: program[ch] = a
+                    case 0xE0: turn(ch, .bend, Double(a | v << 7) / 16384)
+                    case 0xB0 where a == 1: turn(ch, .mod, Double(v) / 127)
+                    case 0xB0 where a == 64: turn(ch, .sustain, v >= 64 ? 1 : 0)
                     default: break
                     }
                 default: i = end
@@ -112,7 +121,8 @@ extension MIDIFile {
                 out.parts.append(
                     Contents.Part(
                         name: notes.count > 1 ? "\(title) \(ch + 1)" : title, drums: ch == 9, program: program[ch],
-                        notes: n.sorted { ($0.start, $0.pitch) < ($1.start, $1.pitch) }))
+                        notes: n.sorted { ($0.start, $0.pitch) < ($1.start, $1.pitch) },
+                        controls: ControlLane.Kind.allCases.compactMap { k in turns[ch]?[k].map { ControlLane(k, $0) } }))
             }
         }
         return out.parts.isEmpty ? nil : out

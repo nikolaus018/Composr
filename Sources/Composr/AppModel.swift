@@ -352,6 +352,12 @@ enum PartTab: String, CaseIterable {
     var sheetUp: Bool { exporting || referencing || versions }
     var notice: String?
     var learn: String?
+    /// What the lane under the piano roll shows; nil is velocity.
+    var underNotes = UserDefaults.standard.string(forKey: "underNotes").flatMap(ControlLane.Kind.init) {
+        didSet { UserDefaults.standard.set(underNotes?.rawValue, forKey: "underNotes") }
+    }
+    /// How wheels and pedal were turned while recording, in beats of the song.
+    @ObservationIgnored var turned: [(kind: ControlLane.Kind, beat: Double, value: Double)] = []
     var controllers: [Int: String] =
         (UserDefaults.standard.dictionary(forKey: "controllers") as? [String: String])?.reduce(into: [:]) {
             if let k = Int($1.key) { $0[k] = $1.value }

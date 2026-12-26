@@ -44,6 +44,12 @@ final class Block<T>: @unchecked Sendable {
     }
 }
 
+/// A wheel or pedal that reaches a value: 0 bend, 1 modulation, 2 sustain.
+struct TimedControl {
+    var at: Int, kind: UInt8, value: Float
+    /// Where all three are once this one has arrived, so playback can begin anywhere.
+    var all = SIMD3<Float>(repeating: 0)
+}
 struct TimedNote { var start: Int, length: Int, pitch: Int32, velocity: Float, tied: Bool, gated: Bool }
 struct Region {
     var start: Int, length: Int, source: Int, gain: Float, fadeIn: Int, fadeOut: Int
@@ -161,6 +167,8 @@ final class PlanTrack: @unchecked Sendable {
     /// Per effect: index of the track keying it, or −1.
     let side: Block<Int>
     let notes: Block<TimedNote>
+    let controls: Block<TimedControl>
+    var turn = 0
     let regions: Block<Region>
     let autos: Block<AutoLane>
     let edges: ContiguousArray<Edge>
@@ -173,7 +181,7 @@ final class PlanTrack: @unchecked Sendable {
     var cursor = 0
     init(
         id: ID, kind: TrackKind, instrument: Instrument?, strip: Strip, effects: [Effect], slots: [ID] = [], side: [Int],
-        notes: [TimedNote],
+        notes: [TimedNote], controls: [TimedControl] = [],
         regions: [Region], autos: [AutoLane],
         edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, keep: [AnyObject]
     ) {
@@ -186,6 +194,14 @@ final class PlanTrack: @unchecked Sendable {
         self.slots = slots
         self.side = Block(side)
         self.notes = Block(notes)
+        var now = SIMD3<Float>(repeating: 0)
+        self.controls = Block(
+            controls.map {
+                var c = $0
+                now[Int(c.kind)] = c.value
+                c.all = now
+                return c
+            })
         self.regions = Block(regions)
         self.autos = Block(autos)
         self.edges = ContiguousArray(edges)
@@ -196,6 +212,8 @@ final class PlanTrack: @unchecked Sendable {
         self.keep = keep
         lag = effects.reduce(0) { $0 + $1.latency }
     }
+    /// Where wheels and pedal are by now.
+    var hands: SIMD3<Float> { turn > 0 ? controls.p[turn - 1].all : SIMD3(repeating: 0) }
     func seek(_ s: Int) {
         var lo = 0
         var hi = notes.count
@@ -204,6 +222,13 @@ final class PlanTrack: @unchecked Sendable {
             if notes.p[m].start < s { lo = m + 1 } else { hi = m }
         }
         cursor = lo
+        lo = 0
+        hi = controls.count
+        while lo < hi {
+            let m = (lo + hi) / 2
+            if controls.p[m].at < s { lo = m + 1 } else { hi = m }
+        }
+        turn = lo
     }
 }
 public func trackKey(_ id: ID) -> UInt64 { id.utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 } }

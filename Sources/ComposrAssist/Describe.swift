@@ -183,6 +183,17 @@ public enum Describe {
             d += extras(c, s)
             o.append("  recording \"\(c.name)\": " + d.joined(separator: ", "))
         }
+        for l in p.controls ?? [] where !l.points.isEmpty {
+            let q = l.points.sorted { $0.beat < $1.beat }
+            o.append(
+                "  \(l.kind.title.lowercased()): "
+                    + q.prefix(24).map {
+                        "\(Notation.position($0.beat, bar: cx.bar)) "
+                            + (l.kind == .bend
+                                ? Notation.short($0.value * 4 - 2, 2)
+                                : l.kind == .mod ? Notation.short($0.value * 100, 0) : $0.value > 0.5 ? "down" : "up")
+                    }.joined(separator: ", ") + (q.count > 24 ? " … (\(q.count) points)" : ""))
+        }
         for a in p.automation where !a.points.isEmpty {
             if let g = Controls.title(a.target, t, s) {
                 o.append(

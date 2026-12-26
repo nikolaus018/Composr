@@ -100,7 +100,14 @@ public class Instrument: @unchecked Sendable {
             any = true
             var done = 0
             while done < n {
-                if st[v].remain == 0 { letGo(v) }
+                if st[v].remain == 0 {
+                    if pedal, !isOneShot {
+                        st[v].sustained = true
+                        st[v].remain = Int.max
+                    } else {
+                        letGo(v)
+                    }
+                }
                 let m = st[v].released ? n - done : min(n - done, st[v].remain)
                 if !st[v].released, st[v].remain != Int.max { st[v].remain -= m }
                 if !render(v, l + done, r + done, m) {

@@ -248,6 +248,13 @@ extension Song {
                 c.start += l
                 return c
             }
+            for k in (p.controls ?? []).indices {
+                p.controls![k].points += p.controls![k].points.map {
+                    var q = $0
+                    q.beat += l
+                    return q
+                }
+            }
             for k in p.automation.indices {
                 p.automation[k].points += p.automation[k].points.map {
                     var q = $0

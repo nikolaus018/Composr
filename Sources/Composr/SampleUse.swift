@@ -73,6 +73,7 @@ extension AppModel {
                         p.notes.map {
                             GridNote(lane: l.id, time: $0.start, pitch: $0.pitch, velocity: $0.velocity, length: $0.length, exact: true)
                         }, to: l, in: SectionContext(chords: [], length: len, bar: bar, tempo: s.tempo, key: s.key), grid: 0.25)
+                    for c in p.controls { part.setControl(c) }
                     s.rhythms.append(r)
                     part.lanes = [l2]
                 }

@@ -4,6 +4,12 @@ import Foundation
 public struct MIDIMessage: Sendable {
     public enum Kind: Sendable { case on, off, control, bend, start, stop }
     public var kind: Kind, a: Int, b: Double, host: UInt64
+    public init(kind: Kind, a: Int, b: Double, host: UInt64) {
+        self.kind = kind
+        self.a = a
+        self.b = b
+        self.host = host
+    }
 }
 
 /// Listens to every connected controller, including ones plugged in later.

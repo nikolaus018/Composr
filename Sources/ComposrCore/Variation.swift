@@ -65,6 +65,8 @@ public struct PartPatch: Codable, Hashable, Sendable {
     public var push: Double?
     public var muted: Bool?
     public var automation: [AutomationLane]?
+    /// Wheels and pedal of just this use; empty when it has none and the section does.
+    public var controls: [ControlLane]?
     /// Audio recorded in just this use. Section clips keep playing unless `removedClips` lists them.
     public var clips: [AudioClip] = []
     public var removedClips: Set<ID> = []
@@ -86,6 +88,7 @@ public struct PartPatch: Codable, Hashable, Sendable {
         if a.push != b.push { push = b.push }
         if a.muted != b.muted { muted = b.muted }
         if a.automation != b.automation { automation = b.automation }
+        if a.controls != b.controls { controls = b.controls ?? [] }
         let oldClips = Dictionary(uniqueKeysWithValues: a.clips.map { ($0.id, $0) })
         clips = b.clips.filter { oldClips[$0.id] != $0 }
         removedClips = Set(oldClips.keys).subtracting(b.clips.map(\.id))
@@ -98,6 +101,7 @@ public struct PartPatch: Codable, Hashable, Sendable {
         if let push { p.push = push }
         if let muted { p.muted = muted }
         if let automation { p.automation = automation }
+        if let controls { p.controls = controls.isEmpty ? nil : controls }
         let replaced = Set(clips.map(\.id))
         p.clips = p.clips.filter { !removedClips.contains($0.id) && !replaced.contains($0.id) } + clips
         return p
@@ -108,7 +112,7 @@ public struct PartPatch: Codable, Hashable, Sendable {
         if !removed.isEmpty { o.insert("removed lines") }
         if feel != nil || push != nil { o.insert("feel") }
         if muted == true { o.insert("muted") }
-        if automation != nil { o.insert("automation") }
+        if automation != nil || controls != nil { o.insert("automation") }
         if !clips.isEmpty || !removedClips.isEmpty { o.insert("audio") }
         return o.sorted()
     }

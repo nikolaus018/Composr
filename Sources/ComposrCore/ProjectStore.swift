@@ -185,6 +185,19 @@ public enum MIDIFile {
                 for (id, part) in s.parts {
                     let cx = SectionContext(song: song, section: s, transpose: song.transposes(id) ? p.use.variation.transpose : 0)
                     let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
+                    for l in part.muted ? [] : part.controls ?? [] {
+                        for x in l.steps(from: skip, to: min(p.natural, limit), every: 1.0 / 48) {
+                            let v = max(0, min(1, x.value))
+                            let w = min(16383, Int((v * 16384).rounded()))
+                            tracks[id, default: []].append(
+                                (
+                                    Int(((at + x.beat) * Double(ppq)).rounded()),
+                                    l.kind == .bend
+                                        ? [0xE0 | ch, UInt8(w & 127), UInt8(w >> 7)]
+                                        : [0xB0 | ch, l.kind == .mod ? 1 : 64, UInt8((v * 127).rounded())]
+                                ))
+                        }
+                    }
                     for n in Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
                     where n.start < limit - 0.001 && (skip == 0 || n.start >= skip - 0.001) {
                         let a = Int(((at + n.start) * Double(ppq)).rounded())

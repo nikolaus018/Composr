@@ -22,6 +22,10 @@ extension AppModel {
                 pedal(m.b > 0.5, m.host)
                 return
             }
+            if m.a == 1, learn == nil, controllers[1] == nil {
+                turn(.mod, m.b, m.host)
+                return
+            }
             if let l = learn {
                 controllers[m.a] = l
                 learn = nil
@@ -38,7 +42,7 @@ extension AppModel {
             }
         case .start: if !playing { play() }
         case .stop: if playing { stop() }
-        case .bend: break
+        case .bend: turn(.bend, (m.b + 1) / 2, m.host)
         }
     }
     private func control(_ t: String, _ v: Double) {
@@ -63,6 +67,39 @@ extension AppModel {
             pedalled = []
             liveCount += 1
         }
+    }
+    private func turn(_ k: ControlLane.Kind, _ v: Double, _ host: UInt64) {
+        guard recording == .notes, playing, track?.kind == .instrument else { return }
+        turned.append((k, engine.beat(at: host), v))
+    }
+    /// Writes the wheels as they were turned into a region. Between the first and the last movement they replace what was there.
+    func keepTurned() {
+        defer { turned = [] }
+        guard isTracked, let u = useID, let p = song.region(u) else { return }
+        for k in ControlLane.Kind.allCases {
+            var q = turned.filter { $0.kind == k }
+            // Only the last time round.
+            if let i = q.indices.dropFirst().last(where: { q[$0].beat < q[$0 - 1].beat - 0.5 }) { q = Array(q[i...]) }
+            var pts: [AutomationPoint] = []
+            for x in q {
+                let b = x.beat - p.origin
+                guard b > -0.05, b < p.natural else { continue }
+                if let l = pts.last {
+                    // Held still for a while, it moves from there, not all the way since.
+                    if b - l.beat > 0.12 { pts.append(AutomationPoint(b - 0.02, l.value)) }
+                    if b - l.beat < 1.0 / 64 { pts.removeLast() }
+                }
+                pts.append(AutomationPoint(max(0, b), x.value))
+            }
+            guard let a = pts.first, let z = pts.last else { continue }
+            var l = part?.control(k) ?? ControlLane(k)
+            l.write(pts, from: a.beat, to: z.beat)
+            setControl(l, label: "Record")
+        }
+    }
+    /// Pitch bend, modulation or pedal of the open region.
+    func setControl(_ l: ControlLane, key: String? = nil, label: String? = nil) {
+        editPart(nil, key, label: label ?? "Draw \(l.kind.title)") { p, _ in p.setControl(l) }
     }
     private func keepPlayed(_ p: Played) {
         recent.append(p)
@@ -160,6 +197,7 @@ extension AppModel {
         }
         releaseAll()
         pedalled = []
+        turned = []
         recording = .notes
         recordingTo = trackID
         mark = recent.count
@@ -197,6 +235,16 @@ extension AppModel {
             playing = false
         }
         guard !got.isEmpty else {
+            // Only the wheels were turned, over what's there already.
+            if isTracked, let t = trackID, let b = turned.first?.beat,
+                let u = song.regions(on: t).first(where: { $0.start <= b + 0.01 && $0.end > b })?.use.id
+            {
+                let n = stepMark
+                useID = u
+                regionsPicked = [u]
+                keepTurned()
+                joinSteps(from: n + 1)
+            }
             reload(jump: wasOpen ? 0 : nil)
             return
         }
@@ -287,6 +335,7 @@ extension AppModel {
         useID = u
         regionsPicked = [u]
         span = nil
+        keepTurned()
         write(
             all.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - p.origin), length: $0.length, velocity: $0.velocity) }.sorted {
                 $0.start < $1.start

@@ -326,6 +326,8 @@ public struct Part: Codable, Hashable, Sendable {
     public var muted: Bool
     public var automation: [AutomationLane]
     public var clips: [AudioClip]
+    /// Pitch bend, modulation and pedal, as they were played or drawn.
+    public var controls: [ControlLane]?
     public init(
         lanes: [Lane] = [], feel: ID? = nil, push: Double = 0, muted: Bool = false, automation: [AutomationLane] = [],
         clips: [AudioClip] = []
@@ -337,7 +339,7 @@ public struct Part: Codable, Hashable, Sendable {
         self.automation = automation
         self.clips = clips
     }
-    public var isEmpty: Bool { lanes.isEmpty && automation.isEmpty && clips.isEmpty }
+    public var isEmpty: Bool { lanes.isEmpty && automation.isEmpty && clips.isEmpty && controls == nil }
 }
 
 // MARK: - Audio

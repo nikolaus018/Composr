@@ -287,3 +287,109 @@ import Testing
         #expect(there == Set(p.parts.filter { !old.silent($0.value) }.keys))
     }
 }
+
+/// Pitch wheel, modulation wheel and sustain pedal in a region.
+@Suite struct ControllerTests {
+    /// One long note on a plain synth, four bars at 120.
+    static func held(_ c: [ControlLane], length: Double = 15, preset: String = "Jazz Organ") -> Song {
+        var s = TrackTakeTests.empty()
+        s.tracks.insert(Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: preset)), at: 0)
+        let u = s.newRegion(on: "k", at: 0, length: 16)!
+        let i = s.sectionIndex(s.region(u)!.use.section)!
+        var p = s.sections[i].parts["k"] ?? Part()
+        let l = Lane(id: "l", name: "Keys", rhythm: "", articulation: Articulation(.legato), follow: .off)
+        let (l2, r) = NoteEdit.write(
+            [GridNote(lane: "l", time: 0, pitch: 69, velocity: 0.8, length: length, exact: true)], to: l,
+            in: SectionContext(song: s, section: s.sections[i]), grid: 0.25)
+        s.rhythms.append(r)
+        p.lanes = [l2]
+        for x in c { p.setControl(x) }
+        s.sections[i].parts["k"] = p
+        return s
+    }
+    static func pitch(_ x: [Float], _ beat: Double) -> Double {
+        let a = Int(beat * 24000)
+        return PitchMeter.read(Array(x[a..<a + 8192]), rate: 48000) ?? 0
+    }
+    static func loud(_ x: [Float], _ beat: Double) -> Float { x[Int(beat * 24000)..<Int(beat * 24000) + 4800].map(abs).max()! }
+    static let up = ControlLane(
+        .bend, [AutomationPoint(4, 0.5), AutomationPoint(6, 1), AutomationPoint(12, 1, hold: true), AutomationPoint(12.01, 0.5)])
+
+    @Test func theWheelBendsTwoSemitonesAndComesBack() {
+        let x = Exporter.render(Self.held([Self.up], preset: "Sine Lead"), store: AudioStore(), tail: 0)[0]
+        let base = Self.pitch(x, 2)
+        #expect(base > 20)
+        for (b, d) in [(4.95, 1.0), (8.0, 2.0), (13.0, 0.0)] {
+            #expect(abs(Self.pitch(x, b) - base - d) < 0.15, "\(b): \(Self.pitch(x, b) - base)")
+        }
+    }
+    /// A region that ends bent leaves nothing behind for the next, and one that's cut, joined or looped sounds the same.
+    @Test func cutJoinedAndLoopedItSoundsTheSame() {
+        var s = Self.held([Self.up], preset: "Sine Lead")
+        let was = s
+        let a = Exporter.render(s, store: AudioStore(), tail: 0)[0]
+        s.split(tracks: s.everything, at: 5)
+        #expect(s.regions(on: "k").count == 2)
+        #expect(s.join(s.regions(on: "k").map(\.use.id)) != nil)
+        let l = s.sections.last!.parts["k"]!.control(.bend)!
+        for b in stride(from: 0.5, to: 15.5, by: 0.31) { #expect(abs(l.value(at: b) - Self.up.value(at: b)) < 0.01, "\(b)") }
+        s = was
+        let u = s.regions(on: "k")[0].use.id
+        s.trim(u, start: 5)
+        s.crop(u)
+        let c = s.regions(on: "k")[0]
+        let cut = s.effective(c.use)!.parts["k"]!.control(.bend)!
+        for b in stride(from: 0.0, to: 10.5, by: 0.37) { #expect(abs(cut.value(at: b) - Self.up.value(at: b + 5)) < 0.01, "\(b)") }
+        // Without a last point it still lets go at its end.
+        let open = ControlLane(.bend, [AutomationPoint(0, 1)]).steps(from: 0, to: 4)
+        #expect(open.last!.value == 0.5 && open.last!.beat < 4)
+        #expect(a.count > 0)
+    }
+    @Test func thePedalHoldsWrittenNotes() {
+        let short = Self.held([], length: 1)
+        let pedal = Self.held([ControlLane(.sustain, [AutomationPoint(0.5, 1, hold: true), AutomationPoint(6, 0, hold: true)])], length: 1)
+        let a = Exporter.render(short, store: AudioStore(), tail: 0)[0]
+        let b = Exporter.render(pedal, store: AudioStore(), tail: 0)[0]
+        #expect(Self.loud(a, 3) < 0.001 && Self.loud(b, 3) > 0.01 && Self.loud(b, 5.5) > 0.01 && Self.loud(b, 9) < 0.001)
+    }
+    /// Playing from the middle, stopping and taking the curve away while it plays: the wheel is always where it belongs.
+    @Test func playbackFromAnywhereIsInTune() {
+        let c = Compiler(store: AudioStore())
+        let r = Renderer()
+        func run(_ n: Int) -> [Float] {
+            var l = [Float](repeating: 0, count: n)
+            var q = l
+            for i in stride(from: 0, to: n - 255, by: 256) {
+                l.withUnsafeMutableBufferPointer { a in
+                    q.withUnsafeMutableBufferPointer { b in r.render(a.baseAddress! + i, b.baseAddress! + i, 256) }
+                }
+            }
+            return l
+        }
+        func now() -> Double { PitchMeter.read(Array(run(24064).suffix(8192)), rate: 48000) ?? 0 }
+        let plain = Self.held([], preset: "Sine Lead")
+        r.publish(c.compile(plain, CompileOptions(scope: .song)))
+        r.commands.push(Command(.play, 8))
+        let base = now()
+        r.publish(c.compile(Self.held([Self.up], preset: "Sine Lead"), CompileOptions(scope: .song)))
+        #expect(abs(now() - base - 2) < 0.1)
+        r.publish(c.compile(plain, CompileOptions(scope: .song)))
+        #expect(abs(now() - base) < 0.1)
+        r.publish(c.compile(Self.held([Self.up], preset: "Sine Lead"), CompileOptions(scope: .song)))
+        r.commands.push(Command(.seek, 9))
+        #expect(abs(now() - base - 2) < 0.1)
+        r.commands.push(Command(.seek, 1))
+        #expect(abs(now() - base) < 0.1)
+    }
+    @Test func midiFilesKeepWheelsAndPedal() {
+        let pedal = ControlLane(.sustain, [AutomationPoint(1, 1, hold: true), AutomationPoint(3, 0, hold: true)])
+        let mod = ControlLane(.mod, [AutomationPoint(0, 0), AutomationPoint(8, 1), AutomationPoint(9, 0)])
+        let m = MIDIFile.read(MIDIFile.data(Self.held([Self.up, pedal, mod])))!
+        let p = m.parts[0]
+        #expect(p.notes.count == 1 && p.controls.count == 3)
+        for (k, l) in [(ControlLane.Kind.bend, Self.up), (.sustain, pedal), (.mod, mod)] {
+            let got = p.controls.first { $0.kind == k }!
+            for b in stride(from: 0.3, to: 15, by: 0.7) { #expect(abs(got.value(at: b) - l.value(at: b)) < 0.03, "\(k) \(b)") }
+        }
+    }
+}

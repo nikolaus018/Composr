@@ -18,7 +18,7 @@ struct NoteGrid: View {
                 length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength,
                 unit: app.song.beatUnit, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
                 sounding: Set(app.sounding.keys), playing: app.playing, busy: app.recording != nil, mark: app.pasteAt,
-                ghosts: app.ghosts ? app.ghostNotes : [],
+                ghosts: app.ghosts ? app.ghostNotes : [], controls: app.part?.controls ?? [], under: app.underNotes,
                 place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.recording == nil)",
                 home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves)
         )
@@ -59,6 +59,8 @@ struct GridState: Equatable {
         mark: Double?
     /// What the other channels play, for writing around them.
     var ghosts: [GridNote] = []
+    /// Wheels and pedal, and which of them is shown below the notes; nil is velocity.
+    var controls: [ControlLane] = [], under: ControlLane.Kind?
     /// Changes when a different set of notes is shown, so the view can bring them into sight.
     var place = "", home = 60, moves = 0
 }
@@ -183,7 +185,7 @@ final class GridHost: NSView {
         names.needsDisplay = true
     }
 }
-/// How hard each note is played. Drag across to draw.
+/// How hard each note is played, or what wheels and pedal do. Drag across to draw.
 final class VelocityLane: NSView {
     static let height: CGFloat = 54
     let canvas: NoteCanvas
@@ -192,7 +194,114 @@ final class VelocityLane: NSView {
         canvas = c
         super.init(frame: .zero)
         clipsToBounds = true
-        toolTip = "Velocity: how hard each note is played. Drag to change."
+        toolTip = "Drag to draw. Click the name to switch between velocity, pitch bend, modulation and sustain."
+    }
+    // Drawing a wheel or the pedal.
+    private var lane: ControlLane?, drawn: [AutomationPoint] = [], from: AutomationPoint?, press = 1.0
+    private func beat(_ x: CGFloat) -> Double { min(canvas.state.length, max(0, Double((x - shift) / canvas.beatW))) }
+    private func height(_ v: Double) -> CGFloat { bounds.height - 4 - CGFloat(v) * (bounds.height - 8) }
+    private func value(_ y: CGFloat, _ k: ControlLane.Kind) -> Double {
+        let v = min(1, max(0, Double((bounds.height - 4 - y) / (bounds.height - 8))))
+        // The pitch wheel falls into its middle, as a real one does.
+        return k == .bend && abs(v - 0.5) < 0.06 ? 0.5 : v
+    }
+    private func choose(_ e: NSEvent) {
+        let m = NSMenu()
+        func add(_ t: String, _ k: ControlLane.Kind?) {
+            let i = NSMenuItem(title: t, action: #selector(pick(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = k?.rawValue
+            i.state = canvas.state.under == k ? .on : .off
+            m.addItem(i)
+        }
+        add("Velocity", nil)
+        for k in ControlLane.Kind.allCases { add(k.title, k) }
+        if let k = canvas.state.under, canvas.state.controls.contains(where: { $0.kind == k }) {
+            m.addItem(.separator())
+            let i = NSMenuItem(title: "Clear \(k.title)", action: #selector(clear), keyEquivalent: "")
+            i.target = self
+            m.addItem(i)
+        }
+        m.popUp(positioning: nil, at: NSPoint(x: 4, y: 20), in: self)
+    }
+    @objc private func pick(_ i: NSMenuItem) {
+        canvas.app?.underNotes = (i.representedObject as? String).flatMap(ControlLane.Kind.init)
+        needsDisplay = true
+    }
+    @objc private func clear() {
+        guard let k = canvas.state.under else { return }
+        canvas.app?.setControl(ControlLane(k), label: "Clear \(k.title)")
+    }
+    override func menu(for e: NSEvent) -> NSMenu? {
+        choose(e)
+        return nil
+    }
+    private func drawLane(_ k: ControlLane.Kind) {
+        let s = canvas.state
+        let l = s.controls.first { $0.kind == k } ?? ControlLane(k)
+        let tint = canvas.tint
+        if k == .bend {
+            NSColor.separatorColor.setFill()
+            NSRect(x: KeyNames.width, y: height(0.5), width: bounds.width, height: 1).fill(using: .sourceOver)
+        }
+        guard !l.points.isEmpty else {
+            let t = k == .sustain ? "Drag to press the pedal" : "Drag to draw \(k.title.lowercased())"
+            NSAttributedString(
+                string: t, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor]
+            ).draw(at: NSPoint(x: KeyNames.width + 10, y: k == .bend ? 8 : bounds.height / 2 - 8))
+            return
+        }
+        let path = NSBezierPath()
+        let left = max(KeyNames.width, shift)
+        let right = min(bounds.width, shift + CGFloat(s.length) * canvas.beatW)
+        guard right > left else { return }
+        let zero = height(k.rest)
+        path.move(to: NSPoint(x: left, y: zero))
+        var last: CGFloat?
+        for x in stride(from: left, through: right, by: 1) {
+            let v = l.value(at: Double((x - shift) / canvas.beatW))
+            let y = height(k == .sustain ? (v > 0.5 ? 1 : 0) : v)
+            if k == .sustain, let last, last != y { path.line(to: NSPoint(x: x, y: last)) }
+            path.line(to: NSPoint(x: x, y: y))
+            last = y
+        }
+        let line = path.copy() as! NSBezierPath
+        path.line(to: NSPoint(x: right, y: zero))
+        path.close()
+        tint.withAlphaComponent(0.3).setFill()
+        path.fill()
+        tint.setStroke()
+        line.lineWidth = 1.5
+        line.stroke()
+    }
+    private func drag(_ k: ControlLane.Kind, _ p: CGPoint, straight: Bool) {
+        guard let a = canvas.app, let lane, let from else { return }
+        var l = lane
+        if k == .sustain {
+            let g = max(a.snap, 1.0 / 24)
+            let x = [from.beat, beat(p.x)].sorted()
+            let lo = (x[0] / g + 0.001).rounded(.down) * g
+            let hi = max(lo + g, (x[1] / g - 0.001).rounded(.up) * g)
+            l.write([AutomationPoint(lo, press, hold: true)], from: lo, to: min(canvas.state.length, hi) - 0.003)
+            for i in l.points.indices { l.points[i].hold = true }
+        } else {
+            let q = AutomationPoint(beat(p.x), value(p.y, k))
+            if straight {
+                drawn = [from, q]
+            } else {
+                // Going back over it draws it again.
+                let old = drawn.last ?? from
+                let r = min(old.beat, q.beat)...max(old.beat, q.beat)
+                drawn.removeAll { r.contains($0.beat) && $0.beat != old.beat }
+                if let i = drawn.firstIndex(where: { abs($0.beat - q.beat) < 1.0 / 48 }) { drawn.remove(at: i) }
+                drawn.append(q)
+            }
+            let s = drawn.sorted { $0.beat < $1.beat }
+            l.write(s, from: s[0].beat, to: s[s.count - 1].beat)
+            // The last one drawn is where the next piece goes on from.
+            if !straight, let i = drawn.firstIndex(of: q) { drawn.append(drawn.remove(at: i)) }
+        }
+        a.setControl(l, key: "gridlane\(serial)")
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
@@ -209,7 +318,8 @@ final class VelocityLane: NSView {
         let h = bounds.height - 8
         NSGraphicsContext.saveGraphicsState()
         NSRect(x: KeyNames.width, y: 0, width: bounds.width, height: bounds.height).clip()
-        for n in s.notes {
+        if let k = s.under { drawLane(k) }
+        for n in s.under == nil ? s.notes : [] {
             let p = x(n)
             let on = s.picked.contains(NoteKey(n))
             let t = h * n.velocity
@@ -219,19 +329,50 @@ final class VelocityLane: NSView {
             NSBezierPath(ovalIn: NSRect(x: p - 2, y: bounds.height - t - 5, width: 7, height: 7)).fill()
         }
         NSGraphicsContext.restoreGraphicsState()
-        NSAttributedString(
-            string: "Velocity", attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor]
-        ).draw(at: NSPoint(x: 6, y: 6))
+        let name = NSMutableAttributedString(
+            string: s.under == .mod ? "Mod" : s.under == .bend ? "Bend" : s.under == .sustain ? "Sustain" : "Velocity",
+            attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor])
+        name.draw(at: NSPoint(x: 5, y: 6))
+        if let i = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(
+            .init(pointSize: 7, weight: .semibold).applying(.init(paletteColors: [.secondaryLabelColor])))
+        {
+            i.draw(
+                in: NSRect(x: 5, y: 21, width: i.size.width, height: i.size.height), from: .zero, operation: .sourceOver, fraction: 1,
+                respectFlipped: true, hints: nil)
+        }
     }
     override func mouseDown(with e: NSEvent) {
         guard let a = canvas.app, !canvas.state.busy else { return }
         a.surface = canvas
-        base = a.solidNotes
+        let p = convert(e.locationInWindow, from: nil)
+        if p.x < KeyNames.width {
+            choose(e)
+            return
+        }
         serial += 1
+        if let k = canvas.state.under {
+            lane = canvas.state.controls.first { $0.kind == k } ?? ControlLane(k)
+            from = AutomationPoint(beat(p.x), value(p.y, k))
+            drawn = [from!]
+            press = lane!.value(at: from!.beat) > 0.5 ? 0 : 1
+            // A double click lets the wheel go for good.
+            if e.clickCount == 2, k != .sustain {
+                lane = nil
+                a.setControl(ControlLane(k), label: "Clear \(k.title)")
+                return
+            }
+            drag(k, p, straight: false)
+            return
+        }
+        base = a.solidNotes
         last = nil
         mouseDragged(with: e)
     }
     override func mouseDragged(with e: NSEvent) {
+        if let k = canvas.state.under {
+            drag(k, convert(e.locationInWindow, from: nil), straight: e.modifierFlags.contains(.shift))
+            return
+        }
         guard let a = canvas.app, !base.isEmpty else { return }
         let p = convert(e.locationInWindow, from: nil)
         let v = min(1, max(0.05, (bounds.height - 4 - p.y) / (bounds.height - 8)))
@@ -256,10 +397,12 @@ final class VelocityLane: NSView {
     override func mouseUp(with e: NSEvent) {
         base = []
         last = nil
+        lane = nil
+        from = nil
         DispatchQueue.main.async { [weak self] in self?.canvas.app?.moves += 1 }
     }
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityLabel() -> String? { "Note velocities" }
+    override func accessibilityLabel() -> String? { canvas.state.under?.title ?? "Note velocities" }
 }
 final class GridScroll: NSScrollView {
     weak var canvas: NoteCanvas?

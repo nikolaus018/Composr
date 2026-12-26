@@ -206,6 +206,7 @@ public final class Compiler: @unchecked Sendable {
             let only = t.solo && t.kind == .drums && o.stem == nil ? t.soloPads.flatMap { $0.isEmpty ? nil : $0 } : nil
             var notes: [TimedNote] = []
             var regions: [Region] = []
+            var wheels: [TimedControl] = []
             var keep: [AnyObject] = []
             var points: [String: [AutoPoint]] = [:]
             for pl in places {
@@ -221,6 +222,16 @@ public final class Compiler: @unchecked Sendable {
                         TimedNote(
                             start: a, length: max(1, b - a), pitch: Int32(n.pitch), velocity: Float(n.velocity), tied: n.tied,
                             gated: n.gated))
+                }
+                if !part.muted, let c = part.controls {
+                    for l in c {
+                        for x in l.steps(from: pl.skip, to: min(pl.limit, song.length(of: pl.section))) {
+                            wheels.append(
+                                TimedControl(
+                                    at: Int(tempo.sample(pl.start + x.beat).rounded()), kind: l.kind == .bend ? 0 : l.kind == .mod ? 1 : 2,
+                                    value: Float(l.kind == .bend ? x.value * 2 - 1 : x.value)))
+                        }
+                    }
                 }
                 if !part.muted {
                     var feel = song.feel(part.feel)
@@ -336,6 +347,7 @@ public final class Compiler: @unchecked Sendable {
                 points[target]!.sort { $0.at < $1.at }
             }
             notes.sort { $0.start < $1.start }
+            wheels.sort { $0.at < $1.at }
             regions.sort { $0.start < $1.start }
 
             // Automation, including macros fanned out to the parameters they move.
@@ -407,7 +419,7 @@ public final class Compiler: @unchecked Sendable {
             out.append(
                 PlanTrack(
                     id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
-                    side: side, notes: notes,
+                    side: side, notes: notes, controls: wheels,
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
         }

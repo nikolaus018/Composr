@@ -142,8 +142,14 @@ public final class Renderer: @unchecked Sendable {
             markJump(new)
         }
         for t in new.tracks { t.seek(pos) }
+        if playing { hands(new) }
         if let o = old {
             if playing, pos >= startAt { glide(from: o, at: was, to: new) }
+            // What was bent when its curve was taken away goes back to rest.
+            for q in o.tracks where q.controls.count > 0 {
+                guard let ins = q.instrument else { continue }
+                for t in new.tracks where t.instrument === ins && t.controls.count == 0 { hands(ins, SIMD3(repeating: 0)) }
+            }
             rewire(from: o, to: new)
         }
         if playing, new.jump != nil || old?.slot != new.slot { chase(new) }
@@ -223,7 +229,19 @@ public final class Renderer: @unchecked Sendable {
         return true
     }
     private func markJump(_ p: Plan) { for t in p.tracks { t.strip.jumped = true } }
-    private func release(_ p: Plan) { for t in p.tracks { t.instrument?.send(NoteEvent(kind: .allOff)) } }
+    private func release(_ p: Plan) {
+        for t in p.tracks {
+            t.instrument?.send(NoteEvent(kind: .allOff))
+            if t.controls.count > 0, let ins = t.instrument { hands(ins, SIMD3(repeating: 0)) }
+        }
+    }
+    @inline(__always) private func hands(_ ins: Instrument, _ v: SIMD3<Float>) {
+        ins.send(NoteEvent(kind: .bend, value: v[0]))
+        ins.send(NoteEvent(kind: .mod, value: v[1]))
+        ins.send(NoteEvent(kind: .sustain, value: v[2]))
+    }
+    /// Puts wheels and pedal where they'd be by now. Tracks without any keep what's played by hand.
+    private func hands(_ p: Plan) { for t in p.tracks where t.controls.count > 0 { if let ins = t.instrument { hands(ins, t.hands) } } }
 
     private func run(_ c: Command) {
         switch c.kind {
@@ -236,6 +254,7 @@ public final class Renderer: @unchecked Sendable {
             playing = true
             passes.store(0, ordering: .releasing)
             for t in p.tracks { t.seek(startAt) }
+            hands(p)
             markJump(p)
             chase(p)
         case .stop:
@@ -248,7 +267,10 @@ public final class Renderer: @unchecked Sendable {
             release(p)
             markJump(p)
             for t in p.tracks { t.seek(pos) }
-            if playing { chase(p) }
+            if playing {
+                hands(p)
+                chase(p)
+            }
         case .metronome: metronome = c.a > 0
         case .clickGain: clickGain = Float(c.a)
         case .clickSound:
@@ -330,6 +352,13 @@ public final class Renderer: @unchecked Sendable {
                 st.inR[i] = 0
             }
             if sounding, let ins = t.instrument {
+                while t.turn < t.controls.count, t.controls.p[t.turn].at < pos + n {
+                    let c = t.controls.p[t.turn]
+                    t.turn += 1
+                    ins.send(
+                        NoteEvent(
+                            kind: c.kind == 0 ? .bend : c.kind == 1 ? .mod : .sustain, value: c.value, offset: Int32(max(0, c.at - pos))))
+                }
                 while t.cursor < t.notes.count, t.notes.p[t.cursor].start < pos + n {
                     let e = t.notes.p[t.cursor]
                     t.cursor += 1
@@ -452,6 +481,7 @@ public final class Renderer: @unchecked Sendable {
                 startAt = min(startAt, pos)
                 passes.add(1, ordering: .relaxed)
                 for t in p.tracks { t.seek(pos) }
+                hands(p)
                 markJump(p)
                 // A loop in the middle of a song: what was already sounding at its start comes in again.
                 if p.loopStart > 0 {

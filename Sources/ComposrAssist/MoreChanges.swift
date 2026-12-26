@@ -117,6 +117,52 @@ extension Changes {
             guard !did.isEmpty else { throw AssistError("Say what to change: name, change_to, muted, solo or remove.") }
             c.said = "\(d.name): " + did.joined(separator: ", ")
         },
+        "controllers": Op(keys: ["track", "pattern", "pitch_bend", "mod_wheel", "sustain"]) { c in
+            let t = try c.track()
+            guard t.kind == .instrument else { throw AssistError("\(t.name) isn't an instrument, so it has no wheels and no pedal.") }
+            let at = try c.place()
+            let bar = c.song.barLength
+            let len = c.song.context(at)?.length ?? bar
+            var did: [String] = []
+            for (key, kind) in [("pitch_bend", ControlLane.Kind.bend), ("mod_wheel", .mod), ("sustain", .sustain)] {
+                guard let text = c.o[key].text ?? c.o[key].list?.compactMap(\.text).joined(separator: ",") else {
+                    if !c.o[key].isNull { throw AssistError("\"\(key)\" is a line like \"9:1 0, 9:3 1\".") }
+                    continue
+                }
+                var pts: [AutomationPoint] = []
+                for item in text.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }).map({
+                    $0.trimmingCharacters(in: .whitespaces)
+                })
+                where !item.isEmpty {
+                    let w = item.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+                    guard w.count == 2, let b = w[0] == "end" ? len : Notation.beat(w[0], bar: bar), b >= -1e-6, b <= len + 1e-6 else {
+                        throw AssistError(
+                            "Can't read \"\(item)\" in \(key). Write position and value, like \"9:1 0, 9:3 1\", inside the region.")
+                    }
+                    let v: Double
+                    switch kind {
+                    case .bend:
+                        guard let n = Double(w[1]), abs(n) <= 2 else {
+                            throw AssistError("pitch_bend goes from -2 to 2 semitones, 0 is at rest.")
+                        }
+                        v = (n + 2) / 4
+                    case .mod:
+                        guard let n = Double(w[1]), (0...100).contains(n) else { throw AssistError("mod_wheel goes from 0 to 100.") }
+                        v = n / 100
+                    case .sustain:
+                        guard ["down", "up"].contains(w[1]) else {
+                            throw AssistError("sustain is down or up, like \"9:1 down, 9:4.5 up\".")
+                        }
+                        v = w[1] == "down" ? 1 : 0
+                    }
+                    pts.append(AutomationPoint(max(0, b), v, hold: kind == .sustain))
+                }
+                c.song.editPart(t.id, at) { p, _ in p.setControl(ControlLane(kind, pts.sorted { $0.beat < $1.beat })) }
+                did.append(pts.isEmpty ? "no \(kind.title.lowercased())" : "\(kind.title.lowercased()) written")
+            }
+            guard !did.isEmpty else { throw AssistError("Say pitch_bend, mod_wheel or sustain.") }
+            c.said = "\(t.name) in \(c.song.title(at)): " + did.joined(separator: ", ")
+        },
         "note_length": Op(keys: ["track", "pattern", "length", "amount"]) { c in
             let t = try c.track()
             let at = try c.place()

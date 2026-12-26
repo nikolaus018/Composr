@@ -229,6 +229,60 @@ extension SelfTest {
         check(
             got.start == 48 && a.gridNotes.map(\.pitch) == [67, 69], "notes played along land in a region where they were played",
             "\(got.start) \(a.gridNotes.map(\.pitch)) \(a.gridNotes.map(\.time))")
+        // Wheels turned while playing go into the region too, and the lane under the notes draws them.
+        a.seek(48)
+        a.record()
+        await press(a, 71, at: 48.6)
+        for (b, w) in [(49.0, 0.2), (49.2, 0.7), (49.5, 1.0), (49.8, 0.0)] {
+            while a.engine.beat() < b { await wait(0.01) }
+            a.midi(MIDIMessage(kind: .bend, a: 0, b: w, host: HostTime.now))
+        }
+        a.midi(MIDIMessage(kind: .control, a: 1, b: 0.6, host: HostTime.now))
+        a.finishNotes(stop: true)
+        a.review = nil
+        await wait(0.3)
+        let bend = a.part?.control(.bend)
+        check(
+            bend.map { abs($0.value(at: 1.5) - 1) < 0.1 && abs($0.value(at: 3) - 0.5) < 0.01 } == true && a.part?.control(.mod) != nil
+                && a.gridNotes.contains { $0.pitch == 71 }, "the pitch wheel is recorded with the notes",
+            "\(bend?.points.map { "\($0.beat) \($0.value)" } ?? [])")
+        a.underNotes = .sustain
+        await wait(0.3)
+        if let l = (a.grid as? NoteCanvas)?.enclosingScrollView?.superview?.subviews.compactMap({ $0 as? VelocityLane }).first,
+            let c = a.grid as? NoteCanvas
+        {
+            func ev(_ k: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ n: Int = 1) -> NSEvent {
+                NSEvent.mouseEvent(
+                    with: k, location: l.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: 0,
+                    windowNumber: l.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!
+            }
+            let left = KeyNames.width - c.enclosingScrollView!.contentView.bounds.minX
+            func x(_ b: Double) -> CGFloat { left + CGFloat(b) * c.beatW }
+            l.mouseDown(with: ev(.leftMouseDown, x(1.02), 20))
+            l.mouseDragged(with: ev(.leftMouseDragged, x(1.97), 20))
+            l.mouseUp(with: ev(.leftMouseUp, x(1.97), 20))
+            await wait(0.1)
+            let p = a.part?.control(.sustain)
+            check(
+                p?.value(at: 0.9) == 0 && p?.value(at: 1.5) == 1 && p?.value(at: 2.1) == 0, "the pedal is drawn on the grid",
+                "\(p?.points ?? [])")
+            a.underNotes = .bend
+            await wait(0.1)
+            l.mouseDown(with: ev(.leftMouseDown, x(2.2), l.bounds.height / 2))
+            for k in 1...10 { l.mouseDragged(with: ev(.leftMouseDragged, x(2.2 + Double(k) * 0.1), l.bounds.height / 2 - CGFloat(k) * 2)) }
+            l.mouseUp(with: ev(.leftMouseUp, x(3.2), 0))
+            await wait(0.1)
+            let q = a.part?.control(.bend)
+            check(
+                q.map { abs($0.value(at: 1.5) - 1) < 0.1 && $0.value(at: 2.7) > 0.6 && $0.value(at: 3.15) > $0.value(at: 2.7) } == true,
+                "a bend is drawn by hand and leaves the rest alone", "\(q?.points.count ?? 0)")
+            a.undo()
+            await wait(0.1)
+            check(a.part?.control(.bend) == bend, "in one step")
+        } else {
+            check(false, "the lane under the notes is there")
+        }
+        a.underNotes = nil
         // What a cut in the editor below does above.
         a.trackID = v
         await wait(0.3)
