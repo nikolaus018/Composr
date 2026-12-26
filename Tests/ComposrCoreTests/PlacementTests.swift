@@ -72,4 +72,14 @@ import Testing
         s.tracks[2].output = "g"; #expect(!s.canSend("g", to: "r") && !s.canSend("g", to: "e") && s.canSend("r", to: "g"))
         s.tracks[3].sends["r"] = -6; #expect(!s.canSend("g", to: "r"), "a circle from an old song is seen, and doesn't hang")
     }
+    @Test func aTrimmedBlockNeverEndsUpWithoutLength() {
+        // Its front is cut off by more than the pattern is long, and another block starts at the same place in its row.
+        for skip in [0.0, 3, 4, 6, 9, 16] { for other in [0.0, 1, 2, 4, 8] {
+            var s = Song(name: "s", tempo: 120); s.sections = [Section(id: "a", name: "a", bars: 1), Section(id: "b", name: "b", bars: 1)]
+            s.arrangement = [SectionUse(id: "1", section: "a", at: 0, row: 0, skip: skip == 0 ? nil : skip), SectionUse(id: "2", section: "b", at: other, row: 0)]
+            let was = s.placed[0]; s.setBars(4, section: "a"); let now = s.placed[0]
+            #expect(now.length > 0.01 && (now.use.span ?? 1) > 0.01, "skip \(skip), next at \(other): \(now.length)")
+            if other >= was.end - 0.01 { #expect(now.end <= other + 0.01, "skip \(skip), next at \(other): it reaches to \(now.end)") }
+        } }
+    }
 }
