@@ -53,6 +53,20 @@ struct RootView: View {
         .overlay(alignment: .bottom) { if let n = app.notice { Notice(text: n).padding(.bottom, app.keysOpen ? 104 : 16) } }.animation(
             .default, value: app.notice
         )
+        .alert(
+            app.naming?.title ?? "", isPresented: Binding(get: { app.naming != nil }, set: { if !$0 { app.naming = nil } }),
+            presenting: app.naming
+        ) { n in
+            TextField("Name", text: $app.named)
+            Button("Save") {
+                let t = app.named.trimmingCharacters(in: .whitespaces)
+                if !t.isEmpty { n.keep(t) }
+                app.named = ""
+            }
+            Button("Cancel", role: .cancel) { app.named = "" }
+        } message: { n in
+            Text(n.ask)
+        }
         .alert("Rename Song", isPresented: $app.renaming) {
             TextField("Name", text: $name)
             Button("Rename") { app.rename(name) }

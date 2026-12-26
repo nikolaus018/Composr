@@ -200,10 +200,20 @@ public final class Renderer: @unchecked Sendable {
     }
     @inline(__always) private static func level(_ g: Region, _ x: Int) -> Float {
         var e = g.gain
-        if x < g.fadeIn { e *= Float(x) / Float(g.fadeIn) }
+        if x < g.fadeIn { e *= shape(Float(x) / Float(g.fadeIn), g.inCurve) }
         let left = g.length - x
-        if left < g.fadeOut { e *= Float(left) / Float(g.fadeOut) }
+        if left < g.fadeOut { e *= shape(Float(left) / Float(g.fadeOut), g.outCurve) }
         return e
+    }
+    /// The same curves as `FadeCurve`, for the audio thread.
+    @inline(__always) private static func shape(_ x: Float, _ c: UInt8) -> Float {
+        switch c {
+        case 1: sinf(x * .pi / 2)
+        case 2: x * x
+        case 3: 1 - (1 - x) * (1 - x)
+        case 4: x * x * (3 - 2 * x)
+        default: x
+        }
     }
     private func sameTempo(_ a: Plan, _ b: Plan) -> Bool {
         guard a.segs.count == b.segs.count else { return false }

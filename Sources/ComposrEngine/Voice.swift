@@ -15,7 +15,15 @@ public struct PitchTrack: Sendable {
 /// A sung or played note found in a recording.
 public struct SungNote: Sendable, Identifiable, Hashable {
     public var start: Double, end: Double, pitch: Double
+    /// Where the consonant before it begins. The same as `start` when nobody looked.
+    public var entry: Double
     public var id: Double { start }
+    public init(start: Double, end: Double, pitch: Double) {
+        self.start = start
+        self.end = end
+        self.pitch = pitch
+        entry = start
+    }
 }
 
 public enum VoiceAnalysis {

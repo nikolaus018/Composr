@@ -812,3 +812,96 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(throws: AssistError.self) { try run(["tune": ["notes": "1:2 C4"]]) }
     }
 }
+
+/// Single sung notes and stretches of a recording, the way Claude takes hold of them.
+@Suite struct SungNoteTests {
+    static func song() -> (Song, AudioStore) {
+        let st = AudioStore()
+        var x: [Float] = []
+        var ph = 0.0
+        // Three notes with gaps: on beats 1, 3 and 5 at 120 bpm, 1.2 beats long.
+        for m in [57.0, 60, 64] {
+            for i in 0..<48000 {
+                ph += Pitch.frequency(m) / 48000
+                let e = i < 28800 ? min(1, Double(min(i, 28800 - i)) / 480) : 0
+                x.append(Float((1...8).reduce(0.0) { $0 + sin(2 * .pi * ph * Double($1)) / Double($1) } * 0.25 * e))
+            }
+        }
+        st.insert("f", [x])
+        var s = Song(name: "t", tempo: 120)
+        s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
+        let c = AudioClip(
+            id: "c", name: "Voice", start: 0, length: 6, takes: [Take(id: "a", name: "Take 1", file: "f", offset: 0)], tempo: 120,
+            stretch: .voice)
+        s.sections = [Section(id: "p", name: "Vocals", bars: 4, parts: ["v": Part(clips: [c])])]
+        return (s, st)
+    }
+    @Test func holdsMovesAndSilencesSungNotes() throws {
+        var (s, st) = Self.song()
+        let f = Focus(track: "v", section: "p")
+        func run(_ k: String, _ v: JSON) throws -> String {
+            try Changes.apply([.object(["op": "recording", "track": "Voice", k: v])], to: &s, f, store: st)[0]
+        }
+        func notes() -> [(from: Double, to: Double)] {
+            let c = s.sections[0].parts["v"]!.clips[0]
+            return st.sung(c).notes.map { (c.bend.heard($0.start) * 2, c.bend.heard($0.end) * 2) }
+        }
+        let a = try run("sung_notes", [["at": "1:3", "length": 1.8]])
+        #expect(a.contains("C4") && abs(notes()[1].to - notes()[1].from - 1.8) < 0.02, "\(a)")
+        _ = try run("sung_notes", [["at": "2:1", "ms": -50]])
+        #expect(abs(notes()[2].from - 3.9) < 0.03, "\(notes())")
+        // The last one past the end of the recording.
+        _ = try run("sung_notes", [["at": "2:1", "to": "2:1", "length": 5]])
+        #expect(abs(s.sections[0].parts["v"]!.clips[0].length - 9) < 0.05)
+        #expect(Describe.part(s.tracks[0], Place("p"), s).contains("moved or held"))
+        _ = try run("level_at", [["from": "1:3", "to": "2:1", "level": "silent"]])
+        #expect(Describe.part(s.tracks[0], Place("p"), s).contains("silent"))
+        _ = try run("quantize_notes", "1/8")
+        #expect(notes().count == 3 && notes().dropFirst().allSatisfy { abs($0.from * 2 - ($0.from * 2).rounded()) < 0.05 }, "\(notes())")
+        for i in ["1:1", "1:3", "2:1"] { _ = try run("sung_notes", [["at": .string(i), "reset": true]]) }
+        #expect(s.sections[0].parts["v"]!.clips[0].timing == nil)
+        for bad in [["at": "4:1", "length": 1], ["length": 2], ["at": "1:1", "loud": 2]] as [JSON] {
+            #expect(throws: AssistError.self) { try run("sung_notes", [bad]) }
+        }
+        #expect(Changes.needsSinging([["op": "recording", "sung_notes": []]]) && !Changes.needsSinging([["op": "recording"]]))
+    }
+}
+
+/// Effects that are kept for every song, and copied from one channel to another.
+@Suite(.serialized) struct ShelfTests {
+    @Test func chainsAndSettingsAreKeptAndCopied() throws {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(newID()).json")
+        Shelf.open(f)
+        defer {
+            Shelf.open(nil)
+            try? FileManager.default.removeItem(at: f)
+        }
+        var s = beat()
+        func run(_ o: JSON) throws -> String { try Changes.apply([o], to: &s, Focus())[0] }
+        _ = try run(["op": "effect", "track": "Keys", "effect": "Compressor", "set": ["Threshold": "-24 dB"], "save_settings": "Tight"])
+        _ = try run(["op": "effect", "track": "Keys", "effect": "Reverb"])
+        _ = try run(["op": "chain", "track": "Keys", "save": "My Keys"])
+        // From the disk, as after a restart.
+        Shelf.open(f)
+        _ = try run(["op": "effect", "track": "Bass", "effect": "Compressor", "settings": "tight", "add": true])
+        let bass = try s.find(track: "Bass", Focus()).effects.last!
+        #expect(bass.type == "comp" && bass.params["threshold"] == -24)
+        let said = try run(["op": "chain", "track": "Drums", "use": "my keys"])
+        let keys = try s.find(track: "Keys", Focus()).effects
+        let drums = try s.find(track: "Drums", Focus()).effects
+        #expect(drums.map(\.type) == keys.map(\.type) && Set(drums.map(\.id)).isDisjoint(with: keys.map(\.id)), "\(said)")
+        _ = try run(["op": "chain", "track": "Bass", "from": "Keys", "add": true])
+        #expect(try s.find(track: "Bass", Focus()).effects.suffix(keys.count).map(\.type) == keys.map(\.type))
+        #expect(try Catalog.find("effects", "saved", track: nil, nil).contains("My Keys"))
+        for bad in [
+            ["op": "chain", "track": "Bass", "use": "Nope"], ["op": "effect", "track": "Bass", "effect": "Reverb", "settings": "Tight"],
+        ]
+            as [JSON]
+        { #expect(throws: AssistError.self) { try run(bad) } }
+        // On the master the limiter stays last.
+        var m = Track(id: Song.masterID, name: "Master", kind: .master)
+        m.effects = [EffectSlot("eq"), EffectSlot("limiter")]
+        m.take([EffectSlot("comp")], adding: true)
+        #expect(m.effects.map(\.type) == ["eq", "comp", "limiter"])
+    }
+}

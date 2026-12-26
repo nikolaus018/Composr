@@ -7,25 +7,53 @@ extension AudioClip {
     /// Moves the left edge by `d` beats without moving the sound. Every take, join and tuned note stays where it was heard.
     public mutating func trimStart(by d: Double) {
         let room = max(0, takes.map(\.offset).min() ?? 0) / secondsPerBeat
-        let d = min(length - 0.05, max(-room, -start, d))
+        let d = min(length - 0.05, max(backwards == true ? -.infinity : -room, -start, d))
         guard abs(d) > 1e-9 else { return }
+        // Where time was bent by hand, less or more of the recording goes than what's heard of it.
+        let sung = bend.sung(d * secondsPerBeat)
         start += d
         length -= d
-        for i in takes.indices { takes[i].offset += d * secondsPerBeat }
-        comp = comp.map { CompSpan(start: $0.start - d, take: $0.take) }
+        // Played backwards, its front is the end of what lies in the file, and that end is simply nearer now.
+        if backwards != true {
+            for i in takes.indices { takes[i].offset += sung }
+            comp = comp.map { CompSpan(start: $0.start - sung / secondsPerBeat, take: $0.take) }
+        }
         while comp.count > 1, comp[1].start <= 1e-6 { comp.removeFirst() }
         if !comp.isEmpty { comp[0].start = 0 }
-        for i in tuning.edits.indices { tuning.edits[i].time -= d * secondsPerBeat }
+        for i in tuning.edits.indices { tuning.edits[i].time -= sung }
         tuning.edits.removeAll { $0.time < -0.05 }
+        timing = timing?.compactMap {
+            $0.at < sung - 0.001 ? nil : TimeEdit(at: $0.at - sung, to: $0.to - d * secondsPerBeat, take: $0.take)
+        }
+        levels = levels?.compactMap {
+            $0.to <= sung ? nil : LevelEdit(from: max(0, $0.from - sung), to: $0.to - sung, gain: $0.gain, take: $0.take)
+        }
+        tidyEdits()
         harmonies?.shift(-d)
     }
     /// Moves the right edge, never past the end of the recording. `seconds` is how much each file holds.
     public mutating func trimEnd(to l: Double, seconds: [ID: Double] = [:]) {
         let most = takes.compactMap { t in seconds[t.file].map { ($0 - t.offset) / secondsPerBeat } }.max() ?? .infinity
-        length = max(0.05, min(l, most))
+        let was = bend
+        let before = length
+        length = max(0.05, min(l, backwards == true ? length + max(0, takes.map(\.offset).min() ?? 0) / secondsPerBeat : most))
+        if backwards == true {
+            for i in takes.indices { takes[i].offset += (before - length) * secondsPerBeat }
+            comp = comp.map { CompSpan(start: $0.start - (before - length), take: $0.take) }
+            while comp.count > 1, comp[1].start <= 1e-6 { comp.removeFirst() }
+            if !comp.isEmpty { comp[0].start = 0 }
+        }
         comp = comp.enumerated().filter { $0.offset == 0 || $0.element.start < length - 0.01 }.map(\.element)
         let end = length * secondsPerBeat
-        tuning.edits.removeAll { $0.time > end }
+        let sung = was.sung(end)
+        tuning.edits.removeAll { $0.time > max(end, sung) }
+        levels?.removeAll { $0.from >= max(end, sung) }
+        if timing != nil {
+            timing?.removeAll { $0.to >= end - 0.001 }
+            // What's heard at the new end is still heard there.
+            if abs(sung - end) > 0.001 { timing?.append(TimeEdit(at: sung, to: end)) }
+        }
+        tidyEdits()
     }
     /// The tempo the recording was really made at. It lasts as long as before, so everything counted in beats moves along.
     public mutating func madeAt(_ bpm: Double) {
@@ -85,7 +113,7 @@ extension AudioClip {
         guard takes.count > 1 else { return }
         takes.removeAll { $0.id == id }
         comp.removeAll { $0.take == id }
-        tuning.edits.removeAll { $0.take == id }
+        dropEdits(of: id)
         if comp.isEmpty { comp = [CompSpan(start: 0, take: takes.last!.id)] } else { comp[0].start = 0 }
     }
 }

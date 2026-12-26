@@ -48,6 +48,7 @@ struct TimedNote { var start: Int, length: Int, pitch: Int32, velocity: Float, t
 struct Region {
     var start: Int, length: Int, source: Int, gain: Float, fadeIn: Int, fadeOut: Int
     var l: Buf, r: Buf, count: Int
+    var inCurve: UInt8 = 0, outCurve: UInt8 = 0
 }
 /// From this sample on the song is on this chord, one bit for each of the twelve notes.
 struct ChordMark { var at: Double, notes: UInt16 }
@@ -155,6 +156,8 @@ final class PlanTrack: @unchecked Sendable {
     let instrument: Instrument?
     let strip: Strip
     let effects: ContiguousArray<Effect>
+    /// Which slot of the song each of them is, for the meters.
+    let slots: [ID]
     /// Per effect: index of the track keying it, or −1.
     let side: Block<Int>
     let notes: Block<TimedNote>
@@ -169,7 +172,8 @@ final class PlanTrack: @unchecked Sendable {
     let keep: [AnyObject]
     var cursor = 0
     init(
-        id: ID, kind: TrackKind, instrument: Instrument?, strip: Strip, effects: [Effect], side: [Int], notes: [TimedNote],
+        id: ID, kind: TrackKind, instrument: Instrument?, strip: Strip, effects: [Effect], slots: [ID] = [], side: [Int],
+        notes: [TimedNote],
         regions: [Region], autos: [AutoLane],
         edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, keep: [AnyObject]
     ) {
@@ -179,6 +183,7 @@ final class PlanTrack: @unchecked Sendable {
         self.instrument = instrument
         self.strip = strip
         self.effects = ContiguousArray(effects)
+        self.slots = slots
         self.side = Block(side)
         self.notes = Block(notes)
         self.regions = Block(regions)
@@ -261,5 +266,10 @@ public final class Plan: @unchecked Sendable {
         return s.sample + (beat - s.beat) * 60 / s.bpm * engineRate
     }
     public func strip(_ id: ID) -> Strip? { tracks.first { $0.id == id }?.strip }
+    /// The effect that's working for a slot right now. None when it's switched off.
+    public func effect(_ track: ID, _ slot: ID) -> Effect? {
+        guard let t = tracks.first(where: { $0.id == track }), let i = t.slots.firstIndex(of: slot), i < t.effects.count else { return nil }
+        return t.effects[i]
+    }
     public func effects(_ id: ID) -> [Effect] { tracks.first { $0.id == id }.map { Array($0.effects) } ?? [] }
 }

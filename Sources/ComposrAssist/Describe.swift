@@ -153,6 +153,7 @@ public enum Describe {
             if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }
             if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }
             if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }
+            if c.backwards == true { d.append("played backwards") }
             if c.useFeel { d.append("timing quantized") }
             if c.tuning.on, c.tuning.strength > 0.005 {
                 d.append("pitch corrected \(Int((c.tuning.strength * 100).rounded()))% to the \(c.tuning.target.rawValue)")
@@ -170,6 +171,12 @@ public enum Describe {
                 )
                 let not = c.takes.filter { c.heard($0.id) == .none }.map(\.name)
                 if !not.isEmpty { d.append("not heard: \(not.joined(separator: ", "))") }
+            }
+            if let e = c.timing, !e.isEmpty { d.append("some notes moved or held by hand") }
+            for e in (c.levels ?? []).prefix(12) {
+                d.append(
+                    "\(Notation.position(c.start + c.bend.heard(e.from) * c.tempo / 60, bar: cx.bar)) to \(Notation.position(c.start + c.bend.heard(e.to) * c.tempo / 60, bar: cx.bar)) \(e.gain <= LevelEdit.silent ? "silent" : Notation.short(e.gain, 1) + " dB")"
+                )
             }
             if let n = c.denoise, n > 0 { d.append("noise reduced \(Int((n * 100).rounded()))%") }
             d += extras(c, s)
@@ -272,7 +279,17 @@ public enum Catalog {
                 + (hit.count > 24 ? "\nand \(hit.count - 24) more" : "")
         case "grooves": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "grooves")
         case "effects":
-            let voice = presets(ok)
+            let mine = Shelf.now
+            let kept =
+                mine.chainNames.filter { ok("saved chain", $0) }.map {
+                    "\($0) — saved chain: \((mine.chains[$0] ?? []).compactMap { EffectKind.find($0.type)?.name }.joined(separator: " → "))"
+                }
+                + mine.settings.keys.sorted().flatMap { k in
+                    mine.names(k).filter { ok("saved settings", $0, EffectKind.find(k)?.name ?? "") }.map {
+                        "\($0) — saved \(EffectKind.find(k)?.name ?? k) settings"
+                    }
+                }
+            let voice = presets(ok) + (kept.isEmpty ? "" : "SAVED BY THE MUSICIAN\n" + kept.joined(separator: "\n") + "\n")
             let kinds = EffectKind.all.filter { ok($0.name, $0.category, $0.about) }
             return kinds.isEmpty && !voice.isEmpty
                 ? voice

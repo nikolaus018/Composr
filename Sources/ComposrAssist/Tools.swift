@@ -94,15 +94,21 @@ public enum Tools {
         CHANNELS AND MIX
         - add_track {name, sound: exact name from find (or kind: "voice" for someone to sing on, which starts with a clean basic vocal chain or like the voice that's there, "audio" for other recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} (10 is a touch, 25 clearly there, 45 deep, more is washed out; drums and bass little or none) · edit_track {track, name?, sound?, volume?, pan?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?} · add_track {name, like: a voice} makes another voice with the same effects, level and input and nothing sung on it · duplicate_track {track, name?} (with everything recorded and played on it) · delete_track {track}
         - sound {track, set: {"Brightness": 60}} controls from find
-        - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second}
+        - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second, settings?: name of saved ones, save_settings?: name} · chain {track, from?: another track, use?: saved name, save?: name, add?: true keeps what's there} copies or keeps a whole row of effects
         - automate {track, pattern, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "1:1 -20, 4:1 0, end 0"} · balance {} sets every fader from measured loudness
         - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
         - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch}
-        - recording {track, pattern, recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | off, tempo?, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the pattern, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, remove?}
-        - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", bars of the pattern, or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
-        - vocal_preset {track, preset} sets a whole vocal chain; find effects names them · match_tone {track, to: "balanced" | another voice | a real song by name and artist, amount?} listens to both and sets a Match EQ · the Vocoder effect sings the song's chords, or takes carrier?: track
+        - recording, vocal_preset and match_tone edit, mend and mix what was sung. They're explained under "op"
         WORDS
         - lyrics {mode: cues, cues: {"5": "17:1", "6": "19:3"}} says at which bar:beat each line is sung (counted from the lyrics tool's numbers; null takes it away) · lyrics {mode: insert | replace | remove | all, line?, text} only when they ask you to write in their lyrics; otherwise offer with the lyrics tool
+        """
+    /// What can be done with recordings, told with the name of the op, because the other two texts are full.
+    static let voices = """
+        What to do. For what was sung or recorded:
+        - recording {track, pattern, recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | off, tempo?, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the pattern, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, level_at?: [{from: "57:1", to: "61:1", level: dB, silent or reset}] for a bump, a cough or a word that's too quiet, fade_shape?: straight | slow | fast | smooth, reverse?, normalize?, phrases?: true cuts it where nobody sings and drops the silence, remove?}. Recordings on one track that overlap after a move crossfade by themselves
+        - recording also takes hold of single sung notes, found at the place they're heard: sung_notes?: [{at: "3:2.5", length?: 2 holds it for two beats or cuts it short, also past the end or into a gap left by a cut, to?: "3:2" or ms?: -40 moves only this one, level?: dB or silent, reset?}], quantize_notes?: "1/8" puts all of them on the grid, only when asked: it takes the feel out of a voice
+        - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", bars of the pattern, or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
+        - vocal_preset {track, preset} sets a whole vocal chain; find effects names them · match_tone {track, to: "balanced" | another voice | a real song by name and artist, amount?} listens to both and sets a Match EQ · the Vocoder effect sings the song's chords, or takes carrier?: track
         """
     static func described(_ j: JSON, _ t: String) -> JSON {
         var o = j.object ?? [:]
@@ -117,6 +123,14 @@ public enum Tools {
         ]),
     ]
 
+    /// The same list with the ops for recordings explained. Only `change` tells them, so nothing is said twice.
+    static let voiced: JSON = [
+        "type": "array",
+        "items": .object([
+            "type": "object", "properties": .object(["op": t(voices, Changes.all.keys.sorted())]), "required": ["op"],
+            "additionalProperties": true,
+        ]),
+    ]
     public struct Tool: Sendable { public var name: String, title: String, about: String, input: JSON, reads: Bool }
     public static let all: [Tool] = [
         Tool(
@@ -140,7 +154,7 @@ public enum Tools {
             input: o(
                 [
                     ("why", t("What this does, in a few plain words the musician sees and can undo, like \"Added ghost snares\"")),
-                    ("do", described(ops, rest)),
+                    ("do", described(voiced, rest)),
                     (
                         "fix",
                         b(
@@ -346,7 +360,10 @@ public enum Tools {
         ("Move, repeat, trim, split, copy, mute, transpose, separate or remove a block", "change edit_block"),
         ("Volume, pan, mute, solo, sends, output, order, color, name", "change edit_track"), ("Knobs of a sound", "change sound"),
         ("Effects: add, set, order, bypass, duck, remove", "change effect"), ("Automation", "change automate"),
-        ("Takes, trims, fades, level and tuning of a recording", "change recording"), ("Hear two takes at once", "change recording"),
+        ("Takes, trims, fades, level and tuning of a recording", "change recording"),
+        ("Move, hold and shorten a sung note", "change recording"), ("Louder, quieter or silent for a stretch", "change recording"),
+        ("Reverse, normalize, split into phrases, fade shapes", "change recording"),
+        ("Hear two takes at once", "change recording"),
         ("Sample settings, slices and playing on keys", "change sampler"), ("Browse and drag samples", "samples find"),
         ("Drop a file on a drum, the rack or the playlist", "samples use"), ("Use a folder as a drum kit", "samples kit"),
         ("Add a loop that fits the song", "samples loop"), ("Chop a recording into slices", "samples chops"),
@@ -362,7 +379,8 @@ public enum Tools {
         ("Hear all takes at once, or silence one", "change recording"), ("Move a take in time", "change recording"),
         ("Take noise out of a recording", "change recording"), ("Isolate a voice, remove the room, breaths and pops", "change recording"),
         ("Harmonies from a take", "change recording"), ("Align a double to the lead", "change recording"),
-        ("Vocal presets", "change vocal_preset"), ("Match the tone of another voice or song", "change match_tone"),
+        ("Vocal presets", "change vocal_preset"), ("Copy effects to another channel, save chains", "change chain"),
+        ("Saved settings of an effect", "change effect"), ("Match the tone of another voice or song", "change match_tone"),
         ("Carrier of a vocoder", "change effect"), ("Loudness of the mix", "listen"), ("Open any screen", "show mixer"),
     ]
     /// Whether "tool" or "tool something" really exists.

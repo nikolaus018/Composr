@@ -185,8 +185,10 @@ public enum VoiceTone {
             x.withUnsafeBufferPointer { vDSP_rmsqv($0.baseAddress! + t * hop, 1, &r, vDSP_Length(size)) }
             return r
         }
-        let top = lv.sorted()[frames * 95 / 100]
-        guard top > 1e-4 else { return nil }
+        // Judged only where there's sound. A voice that comes in for a few bars of a long song was called silent.
+        let loud = (lv.max() ?? 0) * 0.004
+        let sounding = lv.filter { $0 > loud }.sorted()
+        guard let top = sounding.isEmpty ? nil : sounding[sounding.count * 95 / 100], top > 1e-4 else { return nil }
         var w = [Float](repeating: 0, count: size)
         var f = w
         var re = [Float](repeating: 0, count: half)

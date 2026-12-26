@@ -264,6 +264,13 @@ import SwiftUI
         }
         return out
     }
+    /// Listens for the single notes of a voice beforehand, so nothing on screen waits for it.
+    private func findNotes(_ ops: [JSON], _ f: Focus) async {
+        guard Changes.needsSinging(ops) else { return }
+        let clips = Changes.sungClips(ops, app.song, f)
+        let st = app.engine.store
+        await Task.detached { for c in clips { for i in c.voices.indices { _ = st.sung(c, voice: i) } } }.value
+    }
     private func levels(_ ops: [JSON]) async throws -> [ID: Double]? {
         guard Changes.needsLevels(ops) else { return nil }
         let st = app.engine.store
@@ -340,6 +347,7 @@ import SwiftUI
             var said: [String] = []
             do {
                 let v = try await levels(ops)
+                await findNotes(ops, focus)
                 try await quiet()
                 try need()
                 s = app.song

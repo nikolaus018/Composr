@@ -48,16 +48,21 @@ public struct Singing: Sendable {
         var time = 0.0
         var good = 0.0
         var leans: [(Double, Double)] = []
-        let from = max(0, ((within?.lowerBound ?? at) - at) * spb)
-        let to = min(Double(one.count) / engineRate, ((within?.upperBound ?? .infinity) - at) * spb)
-        let all = VoiceAnalysis.notes(track).filter { $0.end > from + 0.05 && $0.start < to - 0.05 }
+        // Notes that were moved or held by hand count where they're heard.
+        let bend = clip.bend
+        func heard(_ t: Double) -> Double { at + bend.heard(t) / spb }
+        let from = bend.sung(max(0, ((within?.lowerBound ?? at) - at) * spb))
+        let to = bend.sung(min(clip.seconds, ((within?.upperBound ?? .infinity) - at) * spb))
+        let all = VoiceAnalysis.notes(track).filter {
+            $0.end > from + 0.05 && $0.start < to - 0.05 && clip.level(at: ($0.start + $0.end) / 2, take: nil) > LevelEdit.silent
+        }
         // A line begins with its first sound after a breath, however short.
         var starts: [Double] = []
         var last = -1.0
         var began = 0.0
         for n in all {
             if n.start - last > 0.13 {
-                starts.append(at + n.start / spb)
+                starts.append(heard(n.start))
                 began = n.start
             }
             last = n.end
@@ -78,7 +83,7 @@ public struct Singing: Sendable {
             let to = Int(Tuner.target(p, .key, key, nil))
             let c = (p - Double(to)) * 100
             let w = min(1, n.end - n.start)
-            notes.append(Note(beat: at + n.start / spb, length: (n.end - n.start) / spb, pitch: p, cents: c, to: to))
+            notes.append(Note(beat: heard(n.start), length: heard(n.end) - heard(n.start), pitch: p, cents: c, to: to))
             time += w
             if abs(c) <= 33 { good += w }
             leans.append((c, w))

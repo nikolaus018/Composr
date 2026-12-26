@@ -201,13 +201,21 @@ public final class Compiler: @unchecked Sendable {
                         let cut = pl.skip > c.start ? Int(tempo.sample(pl.from) - tempo.sample(pl.start + c.start)) : 0
                         let play = min(len, own == nil ? d.count : max(0, d.count - source), room) - cut
                         guard play > 0 else { continue }
+                        // A crossfade is as long as the overlap, also when the song runs at another tempo than the recording was made at.
+                        func fade(_ v: Double, _ k: FadeCurve?) -> Int {
+                            Int(v * (k == .cross && c.stretch != .off ? c.tempo / bpm : 1) * engineRate)
+                        }
+                        func code(_ k: FadeCurve?) -> UInt8 {
+                            k.flatMap { FadeCurve.allCases.firstIndex(of: $0) }.map { UInt8($0 + 1) } ?? 0
+                        }
                         regions.append(
                             Region(
                                 start: Int(tempo.sample(pl.start + c.start).rounded()) + cut + Int(push / 1000 * engineRate), length: play,
                                 source: source + cut,
                                 gain: dbToGainFine(Float(c.gain + (own == nil ? 0 : c.compRegions.first?.take.gain ?? 0))),
-                                fadeIn: cut > 0 ? 144 : Int(c.fadeIn * engineRate), fadeOut: Int(c.fadeOut * engineRate), l: d.l, r: d.r,
-                                count: d.count))
+                                fadeIn: cut > 0 ? 144 : fade(c.fadeIn, c.fadeInCurve), fadeOut: fade(c.fadeOut, c.fadeOutCurve), l: d.l,
+                                r: d.r,
+                                count: d.count, inCurve: cut > 0 ? 0 : code(c.fadeInCurve), outCurve: code(c.fadeOutCurve)))
                         keep.append(d)
                     }
                 }
@@ -319,7 +327,8 @@ public final class Compiler: @unchecked Sendable {
             let side = chains[i].map { $0.0.sidechain.flatMap { index[$0] }.flatMap { $0 == i ? nil : $0 } ?? -1 }
             out.append(
                 PlanTrack(
-                    id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), side: side, notes: notes,
+                    id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
+                    side: side, notes: notes,
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
         }

@@ -227,7 +227,8 @@ extension Changes {
         "recording": Op(keys: [
             "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "quantize", "use_takes",
             "hear", "silence", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "harmonies", "harmonies_follow",
-            "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "remove",
+            "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "sung_notes", "quantize_notes", "level_at", "fade_shape",
+            "reverse", "normalize", "phrases", "remove",
         ]) { c in
             let t = try c.track()
             let at = try c.place()
@@ -499,9 +500,38 @@ extension Changes {
                 if g.on, x.stretch == .off { x.stretch = .voice }
                 did.append(g.on ? "pitch corrected" : "pitch as sung")
             }
+            if let f = c.text("fade_shape") {
+                let k = ["straight": nil, "slow": .slow, "fast": .fast, "smooth": .smooth] as [String: FadeCurve?]
+                guard let k = k[f.lowercased()] else { throw AssistError("\"fade_shape\" is straight, slow, fast or smooth.") }
+                x.fadeInCurve = k
+                x.fadeOutCurve = k
+                did.append("fades \(f.lowercased())")
+            }
+            if let v = c.o["reverse"].bool, v != (x.backwards == true) {
+                x.reverse()
+                did.append(v ? "played backwards" : "played forwards")
+            }
+            if c.o["normalize"].bool == true {
+                guard let g = c.store?.peak(x) else { throw AssistError("\(x.name) is silent, so there's nothing to normalize.") }
+                x.gain = ((-1 - g) * 10).rounded() / 10
+                did.append("normalized, \(Notation.short(x.gain, 1)) dB")
+            }
+            did += try Changes.stretches(c, &x, bar: L)
+            did += try Changes.sungNotes(c, &x, bar: L)
+            if c.o["phrases"].bool == true {
+                let n = c.store?.phrases(x).count ?? 0
+                guard n > 1 else { throw AssistError("There's no silence in \(x.name) to cut at.") }
+                did.append("cut into \(n) phrases, silence gone")
+            }
             guard !did.isEmpty else { throw AssistError("Say what to change about the recording.") }
             let y = x
-            c.song.editPart(t.id, at) { p, _ in if let i = p.clips.firstIndex(where: { $0.id == y.id }) { p.clips[i] = y } }
+            let parts = c.o["phrases"].bool == true ? c.store?.phrases(y) ?? [] : []
+            c.song.editPart(t.id, at) { p, _ in
+                guard let i = p.clips.firstIndex(where: { $0.id == y.id }) else { return }
+                let placed = p.clips[i].start != y.start || p.clips[i].length != y.length
+                if parts.count > 1 { p.clips.replaceSubrange(i...i, with: y.split(into: parts)) } else { p.clips[i] = y }
+                if placed { p.clips = p.clips.crossed(y.id) }
+            }
             c.said = "\(x.name): " + did.joined(separator: ", ")
         },
         "vocal_preset": Op(keys: ["track", "preset"]) { c in

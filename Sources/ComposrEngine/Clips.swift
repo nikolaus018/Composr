@@ -217,7 +217,7 @@ public final class AudioStore: @unchecked Sendable {
     public func flatten(_ clip: AudioClip) -> [[Float]] { flatten(clip, clip.heard) }
     func flatten(_ clip: AudioClip, _ regions: [AudioClip.Region]) -> [[Float]] {
         let spb = 60 / clip.tempo * engineRate
-        let n = max(1, Int(clip.length * spb))
+        let n = max(1, Int(clip.material * spb))
         let xf = 240
         var out = [[Float](repeating: 0, count: n), [Float](repeating: 0, count: n)]
         var stereo = false
@@ -227,7 +227,8 @@ public final class AudioStore: @unchecked Sendable {
             had[rg.take.file] = c
             stereo = stereo || c.count > 1
             let a = Int(rg.start * spb)
-            let b = min(n, Int(rg.end * spb))
+            // What was pulled forward at the end comes from beyond it.
+            let b = min(n, rg.end > clip.length - 1e-6 ? n : Int(rg.end * spb))
             let off = Int(rg.take.offset * engineRate)
             let lo = a <= 0 ? a : max(0, a - xf)
             let hi = b >= n ? b : min(n, b + xf)
@@ -243,16 +244,38 @@ public final class AudioStore: @unchecked Sendable {
                     out[ch][i] += s[q] * g * level
                 }
             }
+            leveled(&out, clip, rg, lo, hi)
         }
+        if clip.backwards == true { for ch in 0..<2 { out[ch].reverse() } }
         return stereo ? out : [out[0]]
+    }
+    /// Stretches made louder, quieter or silent by hand, with short slopes so nothing clicks.
+    private func leveled(_ out: inout [[Float]], _ clip: AudioClip, _ rg: AudioClip.Region, _ lo: Int, _ hi: Int) {
+        for e in clip.levels ?? [] where e.take == nil || e.take == rg.take.id {
+            let back = clip.backwards == true
+            let a = max(lo, back ? out[0].count - Int(e.to * engineRate) : Int(e.from * engineRate))
+            let b = min(hi, back ? out[0].count - Int(e.from * engineRate) : Int(e.to * engineRate))
+            guard b > a else { continue }
+            let g = e.gain <= LevelEdit.silent ? 0 : Float(pow(10, e.gain / 20))
+            let edge = min(480, (b - a) / 2)
+            for i in a..<b {
+                let k = edge > 0 ? min(1, Float(min(i - a, b - 1 - i)) / Float(edge)) : 1
+                let v = 1 + (g - 1) * k
+                out[0][i] *= v
+                out[1][i] *= v
+            }
+        }
     }
     /// The pitch of one of the voices in a recording. Two at once have no pitch of their own.
     public func pitch(_ clip: AudioClip, voice n: Int = 0) -> PitchTrack {
         let v = clip.voices
         let r = v.indices.contains(n) ? v[n] : []
         let k =
-            "\(r.map { "\($0.take.file)\($0.take.offset)\($0.take.gain ?? 0)|\($0.start)|\($0.end)" })\(clip.length)\(clip.tempo)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)"
+            "\(r.map { "\($0.take.file)\($0.take.offset)\($0.take.gain ?? 0)|\($0.start)|\($0.end)" })\(clip.material)\(clip.tempo)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(clip.backwards == true)"
         if let t = lock.withLock({ tracks[k] }) { return t }
+        // A note that was silenced by hand is still there, or nobody could take hold of it again.
+        var clip = clip
+        clip.levels = nil
         let t = VoiceAnalysis.track(flatten(clip, r)[0])
         lock.withLock { tracks[k] = t }
         return t
@@ -266,7 +289,8 @@ public final class AudioStore: @unchecked Sendable {
     /// A recording that plays as it is, from one take, needs no copy of its own: where it starts in the file, in samples.
     func direct(_ j: Job) -> (data: AudioData, source: Int)? {
         let all = j.clip.heard
-        guard AudioStore.plain(j), all.count == 1, let only = all.first, only.start < 1e-9, only.end > j.clip.length - 1e-6,
+        guard AudioStore.plain(j), j.clip.levels == nil, j.clip.backwards != true, all.count == 1, let only = all.first, only.start < 1e-9,
+            only.end > j.clip.length - 1e-6,
             case let t = only.take, let d = data(t.file)
         else { return nil }
         return (d, Int(t.offset * engineRate))
@@ -275,7 +299,7 @@ public final class AudioStore: @unchecked Sendable {
     /// Neither its pitch nor its timing changes.
     static func still(_ j: Job) -> Bool { j.clip.harmonies?.voices.isEmpty != false && unmoved(j) }
     static func unmoved(_ j: Job) -> Bool {
-        !aligned(j) && !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0)
+        !aligned(j) && !bent(j.clip) && !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0)
             && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel))
     }
 
@@ -286,6 +310,8 @@ public final class AudioStore: @unchecked Sendable {
         var c = j.clip
         c.gain = 0
         c.fadeIn = 0
+        c.fadeInCurve = nil
+        c.fadeOutCurve = nil
         c.fadeOut = 0
         c.name = ""
         c.start = 0
@@ -390,7 +416,7 @@ public final class AudioStore: @unchecked Sendable {
         if AudioStore.still(j) { return AudioData(flat) }
         let secs = Double(flat[0].count) / engineRate
         let ratio = j.clip.stretch == .off ? 1 : j.clip.tempo / j.tempo
-        let outLen = Int(secs * ratio * engineRate)
+        let outLen = Int((AudioStore.bent(j.clip) ? j.clip.seconds : secs) * ratio * engineRate)
         var map = TimeMap(out: [0, secs * ratio], src: [0, secs])
         if j.clip.useFeel, let feel = j.feel, j.clip.stretch != .off {
             var still = feel
@@ -416,9 +442,13 @@ public final class AudioStore: @unchecked Sendable {
             map = TimeMap(out: o, src: s)
         }
         if AudioStore.aligned(j) { map = AudioStore.stretched(moved(flat[0], j, regions), secs, ratio) }
+        let bend = j.clip.bend(in: regions)
+        if !bend.isStraight {
+            map = AudioStore.bend(map, bend, ratio: ratio, track: j.clip.stretch == .instrument ? nil : pitch(j.clip, voice: voice))
+        }
         let tu = j.clip.tuning
         let pitched = tu.on || tu.transpose != 0 || tu.formant != 0
-        let beat = { (t: Double) in t * j.clip.tempo / 60 + j.startInSection }
+        let beat = { (t: Double) in bend.heard(t) * j.clip.tempo / 60 + j.startInSection }
         var pins = tu
         pins.edits = j.clip.pins(in: regions)
         let set = pins
@@ -515,9 +545,10 @@ public final class AudioStore: @unchecked Sendable {
         var b = [SIMD8<Float>](repeating: hush, count: n)
         for c in j.lead {
             let f = Aligner.features(flatten(c)[0])
+            let bend = c.bend
             for i in 0..<n {
                 let beat = Double(i) * Aligner.step / spb + j.startInSection - c.start
-                let t = Int(beat * 60 / c.tempo / Aligner.step)
+                let t = Int(bend.sung(beat * 60 / c.tempo) / Aligner.step)
                 if beat >= 0, f.indices.contains(t) { b[i] = f[t] }
             }
         }

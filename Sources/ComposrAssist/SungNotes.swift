@@ -1,0 +1,137 @@
+import ComposrCore
+import ComposrEngine
+import Foundation
+
+/// Taking hold of single sung notes, the way the pitch editor does it by hand.
+extension Changes {
+    static let sungHelp =
+        "\"sung_notes\" is a list like [{\"at\": \"3:2.5\", \"length\": 2}, {\"at\": \"5:1\", \"to\": \"4:4.75\"}]. Each takes at, to, ms, length, level, reset and take."
+    /// Whether single sung notes have to be found first. That means listening to the recording, which takes a moment.
+    public static func needsSinging(_ list: [JSON]) -> Bool {
+        list.contains { $0["op"].text == "recording" && (!$0["sung_notes"].isNull || !$0["quantize_notes"].isNull) }
+    }
+    /// The recordings such a request is about.
+    public static func sungClips(_ list: [JSON], _ s: Song, _ f: Focus) -> [AudioClip] {
+        list.filter { needsSinging([$0]) }.flatMap { j -> [AudioClip] in
+            guard let t = try? s.find(track: j["track"].text, f) else { return [] }
+            return s.sections.flatMap { $0.parts[t.id]?.clips ?? [] }
+        }
+    }
+
+    static func sungNotes(_ c: Call, _ x: inout AudioClip, bar L: Double) throws -> [String] {
+        var did: [String] = []
+        guard !c.o["sung_notes"].isNull || !c.o["quantize_notes"].isNull else { return [] }
+        guard let store = c.store else { throw AssistError("The recording can't be read right now.") }
+        let clip = x
+        let voices = clip.voices.indices.map { (clip.voices[$0], store.sung(clip, voice: $0).notes) }.filter { !$0.1.isEmpty }
+        guard !voices.isEmpty else { throw AssistError("There are no clear sung notes in \(x.name).") }
+        func beat(_ s: Double) -> Double { x.start + s * x.tempo / 60 }
+        func seconds(_ b: Double) -> Double { (b - x.start) * 60 / x.tempo }
+        func whose(_ n: SungNote, _ v: [AudioClip.Region]) -> ID? {
+            let b = n.start * x.tempo / 60
+            return (v.last { $0.start <= b + 0.02 } ?? v.first)?.take.id
+        }
+        func place(_ j: JSON, _ k: String) throws -> Double? {
+            if j[k].isNull { return nil }
+            guard let t = j[k].text, let b = Notation.beat(t, bar: L) else {
+                throw AssistError("A sung note's \"\(k)\" is a position like \"3:2.5\".")
+            }
+            return b
+        }
+        for j in c.o["sung_notes"].list ?? (c.o["sung_notes"].isNull ? [] : [c.o["sung_notes"]]) {
+            guard let o = j.object else { throw AssistError(sungHelp) }
+            if let e = o.keys.first(where: { !["at", "to", "ms", "length", "level", "reset", "take"].contains($0) }) {
+                throw AssistError("A sung note doesn't take \"\(e)\". \(sungHelp)")
+            }
+            guard let at = try place(j, "at") else { throw AssistError("Say which note with \"at\". \(sungHelp)") }
+            let near = voices.filter { v in
+                j["take"].text.map { n in v.0.contains { $0.take.name.lowercased() == n.lowercased() } } ?? true
+            }.flatMap { v in v.1.map { (v.0, v.1, $0, beat(x.bend(in: v.0).heard($0.start)), beat(x.bend(in: v.0).heard($0.end))) } }
+            guard let (v, all, n, from, to) = near.min(by: { abs($0.3 - at) < abs($1.3 - at) }),
+                abs(from - at) < 0.75 || (from <= at && to > at)
+            else {
+                let some = near.sorted { abs($0.3 - at) < abs($1.3 - at) }.prefix(4).map { Notation.position($0.3, bar: L) }
+                throw AssistError(
+                    "Nothing is sung at \(j["at"].text ?? ""). The closest notes begin at \(some.joined(separator: ", ")).")
+            }
+            let spans = all.map(\.span)
+            let id = whose(n, v)
+            let name = "the \(Pitch.name(Int(n.pitch.rounded()), flats: c.song.key.prefersFlats)) at \(Notation.position(from, bar: L))"
+            if j["reset"].bool == true {
+                x.unplace(n.span, among: spans, take: id, voice: v)
+                x.level(nil, from: n.entry, to: n.end, take: id)
+                did.append("\(name) as it was sung")
+            }
+            var start = try place(j, "to").map(seconds)
+            if let ms = j["ms"].number {
+                guard (-2000...2000).contains(ms) else { throw AssistError("\"ms\" goes from -2000 to 2000. Minus is earlier.") }
+                start = seconds(from) + ms / 1000
+            }
+            var end: Double?
+            if !j["length"].isNull {
+                guard let l = j["length"].number, l > 0.02, l <= 64 else {
+                    throw AssistError("\"length\" is how long the note lasts, in beats, up to 64.")
+                }
+                end = (start ?? seconds(from)) + l * 60 / x.tempo
+                start = start ?? seconds(from)
+            }
+            if start != nil || end != nil {
+                let r = x.place(n.span, start: start, end: end, among: spans, take: id, voice: v)
+                let short = abs((start ?? r.start) - r.start) > 0.02 || end.map { abs($0 - r.end) > 0.02 } == true
+                did.append(
+                    "\(name) goes from \(Notation.position(beat(r.start), bar: L)) for \(Notation.short((r.end - r.start) * x.tempo / 60, 2)) beats"
+                        + (short ? ", because the notes beside it need the rest" : ""))
+            }
+            if !j["level"].isNull {
+                let g = j["level"].text?.lowercased() == "silent" ? LevelEdit.silent : j["level"].number
+                guard let g, (-60...24).contains(g) else { throw AssistError("\"level\" is decibels from -60 to 24, or \"silent\".") }
+                x.level(g, from: n.entry, to: n.end, take: id)
+                did.append(g <= LevelEdit.silent ? "\(name) silent" : "\(name) \(Notation.short(g, 1)) dB")
+            }
+        }
+        if !c.o["quantize_notes"].isNull {
+            guard let t = c.text("quantize_notes"), let g = try? Notation.grid(t) else {
+                throw AssistError("\"quantize_notes\" is a grid like \"1/8\", \"1/16\" or \"1/8T\".")
+            }
+            var count = 0
+            for (v, all) in voices {
+                for n in all {
+                    let b = beat(x.bend(in: v).heard(n.start))
+                    let to = (b / g).rounded() * g
+                    guard abs(to - b) > 0.01 else { continue }
+                    x.place(n.span, start: seconds(to), among: all.map(\.span), take: whose(n, v), voice: v)
+                    count += 1
+                }
+            }
+            did.append("\(count) sung notes put on the grid")
+        }
+        return did
+    }
+    /// Stretches of a recording made louder, quieter or silent.
+    static func stretches(_ c: Call, _ x: inout AudioClip, bar L: Double) throws -> [String] {
+        guard !c.o["level_at"].isNull else { return [] }
+        let help =
+            "\"level_at\" is a list like [{\"from\": \"57:1\", \"to\": \"61:1\", \"level\": \"silent\"}]. Level is decibels, silent, or reset."
+        guard let l = c.o["level_at"].list ?? (c.o["level_at"].object != nil ? [c.o["level_at"]] : nil) else { throw AssistError(help) }
+        return try l.map { j in
+            guard let a = j["from"].text.flatMap({ Notation.beat($0, bar: L) }),
+                let b = j["to"].text.flatMap({ Notation.beat($0, bar: L) }),
+                b > a
+            else { throw AssistError(help) }
+            let lo = max(0, a - x.start)
+            let hi = min(x.length, b - x.start)
+            guard hi > lo else {
+                throw AssistError(
+                    "\(x.name) goes from \(Notation.position(x.start, bar: L)) to \(Notation.position(x.start + x.length, bar: L)), so there's nothing of it there."
+                )
+            }
+            let w = j["level"].text?.lowercased()
+            let g: Double? = w == "silent" ? LevelEdit.silent : j["level"].number
+            guard w == "reset" || g.map({ (-60...24).contains($0) }) == true else { throw AssistError(help) }
+            let bend = x.bend
+            x.level(w == "reset" ? nil : g, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil)
+            return
+                "\(j["from"].text!) to \(j["to"].text!) \(w == "reset" ? "at its own level" : g! <= LevelEdit.silent ? "silent" : "\(Notation.short(g!, 1)) dB")"
+        }
+    }
+}

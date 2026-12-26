@@ -2,6 +2,7 @@ import AppKit
 import ComposrAssist
 import ComposrCore
 import ComposrEngine
+import ComposrReference
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -325,6 +326,7 @@ enum PartTab: String, CaseIterable {
     let assistant = Assistant()
 
     init() {
+        Shelf.open(References.folder.deletingLastPathComponent().appendingPathComponent("My Effects.json"))
         if let d = UserDefaults.standard.data(forKey: "audio"), let a = try? JSONDecoder().decode(AudioSettings.self, from: d) { audio = a }
         engine.onError = { m in Task { @MainActor in AppModel.shared?.notice = m } }
         engine.midi.onDevices = { n in
@@ -603,6 +605,25 @@ enum PartTab: String, CaseIterable {
         if let new = duplicate(file: old) { open(new) }
     }
     var renaming = false
+    /// Asks for a name, for things that are kept for every song.
+    struct Naming {
+        var title: String, ask: String, keep: (String) -> Void
+    }
+    var naming: Naming?
+    var named = ""
+    /// Effects waiting to be pasted on another channel.
+    var effectsCopied: [EffectSlot] = []
+    func pasteEffects(on t: ID, after slot: ID? = nil) {
+        let new = effectsCopied
+        guard !new.isEmpty else { return }
+        editTrack(t, label: new.count == 1 ? "Paste Effect" : "Paste Effects") { x in
+            guard let i = x.effects.firstIndex(where: { $0.id == slot }) else { return x.take(new, adding: true) }
+            var c = x
+            c.effects = []
+            c.take(new)
+            x.effects.insert(contentsOf: c.effects, at: i + 1)
+        }
+    }
     var balancing = false
     /// A song an assistant wants to throw away. Only the musician can say yes.
     var trashing: URL?

@@ -26,7 +26,7 @@ extension Part {
             c.length += more
             for q in c.takes.indices { c.takes[q].offset -= more * spb }
             c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }
-            for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
+            c.shiftEdits(by: more * spb)
             c.harmonies?.shift(more)
         }
         c.length = max(c.length, length - c.start)
@@ -44,9 +44,7 @@ extension Part {
                 t.hear = nil
                 if t.sung == nil { t.sung = Take.Stretch(max(0, t.offset + at), t.offset + at + o.length * spb) }
                 c.takes.append(t)
-                c.tuning.edits += o.tuning.edits.filter { $0.take == old }.map {
-                    PitchEdit(time: $0.time + at, pitch: $0.pitch, take: t.id)
-                }
+                c.addEdits(from: o, at: at) { $0 == old ? .some(t.id) : nil }
             }
         }
         c.tuning.edits.sort { $0.time < $1.time }
@@ -151,7 +149,7 @@ extension Song {
         own.takes = [take]
         own.takes[0].name = "Take 1"
         own.takes[0].hear = nil
-        own.tuning.edits.removeAll { $0.take != nil && $0.take != id }
+        own.keepEdits { $0 == id }
         own.comp = [CompSpan(start: 0, take: id)]
         own.trimEnd(to: hi)
         own.trimStart(by: lo)
@@ -163,7 +161,7 @@ extension Song {
         sections[i].parts[v.id] = Part(clips: [own])
         var rest = c
         rest.takes.removeAll { $0.id == id }
-        rest.tuning.edits.removeAll { $0.take == id }
+        rest.dropEdits(of: id)
         let left = Set(rest.takes.map(\.id))
         if let was, !was.isEmpty, was.allSatisfy({ left.contains($0.take) }) {
             rest.comp = was
@@ -212,7 +210,7 @@ extension Song {
                 c.length += more
                 for q in c.takes.indices { c.takes[q].offset -= more * spb }
                 c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }
-                for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
+                c.shiftEdits(by: more * spb)
                 c.harmonies?.shift(more)
             }
             let at = own.start - c.start
@@ -247,10 +245,7 @@ extension Song {
                 }
             }
             // Notes pinned by hand come along with their takes.
-            c.tuning.edits += own.tuning.edits.map {
-                PitchEdit(time: $0.time + at * spb, pitch: $0.pitch, take: $0.take.flatMap { ids[$0] })
-            }
-            c.tuning.edits.sort { $0.time < $1.time }
+            c.addEdits(from: own, at: at * spb) { .some($0.flatMap { ids[$0] }) }
             c.sortTakes()
             part.clips[k] = c
         } else {
@@ -377,7 +372,7 @@ extension Song {
                     c.comp = c.comp.enumerated().map {
                         CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take)
                     }
-                    for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
+                    c.shiftEdits(by: more * spb)
                     c.harmonies?.shift(more)
                 }
                 uncover(u, p)

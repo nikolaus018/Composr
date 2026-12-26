@@ -385,6 +385,7 @@ struct EffectSettings: View {
             if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }
             HStack {
                 AddEffect(track: track)
+                ChainMenu(track: track)
                 if app.song.isVoice(track) {
                     Menu("Vocal Presets", systemImage: "music.mic") {
                         ForEach(VocalPreset.all) { p in
@@ -412,6 +413,7 @@ struct EffectSection: View {
         if let k = EffectKind.find(slot.type) {
             SwiftUI.Section {
                 if open, !slot.bypass {
+                    if Reduction.kinds.contains(k.id) { Reduction(track: track.id, slot: slot.id) }
                     if k.id == "eq" {
                         EQCurve(slot: slot, tint: .accentColor) { id, v in change("eq") { $0.params[id] = v } }.frame(height: 110)
                     }
@@ -425,7 +427,7 @@ struct EffectSection: View {
                             selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })
                         ) {
                             Text(k.id == "vocoder" ? "Song\u{2019}s Chords" : "This Channel").tag("")
-                            ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) {
+                            ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master }) {
                                 Text($0.name).tag($0.id)
                             }
                         }
@@ -451,6 +453,10 @@ struct EffectSection: View {
                         Button("Move Up") { move(-1) }.disabled(index == 0)
                         Button("Move Down") { move(1) }.disabled(index == track.effects.count - 1)
                         Button("Reset") { change { $0.params = [:] } }
+                        Divider()
+                        SettingsMenu(kind: k, now: slot.params) { v in change { $0.params = v } }
+                        Button("Copy Effect") { app.effectsCopied = [slot] }
+                        Button("Paste Effect") { app.pasteEffects(on: track.id, after: slot.id) }.disabled(app.effectsCopied.isEmpty)
                         Divider()
                         Button("Remove", role: .destructive) { app.editTrack(track.id) { $0.effects.removeAll { $0.id == slot.id } } }
                     }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -545,4 +551,67 @@ extension AppModel {
         }
     }
     func transposeSong(_ n: Int) { edit(label: "Transpose") { $0.transpose(n) } }
+}
+
+/// How far an effect is turning the sound down right now.
+struct Reduction: View {
+    static let kinds: Set<String> = ["comp", "limiter", "deess", "multiband", "resonance"]
+    @Environment(AppModel.self) private var app
+    var track: ID, slot: ID
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: !app.playing)) { _ in
+            let db = app.playing ? min(0, Double(app.engine.currentPlan()?.effect(track, slot)?.meter.value ?? 0)) : 0
+            LabeledContent("Gain Reduction") {
+                HStack(spacing: 8) {
+                    ProgressView(value: min(1, -db / 20)).progressViewStyle(.linear).tint(.orange).frame(width: 90)
+                    Text(String(format: "%.1f dB", db)).monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
+                }
+            }
+        }.help("How much quieter the loud parts are made at this moment")
+    }
+}
+/// Settings of one kind of effect, kept for every song.
+struct SettingsMenu: View {
+    @Environment(AppModel.self) private var app
+    var kind: EffectKind, now: [String: Double], use: ([String: Double]) -> Void
+    var body: some View {
+        let names = Shelf.now.names(kind.id)
+        Menu("My Settings") {
+            ForEach(names, id: \.self) { n in Button(n) { use(Shelf.now.settings[kind.id]?[n] ?? [:]) } }
+            if !names.isEmpty { Divider() }
+            Button("Save These Settings\u{2026}") {
+                app.naming = AppModel.Naming(title: "Save Settings", ask: "A name for these \(kind.name) settings") { n in
+                    Shelf.change { $0.settings[kind.id, default: [:]][n] = now }
+                }
+            }
+            if !names.isEmpty {
+                Menu("Delete") {
+                    ForEach(names, id: \.self) { n in Button(n) { Shelf.change { $0.settings[kind.id]?[n] = nil } } }
+                }
+            }
+        }
+    }
+}
+/// All the effects of a channel at once: copied to another one, or kept for every song.
+struct ChainMenu: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        Menu("Chain", systemImage: "square.stack.3d.down.right") {
+            Button("Copy All Effects") { app.effectsCopied = track.effects }.disabled(track.effects.isEmpty)
+            Button("Paste Effects") { app.pasteEffects(on: track.id) }.disabled(app.effectsCopied.isEmpty)
+            Divider()
+            let names = Shelf.now.chainNames
+            ForEach(names, id: \.self) { n in
+                Button(n) { app.editTrack(track.id, label: "Use Chain \(n)") { $0.take(Shelf.now.chains[n] ?? []) } }
+            }
+            if !names.isEmpty { Divider() }
+            Button("Save Chain\u{2026}") {
+                app.naming = AppModel.Naming(title: "Save Chain", ask: "A name for these effects") { n in
+                    Shelf.change { $0.chains[n] = track.effects }
+                }
+            }.disabled(track.effects.isEmpty)
+            if !names.isEmpty { Menu("Delete") { ForEach(names, id: \.self) { n in Button(n) { Shelf.change { $0.chains[n] = nil } } } } }
+        }.fixedSize().help("Copy these effects to another channel, or keep them for other songs")
+    }
 }

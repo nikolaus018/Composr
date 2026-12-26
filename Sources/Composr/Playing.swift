@@ -473,6 +473,7 @@ extension AppModel {
     /// Puts notes exactly on the grid: the selected ones, or all of them. On drums, every hit of the channel.
     func quantize() {
         let g = snap > 0.03 ? snap : 0.25
+        if let v = surface as? TuneCanvas, tuning, track?.kind == .audio { return v.quantize() }
         if track?.kind == .instrument, !gridNotes.isEmpty {
             let k = picked
             let all = solidNotes

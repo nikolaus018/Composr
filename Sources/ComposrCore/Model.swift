@@ -548,6 +548,13 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     public var repair: VoiceRepair?
     public var harmonies: Harmonies?
     public var align: Alignment?
+    /// Moments moved in time by hand, and stretches with a level of their own.
+    public var timing: [TimeEdit]?
+    public var levels: [LevelEdit]?
+    /// How its fades run. Straight without one.
+    public var fadeInCurve: FadeCurve?, fadeOutCurve: FadeCurve?
+    /// Played from its end to its start.
+    public var backwards: Bool?
     public init(id: ID = newID(), name: String, start: Double, length: Double, takes: [Take], tempo: Double, stretch: Stretch = .instrument)
     {
         self.id = id
@@ -631,6 +638,8 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
         if let i = takes.firstIndex(where: { $0.id == id }) {
             takes[i].offset -= seconds
             for k in tuning.edits.indices where tuning.edits[k].take == id { tuning.edits[k].time += seconds }
+            timing = timing?.map { $0.take == id ? TimeEdit(at: $0.at + seconds, to: $0.to + seconds, take: id) : $0 }
+            levels = levels?.map { $0.take == id ? LevelEdit(from: $0.from + seconds, to: $0.to + seconds, gain: $0.gain, take: id) : $0 }
         }
     }
     /// The notes pinned by hand that belong to what a voice sings.

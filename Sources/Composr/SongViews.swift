@@ -51,6 +51,10 @@ struct ChannelStrip: View {
                                         if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() }
                                     }
                                 }
+                                Button("Copy Effect") { app.effectsCopied = [e] }
+                                Button("Copy All Effects") { app.effectsCopied = track.effects }
+                                Button("Paste Effects") { app.pasteEffects(on: track.id, after: e.id) }.disabled(app.effectsCopied.isEmpty)
+                                Divider()
                                 Button("Remove", role: .destructive) {
                                     app.editTrack(track.id, label: "Remove Effect") { $0.effects.removeAll { $0.id == e.id } }
                                 }
@@ -173,6 +177,9 @@ struct ChannelStrip: View {
                     }
                     Button("Delete", role: .destructive) { app.deleteTrack(track.id) }
                 }
+                Divider()
+                Button("Copy All Effects") { app.effectsCopied = track.effects }.disabled(track.effects.isEmpty)
+                Button("Paste Effects") { app.pasteEffects(on: track.id) }.disabled(app.effectsCopied.isEmpty)
                 Divider()
                 Button("Add Effects Bus") { app.addTrack(.bus) }
                 Button("Balance Levels") { app.balance() }.disabled(app.balancing)

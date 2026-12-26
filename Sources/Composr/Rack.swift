@@ -365,7 +365,7 @@ struct ChannelName: View, @MainActor Equatable {
         Button("Delete \(row.name)", role: .destructive) {
             if kit, let l = row.lane,
                 app.song.sections.contains(where: { x in x.parts[row.track]?.lanes.contains { x.id != app.sectionID || $0.id != l } == true
-                    })
+                })
             {
                 pick()
                 app.editPart(row.track, label: "Delete \(row.name)") { p, _ in p.lanes.removeAll { $0.id == l } }

@@ -797,7 +797,41 @@ public enum Changes {
             guard !did.isEmpty else { throw AssistError("\"set\" maps controls to values, like {\"Brightness\": 60}.") }
             c.said = "\(t.name) sound: " + did.joined(separator: ", ")
         },
-        "effect": Op(keys: ["track", "effect", "which", "set", "reset", "on", "remove", "duck_to", "carrier", "add", "position"]) { c in
+        "chain": Op(keys: ["track", "from", "use", "save", "add"]) { c in
+            let t = try c.track(any: true)
+            if let n = c.text("save") {
+                guard !t.effects.isEmpty else { throw AssistError("\(t.name) has no effects to save.") }
+                Shelf.change { $0.chains[n] = t.effects }
+                c.said = "Saved \(t.name)'s effects as the chain \(n), for every song"
+                return
+            }
+            let chain: [EffectSlot]
+            let name: String
+            if let f = c.text("from") {
+                let o = try c.song.find(track: f, c.focus, any: true)
+                chain = o.effects
+                name = "\(o.name)'s effects"
+            } else {
+                let q = try c.need("use")
+                guard let n = Shelf.now.chainNames.first(where: { $0.lowercased() == q.lowercased() }) else {
+                    throw AssistError(
+                        "There's no saved chain called \"\(q)\". "
+                            + (Shelf.now.chains.isEmpty ? "None are saved yet." : "Saved: \(Shelf.now.chainNames.joined(separator: ", ")).")
+                    )
+                }
+                chain = Shelf.now.chains[n] ?? []
+                name = "the chain \(n)"
+            }
+            let adding = c.o["add"].bool == true
+            try c.edit(t.id) { $0.take(chain, adding: adding) }
+            c.said =
+                "\(t.name) has \(name) now: "
+                + (c.song.track(t.id)?.effects.compactMap { EffectKind.find($0.type)?.name }.joined(separator: " → ") ?? "")
+        },
+        "effect": Op(keys: [
+            "track", "effect", "which", "set", "reset", "on", "remove", "duck_to", "carrier", "add", "position", "settings",
+            "save_settings",
+        ]) { c in
             let t = try c.track(any: true)
             let k = try effect(c.need("effect"))
             let same = t.effects.filter { $0.type == k.id }
@@ -818,6 +852,16 @@ public enum Changes {
             if c.o["reset"].bool == true {
                 e.params = [:]
                 did.append("reset")
+            }
+            if let q = c.text("settings") {
+                let all = Shelf.now.names(k.id)
+                guard let n = all.first(where: { $0.lowercased() == q.lowercased() }) else {
+                    throw AssistError(
+                        "There are no saved \(k.name) settings called \"\(q)\". "
+                            + (all.isEmpty ? "None are saved yet." : "Saved: \(all.joined(separator: ", "))."))
+                }
+                e.params = Shelf.now.settings[k.id]?[n] ?? [:]
+                did.append("settings \(n)")
             }
             for (n, v) in (c.o["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) {
                 let sp = try spec(n, k)
@@ -842,6 +886,11 @@ public enum Changes {
                     e.sidechain = o.id
                     did.append(k.id == "vocoder" ? "speaks through \(o.name)" : "ducks to \(o.name)")
                 }
+            }
+            if let n = c.text("save_settings") {
+                let v = e.params
+                Shelf.change { $0.settings[k.id, default: [:]][n] = v }
+                did.append("settings saved as \(n)")
             }
             try c.edit(t.id) { x in
                 if let i = x.effects.firstIndex(where: { $0.id == e.id }) {

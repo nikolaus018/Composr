@@ -425,6 +425,35 @@ case "part":
                     return i + n <= y[0].count ? String(format: "%.0f", 20 * log10(max(1e-6, y[0][i..<i + n].map(abs).max()!))) : "-"
                 }.joined(separator: " "))
     }
+case "fingerprint":
+    // How songs sound, in numbers, to compare two versions of the app: fingerprint <out folder> <song.composr>…
+    let list = Array(args.dropFirst())
+    let out = URL(fileURLWithPath: list[0])
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    for p in list.dropFirst() {
+        let at = URL(fileURLWithPath: p)
+        guard let s = try? JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))) else {
+            print("can't read \(p)")
+            continue
+        }
+        let y = Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio")), tail: 2)
+        // The level of every 50 ms, in both channels.
+        var o = "\(y[0].count)\n"
+        for i in stride(from: 0, to: y[0].count - 2400, by: 2400) {
+            var a: Float = 0
+            var b: Float = 0
+            for k in i..<i + 2400 {
+                a += y[0][k] * y[0][k]
+                b += y[1][k] * y[1][k]
+            }
+            o += String(format: "%.2f %.2f\n", 10 * log10(a / 2400 + 1e-9), 10 * log10(b / 2400 + 1e-9))
+        }
+        try o.write(
+            to: out.appendingPathComponent(at.deletingPathExtension().lastPathComponent + ".txt"), atomically: true, encoding: .utf8)
+        let m = Exporter.measure(y)
+        print("\(at.lastPathComponent) \(String(format: "%.2f LUFS %.2f dB", m.integrated, m.peak)) \(y[0].count)")
+        fflush(stdout)
+    }
 case "sung":
     // What was sung in a recording: sung <song.composr>
     let at = URL(fileURLWithPath: Array(args)[1])
