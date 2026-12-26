@@ -66,7 +66,10 @@ import ComposrReference
         // The programs Claude comes in call themselves many things. For you it's Claude.
         let who = who.localizedCaseInsensitiveContains("claude") || who.localizedCaseInsensitiveContains("local agent mode") ? "Claude" : who
         last = (who, Date()); working = who; defer { working = nil; if ["listen", "export", "reference", "samples"].contains(tool) { Memory.giveBack() } }
-        do { return Reply(try await run(tool, a, who)) } catch let e as AssistError { return Reply(e.message, failed: true) } catch let e as Refused {
+        // A field nobody knows was once ignored without a word, and an assistant took the open pattern for the whole song.
+        let takes = (Tools.all.first { $0.name == tool }?.input["properties"].object?.keys).map(Set.init), odd = takes.map { t in (a.object?.keys.filter { !t.contains($0) } ?? []).sorted() } ?? []
+        let aside = odd.isEmpty ? "" : "\n(\(odd.map { "\"\($0)\"" }.joined(separator: ", ")) was ignored: \(tool) takes \((takes ?? []).sorted().joined(separator: ", ")).)"
+        do { return Reply(try await run(tool, a, who) + aside) } catch let e as AssistError { return Reply(e.message, failed: true) } catch let e as Refused {
             YouTube.shared.refused(e); return Reply((e.errorDescription ?? "") + (e.wantsLogin ? " The musician sees a Sign In button beside this chat now. Tell them in one sentence that YouTube wants them to sign in for this song, and stop there: you're asked again as soon as they have. Don't build from guesses meanwhile." : ""), failed: true)
         } catch { return Reply(error.localizedDescription, failed: true) }
     }
