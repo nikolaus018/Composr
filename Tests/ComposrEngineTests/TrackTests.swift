@@ -206,3 +206,71 @@ import Testing
         #expect(s.bpm(at: 40) == 140)
     }
 }
+
+/// Recording on tracks, and what other parts of the app put into a song made of them.
+@Suite struct TrackTakeTests {
+    static func empty() -> Song {
+        var s = Song(name: "t", tempo: 120)
+        s.tracked = true
+        s.tracks = [
+            Track(id: "v", name: "Voice", kind: .audio), Track(id: "d", name: "Drums", kind: .drums, sound: Sound(preset: "808 Kit")),
+            Track(id: Song.masterID, name: "M", kind: .master),
+        ]
+        return s
+    }
+    static func sing(_ s: inout Song, _ f: String, _ at: Double, _ long: Double) -> Song.Kept? {
+        s.keep(
+            onTrack: "v", take: AudioFile(id: f, name: f, seconds: 60, channels: 1), offset: 0.5, start: at, beats: long, tempo: 120,
+            gain: nil)
+    }
+    @Test func singingAgainIsATakeAndElsewhereARegion() {
+        var s = Self.empty()
+        let a = Self.sing(&s, "a", 8, 16)
+        #expect(a?.take == 1 && s.region(a!.use)!.start == 8 && s.region(a!.use)!.length == 16)
+        let b = Self.sing(&s, "b", 40, 8)
+        #expect(b?.use != a?.use && s.regions(on: "v").count == 2)
+        // Over the first, and beginning earlier: it grows to the front, and nothing that was heard moves.
+        let c = Self.sing(&s, "c", 4, 12)
+        #expect(c?.use == a?.use && c?.take == 2)
+        let r = s.region(a!.use)!
+        let k = s.clip(in: a!.use)!
+        #expect(r.start == 4 && r.length == 20 && k.takes[0].offset == 0.5 - 2 && k.takes[1].offset == 0.5)
+        #expect(k.compRegions.map(\.take.name) == ["Take 2", "Take 1"] && k.compRegions[1].start == 12, "\(k.compRegions)")
+        // Across both: the second one becomes a take as well, and is still heard where nothing covers it.
+        let d = Self.sing(&s, "d", 18, 24)
+        #expect(d?.use == a?.use && s.regions(on: "v").count == 1 && s.clip(in: a!.use)!.takes.count == 4)
+        #expect(s.region(a!.use)!.end == 48 && s.clip(in: a!.use)!.compRegions.last!.start == 38, "\(s.clip(in: a!.use)!.compRegions)")
+        // Going on where it ends, with a breath over it, begins a new region.
+        let e = Self.sing(&s, "e", 47, 16)
+        #expect(e?.use != a?.use && s.region(a!.use)!.end == 47)
+    }
+    @Test func cuttingARecordingUpMakesRegions() {
+        var s = Self.empty()
+        let a = Self.sing(&s, "a", 8, 16)!
+        let k = s.sectionIndex(a.section)!
+        s.sections[k].parts["v"]!.clips = s.clip(in: a.use)!.cutting(4, 6)
+        s.absorb()
+        #expect(s.regions(on: "v").map { [$0.start, $0.end] } == [[8, 12], [14, 24]])
+        #expect(s.sections.allSatisfy { $0.parts["v"]!.clips.count == 1 && $0.parts["v"]!.clips[0].start == 0 })
+        s.sections[k].parts["v"]!.clips = []
+        s.absorb()
+        #expect(s.regions(on: "v").count == 1)
+    }
+    /// A pattern written the old way, by a file or an assistant, lands on the tracks it plays on.
+    @Test func patternsAreTakenIn() {
+        var s = TrackTests.song
+        let bars = s.totalBeats
+        let old = TrackTests.old
+        var p = old.sections[0]
+        p.id = "new"
+        p.name = "Extra"
+        p.tempo = nil
+        s.rhythms += old.rhythms.filter { r in !s.rhythms.contains { $0.id == r.id } }
+        s.sections.append(p)
+        s.arrangement.append(SectionUse(section: "new", at: bars))
+        s.absorb()
+        #expect(s.sections.allSatisfy { $0.track != nil } && s.totalBeats > bars && s.markers!.last!.name == "Extra")
+        let there = Set(s.placed.filter { $0.start >= bars - 0.01 }.compactMap { s.track(of: $0.use) })
+        #expect(there == Set(p.parts.filter { !old.silent($0.value) }.keys))
+    }
+}

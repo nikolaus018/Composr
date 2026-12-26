@@ -61,7 +61,9 @@ struct AudioEditor: View {
             ? "Drag a note up or down to change its pitch, sideways to move it, its ends to hold it longer. Double-click to reset it."
             : c.takes.count > 1
                 ? "Drag across a take to use it there. The speaker beside each take plays it with the others, or silences it."
-                : "Drag the bar on top to move it, its ends to trim. Drag across the waveform and press Delete to cut a piece out."
+                : app.isTracked
+                    ? "Drag across the waveform to choose a piece: Delete cuts it out, a two-finger click offers more."
+                    : "Drag the bar on top to move it, its ends to trim. Drag across the waveform and press Delete to cut a piece out."
     }
 }
 /// The last few seconds of what the microphone hears, while it records.
@@ -245,6 +247,13 @@ final class ClipCanvas: TimeCanvas {
         guard let c = base.first(where: { $0.id == id }) else { return }
         let d = (p.x - from.x) / beatW
         let sec = s.seconds
+        // On a track, moving and trimming belong to the region above.
+        if app?.isTracked == true {
+            switch zone {
+            case .bar, .left, .right: return
+            default: break
+            }
+        }
         switch zone {
         case .none, .speaker: break
         case .bar:

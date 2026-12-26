@@ -125,7 +125,9 @@ class TimeCanvas: NSView, EditSurface {
     func duplicateSelection() -> Bool { false }
     func letGo() -> Bool { false }
     func cutOut() -> Bool { copyOut() && dropSelection() }
-    var headBeat: Double? { app.flatMap { local($0) } }
+    /// Shows all of the song and not one region or pattern.
+    var wholeSong: Bool { false }
+    var headBeat: Double? { wholeSong ? app?.engine.beat() : app.flatMap { local($0) } }
 
     func snapped(_ b: Double, _ f: NSEvent.ModifierFlags) -> Double {
         let s = f.contains(.command) ? 1.0 / 96 : snap
@@ -559,7 +561,7 @@ final class TimeRuler: NSView {
     var side: CGFloat = 0
     var bar = 4.0, length = 16.0, beatW: () -> CGFloat = { 20 }
     /// Bars of the song before this editor's first one, so the numbers are the same everywhere.
-    var before = 0
+    var before = 0, whole: () -> Bool = { false }
     private var last = -1.0
     init(app: AppModel?, _ s: NSScrollView) {
         self.app = app
@@ -624,7 +626,7 @@ final class TimeRuler: NSView {
         let b = min(length - 0.01, max(0, ((x - zero) / beatW() * 4).rounded(.down) / 4))
         if b != last {
             last = b
-            app?.seek(inPattern: b)
+            whole() ? app?.seek(b) : app?.seek(inPattern: b)
         }
     }
 }
@@ -645,7 +647,8 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar
         h.ruler.length = h.canvas.length
-        h.ruler.before = app.barsBefore
+        h.ruler.before = h.canvas.wholeSong ? 0 : app.barsBefore
+        h.ruler.whole = { [weak c = h.canvas] in c?.wholeSong == true }
         return h
     }
     /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
@@ -661,7 +664,8 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar
         h.ruler.length = h.canvas.length
-        h.ruler.before = app.barsBefore
+        h.ruler.before = h.canvas.wholeSong ? 0 : app.barsBefore
+        h.ruler.whole = { [weak c = h.canvas] in c?.wholeSong == true }
         h.ruler.needsDisplay = true
     }
     private func apply(_ v: V) {

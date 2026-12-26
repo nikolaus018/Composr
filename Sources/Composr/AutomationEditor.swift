@@ -18,9 +18,16 @@ struct AutomationEditor: View {
         }
     }
     var body: some View {
-        let lane = app.section?.parts[track.id]?.automation.first { $0.target == target }
-        let pts = (lane?.points ?? []).sorted { $0.beat < $1.beat }
-        let len = app.sectionLength
+        let lane = app.automation(track.id).first { $0.target == target }
+        // Where nothing is automated the line lies where the control is.
+        let pts = (lane?.points ?? []).sorted { $0.beat < $1.beat }.map { p -> AutomationPoint in
+            guard p.off == true else { return p }
+            var p = p
+            p.value = rest()
+            p.hold = true
+            return p
+        }
+        let len = app.automationLength
         let name = name(target)
         let _ = app.moves
         VStack(alignment: .leading, spacing: 8) {
@@ -63,7 +70,8 @@ struct AutomationEditor: View {
                 app: app,
                 state: CurveState(
                     points: pts, rest: rest(), ghosts: ghosts(), length: len, bar: app.song.barLength, snap: app.snap, hue: track.color,
-                    playing: app.playing, place: "\(track.id)\(app.sectionID ?? "")\(target)", name: name), make: { CurveCanvas(app: $0) }
+                    playing: app.playing, place: "\(track.id)\(app.isTracked ? "" : app.sectionID ?? "")\(target)", name: name),
+                make: { CurveCanvas(app: $0) }
             ) { v, s in
                 v.put = { put($0, $1) }
                 v.words = { words($0) }
@@ -75,7 +83,7 @@ struct AutomationEditor: View {
         Button {
             app.automating = t
         } label: {
-            if app.section?.parts[track.id]?.automation.contains(where: { $0.target == t }) == true {
+            if app.automation(track.id).contains(where: { $0.target == t }) {
                 Label(n, systemImage: "checkmark")
             } else {
                 Text(n)
@@ -135,6 +143,9 @@ struct AutomationEditor: View {
         return 0.5
     }
     private func ghosts() -> [Ghost] {
+        if app.isTracked {
+            return app.song.regions(on: track.id).map { Ghost(start: $0.start, length: $0.length, pitch: 0) }
+        }
         if track.kind == .instrument {
             let n = app.gridNotes
             let s = app.spans(n)
@@ -154,6 +165,14 @@ struct AutomationEditor: View {
     }
     private func put(_ p: [AutomationPoint], _ key: String? = nil) {
         let t = target
+        if app.isTracked {
+            app.editTrack(track.id, key.map { "grid-auto" + $0 }, label: "Change Automation") { q in
+                var l = (q.automation ?? []).filter { $0.target != t }
+                if !p.isEmpty { l.append(AutomationLane(target: t, points: p)) }
+                q.automation = l.isEmpty ? nil : l
+            }
+            return
+        }
         app.editPart(track.id, key) { q, _ in
             if p.isEmpty {
                 q.automation.removeAll { $0.target == t }
@@ -174,6 +193,7 @@ struct CurveState: Equatable {
 
 final class CurveCanvas: TimeCanvas {
     private(set) var s = CurveState()
+    override var wholeSong: Bool { app?.isTracked == true }
     var put: ([AutomationPoint], String?) -> Void = { _, _ in }, words: (Double) -> String = { _ in "" }
     private(set) var picked = Set<Int>()
     private enum Act {

@@ -312,6 +312,14 @@ extension AppModel {
     }
     var seconds: [ID: Double] { Dictionary(song.files.map { ($0.id, $0.seconds) }) { a, _ in a } }
 
+    /// What changes over time on a track: over the song, or in the open pattern of a song from before.
+    func automation(_ t: ID) -> [AutomationLane] {
+        isTracked ? song.track(t)?.automation ?? [] : section?.parts[t]?.automation ?? []
+    }
+    var automationLength: Double {
+        isTracked ? max(16 * song.barLength, ((song.totalBeats / song.barLength).rounded(.up) + 4) * song.barLength) : sectionLength
+    }
+
     // MARK: Making and removing regions
     func newRegion(on t: ID, at b: Double) {
         guard let k = song.track(t), recording == nil else { return }

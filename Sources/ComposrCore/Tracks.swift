@@ -232,6 +232,7 @@ extension Song {
     /// Patterns that were put into a song made of tracks, by importing a file or by an assistant, become regions on their tracks.
     public mutating func absorb() {
         guard isTracked else { return }
+        spread()
         let loose = Set(sections.filter { $0.track == nil }.map(\.id))
         guard !loose.isEmpty else { return }
         var p = self
@@ -268,6 +269,52 @@ extension Song {
             setHarmony(n.chords(from: q.start, to: q.end), from: q.start, to: q.end)
         }
         if let m = n.markers { place(m) }
+    }
+    /// Every recording is a region of its own, as long as it is. After cutting one up in the editor there are several, and after deleting it none.
+    private mutating func spread() {
+        for x in sections where x.track != nil {
+            guard let t = x.track, track(t)?.kind == .audio, let part = x.parts[t] else { continue }
+            if part.clips.count == 1, part.clips[0].start == 0, abs(part.clips[0].length - length(of: x)) < 1e-6 { continue }
+            guard let k = sectionIndex(x.id) else { continue }
+            var ids: [ID] = []
+            for (n, c) in part.clips.sorted(by: { $0.start < $1.start }).enumerated() {
+                var y = x
+                var one = c
+                one.start = 0
+                y.parts = [t: Part(feel: part.feel, push: part.push, muted: part.muted, clips: [one])]
+                y.beats = c.length
+                if n == 0 {
+                    sections[k] = y
+                } else {
+                    y.id = newID()
+                    sections.append(y)
+                }
+                ids.append(y.id)
+            }
+            let at = part.clips.map(\.start).sorted()
+            for u in arrangement where u.section == x.id {
+                guard let i = arrangement.firstIndex(where: { $0.id == u.id }) else { continue }
+                if ids.isEmpty {
+                    arrangement.remove(at: i)
+                    continue
+                }
+                let from = (u.at ?? 0) - (u.skip ?? 0)
+                for (n, id) in ids.enumerated() {
+                    var v = u
+                    v.section = id
+                    v.at = max(0, from + at[n])
+                    v.skip = nil
+                    v.span = nil
+                    if n == 0 {
+                        arrangement[i] = v
+                    } else {
+                        v.id = newID()
+                        arrangement.append(v)
+                    }
+                }
+            }
+            if ids.isEmpty { sections.removeAll { $0.id == x.id } }
+        }
     }
     /// The chords between two beats, counted from the first of them. What comes after keeps its own.
     public mutating func setHarmony(_ c: [ChordEvent], from a: Double, to b: Double) {

@@ -24,7 +24,7 @@ struct Slide: View {
         over: (track: ID, target: String)? = nil, learn: String? = nil, set: (Double) -> Void
     @Environment(AppModel.self) private var app
     var body: some View {
-        let auto = over.map { o in app.section?.parts[o.track]?.automation.contains { $0.target == o.target } == true } ?? false
+        let auto = over.map { o in app.automation(o.track).contains { $0.target == o.target } } ?? false
         VStack(alignment: .leading, spacing: 2) {
             LabeledContent {
                 Text(text).monospacedDigit().foregroundStyle(.secondary)

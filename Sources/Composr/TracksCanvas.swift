@@ -40,15 +40,20 @@ final class TracksCanvas: TimeCanvas {
     private(set) var mark: (beat: Double, track: ID?)?
 
     override var home: String? { "tracks" }
+    override var wholeSong: Bool { true }
     override var side: CGFloat { 232 }
     override var least: CGFloat { 1.5 }
     override func tall(_ h: CGFloat) -> CGFloat { max(h, Self.top + CGFloat(s.lanes.count) * s.tall + 90) }
 
     func show(_ n: TracksState) {
+        let other = n.track != s.track
         s = n
         bar = n.bar
         snap = n.snap
         playing = n.playing
+        if other, !held, let i = n.lanes.firstIndex(where: { $0.id == n.track }) {
+            DispatchQueue.main.async { [weak self] in self?.scrollRow(i) }
+        }
         // Always room to go on after the last region.
         length = max(16 * n.bar, ((n.end / n.bar).rounded(.up) + 8) * n.bar)
     }

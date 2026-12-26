@@ -446,6 +446,34 @@ extension AppModel {
     /// Notes of the other channels in this pattern.
     var ghostNotes: [GridNote] {
         guard let x = section, let cx = context else { return [] }
+        if isTracked, let p = useID.flatMap({ song.region($0) }) {
+            // What the other instruments play at the same time.
+            let on = song.placed.filter { q in
+                q.use.muted != true && q.start < p.origin + p.natural && q.end > p.origin
+                    && song.track(of: q.use).flatMap { song.track($0) }.map { $0.kind == .instrument && $0.id != trackID && !$0.mute }
+                        == true
+            }
+            let others = on.compactMap { q in song.section(q.use.section)?.parts.values.first }
+            let used = Set(others.flatMap { $0.lanes.map(\.rhythm) })
+            let rs = song.rhythms.filter { used.contains($0.id) }
+            if let m = ghostMemo, m.parts == others, m.rhythms == rs, m.chords == cx.chords, m.length == p.origin { return m.notes }
+            let n = on.flatMap { q -> [GridNote] in
+                guard let y = song.effective(q.use), let t = y.track, let part = y.parts[t], let c = song.regionContext(q.use.id) else {
+                    return []
+                }
+                let up = song.transposes(t) ? q.use.variation.transpose : 0
+                let one = Resolver.resolve(part, in: c, rhythms: rs, feels: [])
+                return stride(from: q.origin, to: q.end - 0.001, by: max(0.25, q.natural)).flatMap { o in
+                    one.compactMap { h -> GridNote? in
+                        let b = o + h.start
+                        guard b >= q.start - 0.001, b < q.end, b >= p.origin - 0.001, b < p.origin + p.natural else { return nil }
+                        return GridNote(lane: "", time: b - p.origin, pitch: h.pitch + up, length: h.length)
+                    }
+                }
+            }
+            ghostMemo = (others, rs, cx.chords, p.origin, n)
+            return n
+        }
         // Worked out again only when the other channels change, never while you drag a note in this one.
         let others = song.parts.filter { $0.kind == .instrument && $0.id != trackID && !$0.mute }.compactMap { x.parts[$0.id] }
         let used = Set(others.flatMap { $0.lanes.map(\.rhythm) })
