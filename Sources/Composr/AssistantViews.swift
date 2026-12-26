@@ -45,7 +45,8 @@ struct AssistantPanel: View {
                 Spacer()
                 Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(chat.lines.isEmpty && !chat.busy).help("Start a new chat (⇧⌘J). This one is kept, and the song stays as it is.")
             }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
-            if items.isEmpty, !chat.busy { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { Suggestions(text: $text) { toEnd() } } } else {
+            // Ideas can come from another assistant while nothing was said here yet.
+            if items.isEmpty, !chat.busy, a.offer == nil, !YouTube.shared.wanted { Spacer(minLength: 0); if ready { welcome } else { setup(chat) }; Spacer(minLength: 0); if ready { Suggestions(text: $text) { toEnd() } } } else {
                 ScrollViewReader { sv in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
