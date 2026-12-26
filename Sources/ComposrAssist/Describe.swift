@@ -36,7 +36,7 @@ public enum Describe {
         if let n = t.sound?.pads?.count, n > 0 { d.append("\(n) of its drums are real samples") }
         if abs(t.pan) > 0.01 { d.append("\(Int(abs(t.pan) * 100)) \(t.pan < 0 ? "left" : "right")") }; if t.mute { d.append("MUTED") }; if t.solo { d.append("SOLO") }
         for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 { if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))") } }
-        let fx = t.effects.compactMap { e in EffectKind.find(e.type).map { $0.name + (e.bypass ? " (off)" : "") + (e.sidechain.flatMap { s.track($0) }.map { " ducking to \($0.name)" } ?? "") } }; if !fx.isEmpty { d.append("effects: " + fx.joined(separator: " → ")) }
+        let fx = t.effects.compactMap { e in EffectKind.find(e.type).map { $0.name + (e.bypass ? " (off)" : "") + (e.sidechain.flatMap { s.track($0) }.map { (e.type == "vocoder" ? " speaking through " : " ducking to ") + $0.name } ?? "") } }; if !fx.isEmpty { d.append("effects: " + fx.joined(separator: " → ")) }
         if t.kind != .bus, t.kind != .master { let on = s.sections.filter { x in x.parts[t.id].map { p in !p.clips.isEmpty || p.lanes.contains { $0.source != .written || t.kind != .drums && !$0.steps.isEmpty || t.kind == .drums && s.rhythm($0.rhythm)?.hits.isEmpty == false } } ?? false }.map(\.name); d.append(on.isEmpty ? "plays nothing yet" : "plays in \(on.joined(separator: ", "))") }
         return "\(t.name): " + d.joined(separator: ", ")
     }
@@ -55,11 +55,18 @@ public enum Describe {
             o.append("  \(n.count) notes\(full ? ": " + text : "")")
         }
         for c in p.clips {
-            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]; if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }; if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }; if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }; if c.useFeel { d.append("timing quantized") }; if c.tuning.on { d.append("pitch corrected \(Int(c.tuning.strength * 100))% to the \(c.tuning.target.rawValue)") }; if c.takes.count > 1 { d.append("takes: \(c.takes.map(\.name).joined(separator: ", ")); heard: \(c.heard.map { r in "\(r.take.name) \(Notation.position(max(r.start, c.reach(of: r.take).lowerBound), bar: cx.bar)) to \(Notation.position(min(r.end, c.reach(of: r.take).upperBound), bar: cx.bar))" }.joined(separator: ", "))"); let not = c.takes.filter { c.heard($0.id) == .none }.map(\.name); if !not.isEmpty { d.append("not heard: \(not.joined(separator: ", "))") } }; if let n = c.denoise, n > 0 { d.append("noise reduced \(Int(n * 100))%") }
+            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]; if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }; if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }; if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }; if c.useFeel { d.append("timing quantized") }; if c.tuning.on { d.append("pitch corrected \(Int(c.tuning.strength * 100))% to the \(c.tuning.target.rawValue)") }; if c.takes.count > 1 { d.append("takes: \(c.takes.map(\.name).joined(separator: ", ")); heard: \(c.heard.map { r in "\(r.take.name) \(Notation.position(max(r.start, c.reach(of: r.take).lowerBound), bar: cx.bar)) to \(Notation.position(min(r.end, c.reach(of: r.take).upperBound), bar: cx.bar))" }.joined(separator: ", "))"); let not = c.takes.filter { c.heard($0.id) == .none }.map(\.name); if !not.isEmpty { d.append("not heard: \(not.joined(separator: ", "))") } }; if let n = c.denoise, n > 0 { d.append("noise reduced \(Int(n * 100))%") }; d += extras(c, s)
             o.append("  recording \"\(c.name)\": " + d.joined(separator: ", "))
         }
         for a in p.automation where !a.points.isEmpty { if let g = Controls.title(a.target, t, s) { o.append("  \(g.name) changes: \(a.points.sorted { $0.beat < $1.beat }.map { "\(Notation.position($0.beat, bar: cx.bar)) \(g.show($0.value))" }.joined(separator: ", "))") } }
         return o.joined(separator: "\n")
+    }
+    /// Repairs, harmonies and alignment, as far as there are any.
+    static func extras(_ c: AudioClip, _ s: Song) -> [String] {
+        func p(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }; var d: [String] = []
+        if let r = c.repair { for (n, v) in [("voice isolated", r.isolate), ("room removed", r.room), ("breaths turned down", r.breaths), ("pops and clicks smoothed", r.pops)] where v > 0.005 { d.append("\(n) \(p(v))") } }
+        if let h = c.harmonies, !h.voices.isEmpty { d.append("harmonies in the \(h.chords ? "chords" : "scale")\(h.only == nil ? "" : ", only in bars \(h.bars(start: c.start, bar: s.barLength))"): " + h.voices.map { "steps \($0.steps) (\(HarmonyVoice.name($0.steps))) \(Notation.short($0.level, 1)) dB pan \(Int($0.pan * 100))" + (abs($0.formant) > 0.05 ? " formant \(Notation.short($0.formant, 1))" : "") }.joined(separator: "; ")) }
+        if let a = c.align, a.amount > 0.005, let t = s.track(a.to) { d.append("timing follows \(t.name) \(p(a.amount))") }; return d
     }
     /// Current settings of a track's sound and effects.
     public static func controls(_ t: Track, _ s: Song) -> String {
@@ -77,6 +84,8 @@ private extension Rhythm { func name(_ w: Int, _ n: String) -> String { n.paddin
 /// Everything there is to choose from.
 public enum Catalog {
     public static let kinds = ["how", "craft", "sounds", "grooves", "effects", "controls"]
+    /// Whole vocal chains, told with the effects they're made of.
+    private static func presets(_ ok: (String...) -> Bool) -> String { let l = VocalPreset.all.filter { ok("vocal preset", $0.name, $0.about) }; return l.isEmpty ? "" : "Vocal presets, for the vocal_preset op: " + l.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + "\n\n" }
     public static func find(_ kind: String, _ q: String?, track: Track?, _ s: Song?) throws -> String {
         let words = (q ?? "").lowercased().split(separator: " ").map(String.init); func ok(_ t: String...) -> Bool { let all = t.joined(separator: " ").lowercased(); return words.allSatisfy { all.contains($0) } }
         func list(_ x: [String], _ what: String) -> String { return x.isEmpty ? "No \(what) match \"\(q ?? "")\"." : x.joined(separator: "\n") }
@@ -88,7 +97,7 @@ public enum Catalog {
             if words.isEmpty { return Library.categories.map { c in "\(c): " + hit.filter { $0.category == c }.map(\.name).joined(separator: ", ") }.joined(separator: "\n") + "\nSearch with a word or two to read what they're like." }
             return hit.prefix(24).map { "- \($0.name) (\($0.category)): \(SoundNotes.about($0))" }.joined(separator: "\n") + (hit.count > 24 ? "\nand \(hit.count - 24) more" : "")
         case "grooves": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "grooves")
-        case "effects": return list(EffectKind.all.filter { ok($0.name, $0.category, $0.about) }.map { "\($0.name) — \($0.about)" + (words.isEmpty ? "" : ". Controls: " + $0.specs.map { "\($0.name) [\(Value.range($0)), normally \($0.text($0.def))]" }.joined(separator: "; ")) }, "effects")
+        case "effects": let voice = presets(ok), kinds = EffectKind.all.filter { ok($0.name, $0.category, $0.about) }; return kinds.isEmpty && !voice.isEmpty ? voice : voice + list(kinds.map { "\($0.name) — \($0.about)" + (words.isEmpty ? "" : ". Controls: " + $0.specs.map { "\($0.name) [\(Value.range($0)), normally \($0.text($0.def))]" }.joined(separator: "; ")) }, "effects")
         case "controls": guard let track, let s else { throw AssistError("Say which track's controls you want.") }; return Describe.controls(track, s)
         default: throw AssistError("\"kind\" is one of \(kinds.joined(separator: ", ")).")
         }
@@ -122,18 +131,18 @@ public enum Ear {
     }
     static let names = ["sub and kick (below 120 Hz)", "low mids (120–500)", "mids (500–2k)", "presence (2k–8k)", "air (above 8k)"]
     public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil, like: Target? = nil) -> String {
-        struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double, full: Double, power: [Double] }
-        func hear(_ n: String, _ x: [[Float]]) -> Heard {
+        struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double, full: Double, power: [Double], tone: [Double]? }
+        func hear(_ n: String, _ x: [[Float]], _ sung: Bool) -> Heard {
             // Bass belongs in the middle, so width is measured above it.
             var m = 0.0, d = 0.0, lm = 0.0, ld = 0.0, am = 0.0, ad = 0.0; for i in x[0].indices { let a = Double(x[0][i] + x[1][i]), b = Double(x[0][i] - x[1][i]); am += a * a; ad += b * b; lm += (a - lm) * 0.04; ld += (b - ld) * 0.04; m += (a - lm) * (a - lm); d += (b - ld) * (b - ld) }
             return Heard(name: n, loud: Exporter.measure(x), bands: VoiceAnalysis.bands(zip(x[0], x[1]).map { ($0 + $1) / 2 }), width: d / max(1e-12, m + d), full: ad / max(1e-12, am + ad),
-                         power: stride(from: 0, to: x[0].count, by: 9600).map { a in (a..<min(x[0].count, a + 9600)).reduce(0.0) { $0 + Double(x[0][$1] * x[0][$1] + x[1][$1] * x[1][$1]) } })
+                         power: stride(from: 0, to: x[0].count, by: 9600).map { a in (a..<min(x[0].count, a + 9600)).reduce(0.0) { $0 + Double(x[0][$1] * x[0][$1] + x[1][$1] * x[1][$1]) } }, tone: sung ? VoiceTone.spectrum(zip(x[0], x[1]).map { ($0 + $1) / 2 }) : nil)
         }
         let secs: Set<ID> = switch scope { case .section(let i, _): [i]; case .song: Set(s.arrangement.map(\.section)) }
         let list = only.map { [$0] } ?? s.parts.filter { t in !t.mute && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.isEmpty == false } }
         guard !list.isEmpty else { return "\(title) is silent: nothing plays in it." }
         // The whole mix and every track at once.
-        let jobs: [Track?] = only == nil ? [nil] + list : list, got = parallel(jobs) { t in hear(t?.name ?? "Mix", Exporter.render(s, store: store, scope: scope, stem: t?.id, tail: 0)) }
+        let jobs: [Track?] = only == nil ? [nil] + list : list, got = parallel(jobs) { t in hear(t?.name ?? "Mix", Exporter.render(s, store: store, scope: scope, stem: t?.id, tail: 0), t.map(s.isVoice) == true) }
         func shape(_ h: Heard) -> String { let top = h.bands.max() ?? 0; return zip(["sub", "low", "mid", "high", "air"], h.bands).map { "\($0) \($1 - top < -40 ? "–" : String(format: "%.0f", $1 - top))" }.joined(separator: "  ") }
         var o = ["Heard \(title)."]
         let tracks = only == nil ? Array(got.dropFirst()) : got
@@ -155,7 +164,7 @@ public enum Ear {
         if only == nil { for v in voices { guard let h = tracks.first(where: { $0.name == v.name }), let top = h.power.max(), top > 0 else { continue }
             let rest = tracks.filter { q in !voices.contains { $0.name == q.name } }, at = h.power.indices.filter { h.power[$0] > top * 0.01 }, mine = at.reduce(0.0) { $0 + h.power[$1] }, theirs = at.reduce(0.0) { t, i in t + rest.reduce(0.0) { $0 + ($1.power.indices.contains(i) ? $1.power[i] : 0) } }; guard mine > 0, theirs > 0 else { continue }
             let r = 10 * log10(mine / theirs); o.append(String(format: "%@ while singing: %+.1f dB against the whole beat. Rap and pop vocals sit between about -3 and +1; %@", v.name, r, r < -3.5 ? "this one gets buried." : r > 1.5 ? "this one sits on top of the beat instead of in it." : "this is right.")) } }
-        for v in voices { o += sung(s, v, secs, store) }
+        for v in voices { if let t = tracks.first(where: { $0.name == v.name })?.tone { o.append("Sound of \(v.name) as it's heard now, through its effects: \(VoiceTone.describe(VoiceTone.traits(t))).") }; o += sung(s, v, secs, store) }
         // What the notes say, which no meter shows.
         if only == nil { for id in secs { if let x = s.section(id) { tips += Critic.clashes(s, x).map { (secs.count > 1 ? x.name + ": " : "") + $0 } } }
             let bass = tracks.filter { h in list.contains { $0.name == h.name && Library.preset($0.sound?.preset ?? "").category == "Bass" } }, kit = tracks.filter { h in list.contains { $0.name == h.name && $0.kind == .drums } }

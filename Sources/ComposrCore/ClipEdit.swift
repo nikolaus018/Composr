@@ -13,7 +13,7 @@ public extension AudioClip {
         while comp.count > 1, comp[1].start <= 1e-6 { comp.removeFirst() }
         if !comp.isEmpty { comp[0].start = 0 }
         for i in tuning.edits.indices { tuning.edits[i].time -= d * secondsPerBeat }
-        tuning.edits.removeAll { $0.time < -0.05 }
+        tuning.edits.removeAll { $0.time < -0.05 }; harmonies?.shift(-d)
     }
     /// Moves the right edge, never past the end of the recording. `seconds` is how much each file holds.
     mutating func trimEnd(to l: Double, seconds: [ID: Double] = [:]) {

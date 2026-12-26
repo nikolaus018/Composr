@@ -299,6 +299,59 @@ public struct PitchCorrection: Codable, Hashable, Sendable {
     public init() {}
 }
 
+/// Repairs to a recording, before anything else is done with it. Each from 0, off, to 1.
+public struct VoiceRepair: Codable, Hashable, Sendable {
+    /// Keeps the voice and takes everything else out: traffic, a TV, the beat from the headphones.
+    public var isolate = 0.0
+    /// How much of the room's echo goes.
+    public var room = 0.0
+    /// How far breaths between the words are turned down.
+    public var breaths = 0.0
+    /// Thumps on P and B, and clicks of the mouth.
+    public var pops = 0.0
+    public init(isolate: Double = 0, room: Double = 0, breaths: Double = 0, pops: Double = 0) { self.isolate = isolate; self.room = room; self.breaths = breaths; self.pops = pops }
+    public var isOff: Bool { max(isolate, room, breaths, pops) < 0.005 }
+    enum CodingKeys: String, CodingKey { case isolate, room, breaths, pops }
+    public init(from d: Decoder) throws { let c = try d.container(keyedBy: CodingKeys.self); func v(_ k: CodingKeys) throws -> Double { min(1, max(0, try c.decodeIfPresent(Double.self, forKey: k) ?? 0)) }; self.init(isolate: try v(.isolate), room: try v(.room), breaths: try v(.breaths), pops: try v(.pops)) }
+}
+/// Another voice made from the same singing, a fixed number of notes of the scale away.
+public struct HarmonyVoice: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    /// Notes of the scale above the voice, or below it: 2 is a third up, −3 a fourth down, 7 an octave up.
+    public var steps: Int
+    public var level: Double        // dB, against the voice
+    public var pan: Double          // −1 to 1
+    public var formant: Double
+    public init(id: ID = newID(), steps: Int, level: Double = -7, pan: Double = 0, formant: Double = 0) { self.id = id; self.steps = steps; self.level = level; self.pan = pan; self.formant = formant }
+    public static func name(_ steps: Int) -> String {
+        let n = abs(steps), oct = n / 7, words = ["", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh"]; guard n > 0 else { return "Same Note" }
+        return (n % 7 == 0 ? oct == 1 ? "Octave" : "\(oct) Octaves" : (oct > 0 ? "Octave and " : "") + words[n % 7]) + (steps > 0 ? " Above" : " Below")
+    }
+    /// The ones people use, for menus.
+    public static let common = [2, 4, 5, 7, -2, -3, -5, -7]
+}
+public struct Harmonies: Codable, Hashable, Sendable {
+    public var voices: [HarmonyVoice]
+    /// Keeps to the notes of the chords instead of the scale.
+    public var chords: Bool
+    /// Where they sing, in beats from the start of the recording. Everywhere without it.
+    public var only: [Stretch]?
+    public struct Stretch: Codable, Hashable, Sendable { public var from: Double, to: Double; public init(_ a: Double, _ b: Double) { from = a; to = b } }
+    public init(_ v: [HarmonyVoice] = [], chords: Bool = false) { voices = v; self.chords = chords }
+    /// The start of the recording moved by so many beats, and the music stayed where it is.
+    mutating func shift(_ d: Double) { only = only?.compactMap { $0.to + d > 0.01 ? Stretch(max(0, $0.from + d), $0.to + d) : nil } }
+    /// "9–16, 33–40" as bars of the pattern, both ends included. Nil when it can't be read; an empty text is everywhere.
+    public static func bars(_ t: String, start: Double, bar: Double) -> [Stretch]? {
+        var o: [Stretch] = []; for p in t.split(whereSeparator: { $0 == "," || $0 == ";" }) { let n = p.split(whereSeparator: { "-–— ".contains($0) }).map { Double($0) }; guard (1...2).contains(n.count), let a = n[0], let b = n.last!, a >= 1, b >= a else { return nil }; let f = max(0, (a - 1) * bar - start), z = b * bar - start; if z > f { o.append(Stretch(f, z)) } }; return o.sorted { $0.from < $1.from }
+    }
+    public func bars(start: Double, bar: Double) -> String { (only ?? []).map { s in let a = Int(((s.from + start) / bar + 0.001).rounded(.down)) + 1, b = max(a, Int(((s.to + start) / bar - 0.001).rounded(.up))); return a == b ? "\(a)" : "\(a)–\(b)" }.joined(separator: ", ") }
+}
+/// Follows the timing of another voice, word by word.
+public struct Alignment: Codable, Hashable, Sendable {
+    public var to: ID, amount: Double
+    public init(to: ID, amount: Double = 1) { self.to = to; self.amount = amount }
+}
+
 public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     public enum Stretch: String, Codable, CaseIterable, Sendable { case voice, instrument, off }
     public var id: ID
@@ -318,6 +371,9 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     public var tuning: PitchCorrection
     /// How much of the steady noise behind the voice is taken out, from 0 to 1.
     public var denoise: Double?
+    public var repair: VoiceRepair?
+    public var harmonies: Harmonies?
+    public var align: Alignment?
     public init(id: ID = newID(), name: String, start: Double, length: Double, takes: [Take], tempo: Double, stretch: Stretch = .instrument) {
         self.id = id; self.name = name; self.start = start; self.length = length; self.takes = takes
         comp = takes.last.map { [CompSpan(start: 0, take: $0.id)] } ?? []
@@ -377,14 +433,14 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     mutating func claimPins() { let spb = 60 / tempo, r = compRegions; for i in tuning.edits.indices where tuning.edits[i].take == nil { let b = tuning.edits[i].time / spb; tuning.edits[i].take = (r.last { $0.start <= b + 0.02 } ?? r.first)?.take.id } }
 }
 
-/// What was set up on a recording and belongs to the voice rather than to one take: its level, pitch correction, and how it follows the tempo.
+/// What was set up on a recording and belongs to the voice rather than to one take: its level, repairs, pitch correction, harmonies, and how it follows the tempo.
 public struct TakeStyle: Codable, Hashable, Sendable {
-    public var gain: Double, tuning: PitchCorrection, stretch: AudioClip.Stretch, useFeel: Bool, denoise: Double?
-    public init(_ c: AudioClip) { gain = c.gain; tuning = c.tuning; tuning.edits = []; stretch = c.stretch; useFeel = c.useFeel; denoise = c.denoise }
+    public var gain: Double, tuning: PitchCorrection, stretch: AudioClip.Stretch, useFeel: Bool, denoise: Double?, repair: VoiceRepair?, harmonies: Harmonies?, align: Alignment?
+    public init(_ c: AudioClip) { repair = c.repair; harmonies = c.harmonies?.only == nil ? c.harmonies : nil; align = c.align; gain = c.gain; tuning = c.tuning; tuning.edits = []; stretch = c.stretch; useFeel = c.useFeel; denoise = c.denoise }
 }
 public extension AudioClip {
     /// The same recording, sounding like the ones before it on its channel.
-    func styled(_ s: TakeStyle?) -> AudioClip { guard let s else { return self }; var c = self; c.gain = s.gain; c.tuning = s.tuning; c.stretch = s.stretch; c.useFeel = s.useFeel; c.denoise = s.denoise; return c }
+    func styled(_ s: TakeStyle?) -> AudioClip { guard let s else { return self }; var c = self; c.gain = s.gain; c.tuning = s.tuning; c.stretch = s.stretch; c.useFeel = s.useFeel; c.denoise = s.denoise; c.repair = s.repair; c.harmonies = s.harmonies; c.align = s.align; return c }
 }
 
 // MARK: - Sections and arrangement

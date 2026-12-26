@@ -117,7 +117,10 @@ public final class Compiler: @unchecked Sendable {
                     var feel = song.feel(part.feel); feel?.push += part.push
                     for c in part.clips where !c.takes.isEmpty && c.start < pl.limit - 0.001 && c.start + c.length > pl.skip + 0.001 {
                         let bpm = pl.section.tempo ?? song.tempo
-                        let job = AudioStore.Job(clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start), own = store.direct(job)
+                        var job = AudioStore.Job(clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start)
+                        if c.harmonies?.chords == true { job.around = Compiler.chords(around: pl.section, in: song, at: o.scope == .song ? pl.start : nil, pl.transpose) }
+                        if let to = c.align?.to, to != t.id { job.lead = (pl.section.parts[to]?.clips ?? []).filter { $0.start < c.start + c.length && $0.start + $0.length > c.start } }
+                        let own = store.direct(job)
                         guard let d = own?.data ?? store.ready(job, wait: o.wait) else { continue }
                         let source = own?.source ?? 0
                         let push = c.useFeel ? (feel?.push ?? part.push) : part.push, len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
@@ -197,7 +200,23 @@ public final class Compiler: @unchecked Sendable {
         for k in strips.keys where k.hasPrefix(prefix) && !live.contains(k + "/strip") { strips[k] = nil }
         for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }
         for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }
-        return Plan(tracks: out, tempo: tempo, bar: song.barLength, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump, latency: leave[master])
+        return Plan(tracks: out, tempo: tempo, bar: song.barLength, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo))
+    }
+
+    private static func bits(_ pcs: [Int], _ up: Int = 0) -> UInt16 { pcs.reduce(0) { $0 | 1 << UInt16(mod($1 + up, 12)) } }
+    /// The chords as they come in the song. Where nobody wrote any, the key's own first chord.
+    static func chords(_ song: Song, _ places: [Placement], _ tempo: TempoMap) -> [ChordMark] {
+        let home = ChordMark(at: 0, notes: bits([0, 2, 4].compactMap { let s = song.key.scale.steps; return s.indices.contains($0) ? s[$0] + song.key.tonic : nil }))
+        let m = places.flatMap { p in p.section.chords.filter { $0.beat < p.limit - 0.001 }.sorted { $0.beat < $1.beat }.map { ChordMark(at: tempo.sample(max(p.from, p.start + $0.beat)), notes: bits($0.chord.pitchClasses, p.transpose)) } }
+        return m.isEmpty ? [home] : m.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+    }
+    /// The chords that sound around a recording, counted from the pattern it's in. A voice usually has a pattern of its own without chords, and sings over those of the beat.
+    static func chords(around s: Section, in song: Song, at start: Double?, _ transpose: Int) -> [ChordEvent] {
+        guard s.chords.isEmpty else { return s.chords }; guard let from = start ?? song.placed.first(where: { $0.use.section == s.id && $0.use.muted != true })?.origin else { return [] }; let end = from + song.length(of: s)
+        var out: [ChordEvent] = []
+        for p in placements(song, .song) where p.start < end && p.section.id != s.id { let stop = p.start + min(p.limit, song.length(of: p.section)); guard stop > from else { continue }
+            for c in p.section.chords where p.start + c.beat < stop { out.append(ChordEvent(beat: max(p.from, p.start + c.beat) - from, chord: c.chord.transposed(p.transpose - transpose))) } }
+        return out.sorted { $0.beat < $1.beat }
     }
 
     /// What a control is set to when nothing automates it, from 0 to 1 like automation itself.

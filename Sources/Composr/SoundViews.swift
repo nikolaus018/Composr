@@ -52,7 +52,6 @@ struct ClipSettings: View {
         if let c = clip {
             SwiftUI.Section("Audio") {
                 Slide(name: "Gain", value: c.gain, range: -24...18, reset: 0, text: dB(c.gain)) { v in change(c, "gain") { $0.gain = v } }
-                Slide(name: "Noise Reduction", value: c.denoise ?? 0, range: 0...1, reset: 0, text: (c.denoise ?? 0) < 0.01 ? "Off" : "\(Int(((c.denoise ?? 0) * 100).rounded()))%", help: "Takes out steady noise like hiss, hum or a fan, also under the words. It learns the noise from the quiet moments of the recording.") { v in change(c, "dn") { $0.denoise = v < 0.01 ? nil : v } }
                 Picker("Time Stretch", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Off").tag(AudioClip.Stretch.off) }
                 Toggle("Quantize Audio", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum to the channel's groove")
                 Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in change(c, "fi") { $0.fadeIn = v } }; Slide(name: "Fade Out", value: c.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", c.fadeOut)) { v in change(c, "fo") { $0.fadeOut = v } }
@@ -62,6 +61,7 @@ struct ClipSettings: View {
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
             }
             if c.stretch == .voice { SungSection(clip: c) }
+            RepairSection(clip: c) { k, f in change(c, k, f) }
             let u = c.tuning
             SwiftUI.Section("Pitch Correction") {
                 Toggle("Pitch Correction", isOn: Binding(get: { u.on }, set: { v in change(c) { $0.tuning.on = v; if v, $0.stretch == .off { $0.stretch = .voice } } }))
@@ -75,6 +75,7 @@ struct ClipSettings: View {
                     if !u.edits.isEmpty { Button("Undo \(u.edits.count) Moved Note\(u.edits.count == 1 ? "" : "s")") { change(c) { $0.tuning.edits = [] } } }
                 }
             }
+            if c.stretch == .voice { HarmonySection(clip: c) { k, f in change(c, k, f) }; TimingSection(clip: c) { k, f in change(c, k, f) } }
             if c.useFeel { PartSettings() }
         }
     }

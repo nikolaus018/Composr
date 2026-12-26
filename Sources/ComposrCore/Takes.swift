@@ -14,7 +14,8 @@ extension Song {
     public func voice(like t: Track?, named n: String? = nil) -> Track {
         var v = t ?? Track(name: "Voice", kind: .audio, effects: Song.vocalChain, volume: 0); if t == nil, track("reverb") != nil { v.sends = ["reverb": -20] }
         let base = n ?? t.map { x in let w = x.name.split(separator: " "); return w.count > 1 && Int(w.last!) != nil ? w.dropLast().joined(separator: " ") : x.name } ?? "Voice", used = Set(tracks.map { $0.name.lowercased() })
-        v.id = newID(); v.takes = t.flatMap { takeStyle(of: $0.id) }; v.mute = false; v.solo = false; v.color = tracks.count % 10; v.name = base; var k = 2; while used.contains(v.name.lowercased()) { v.name = "\(base) \(k)"; k += 1 }; return v
+        v.id = newID(); v.takes = t.flatMap { takeStyle(of: $0.id) }; v.takes?.harmonies = nil; v.takes?.align = nil   // they belong to the one voice they were set for
+        v.mute = false; v.solo = false; v.color = tracks.count % 10; v.name = base; var k = 2; while used.contains(v.name.lowercased()) { v.name = "\(base) \(k)"; k += 1 }; return v
     }
     /// What every recorded voice needs before anything else: no rumble, no boxiness, a steady level and soft S sounds. Plain on purpose.
     public static var vocalChain: [EffectSlot] { [EffectSlot("eq", ["lowCut": 90, "midF": 300, "midG": -2, "mid2F": 3500, "mid2G": 2]), EffectSlot("comp", ["threshold": -20, "ratio": 3]), EffectSlot("deess")] }
@@ -33,7 +34,7 @@ extension Song {
         // All of it, if all of it is heard or none. Otherwise just the stretches that were.
         let some = c.compRegions.filter { $0.take.id == id }, all = take.hear == true || some.isEmpty ? c.reach(of: take) : nil, mine = all.map { [(start: $0.lowerBound, end: $0.upperBound, take: take)] } ?? some, lo = mine.map(\.start).min() ?? reach(take).lowerBound, hi = mine.map(\.end).max() ?? reach(take).upperBound; guard hi - lo > 0.05 else { return nil }
         // The new voice plays just the stretch this take was heard in.
-        var own = c; own.id = newID(); own.takes = [take]; own.takes[0].name = "Take 1"; own.takes[0].hear = nil; own.tuning.edits.removeAll { $0.take != nil && $0.take != id }; own.comp = [CompSpan(start: 0, take: id)]; own.trimEnd(to: hi); own.trimStart(by: lo); own.fadeOut = max(own.fadeOut, 0.02)
+        var own = c; own.harmonies = nil; own.align = nil; own.id = newID(); own.takes = [take]; own.takes[0].name = "Take 1"; own.takes[0].hear = nil; own.tuning.edits.removeAll { $0.take != nil && $0.take != id }; own.comp = [CompSpan(start: 0, take: id)]; own.trimEnd(to: hi); own.trimStart(by: lo); own.fadeOut = max(own.fadeOut, 0.02)
         var v = voice(like: tracks[ti]); own.name = v.name; v.mute = tracks[ti].mute; tracks.insert(v, at: ti + 1); sections[i].parts[v.id] = Part(clips: [own])
         var rest = c; rest.takes.removeAll { $0.id == id }; rest.tuning.edits.removeAll { $0.take == id }; let left = Set(rest.takes.map(\.id))
         if let was, !was.isEmpty, was.allSatisfy({ left.contains($0.take) }) { rest.comp = was } else {
@@ -60,7 +61,7 @@ extension Song {
             // Sung before the other one began: that one now starts earlier, with everything in it left where it is.
             if own.start < c.start {
                 let more = c.start - own.start; c.start -= more; c.length += more; for q in c.takes.indices { c.takes[q].offset -= more * spb }
-                c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
+                c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }; c.harmonies?.shift(more)
             }
             let at = own.start - c.start; c.length = max(c.length, at + own.length)
             var ids: [ID: ID] = [:]
@@ -120,7 +121,7 @@ extension Song {
             if start < from + c.start - 1e-6 {
                 let only = sung(i), more = from + c.start - start, room = c.start, bars = more > room ? ((more - room) / bar - 1e-6).rounded(.up) * bar : 0
                 if bars > 0 { guard only, from - bars > -1e-6 else { continue }; from -= bars; grow(i, u, bars, to: from); part = sections[i].parts[t.id]!; c.start += bars }
-                c.start -= more; c.length += more; for q in c.takes.indices { c.takes[q].offset -= more * spb }; c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
+                c.start -= more; c.length += more; for q in c.takes.indices { c.takes[q].offset -= more * spb }; c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }; c.harmonies?.shift(more)
             }
             uncover(u, p); let at = start - from - c.start, had = c.length; c.length = max(had, at + beats)
             var new = Take(name: "Take \(c.nextTake)", file: file.id, offset: offset - at * spb); new.gain = gain; new.sung = one.sung; c.takes.append(new); if choose { c.choose(take: new.id, from: at, to: at + beats) }

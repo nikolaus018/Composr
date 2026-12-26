@@ -1,6 +1,9 @@
 import Foundation
 
-struct FXContext { var tempo: Float = 120; var beat: Double = 0; var playing = false; var bar: Float = 4; var sideL: Buf?; var sideR: Buf? }
+struct FXContext { var tempo: Float = 120; var beat: Double = 0; var playing = false; var bar: Float = 4; var sideL: Buf?; var sideR: Buf?
+    /// The notes of the chord the song is on, one bit for each of the twelve.
+    var chord: UInt16 = 0
+}
 
 public struct EffectKind: Sendable, Identifiable {
     public var id: String, name: String, category: String, about: String
@@ -84,7 +87,7 @@ enum EffectLibrary {
             ParamSpec("semi", "Shift", -24, 24, 12, .integer, "st"), ParamSpec("fine", "Fine", -50, 50, 0, .linear, "ct"), ParamSpec("grain", "Smoothness", 0.02, 0.15, 0.06, .linear, "s"), mixSpec(0.5)]) { PitchShift($0) },
         EffectKind(id: "width", name: "Stereo width", category: "Space", about: "Narrow, widen, mono the bass", specs: [
             ParamSpec("width", "Width", 0, 2, 1.2, .linear, "%"), ParamSpec("monoBelow", "Mono below", 20, 500, 100, .log, "Hz")]) { Width($0) },
-    ]
+    ] + VoiceEffects.kinds
 }
 
 // MARK: - Tone

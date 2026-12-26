@@ -129,33 +129,35 @@ public actor References {
     }
 
     /// `what` is a song's name, a link, or a file on this Mac. Also says what else it could have meant.
-    public func listen(to what: String, say: @escaping @Sendable (String, Double) -> Void) async throws -> (heard: Heard, others: [Found]) {
+    public func listen(to what: String, voice: Bool = false, say: @escaping @Sendable (String, Double) -> Void) async throws -> (heard: Heard, others: [Found]) {
         let t = what.trimmingCharacters(in: CharacterSet(charactersIn: " \n\t\"")); guard !t.isEmpty else { throw AssistError("Which song? Give its name and who made it, a link, or a file.") }
         let path = (t as NSString).expandingTildeInPath
         if path.hasPrefix("/") {
             let u = URL(fileURLWithPath: path); guard let a = try? FileManager.default.attributesOfItem(atPath: path) else { throw AssistError("There's no file at \(path).") }
             let id = "file-\(u.lastPathComponent)-\(a[.size] ?? 0)-\(Int((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0))"
-            return (try await hear(id) { let (x, cut) = try Finder.read(u); return try Hearing.hear(x, title: u.deletingPathExtension().lastPathComponent, artist: "", link: nil, cut: cut, say: say) }, [])
+            return (try await hear(id, voice) { let (x, cut) = try Finder.read(u); return try Hearing.hear(x, title: u.deletingPathExtension().lastPathComponent, artist: "", link: nil, cut: cut, say: say) }, [])
         }
-        say("Looking for the song", 0); if let f = try await Task.detached(operation: { try Finder.link(t) }).value { return (try await listen(to: f, say: say), []) }
+        say("Looking for the song", 0); if let f = try await Task.detached(operation: { try Finder.link(t) }).value { return (try await hearing(f, voice, say), []) }
         // Asked for by name again, a song that was heard before answers at once.
-        let want = Finder.words(t); if let k = Self.recent().first(where: { h in let n = Finder.words(h.title), all = n.union(Finder.words(h.artist)); return want.isSubset(of: all) && !want.isDisjoint(with: n) || n.count > 1 && n.isSubset(of: want) }) { return (k, []) }
+        let want = Finder.words(t); if let k = Self.recent().first(where: { h in guard !voice || h.voice != nil || !h.sung else { return false }; let n = Finder.words(h.title), all = n.union(Finder.words(h.artist)); return want.isSubset(of: all) && !want.isDisjoint(with: n) || n.count > 1 && n.isSubset(of: want) }) { return (k, []) }
         let all = try await Finder.search(t); guard let f = all.first, Finder.fit(f, t) > 0.3 else { throw AssistError("No song like \"\(t)\" was found. Check the name, or give a link.") }
         // Heard before, or the best match. If that one can't be had, the next that is just as surely this song. A site that wants a sign-in isn't asked again.
         let good = all.filter { Finder.fit($0, t) > max(0.3, Finder.fit(f, t) - 0.35) }; var why: Refused?, closed = Set<String>(), left = 5
         for x in good.first(where: { Self.kept($0.id) != nil }).map({ [$0] }) ?? good where left > 0 && !closed.contains(x.site.replacingOccurrences(of: " Music", with: "")) { left -= 1
-            do { return (try await hearing(x, say), Array(all.filter { $0.id != x.id }.prefix(4))) } catch let e as Refused { if !e.locked { closed.insert(e.site) }; if why == nil || !e.locked { why = e } } }
+            do { return (try await hearing(x, voice, say), Array(all.filter { $0.id != x.id }.prefix(4))) } catch let e as Refused { if !e.locked { closed.insert(e.site) }; if why == nil || !e.locked { why = e } } }
         if let why { throw why }
         throw AssistError("The song couldn't be fetched.")
     }
-    public func listen(to f: Found, say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard { try await hearing(f, say) }
-    private func hearing(_ f: Found, _ say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard {
-        try await hear(f.id) { say("Fetching \(f.title)", 0); let (x, cut) = try Finder.fetch(f); return try Hearing.hear(x, title: f.title, artist: f.artist, link: f.link, cut: cut, say: say) }
+    /// The colour of the voice in a song. One that was heard before this was measured is fetched once more.
+    public func voice(of what: String, say: @escaping @Sendable (String, Double) -> Void) async throws -> (name: String, tone: [Double]) { let h = try await listen(to: what, voice: true, say: say).heard; guard let t = h.voice else { throw AssistError("There's no voice in \(h.name) to match.") }; return (h.name, t) }
+    public func listen(to f: Found, say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard { try await hearing(f, false, say) }
+    private func hearing(_ f: Found, _ voice: Bool, _ say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard {
+        try await hear(f.id, voice) { say("Fetching \(f.title)", 0); let (x, cut) = try Finder.fetch(f); return try Hearing.hear(x, title: f.title, artist: f.artist, link: f.link, cut: cut, say: say) }
     }
     /// One song at a time takes the graphics chip, and the same song is never listened to twice.
     private var last: Task<Heard, Error>?
-    private func hear(_ id: String, _ f: @escaping @Sendable () throws -> Heard) async throws -> Heard {
-        if let k = Self.kept(id) { return k }; if let b = busy[id] { return try await b.value }; guard Models.ready else { throw Models.missing }; let before = last
+    private func hear(_ id: String, _ voice: Bool, _ f: @escaping @Sendable () throws -> Heard) async throws -> Heard {
+        if let k = Self.kept(id), !voice || k.voice != nil || !k.sung { return k }; if let b = busy[id] { return try await b.value }; guard Models.ready else { throw Models.missing }; let before = last
         let t = Task.detached(priority: .userInitiated) { _ = try? await before?.value; let h = try f(); try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true); try? JSONEncoder().encode(h).write(to: Self.file(id), options: .atomic); return h }
         busy[id] = t; last = t; defer { busy[id] = nil }; return try await t.value
     }

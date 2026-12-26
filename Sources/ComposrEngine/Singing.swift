@@ -27,6 +27,8 @@ public struct Singing: Sendable {
     public var breath = 0.0
     /// How far the background noise lies under the voice, in decibels, if there's enough to tell.
     public var room: Double?
+    /// What's off about the sound of the recording, and how long the room rings, in seconds.
+    public var traits: [VoiceTone.Trait] = [], ring: Double?
     public var clipped = 0, loudness = -120.0, peak = -120.0
     public var seconds = 0.0
     public var key = Key(0, .minor), bar = 4.0, tempo = 120.0
@@ -54,8 +56,9 @@ public struct Singing: Sendable {
         let long = notes.filter { $0.length * spb >= 0.45 }.count; if long >= 4, swings.count >= 2 { vibrato = (Double(swings.count) / Double(long), middle(swings.map { ($0.rate, 1) }), middle(swings.map { ($0.depth, 1) })) }
         // How loud it was in the file itself, before anything evens it out.
         var over = 0; for r in clip.compRegions { let a = Int((max(from, r.start * spb) + r.take.offset) * engineRate), b = Int((min(to, r.end * spb) + r.take.offset) * engineRate); for c in store.channels(r.take.file) ?? [] { var run = 0; for i in max(0, a)..<max(0, a, min(c.count, b)) { if abs(c[i]) > 0.985 { run += 1; if run == 3 { over += 1 } } else { run = 0 } } } }; clipped = over
-        if clip.denoise ?? 0 == 0, let f = clip.heard.first?.take.file, let c = store.channels(f) { room = Denoiser.room(c[0]) }
+        if clip.denoise ?? 0 == 0, clip.repair?.isolate ?? 0 == 0, let f = clip.heard.first?.take.file, let c = store.channels(f) { room = Denoiser.room(c[0]) }
         let i0 = min(one.count, Int(from * engineRate)), i1 = max(i0, Int(to * engineRate)), m = Exporter.measure([Array(one[i0..<i1]), Array(x.last![i0..<i1])]); loudness = m.integrated; peak = m.peak
+        let part = Array(one[i0..<i1]); traits = VoiceTone.spectrum(part).map(VoiceTone.traits) ?? []; ring = Repair.ring(part)
         let lines = (song.lyrics ?? "").components(separatedBy: "\n"), end = min(at + clip.length, within?.upperBound ?? .infinity)
         for q in Lyrics.cues(song.lyrics ?? "", bar: bar) where q.beat >= at + from / spb - 1 && q.beat < end - 0.5 { if let n = starts.filter({ abs($0 - q.beat) <= 2.5 }).min(by: { abs($0 - q.beat) < abs($1 - q.beat) }) { entries.append(Entry(beat: q.beat, words: Lyrics.words(lines[q.line]), late: n - q.beat)) } }
         // Every attack against the nearest eighth or sixteenth. Those that agree add up, random ones cancel out.
@@ -87,8 +90,11 @@ public struct Singing: Sendable {
         if let m = misses.first { o.append("Listen again to \(place(m.beat)): \(name(m.to)) came out \(Int(abs(m.cents).rounded())) cents \(m.cents < 0 ? "low" : "high").") }
         if let t = timing { let ms = Int(abs(t.late).rounded()); o.append(t.tight < 0.12 ? "Your timing is free: the words don't lean on the beat." : ms <= 30 ? "You're on the beat." : ms <= 70 ? "You sit a little \(t.late < 0 ? "ahead of" : "behind") the beat, by about \(ms) ms. That can be a style of its own." : "You're \(t.late < 0 ? "ahead of" : "behind") the beat by about \(ms) ms.") }
         if clipped > 0 { o.append("The microphone was too loud in \(clipped) place\(clipped == 1 ? "" : "s"), which crackles. Turn the input down a little.") } else if loudness < -45 { o.append("It was recorded very quietly. Move closer or turn the input up.") }
+        if !traits.isEmpty { o.append("The recording sounds \(traits.map(\.name).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))).") }; if echoes { o.append("You can hear the room. Move closer to the microphone, or use Room Removal.") }
         return o
     }
+    /// Dry rooms and a close microphone stay well under this.
+    public var echoes: Bool { (ring ?? 0) > 0.38 }
     /// The same, with every held note, for an assistant to coach from.
     public var detail: String {
         guard heard else { return "Too little singing to judge." }
@@ -99,6 +105,7 @@ public struct Singing: Sendable {
         var voice: [String] = []; if let v = vibrato { voice.append("vibrato on \(Int(v.share * 100))% of the long notes, \(String(format: "%.1f", v.rate)) times a second, ±\(Int(v.depth)) cents") } else { voice.append("long notes held straight, without vibrato") }
         if scooped > 0.25 { voice.append("slides up into \(Int(scooped * 100))% of the held notes") }; voice.append("\(Int(dynamics.rounded())) dB between quiet and loud notes"); voice.append("longest stretch without a breath \(String(format: "%.1f", breath)) s"); o.append("- Character: " + voice.joined(separator: "; ") + ".")
         if noisy, let room { o.append("- Background noise only \(Int(room)) dB under the voice. noise_reduction in the recording op takes it out, also under the words.") }
+        o.append("- Sound of the recording itself, before its effects: " + VoiceTone.describe(traits)); if let ring { o.append("- The room rings \(String(format: "%.2f", ring)) s" + (echoes ? ", which you can hear. room in the recording op takes it out." : ", so it's dry.")) }
         if !entries.isEmpty { o.append("- Lines against the lyric cues, in beats (+ is later). The cues are only a rough reading guide, so don't judge timing by this: " + entries.map { "\(place($0.beat)) \(String(format: "%+.1f", $0.late))" }.joined(separator: "; ")) }
         o.append("- Notes held, with cents off: " + notes.filter { $0.length * 60 / tempo >= 0.2 }.prefix(90).map { let b = ($0.beat * 10).rounded() / 10, n = Int((b / bar + 1e-6).rounded(.down)); return "\(n + 1):\(String(format: "%.1f", b - Double(n) * bar + 1)) \(name($0.to))\(abs($0.cents) < 15 ? "" : String(format: "%+.0f", $0.cents))" }.joined(separator: " "))
         return o.joined(separator: "\n")

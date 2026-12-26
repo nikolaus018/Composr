@@ -103,6 +103,14 @@ import ComposrReference
         func notes(_ s: Song, _ t: Track, _ x: SongSection) -> Set<Int> { guard let p = x.parts[t.id] else { return [] }; if t.kind == .drums { return Set(p.lanes.enumerated().flatMap { i, l in (s.rhythm(l.rhythm)?.hits ?? []).map { i * 100_000 + Int(($0.time * 12).rounded()) } }) }; return Set(NoteEdit.solid(p, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map { $0.pitch * 100_000 + Int(($0.time * 12).rounded()) }) }
         return old.parts.filter { t in (t.kind == .instrument || t.kind == .drums) && old.sections.contains { x in let a = notes(old, t, x); guard a.count > 5 else { return false }; guard new.track(t.id) != nil, let y = new.section(x.id) else { return true }; return Double(a.intersection(notes(new, t, y)).count) < Double(a.count) * 0.4 } }.map(\.name)
     }
+    /// Works out the settings of every Match EQ that's asked for, since that means listening to two voices.
+    private func toned(_ ops: [JSON]) async throws -> [JSON] {
+        guard ops.contains(where: { $0["op"].text == "match_tone" }) else { return ops }; try need(); var out = ops
+        for i in ops.indices where ops[i]["op"].text == "match_tone" {
+            let t = try app.song.find(track: ops[i]["track"].text, focus, any: true); guard let to = ops[i]["to"].text, !to.isEmpty else { throw AssistError("\"to\" is \"balanced\", another voice in the song, or a real song by name and artist.") }
+            let r = try await app.tone(of: t.id, like: to) { [weak self] in self?.chat.step($0 + "…") }; var o = ops[i].object ?? [:]; o["settings"] = .object(r.settings.mapValues { .number($0) }); o["name"] = .string(r.name); out[i] = .object(o)
+        }; return out
+    }
     private func levels(_ ops: [JSON]) async throws -> [ID: Double]? {
         guard Changes.needsLevels(ops) else { return nil }; let st = app.engine.store; var s = app.song
         // The mix is measured as it will be once the other changes are in.
@@ -124,7 +132,7 @@ import ComposrReference
             return Describe.part(try s.find(track: tq, f, any: true), at, s)
         case "find": if ["craft", "how"].contains(a["kind"].text) { readAt = Date() }; let s = app.isOpen ? app.song : nil; return try Catalog.find(a["kind"].text ?? "", a["query"].text, track: a["kind"].text == "controls" ? try s?.find(track: a["track"].text, focus, any: true) : nil, s)
         case "change":
-            try need(); let ops = try whole(a), sure = a["sure"].bool == true, blank = app.isBlank, why = String((a["why"].text ?? "Changed the song").prefix(90)); if !sure, let no = unprepared(ops) { throw AssistError("Nothing was changed yet: this beat isn't built on anything real. \(no) Then write it fresh from what you learned.") }
+            try need(); let ops = try await toned(try whole(a)), sure = a["sure"].bool == true, blank = app.isBlank, why = String((a["why"].text ?? "Changed the song").prefix(90)); if !sure, let no = unprepared(ops) { throw AssistError("Nothing was changed yet: this beat isn't built on anything real. \(no) Then write it fresh from what you learned.") }
             var s = app.song, said: [String] = []
             do { let v = try await levels(ops); try await quiet(); try need(); s = app.song; said = try Changes.apply(ops, to: &s, focus, volumes: v, store: store) } catch let e as AssistError {
                 guard let i = e.at, ops.count > 2 else { throw e }; waiting = (ops, i); throw AssistError(e.message + " The other \(ops.count - 1) are waiting. Send only this one again, corrected, with fix true.") }
@@ -144,7 +152,7 @@ import ComposrReference
             guard let list = a["options"].list, !list.isEmpty, list.count <= 6 else { throw AssistError("Give 2 to 4 options, each with a name and a list called \"do\".") }
             var opts: [(name: String, what: [JSON])] = [], v: [ID: Double]?
             for (i, x) in list.enumerated() {
-                let n = String((x["name"].text ?? "Idea \(i + 1)").prefix(28)), ops = x["do"].list ?? []; if v == nil { v = try await levels(ops) }
+                let n = String((x["name"].text ?? "Idea \(i + 1)").prefix(28)), ops = try await toned(x["do"].list ?? []); if v == nil { v = try await levels(ops) }
                 var s = app.song; do { try Changes.apply(ops, to: &s, focus, volumes: v, store: store) } catch let e as AssistError { throw AssistError("Option \"\(n)\": \(e.message) Nothing was offered.") }; guard s != app.song else { throw AssistError("Option \"\(n)\" wouldn't change anything.") }
                 if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s, habits: Remembered.habits), ops) { throw AssistError("Nothing was offered yet, because of this in \"\(n)\":\n\(no)\nChange that and offer them again.") }; opts.append((n, ops))
             }

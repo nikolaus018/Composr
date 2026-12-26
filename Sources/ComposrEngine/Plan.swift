@@ -31,6 +31,8 @@ final class Block<T>: @unchecked Sendable {
 
 struct TimedNote { var start: Int, length: Int, pitch: Int32, velocity: Float, tied: Bool, gated: Bool }
 struct Region { var start: Int, length: Int, source: Int, gain: Float, fadeIn: Int, fadeOut: Int; var l: Buf, r: Buf, count: Int }
+/// From this sample on the song is on this chord, one bit for each of the twelve notes.
+struct ChordMark { var at: Double, notes: UInt16 }
 struct AutoPoint { var at: Double, value: Float, curve: Float, hold: Bool }
 struct AutoLane {
     var target: Buf            // one slot in a ParamBlock
@@ -124,15 +126,17 @@ public final class Plan: @unchecked Sendable {
     let latency: Int
     /// Which version this is. A different slot means a different set of instruments.
     let slot: Int
+    let chords: Block<ChordMark>
     /// Move here when adopted (beats).
     var jump: Double?
-    init(tracks: [PlanTrack], tempo: TempoMap, bar: Double, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int, jump: Double?, latency: Int = 0) {
-        self.tracks = ContiguousArray(tracks); self.tempo = tempo; self.bar = bar; length = Int(tempo.sample(lengthBeats).rounded())
+    init(tracks: [PlanTrack], tempo: TempoMap, bar: Double, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int, jump: Double?, latency: Int = 0, chords: [ChordMark] = []) {
+        self.chords = Block(chords); self.tracks = ContiguousArray(tracks); self.tempo = tempo; self.bar = bar; length = Int(tempo.sample(lengthBeats).rounded())
         segs = Block(tempo.segs.map { TempoSegment(beat: $0.beat, sample: $0.sample, bpm: $0.bpm) })
         loopStart = loop.map { Int(tempo.sample($0.lowerBound).rounded()) } ?? 0; loopEnd = loop.map { Int(tempo.sample($0.upperBound).rounded()) } ?? 0
         self.slot = slot; self.jump = jump; self.loop = loop; self.latency = latency
     }
     @inline(__always) func seg(sample: Double) -> TempoSegment { var i = segs.count - 1; while i > 0, segs.p[i].sample > sample { i -= 1 }; return segs.p[i] }
+    @inline(__always) func chord(_ sample: Double) -> UInt16 { var i = chords.count - 1; while i > 0, chords.p[i].at > sample { i -= 1 }; return i < 0 ? 0 : chords.p[i].notes }
     @inline(__always) func beat(_ sample: Double) -> Double { let s = seg(sample: sample); return s.beat + (sample - s.sample) / engineRate * s.bpm / 60 }
     @inline(__always) func sample(_ beat: Double) -> Double { var i = segs.count - 1; while i > 0, segs.p[i].beat > beat { i -= 1 }; let s = segs.p[i]; return s.sample + (beat - s.beat) * 60 / s.bpm * engineRate }
     public func strip(_ id: ID) -> Strip? { tracks.first { $0.id == id }?.strip }

@@ -29,7 +29,7 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Songs from before version 1.1 | Eight real songs rendered with the old and new version: identical loudness, section by section |
 | Note timing | Offline renders: every note within 1 sample at five tempos and buffer sizes, through loops, live edits, tempo changes |
 | Audio thread | Heap watched while songs play: zero allocations |
-| 187 sounds, 23 effects | Each rendered: plays, stops, in tune, stable at extreme settings, similar loudness |
+| 187 sounds, 30 effects | Each rendered: plays, stops, in tune, stable at extreme settings, similar loudness |
 | MIDI | Virtual controller connected and removed while running: notes, pedal, knobs |
 | Microphone recording, loop takes | Real recording on this Mac |
 | Comping, tuning, time-stretch, tightening audio to the feel | Tests on generated audio; screens inspected |
@@ -49,6 +49,10 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | The list of songs: sort, listen, copy, rename, trash, Undo, true dates | Self-test, and by hand on copies of 34 real songs |
 | Several takes heard at once, silenced, nudged, moved to a channel and back | Unit tests; `selftest.sh voice`; real Claude in a copy of the song where it had failed |
 | Noise reduction | Unit tests; on eight real takes with singing the noise goes down by about 22 dB and the level of the voice stays the same. Measured, not heard |
+| Voice isolation, room, breaths, pops | Unit tests on made-up voices with an echo, breaths and pops put in; run on eight real takes: isolation lowers the pauses by 9 to 50 dB, the colour of the voice below 11 kHz stays within 1 dB. Measured, not heard |
+| Resonance control, leveler, exciter, doubler, transformer, vocoder, Match EQ | Unit tests for what each is there to do; stable at extreme settings, no memory use while playing |
+| Harmonies and alignment | Unit tests: the notes, the sides, the lead left alone; doubles up to 120 ms off come within 22 ms |
+| Claude and the voice tools | `selftest.sh voice`; the real Claude on a copy of a real song: a blocked nose, then harmonies in some bars |
 | Songs that are damaged or gone, and absurd numbers from an assistant | Unit tests; tried in the running app |
 | A build from a fresh clone, without the listening models and without a certificate | Built, and all unit tests passed there |
 | Memory errors | 207 unit tests under Address Sanitizer: none |

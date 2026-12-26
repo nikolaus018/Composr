@@ -1,0 +1,125 @@
+import SwiftUI
+import ComposrAssist
+import ComposrCore
+import ComposrEngine
+import ComposrReference
+
+typealias ClipChange = (String?, @escaping (inout AudioClip) -> Void) -> Void
+
+/// What can be mended in a recording, in the order it's done.
+struct RepairSection: View {
+    @Environment(AppModel.self) private var app
+    var clip: AudioClip, change: ClipChange
+    var body: some View {
+        let r = clip.repair ?? VoiceRepair()
+        SwiftUI.Section {
+            if clip.stretch == .voice { row("Voice Isolation", "iso", r.isolate, \.isolate, "Keeps your voice and takes out everything else: a TV, traffic, people, or the beat from your speakers.") }
+            Slide(name: "Noise Reduction", value: clip.denoise ?? 0, range: 0...1, reset: 0, text: percent(clip.denoise ?? 0), help: "Takes out steady noise like hiss, hum or a fan, also under the words. It learns the noise from the quiet moments of the recording.") { v in change("dn") { $0.denoise = v < 0.01 ? nil : v } }
+            row("Room Removal", "room", r.room, \.room, "Takes out the echo of the room you recorded in.")
+            if clip.stretch == .voice { row("Breath Control", "br", r.breaths, \.breaths, "Turns down breaths between the words.") }
+            row("Pops and Clicks", "pop", r.pops, \.pops, "Softens thumps on P and B, and clicks of the mouth.")
+        } header: { HStack { Text("Repair"); Spacer(); Mending() } }
+    }
+    private func percent(_ v: Double) -> String { v < 0.01 ? "Off" : "\(Int((v * 100).rounded()))%" }
+    private func row(_ n: String, _ k: String, _ v: Double, _ path: WritableKeyPath<VoiceRepair, Double>, _ help: String) -> some View {
+        Slide(name: n, value: v, range: 0...1, reset: 0, text: percent(v), help: help) { x in change(k) { c in var r = c.repair ?? VoiceRepair(); r[keyPath: path] = x < 0.01 ? 0 : x; c.repair = r.isOff ? nil : r } }
+    }
+}
+/// Shown while a recording is still being worked out. Until then the last version plays.
+private struct Mending: View {
+    @Environment(AppModel.self) private var app
+    var body: some View { TimelineView(.periodic(from: .now, by: 0.4)) { _ in if app.engine.store.working { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Working on it…").font(.callout).foregroundStyle(.secondary) } } } }
+}
+
+/// More voices out of the same take.
+struct HarmonySection: View {
+    @Environment(AppModel.self) private var app
+    var clip: AudioClip, change: ClipChange
+    var body: some View {
+        let h = clip.harmonies ?? Harmonies(), bar = app.song.barLength
+        SwiftUI.Section("Harmonies") {
+            ForEach(h.voices) { v in
+                DisclosureGroup {
+                    Picker("Interval", selection: Binding(get: { v.steps }, set: { s in edit(v, nil) { $0.steps = s } })) { ForEach(Array(Set(HarmonyVoice.common + [v.steps])).sorted(by: >), id: \.self) { Text(HarmonyVoice.name($0)).tag($0) } }
+                    Slide(name: "Level", value: v.level, range: -30...6, reset: -7, text: dB(v.level), help: "Against your own voice.") { x in edit(v, "l") { $0.level = x } }
+                    Slide(name: "Pan", value: v.pan, range: -1...1, reset: 0, text: abs(v.pan) < 0.02 ? "Center" : "\(Int((abs(v.pan) * 100).rounded())) \(v.pan < 0 ? "Left" : "Right")", neutral: 0) { x in edit(v, "p") { $0.pan = abs(x) < 0.03 ? 0 : x } }
+                    Slide(name: "Formant", value: v.formant, range: -6...6, reset: 0, text: abs(v.formant) < 0.05 ? "0" : String(format: "%+.1f", v.formant), neutral: 0, help: "Makes this voice deeper or brighter, so it sounds like another person.") { x in edit(v, "f") { $0.formant = x } }
+                    Button("Remove Harmony", role: .destructive) { change(nil) { c in c.harmonies?.voices.removeAll { $0.id == v.id }; if c.harmonies?.voices.isEmpty == true { c.harmonies = nil } } }
+                } label: { Text(HarmonyVoice.name(v.steps)) }
+            }
+            if !h.voices.isEmpty {
+                Picker("Notes From", selection: Binding(get: { h.chords }, set: { x in change(nil) { $0.harmonies?.chords = x } })) { Text("Scale").tag(false); Text("Chords").tag(true) }.help("Scale keeps the same distance to your voice. Chords picks the notes of the chord that's playing.")
+                LabeledContent("Bars") { Field(prompt: "All", value: h.bars(start: clip.start, bar: bar), width: 120) { t in guard let s = Harmonies.bars(t, start: clip.start, bar: bar) else { return false }; change(nil) { $0.harmonies?.only = s.isEmpty ? nil : s }; return true } }.help("Where the harmonies sing, like 9–16, 33–40. Leave it empty for everywhere.")
+            }
+            Menu("Add Harmony", systemImage: "plus") { ForEach(HarmonyVoice.common, id: \.self) { s in Button(HarmonyVoice.name(s)) { add(s) } } }.fixedSize().disabled(h.voices.count >= 6)
+        }
+    }
+    private func edit(_ v: HarmonyVoice, _ key: String?, _ f: @escaping (inout HarmonyVoice) -> Void) { change(key.map { "har" + v.id + $0 }) { c in if let i = c.harmonies?.voices.firstIndex(where: { $0.id == v.id }) { f(&c.harmonies!.voices[i]) } } }
+    /// Each new one goes to the emptier side.
+    private func add(_ s: Int) { change(nil) { c in var h = c.harmonies ?? Harmonies(); h.voices.append(HarmonyVoice(steps: s, pan: h.voices.reduce(0) { $0 + $1.pan } > 0.01 ? -0.5 : 0.5)); c.harmonies = h } }
+}
+
+/// A double or an ad-lib that follows the lead, word by word.
+struct TimingSection: View {
+    @Environment(AppModel.self) private var app
+    var clip: AudioClip, change: ClipChange
+    var body: some View {
+        let others = app.song.parts.filter { t in t.kind == .audio && t.id != app.trackID && app.section?.parts[t.id]?.clips.contains { $0.start < clip.start + clip.length && $0.start + $0.length > clip.start } == true }, to = others.contains { $0.id == clip.align?.to } ? clip.align?.to : nil
+        if !others.isEmpty {
+            SwiftUI.Section("Vocal Alignment") {
+                Picker("Align To", selection: Binding(get: { to ?? "" }, set: { v in change(nil) { c in c.align = v.isEmpty ? nil : Alignment(to: v, amount: c.align?.amount ?? 1) } })) { Text("None").tag(""); ForEach(others) { Text($0.name).tag($0.id) } }.help("Moves every word to where the other voice sings it. For doubles and harmonies.")
+                if to != nil, let a = clip.align { Slide(name: "Tightness", value: a.amount, range: 0...1, reset: 1, text: "\(Int((a.amount * 100).rounded()))%", help: "A little less than all of it sounds like two people.") { v in change("al") { $0.align?.amount = v } } }
+            }
+        }
+    }
+}
+
+struct MatchCurve: View {
+    var slot: EffectSlot
+    var body: some View {
+        Canvas { c, s in
+            let W = s.width, H = s.height, n = Int(W / 3), r = matchResponse(slot.params, at: (0...n).map { 20 * powf(1000, Float($0) * 3 / Float(W)) }); func y(_ d: Float) -> CGFloat { min(H, max(0, H / 2 - CGFloat(d) / 14 * H / 2)) }
+            for f in [100.0, 1000, 10000] { c.fill(Path(CGRect(x: log(f / 20) / log(1000) * W, y: 0, width: 1, height: H)), with: .color(Look.line)) }; c.fill(Path(CGRect(x: 0, y: H / 2, width: W, height: 1)), with: .color(.primary.opacity(0.2)))
+            var p = Path(); for (i, d) in r.enumerated() { let q = CGPoint(x: CGFloat(i) * 3, y: y(d)); if i == 0 { p.move(to: q) } else { p.addLine(to: q) } }; var fill = p; fill.addLine(to: CGPoint(x: W, y: H / 2)); fill.addLine(to: CGPoint(x: 0, y: H / 2)); c.fill(fill, with: .color(.accentColor.opacity(0.15))); c.stroke(p, with: .color(.accentColor), lineWidth: 2)
+        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("Match EQ curve")
+    }
+}
+/// Whose tone to take on. Measuring renders the channel, so it takes a moment.
+struct MatchMenu: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    @State private var doing: String?
+    @State private var problem: String?
+    @State private var songs: [String] = []
+    var body: some View {
+        LabeledContent("Match To") {
+            if let d = doing { HStack(spacing: 6) { ProgressView().controlSize(.small); Text(d).foregroundStyle(.secondary).lineLimit(1) } } else {
+                Menu("Choose…") {
+                    Button("Balanced Voice") { go("balanced") }
+                    let v = app.song.parts.filter { $0.id != track.id && app.song.isVoice($0) && sings($0.id) }; if !v.isEmpty { SwiftUI.Section("Voices in This Song") { ForEach(v) { t in Button(t.name) { go(t.name) } } } }
+                    if !songs.isEmpty { SwiftUI.Section("Songs You Listened To") { ForEach(songs, id: \.self) { s in Button(s) { go(s) } } } }
+                    Divider(); Button("Listen to a Song…") { app.referencing = true }
+                }.fixedSize()
+            }
+        }.task(id: app.referencing) { songs = await Task.detached { References.recent().filter(\.sung).prefix(12).map(\.name) }.value }
+        if let p = problem { Text(p).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+    }
+    private func sings(_ t: ID) -> Bool { app.song.sections.contains { $0.parts[t]?.isEmpty == false } }
+    private func go(_ to: String) {
+        problem = nil; doing = "Listening…"; let id = track.id
+        Task { do { let r = try await app.tone(of: id, like: to) { doing = $0 + "…" }; app.editTrack(id, label: "Match EQ") { t in if let i = t.effects.firstIndex(where: { $0.type == "match" }) { let mix = t.effects[i].params["mix"]; t.effects[i].params = r.settings; t.effects[i].params["mix"] = mix; t.effects[i].bypass = false } } } catch { problem = (error as? AssistError)?.message ?? error.localizedDescription }; doing = nil }
+    }
+}
+extension AppModel {
+    /// The settings that bring a channel's tone to that of a balanced voice, another voice in the song, or the voice in a real song.
+    func tone(of t: ID, like to: String, say: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (name: String, settings: [String: Double]) {
+        let s = song, st = engine.store, eq = s.track(t)?.effects.first { $0.type == "match" }?.id, q = to.lowercased().trimmingCharacters(in: .whitespaces)
+        guard let mine = await Task.detached(operation: { VoiceTone.of(t, in: s, store: st, before: eq) }).value else { throw AssistError("There isn't enough on \(s.track(t)?.name ?? "this channel") to measure yet. Record something first.") }
+        if ["balanced", "balanced voice"].contains(q) { return ("a balanced voice", VoiceTone.match(mine, to: VoiceTone.balanced)) }
+        if let o = s.tracks.first(where: { $0.name.lowercased() == q || $0.id == to }) {
+            guard o.id != t else { throw AssistError("That's the same channel.") }
+            guard let theirs = await Task.detached(operation: { VoiceTone.of(o.id, in: s, store: st) }).value else { throw AssistError("There isn't enough on \(o.name) to measure.") }; return (o.name, VoiceTone.match(mine, to: theirs))
+        }
+        let r = try await References.shared.voice(of: to) { w, p in Task { @MainActor in say(w + (p > 0 ? " \(Int(p * 100))%" : "")) } }; return (r.name, VoiceTone.match(mine, to: r.tone))
+    }
+}

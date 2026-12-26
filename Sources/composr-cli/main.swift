@@ -214,6 +214,16 @@ case "denoise":
     func bandsText(_ v: [Float]) -> String { VoiceAnalysis.bands(v).map { String(format: "%.0f", $0) }.joined(separator: " ") }
     print(String(format: "%.0f s of audio in %.2f s, room %.0f dB → %.0f dB", Double(x[0].count) / engineRate, el, Denoiser.room(x[0]) ?? 0, Denoiser.room(y[0]) ?? 0), "bands", bandsText(x[0]), "→", bandsText(y[0]))
     if a.count > 2 { try AudioFiles.write(y, to: URL(fileURLWithPath: a[2])) }
+case "mend":
+    // mend <song.composr> <folder>: tries every repair on the takes of a song and writes down what it did, and the sound of it.
+    let a = Array(args), at = URL(fileURLWithPath: a[1]), s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))), to = URL(fileURLWithPath: a[2]), used = Set(s.sections.flatMap { $0.parts.values.flatMap { $0.clips.flatMap { $0.takes.map(\.file) } } })
+    try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+    for f in s.files.filter({ used.contains($0.id) && $0.seconds > 8 }).sorted(by: { $0.seconds > $1.seconds }).prefix(2) {
+        let x = try AudioFiles.read(at.appendingPathComponent("audio/\(f.id).wav")).channels[0]; func loud(_ v: [Float]) -> String { let l = stride(from: 0, to: v.count - 4800, by: 4800).map { k in 10 * log10(v[k..<k + 4800].reduce(0.0) { $0 + Double($1 * $1) } / 4800 + 1e-12) }.sorted(); return String(format: "loud %.0f quiet %.0f", l[l.count * 9 / 10], l[l.count / 10]) }
+        print("== \(f.id) \(String(format: "%.1f s", f.seconds)), \(loud(x)), room rings \(Repair.ring(x).map { String(format: "%.2f s", $0) } ?? "–"), \(VoiceTone.spectrum(x).map { VoiceTone.describe(VoiceTone.traits($0)) } ?? "too short")"); print("   colour", VoiceTone.spectrum(x)?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? "")
+        for (n, run) in [("isolate", { Repair.isolate($0, 1) }), ("room", { Repair.dry($0, 0.6) }), ("breaths", { Repair.calm($0, 0.7) }), ("pops", { Repair.smooth($0, 0.7) })] as [(String, ([Float]) -> [Float])] {
+            let t = Date(), y = run(x), el = -t.timeIntervalSinceNow, d = zip(x, y).map { $0 - $1 }; print("  ", n, String(format: "%.2f s", el), loud(y), "changed", String(format: "%.0f%% of the time, by up to %.0f dB", Double(stride(from: 0, to: d.count - 480, by: 480).filter { k in d[k..<k + 480].contains { abs($0) > 0.0004 } }.count) / Double(max(1, d.count / 480)) * 100, 20 * log10(Double(d.map(abs).max() ?? 0) + 1e-6)), "colour", VoiceTone.spectrum(y)?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? ""); try AudioFiles.write([y], to: to.appendingPathComponent("\(f.id)-\(n).wav")) }
+    }
 case "calibrate":
     // Rewrites the loudness trims from measurements. Run until the changes settle.
     let list = Library.presets

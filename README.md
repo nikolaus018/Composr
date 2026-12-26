@@ -10,7 +10,7 @@ correction. It starts empty, and nothing is written for you unless you ask.
 If you do ask, Claude works in the song you have open, with the same features you have. Every change is one step you can undo.
 **It never makes voices.** Every vocal is a person at a microphone.
 
-- **Everything included:** 187 sounds and 23 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
+- **Everything included:** 187 sounds and 30 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
 - **Made for the Mac:** SwiftUI and AppKit, light and dark, trackpad gestures, VoiceOver.
 - **An audio engine of its own,** in Swift: sample-accurate, with no locks and no memory allocated while it plays.
 
@@ -66,11 +66,16 @@ Make a vocal pattern and press the red button beside a voice: the song plays und
 hear: the new one, the earlier one, or both at once. Level, pitch correction, noise reduction and effects belong to the voice, so every
 later take has them.
 
+- **Repair** (in the Channel panel): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
+- **Harmonies** out of your own take, in the scale or in the chords, everywhere or only in some bars. **Vocal Alignment** moves a double to the timing of the lead.
+- **Voice effects:** Resonance control for nasal and boxy tones, Vocal leveler, Exciter, Doubler, Vocal transformer, Vocoder, and a Match EQ that takes on
+  the tone of another voice or of a song you listened to. **Vocal Presets** set a whole chain at once.
+
 ![Sung notes in the pitch editor, pulled to the scale](docs/images/pitch.png)
 
 - Takes are written to disk while you sing. If the app or the Mac goes down, the take is back when you open the song again.
 - If the microphone or the Mac stumbles, that moment is silent and the rest stays in time.
-- **Vocal Feedback** says how close to pitch and how in time you were, measured against the beat itself.
+- **Vocal Feedback** says how close to pitch and how in time you were, measured against the beat itself, and whether the recording sounds nasal, boxy, dull or echoey.
 - **Lyrics** (⌘4) counts syllables and shows which lines rhyme, in any language written with vowels. **Sing** follows the song and counts you in.
 
 ![The piano roll beside lyrics that follow the song](docs/images/piano-roll-and-lyrics.png)

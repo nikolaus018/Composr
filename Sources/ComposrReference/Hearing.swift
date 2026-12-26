@@ -18,6 +18,9 @@ public struct Heard: Codable, Sendable {
     public var loud: Double, peak: Double, cut = false
     var bands: [Double], width: Double, grid: BeatGrid, cents: Double
     var hits: [Hit], clap: Bool, parts: [String: Part], turns: [Turn], glides: Double
+    /// How the voice in it is coloured, for a Match EQ. Songs heard before 3.1 don't have it.
+    public var voice: [Double]?
+    public var sung: Bool { parts["vocals"] != nil }
     public var name: String { artist.isEmpty ? title : "\(title) by \(artist)" }
 }
 
@@ -40,7 +43,7 @@ enum Hearing {
         guard let grid = BeatGrid(beats: beat.beats, firsts: beat.firsts, hits: strong.isEmpty ? drums.0.map(\.t) : strong, seconds: seconds) else { throw AssistError("No steady beat was found in \(title), so it can't be written down.") }
         if Bench.on { print("beats", beat.beats.map { String(format: "%.2f", $0) }.joined(separator: " "), "\nfirsts", beat.firsts.map { String(format: "%.2f", $0) }.joined(separator: " ")) }
         say("Reading the layout", 0); let layout = try LayoutListener.listen(bass: m("bass"), drums: m("drums"), other: tuned, voice: m("vocals"))
-        return Heard(title: title, artist: artist, link: link, seconds: seconds, loud: whole.integrated, peak: whole.peak, cut: cut, bands: VoiceAnalysis.bands(mono), width: width(mix), grid: grid, cents: cents, hits: drums.0, clap: drums.1, parts: parts, turns: turns(layout, grid, seconds), glides: glides)
+        return Heard(title: title, artist: artist, link: link, seconds: seconds, loud: whole.integrated, peak: whole.peak, cut: cut, bands: VoiceAnalysis.bands(mono), width: width(mix), grid: grid, cents: cents, hits: drums.0, clap: drums.1, parts: parts, turns: turns(layout, grid, seconds), glides: glides, voice: parts["vocals"] == nil ? nil : VoiceTone.spectrum(m("vocals"), rate: listenRate))
     }
 
     // MARK: How it sounds

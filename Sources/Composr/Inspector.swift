@@ -154,7 +154,10 @@ struct EffectSettings: View {
         if !sends.isEmpty {
             SwiftUI.Section("Sends") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: Send.percent(db) / 100, range: 0...1, reset: 0, text: Send.text(db), over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } } } }
         }
-        SwiftUI.Section("Effects") { if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }; AddEffect(track: track) }.id(Side.effects)
+        SwiftUI.Section("Effects") {
+            if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+            HStack { AddEffect(track: track); if app.song.isVoice(track) { Menu("Vocal Presets", systemImage: "music.mic") { ForEach(VocalPreset.all) { p in Button { app.edit(label: "Vocal Preset \(p.name)") { $0.apply(p, to: track.id) } } label: { Text(p.name); Text(p.about) } } }.fixedSize().help("A whole chain of effects to start from. It replaces the effects on this channel.") } }
+        }.id(Side.effects)
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }
     }
 }
@@ -169,7 +172,8 @@ struct EffectSection: View {
             SwiftUI.Section {
                 if open, !slot.bypass {
                     if k.id == "eq" { EQCurve(slot: slot, tint: .accentColor) { id, v in change("eq") { $0.params[id] = v } }.frame(height: 110) }
-                    if k.id == "comp" || k.id == "gate" { Picker("Sidechain", selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })) { Text("This Channel").tag(""); ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { Text($0.name).tag($0.id) } } }
+                    if k.id == "match" { MatchCurve(slot: slot).frame(height: 90); MatchMenu(track: track) }
+                    if ["comp", "gate", "vocoder"].contains(k.id) { Picker(k.id == "vocoder" ? "Carrier" : "Sidechain", selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })) { Text(k.id == "vocoder" ? "Song\u{2019}s Chords" : "This Channel").tag(""); ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master && $0.kind != .bus }) { Text($0.name).tag($0.id) } } }
                     ForEach(k.specs) { sp in ParamRow(spec: sp, value: Float(slot.params[sp.id] ?? Double(sp.def)), over: (track.id, "fx.\(slot.id).\(sp.id)")) { v in change(sp.id) { $0.params[sp.id] = v } } }
                 }
             } header: {
@@ -191,7 +195,7 @@ struct AddEffect: View {
     var body: some View {
         if compact { menu.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 18).help("Add an effect") } else { menu.fixedSize() }
     }
-    private var menu: some View { Menu("Add Effect", systemImage: "plus") { ForEach(["Tone", "Dynamics", "Space", "Colour", "Movement"], id: \.self) { c in Menu(c == "Colour" ? "Color" : c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { let e = EffectSlot(k.id); app.editTrack(track.id, label: "Add \(k.name)") { t in if t.kind == .master, k.id != "limiter", let i = t.effects.firstIndex(where: { $0.type == "limiter" }) { t.effects.insert(e, at: i) } else { t.effects.append(e) } }; added(e.id) } } } } } }
+    private var menu: some View { Menu("Add Effect", systemImage: "plus") { ForEach((app.song.isVoice(track) ? ["Voice"] : []) + ["Tone", "Dynamics", "Space", "Colour", "Movement"] + (app.song.isVoice(track) ? [] : ["Voice"]), id: \.self) { c in Menu(c == "Colour" ? "Color" : c) { ForEach(EffectKind.all.filter { $0.category == c }) { k in Button(k.name) { let e = EffectSlot(k.id); app.editTrack(track.id, label: "Add \(k.name)") { t in if t.kind == .master, k.id != "limiter", let i = t.effects.firstIndex(where: { $0.type == "limiter" }) { t.effects.insert(e, at: i) } else { t.effects.append(e) } }; added(e.id) } } } } } }
 }
 extension AppModel {
     /// The drum whose row was clicked last.

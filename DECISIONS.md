@@ -95,6 +95,14 @@ Each line: the choice, then why.
 - **A note pinned by hand belongs to its take.** Pins stayed where they were in time, so they bent the next take sung over them.
 - **Which part of a take has singing in it is kept with the take.** Without it, playing all of a take would also play the minutes of waiting.
 - **Noise reduction works on the recording, not as an effect.** It can learn the noise from the whole take, costs nothing while playing, and carries over to later takes. A gate only helps between the words.
+- **Repairs work on the recording too, in a fixed order:** isolation, noise, room, pops, breaths. The first step is kept, so moving a later slider doesn't isolate the voice again. While it's being worked out you hear the version before.
+- **Voice isolation is the one in macOS.** It only takes away, so it's not a made-up voice, and it needs no model of our own. It stops at 11 kHz; what's above comes from the recording, turned down as far as the range below. Its high-quality mode keeps the highs but left 40 dB more noise.
+- **No tool that makes a voice anew.** "Studio" enhancers and voice changers generate a voice, which is exactly what Composr doesn't do. Harmonies, doubles and the vocoder are your own take, moved.
+- **Resonance control instead of more EQ against a nasal sound.** A fixed cut dulls every word; this one only works while a tone sticks out from its neighbours.
+- **Harmonies belong to the recording, not to a channel of their own.** They follow every retake by themselves. Another voice made from this one doesn't get them, and where they're set for certain bars, a new recording elsewhere starts without.
+- **Alignment follows the lead as it is now.** A stored result would be wrong after the next retake.
+- **Harmonies take their chords from the whole song.** A vocal pattern has none of its own.
+- **Match EQ takes the average tone of a voice and nothing else,** moves no band by more than 9 dB for it, and sits after the chain, because the voice it's compared with is finished too.
 - **A recording is put back in time from timestamps.** Both devices note when each block came. A gap becomes silence, a stall and drifting clocks are taken out. A phone as microphone once dropped out and shifted the rest of a take.
 - **A silent input is checked against its neighbour.** On some interfaces the microphone is input 2. Only the first two count, because later ones may loop the song back.
 - **Being in time is judged by the beat, never by lyric cues.** Those are a rough reading guide, and judging by them called good timing late.
