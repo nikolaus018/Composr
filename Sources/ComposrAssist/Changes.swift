@@ -7,13 +7,16 @@ public enum Changes {
     /// - Returns: one line per request saying what is now true, with anything worth a second look.
     @discardableResult public static func apply(_ list: [JSON], to song: inout Song, _ focus: Focus, volumes: [ID: Double]? = nil, store: AudioStore? = nil) throws -> [String] {
         guard !list.isEmpty else { throw AssistError("There's nothing in \"do\". Give a list of changes, each with an \"op\".") }
+        // Names and fields first, all of them: found one at a time, three slips cost three rounds of thinking.
+        let slips = list.enumerated().compactMap { i, j -> (at: Int, text: String)? in
+            guard let o = j.object else { return (i, "Change \(i + 1) isn't an object with an \"op\".") }; let op = o["op"]?.text ?? ""; guard let f = all[op] else { return (i, "Change \(i + 1): there's no op called \"\(op)\". Ops: \(all.keys.sorted().joined(separator: ", ")).") }
+            let extra = o.keys.filter { $0 != "op" && !f.keys.contains($0) }.sorted(); return extra.isEmpty ? nil : (i, "Change \(i + 1) (\(op)) doesn't take \(extra.map { "\"\($0)\"" }.joined(separator: " or ")). It takes: \(f.keys.joined(separator: ", ")).")
+        }
+        if let first = slips.first { throw AssistError((slips.count == 1 ? "One change didn't work, so none were made. " : "\(slips.count) changes didn't work, so none were made.\n") + slips.map(\.text).joined(separator: "\n"), at: first.at, more: slips.dropFirst().map(\.at)) }
         var s = song, said: [String] = []
         for (i, j) in list.enumerated() {
-            guard let o = j.object else { throw AssistError("Change \(i + 1) isn't an object with an \"op\".", at: i) }
-            let op = o["op"]?.text ?? ""
+            let o = j.object ?? [:], op = o["op"]?.text ?? ""; guard let f = all[op] else { continue }
             do {
-                guard let f = all[op] else { throw AssistError("There's no op called \"\(op)\". Ops: \(all.keys.sorted().joined(separator: ", ")).") }
-                if let extra = o.keys.first(where: { $0 != "op" && !f.keys.contains($0) }) { throw AssistError("It doesn't take \"\(extra)\". It takes: \(f.keys.joined(separator: ", ")).") }
                 var c = Call(o: .object(o), song: s, focus: focus, volumes: volumes, store: store); try f.run(&c); s = c.song; said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
             } catch let e as AssistError { throw AssistError("Change \(i + 1) (\(op)) didn't work, so none were made. \(e.message)", at: i) }
         }
@@ -68,7 +71,7 @@ public enum Changes {
             c.said = "New pattern \(name), \(n.bars) bars" + (c.text("copy").map { ", starting as a copy of \($0)" } ?? ", empty")
             if c.text("chords") != nil { var d = c; d.o = ["pattern": .string(name), "chords": c.o["chords"]]; try Changes.all["chords"]!.run(&d); c.song = d.song; c.said += "; " + d.said; c.notes += d.notes }
         },
-        "edit_pattern": Op(keys: ["pattern", "name", "bars", "tempo", "transpose", "color", "steps", "swing", "double", "clear"]) { c in
+        "edit_pattern": Op(keys: ["pattern", "name", "bars", "tempo", "transpose", "color", "steps", "swing", "double", "clear", "chords"]) { c in
             let at = try c.place(), old = c.song.title(at); guard let i = c.song.sectionIndex(at.section) else { return }; var did: [String] = []
             if let n = c.text("name") { if let u = at.use, let k = c.song.arrangement.firstIndex(where: { $0.id == u }) { c.song.arrangement[k].variation.name = n } else { c.song.sections[i].name = n }; did.append("called \(n)") }
             if let b = try c.number("bars", 1...512) { c.song.setBars(Int(b), section: at.section); did.append("\(Int(b)) bars") }
@@ -79,7 +82,8 @@ public enum Changes {
             if let v = try c.number("swing", 50...75) { c.song.setSwing(v, section: at.section); did.append("swing \(Notation.short(v, 0))%") }
             if c.o["double"].bool == true { c.song.double(section: at.section); did.append("twice as long, repeating what's there") }
             if c.o["clear"].bool == true { c.song.clear(section: at.section); did.append("emptied") }
-            guard !did.isEmpty else { throw AssistError("Give it a name, bars, tempo, transpose, color, steps, swing, double or clear.") }; c.said = "\(old): " + did.joined(separator: ", ")
+            if c.text("chords") != nil { var d = c; d.o = ["pattern": .string(c.song.title(at)), "chords": c.o["chords"]]; try Changes.all["chords"]!.run(&d); c.song = d.song; did.append("chords " + (d.said.components(separatedBy: "chords: ").last ?? "")); c.notes += d.notes }
+            guard !did.isEmpty else { throw AssistError("Give it a name, bars, tempo, transpose, color, steps, swing, chords, double or clear.") }; c.said = "\(old): " + did.joined(separator: ", ")
         },
         "delete_pattern": Op(keys: ["pattern"]) { c in
             let at = try c.place(), n = c.song.title(at)

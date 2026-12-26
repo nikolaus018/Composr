@@ -44,6 +44,11 @@ import ComposrCore
         // Playing on behind the loop was a choice. An edit doesn't pull it back.
         q.commands.push(Command(.seek, 12)); var a = [Float](repeating: 0, count: 480), b = a; q.render(&a, &b, 480); s.tracks[0].volume = -3; q.publish(Compiler(store: AudioStore()).compile(s, CompileOptions(loop: 8...10))); for _ in 0..<10 { q.render(&a, &b, 480) }; #expect(q.clock.sample > 12 * 24000)
     }
+    @Test func nothingStaysBehindAfterARender() {
+        weak var left: Plan?, live: Plan?
+        autoreleasepool { let r = Renderer(), k = Compiler(store: AudioStore()), one = k.compile(song(), CompileOptions(wait: true)), two = k.compile(song(), CompileOptions(wait: true)); left = one; live = two; var l = [Float](repeating: 0, count: 256), q = l; r.publish(one); r.render(&l, &q, 256); r.publish(two); r.render(&l, &q, 256) }
+        #expect(left == nil && live == nil, "the plan that was playing is still there")
+    }
     @Test func smallThingsStayInTime() {
         // Lo-fi tape keeps up with the beat, and a very short or broken recording is harmless.
         let k = EffectKind.find("lofi")!, e = k.make(k); e.params.apply(["wow": 0.35, "flutter": 0.2, "age": 0, "hiss": 0, "crackle": 0]); let l = allocate(64), r = allocate(64); defer { l.deallocate(); r.deallocate() }; var out = [Float]()

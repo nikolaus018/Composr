@@ -283,7 +283,7 @@ extension AppModel {
     func balance() {
         guard isOpen, !balancing else { return }; balancing = true; let s = song, st = engine.store
         Task { let v = await Task.detached { Balancer.levels(s, store: st) }.value; balancing = false; guard song.tracks.map(\.id) == s.tracks.map(\.id) else { return }
-            guard !v.isEmpty else { notice = "Nothing plays yet, so there's nothing to balance."; return }; edit(label: "Balance Levels") { d in for (t, x) in v { if let i = d.trackIndex(t) { d.tracks[i].volume = x } } }; notice = "Levels balanced. Trust your ears from here." }
+            guard !v.isEmpty else { notice = "Nothing plays yet, so there's nothing to balance."; return }; edit(label: "Balance Levels") { d in for (t, x) in v { if let i = d.trackIndex(t) { d.tracks[i].volume = x } } }; notice = "Levels balanced. Trust your ears from here."; Memory.giveBack() }
     }
     /// Works out the key from everything that's played.
     func findKey() {

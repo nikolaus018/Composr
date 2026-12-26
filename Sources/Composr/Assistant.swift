@@ -34,7 +34,7 @@ import ComposrReference
     @ObservationIgnored private var sentBack = 0
     @ObservationIgnored private var glowing: Task<Void, Never>?
     /// A request that was sent back, so only what was wrong with it has to be written again. `at` is where the correction goes.
-    @ObservationIgnored private var waiting: (ops: [JSON], at: Int)?
+    @ObservationIgnored private var waiting: (ops: [JSON], at: Int, more: [Int])?
     /// When a real song and the notes on a style were last looked at, since the last beat that was started.
     @ObservationIgnored private var heardAt: Date?
     @ObservationIgnored private var readAt: Date?
@@ -63,7 +63,7 @@ import ComposrReference
     func handle(_ tool: String, _ a: JSON, _ who: String) async -> Reply {
         // The programs Claude comes in call themselves many things. For you it's Claude.
         let who = who.localizedCaseInsensitiveContains("claude") || who.localizedCaseInsensitiveContains("local agent mode") ? "Claude" : who
-        last = (who, Date()); working = who; defer { working = nil }
+        last = (who, Date()); working = who; defer { working = nil; if ["listen", "export", "reference", "samples"].contains(tool) { Memory.giveBack() } }
         do { return Reply(try await run(tool, a, who)) } catch let e as AssistError { return Reply(e.message, failed: true) } catch let e as Refused {
             YouTube.shared.refused(e); return Reply((e.errorDescription ?? "") + (e.wantsLogin ? " The musician sees a Sign In button beside this chat now. Tell them in one sentence that YouTube wants them to sign in for this song, and stop there: you're asked again as soon as they have. Don't build from guesses meanwhile." : ""), failed: true)
         } catch { return Reply(error.localizedDescription, failed: true) }
@@ -87,7 +87,8 @@ import ComposrReference
     /// The request, joined with the one that's waiting to be corrected.
     private func whole(_ a: JSON) throws -> [JSON] {
         let new = a["do"].list ?? []; guard a["fix"].bool == true else { return new }; guard let w = waiting else { throw AssistError("Nothing is waiting to be corrected. Send the whole request, without fix.") }
-        return Array(w.ops.prefix(w.at)) + new + Array(w.ops.dropFirst(w.at + 1))
+        let all = [w.at] + w.more; if new.count == all.count { var o = w.ops; for (i, x) in zip(all, new) { if o.indices.contains(i) { o[i] = x } else { o.append(x) } }; return o }
+        let gone = Set(all); return w.ops.enumerated().filter { $0.offset < w.at }.map(\.element) + new + w.ops.enumerated().filter { $0.offset > w.at && !gone.contains($0.offset) }.map(\.element)
     }
     /// A whole beat in an empty song that isn't built on anything real.
     private func unprepared(_ ops: [JSON]) -> String? {
@@ -135,11 +136,11 @@ import ComposrReference
             try need(); let ops = try await toned(try whole(a)), sure = a["sure"].bool == true, blank = app.isBlank, why = String((a["why"].text ?? "Changed the song").prefix(90)); if !sure, let no = unprepared(ops) { throw AssistError("Nothing was changed yet: this beat isn't built on anything real. \(no) Then write it fresh from what you learned.") }
             var s = app.song, said: [String] = []
             do { let v = try await levels(ops); try await quiet(); try need(); s = app.song; said = try Changes.apply(ops, to: &s, focus, volumes: v, store: store) } catch let e as AssistError {
-                guard let i = e.at, ops.count > 2 else { throw e }; waiting = (ops, i); throw AssistError(e.message + " The other \(ops.count - 1) are waiting. Send only this one again, corrected, with fix true.") }
+                guard let i = e.at, ops.count > 2 else { throw e }; waiting = (ops, i, e.more); let k = e.more.count + 1; throw AssistError(e.message + (ops.count == k ? " Send \(k == 1 ? "it" : "them") again, corrected, with fix true." : " The other \(ops.count - k) are waiting. Send only \(k == 1 ? "this one" : "these \(k), in this order,") again, corrected, with fix true.")) }
             guard s != app.song else { return "Nothing changed: the song was already like that.\n" + said.map { "- " + $0 }.joined(separator: "\n") }
             let lost = blank ? [] : replaced(ops, s)
-            if !sure, lost.count > 1 { waiting = (ops, ops.count); throw AssistError("Nothing was changed yet. This would replace what the musician has: \(lost.joined(separator: ", ")). If they asked for exactly that, send fix true, sure true and an empty do. If they only want it better, keep what they like and offer 2 or 3 versions with suggest.") }
-            let v2 = Critic.review(ops, from: app.song, to: s, habits: Remembered.habits); if !sure, let no = sendBack(v2, ops) { waiting = (ops, ops.count); throw AssistError("Nothing was changed yet, because of this:\n" + no + Assistant.again) }
+            if !sure, lost.count > 1 { waiting = (ops, ops.count, []); throw AssistError("Nothing was changed yet. This would replace what the musician has: \(lost.joined(separator: ", ")). If they asked for exactly that, send fix true, sure true and an empty do. If they only want it better, keep what they like and offer 2 or 3 versions with suggest.") }
+            let v2 = Critic.review(ops, from: app.song, to: s, habits: Remembered.habits); if !sure, let no = sendBack(v2, ops) { waiting = (ops, ops.count, []); throw AssistError("Nothing was changed yet, because of this:\n" + no + Assistant.again) }
             waiting = nil; guardFirst(who); if !lost.isEmpty, !app.history.isClean(app.song) { app.saveVersion("Before: \(why)") }; let old = app.song; app.review = nil; app.edit(label: why, by: who) { $0 = s }; app.picked = app.picked.intersection(app.gridNotes.map(NoteKey.init)); note(who, why, old, s)
             if ops.contains(where: { $0["op"].text == "notes" }) { var h = Remembered.habits; h.note(s); Remembered.habits = h }; if blank, !app.isBlank { heardAt = nil; readAt = nil }
             let rest = v2.serious + v2.minor; return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n") + (rest.isEmpty ? "" : "\nYou may want to look at this, if you agree. Nothing here is a reason to take a part away:\n" + rest.map { "- " + $0 }.joined(separator: "\n")) + (lost.isEmpty ? "" : "\nHow it was before is kept under Versions as \"Before: \(why)\". If they miss something from it, bring exactly that back with versions, bring.")

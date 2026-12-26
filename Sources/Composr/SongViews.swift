@@ -192,7 +192,7 @@ struct ExportView: View {
                     return (String(format: "Saved. %.1f LUFS, peak %.1f dB.", m.integrated, m.peak), u)
                 }
             } }.value
-            busy = false
+            busy = false; Memory.giveBack()
             if flag.on { return }
             switch r { case .success(let d): done = d; case .failure(let e): failed = "Export failed: \(e.localizedDescription)" }
         }

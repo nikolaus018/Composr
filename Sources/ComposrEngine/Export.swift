@@ -112,6 +112,8 @@ public enum Exporter {
     }
 }
 
+/// Rendering a song takes hundreds of megabytes for a moment. macOS goes on counting them as Composr's until they're handed back.
+public enum Memory { public static func giveBack() { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.3) { malloc_zone_pressure_relief(nil, 0) } } }
 extension Exporter {
     /// Builds the wavetables and the kit every new song starts with ahead of first use, so nothing stalls later. Recorded instruments load in a third of a second or less, so they wait until a song needs them: the grand piano alone is 150 MB.
     public static func warmUp() { _ = Wavetable.all; if let k = Presets.kits.first(where: { $0.name == "808 Kit" }) { _ = KitCache.shared.get(k) } }

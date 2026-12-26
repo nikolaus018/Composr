@@ -46,6 +46,7 @@ public struct ParamSpec: Sendable, Identifiable {
 }
 
 /// Live parameter values. Main writes targets; the audio thread glides towards them so edits never click.
+/// Plain numbers on purpose: one is always written whole, and reading the old one for one more block does no harm. It's the only thing Thread Sanitizer reports in the running app.
 public final class ParamBlock: @unchecked Sendable {
     public let specs: [ParamSpec]
     let index: [String: Int]

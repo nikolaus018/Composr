@@ -69,21 +69,21 @@ Every area is used by hand in the real window (`COMPOSR_SELFTEST=drive`) as well
 | First launch, blank song | Used by hand: all three ways to start | The app took 705 MB at the list of songs, now 98: the grand piano is only loaded when a song needs it |
 | Drum steps and patterns | Used by hand, code read | Open: long patterns, 1/32 and triplet steps |
 | Piano roll | Used by hand, code read | Zoom and place are kept over a look at the mixer, and notes stay in view |
-| Playlist | Used by hand, code read | Copied blocks survive the mixer, Paste lands where you clicked, also from the context menu |
+| Playlist | Used by hand, code read, loops and trims in a 48-bar song | Copied blocks survive the mixer, Paste lands where you clicked, also from the context menu |
 | Recording notes, tapping, MIDI | Code read | Open |
-| Mixer, effects, sends | Used by hand, code read, measured | Meters follow the scale printed beside them; −0.8 dB used to end beside +10. At rest 26% of a core, now under 1; playing ten channels 41%, now 8 |
+| Mixer, effects, sends | Used by hand, code read, measured | Meters follow the scale printed beside them; −0.8 dB used to end beside +10. At rest 26% of a core, now under 2; playing ten channels 41%, now 8. Effects switched while playing clicked, steps up to 0.56, now none. Balance Levels buried the voice that Listen then complained about: both use one measure now, and a double keeps its distance from the lead |
 | Automation | Used by hand, code read | Nothing yet |
 | Sound browser, samples, kits | Code read | Open. Sound packs load in a third of a second or less, checked sample by sample against the old way |
-| Vocals | Code read | A mono take is held once instead of three times. Open: by hand |
-| Lyrics and Sing | Code read | Open |
-| Claude panel, ideas, MCP tools | Code read | Open |
+| Vocals | By hand in a whole song: take, retake over part of it, Both, a second voice, preset, noise reduction, harmonies in some bars, alignment. With a made-up voice | A mono take is held once instead of three times. Changing a playing recording clicked, now it glides. Listen no longer calls a double buried |
+| Lyrics and Sing | Code read, words written in the panel | Open: Sing and tapping lines in |
+| Claude panel, ideas, MCP tools | Code read; a whole song written, recorded, mixed and exported with the tools | **Every listen, export, preview and loudness measurement left the whole song's instruments in memory, 76 MB each time.** Found with `leaks`, fixed, tested. All slips in a request are named at once instead of one per round. `edit_pattern` takes chords like `add_pattern` |
 | Reference songs | Partly read | Open |
-| Saving, versions, undo, crash recovery | Code read | Open |
-| Export | Code read | Open |
+| Saving, versions, undo, crash recovery | Code read; a version saved, the song closed and opened again | Open: comparing and bringing over by hand |
+| Export | Song and stems written and measured: 2.4 s for a 48-bar song, −14.1 LUFS asked for −14 | Open: the dialog's save panel |
 | Settings, menus, shortcuts, help | Menus listed with a German keyboard: every key is right | Open: help against the app |
 | Light and dark, small windows, VoiceOver | | Open. The display was asleep, so nothing was judged from glass or panels |
-| Audio engine | Read in part | Open: written against rendered, clicks |
-| Code | | Open |
+| Audio engine | Read. Clicks measured: loops, edits, effects, recordings | Three kinds of clicks gone (see mixer and vocals), with tests in `ClickTests` |
+| Code | Thread Sanitizer over 138 unit tests and the running app (voice and gesture walkthroughs), `leaks` on the running app | One report, deliberate and noted in `Params.swift`: slider values handed to the audio thread as plain numbers |
 | README and help | | Open |
 
 ## Falls short

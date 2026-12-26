@@ -41,7 +41,8 @@ public final class Renderer: @unchecked Sendable {
     public let scope = Ring<Float>(capacity: 8192)
 
     public init() {}
-    deinit { if let p = pending.exchange(nil, ordering: .acquiringAndReleasing) { Unmanaged<Plan>.fromOpaque(p).release() }; collect(); monL.deallocate(); monR.deallocate() }
+    /// The plan that was playing goes too. It once stayed, with all its instruments and effects, after every export, preview and look at the mix: 76 MB each time an assistant listened to a song.
+    deinit { if let p = pending.exchange(nil, ordering: .acquiringAndReleasing) { Unmanaged<Plan>.fromOpaque(p).release() }; if let p = plan { Unmanaged.passUnretained(p).release() }; collect(); monL.deallocate(); monR.deallocate() }
 
     // MARK: Main side
 

@@ -74,7 +74,7 @@ public enum Tools {
     - copy_part {track, from: pattern, to: [patterns], to_track?} · mute_part {track, pattern, muted}
     SONG
     - song {tempo?, key?: "F minor" or "find", meter?: "4/4", transpose?: semitones}
-    - add_pattern {name, bars? (up to 512), copy?: pattern to start from, chords?, bar?: also place it there, row?} · edit_pattern {pattern, name?, bars?, tempo?, transpose?, color?: 0–9, steps?: "1/16", swing?: 50–75 for everything in it, double?, clear?} · delete_pattern {pattern}
+    - add_pattern {name, bars? (up to 512), copy?: pattern to start from, chords?, bar?: also place it there, row?} · edit_pattern {pattern, name?, bars?, tempo?, transpose?, color?: 0–9, steps?: "1/16", swing?: 50–75 for everything in it, chords?, double?, clear?} · delete_pattern {pattern}
     - playlist {blocks: [{pattern, bar, bars?, row?, transpose?, muted?}], add?: true to keep what's there} lays out the song
     - edit_block {pattern, bar, row?, to_bar?, to_row?, bars?, front?: bar to cut its front to, the music stays in place, split_at?: bar to cut it in two, transpose?, muted?, copy?, unique?: give it a pattern of its own, remove?} changes one block
     """

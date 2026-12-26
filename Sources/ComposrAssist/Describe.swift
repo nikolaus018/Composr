@@ -45,7 +45,7 @@ public enum Describe {
     public static func part(_ t: Track, _ at: Place, _ s: Song, notes full: Bool = true) -> String {
         let head = "\(t.name) in \(s.title(at))"; guard let p = s.part(t.id, at), !p.isEmpty, let cx = s.context(at) else { return "\(head): nothing" }
         var o: [String] = [], info: [String] = []; if p.muted { info.append("muted here") }; if let f = s.feel(p.feel) { info.append("groove: \(feel(f))") }; if abs(p.push) >= 1 { info.append("delayed \(Notation.short(p.push, 0)) ms") }
-        o.append("\(head) (\(info.joined(separator: ", "))):")
+        o.append(head + (info.isEmpty ? ":" : " (\(info.joined(separator: ", "))):"))
         if t.kind == .drums {
             for l in p.lanes { guard let r = s.rhythm(l.rhythm) else { continue }; let n = r.name(8, l.name)
                 o.append("  \(n)\(r.pattern)" + (abs(r.grid - 0.25) > 0.001 ? "  steps \(Notation.gridName(r.grid))" : "") + (r.length < cx.length - 0.01 ? "  (\(Notation.short(r.length / cx.bar)) bar\(r.length == cx.bar ? "" : "s"), repeats)" : "") + (l.muted ? "  MUTED" : "") + (Notation.fits(r) ? "" : "  played freely: \(r.hits.map { Notation.position($0.time, bar: cx.bar) }.joined(separator: " "))")) }
@@ -163,6 +163,9 @@ public enum Ear {
         let voices = list.filter { t in t.kind == .audio && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.clips.contains { $0.stretch == .voice } == true } }
         if only == nil { for v in voices { guard let h = tracks.first(where: { $0.name == v.name }), let top = h.power.max(), top > 0 else { continue }
             let rest = tracks.filter { q in !voices.contains { $0.name == q.name } }, at = h.power.indices.filter { h.power[$0] > top * 0.01 }, mine = at.reduce(0.0) { $0 + h.power[$1] }, theirs = at.reduce(0.0) { t, i in t + rest.reduce(0.0) { $0 + ($1.power.indices.contains(i) ? $1.power[i] : 0) } }; guard mine > 0, theirs > 0 else { continue }
+            // Singing along with a louder voice, it's a double or an ad-lib: that one is meant to sit behind the lead, not at its level.
+            if let lead = tracks.first(where: { q in q.name != v.name && voices.contains { $0.name == q.name } && at.filter { q.power.indices.contains($0) && q.power[$0] > h.power[$0] }.count * 2 > at.count }) {
+                let d = 10 * log10(at.reduce(0.0) { $0 + (lead.power.indices.contains($1) ? lead.power[$1] : 0) } / mine); o.append(String(format: "%@ sings along with %@, %.1f dB behind it. Doubles usually sit 4 to 10 dB behind the lead%@", v.name, lead.name, d, d < 3 ? "; this close, the two compete." : ".")); continue }
             let r = 10 * log10(mine / theirs); o.append(String(format: "%@ while singing: %+.1f dB against the whole beat. Rap and pop vocals sit between about -3 and +1; %@", v.name, r, r < -3.5 ? "this one gets buried." : r > 1.5 ? "this one sits on top of the beat instead of in it." : "this is right.")) } }
         for v in voices { if let t = tracks.first(where: { $0.name == v.name })?.tone { o.append("Sound of \(v.name) as it's heard now, through its effects: \(VoiceTone.describe(VoiceTone.traits(t))).") }; o += sung(s, v, secs, store) }
         // What the notes say, which no meter shows.

@@ -240,7 +240,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
         findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; if (s.lyrics ?? "").isEmpty { singing = false }; loopSection = s.arrangement.count <= 1; cycle = nil; cycling = false; review = nil; overlap = nil; keysOpen = false; choosing = false
-        reload(jump: 0); Keys.letGo(); recoverTake(); findSinging()
+        reload(jump: 0); Keys.letGo(); recoverTake(); findSinging(); Memory.giveBack()
         let used = s.audioInUse, gone = s.files.filter { used.contains($0.id) && !FileManager.default.fileExists(atPath: st.audio.appendingPathComponent($0.id + ".wav").path) }.map(\.name)
         if !gone.isEmpty { notice = gone.count == 1 ? "The recording \(gone[0]) is missing from this song's folder, so it stays silent." : "\(gone.count) recordings are missing from this song's folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")" }
     }

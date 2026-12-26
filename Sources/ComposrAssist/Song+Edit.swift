@@ -77,13 +77,13 @@ public enum Balancer {
         Listen.key(s.sections.flatMap { x in s.parts.filter { $0.kind == .instrument }.flatMap { t in x.parts[t.id].map { NoteEdit.solid($0, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.length ?? 0.5, velocity: $0.velocity) } } ?? [] } })
     }
     enum Role { case drums, bass, chords, lead, pad, voice, other }
-    static func role(_ t: Track, _ p: Part?) -> Role {
-        if t.kind == .drums { return .drums }; if t.kind == .audio { return .voice }
+    static func role(_ t: Track, _ p: Part?, _ s: Song) -> Role {
+        if t.kind == .drums { return .drums }; if t.kind == .audio { return s.isVoice(t) ? .voice : .lead }   // a loop isn't a singer
         let c = Library.preset(t.sound?.preset ?? "").category; if c == "Bass" { return .bass }; if ["Pads", "Voices", "Textures", "Strings"].contains(c) { return .pad }
         guard let l = p?.lanes.first else { return .other }; if case .written = l.source {} else { return .chords }; return l.steps.filter { $0.notes.count > 2 }.count * 2 > l.steps.count ? .chords : .lead
     }
-    static func target(_ t: Track, _ p: Part?) -> Double {
-        switch role(t, p) { case .drums: -17; case .bass: -19; case .voice: -18; case .lead: -21; case .chords, .other: -22.5; case .pad: -26 }
+    static func target(_ t: Track, _ p: Part?, _ s: Song) -> Double {
+        switch role(t, p, s) { case .drums: -17; case .bass: -19; case .voice: -18; case .lead: -21; case .chords, .other: -22.5; case .pad: -26 }
     }
     /// New volumes in decibels. Renders the busiest section, so call it off the main thread.
     public static func levels(_ song: Song, store: AudioStore) -> [ID: Double] {
@@ -93,8 +93,23 @@ public enum Balancer {
         let drumRows = Double(jobs.filter { $0.0.kind == .drums }.count), got = parallel(jobs) { t, s -> Double in Exporter.measure(Exporter.render(song, store: store, scope: .section(s.id, use: nil), stem: t.id, tail: 0)).integrated }
         for ((t, s), m) in zip(jobs, got) where m > -70 {
             // Several drum tracks share one drummer's place in the mix.
-            let want = target(t, s.parts[t.id]) - (t.kind == .drums && drumRows > 1 ? 10 * log10(drumRows) : 0)
-            out[t.id] = ((min(9, max(-40, t.volume + want - m))) * 10).rounded() / 10
+            let want = target(t, s.parts[t.id], song) - (t.kind == .drums && drumRows > 1 ? 10 * log10(drumRows) : 0)
+            out[t.id] = tidy(t.volume + want - m)
+        }
+        return singing(over: out, song, store)
+    }
+    private static func tidy(_ v: Double) -> Double { ((min(9, max(-40, v))) * 10).rounded() / 10 }
+    /// Voices are set against the beat they're sung over, by the same measure `listen` judges them with. The one that sings most leads, and of two that sing equally long the louder one.
+    /// Doubles and ad-libs that sing along with it keep the distance they were given: how far back they sit is a choice.
+    private static func singing(over levels: [ID: Double], _ song: Song, _ store: AudioStore) -> [ID: Double] {
+        var out = levels, beat = song; for i in beat.tracks.indices { if let v = out[beat.tracks[i].id], !song.isVoice(beat.tracks[i]) { beat.tracks[i].volume = v } }
+        func sung(_ t: Track) -> [ClosedRange<Double>] { song.placed.filter { $0.use.muted != true }.flatMap { p in (song.effective(p.use)?.parts[t.id]?.clips ?? []).flatMap { c in c.heard.map { r in let q = c.reach(of: r.take), a = p.origin + c.start + max(r.start, q.lowerBound), b = p.origin + c.start + min(r.end, q.upperBound); return a...max(a, b) } } } }
+        func long(_ x: [ClosedRange<Double>]) -> Double { x.reduce(0) { $0 + $1.upperBound - $1.lowerBound } }
+        let voices = song.parts.filter { !$0.mute && song.isVoice($0) }.map { ($0, sung($0)) }.filter { long($0.1) > 1 }.sorted { a, b in let x = (long(a.1) / 4).rounded(), y = (long(b.1) / 4).rounded(); return x == y ? a.0.volume > b.0.volume : x > y }; var led: [(Track, [ClosedRange<Double>])] = []
+        for (t, mine) in voices {
+            let along = led.first { _, theirs in mine.reduce(0) { n, r in n + theirs.reduce(0) { $0 + max(0, min($1.upperBound, r.upperBound) - max($1.lowerBound, r.lowerBound)) } } > long(mine) * 0.5 }
+            if let (lead, _) = along, let v = out[lead.id] { out[t.id] = tidy(v + t.volume - lead.volume); continue }
+            if let d = Exporter.placing(voice: t.id, from: 0, to: song.totalBeats, in: beat, store: store) { out[t.id] = tidy(t.volume + d) }; led.append((t, mine))
         }
         return out
     }

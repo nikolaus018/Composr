@@ -52,6 +52,15 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
         fails(["op": "edit_track", "track": "Nobody", "volume": 0], "Drums, Bass, Keys"); fails(["op": "song", "tempo": 9000], "20 to 300"); fails(["op": "chords", "chords": "Am | Hx"], "Can't read"); fails(["op": "effect", "track": "Keys", "effect": "Compressor", "set": ["Threshold": "5 dB"]], "takes"); fails(["op": "drums", "track": "Drums", "lines": ["Kick": "x"], "tempo": 3], "doesn't take")
         var s = beat(); let was = s; #expect(throws: AssistError.self) { try Changes.apply([["op": "song", "tempo": 90], ["op": "clear", "track": "Nope"]], to: &s, Focus()) }; #expect(s == was)
     }
+    @Test func everySlipIsNamedAtOnce() throws {
+        var s = Song(name: "t"); let before = s
+        do { try Changes.apply([["op": "song", "tempo": 90], ["op": "song", "name": "x"], ["op": "nonsense"], ["op": "song", "tempo": 100, "colour": 2, "bars": 3]], to: &s, Focus()); Issue.record("it should have been refused") } catch let e as AssistError {
+            #expect(e.at == 1 && e.more == [2, 3]); #expect(e.message.contains("Change 2 (song) doesn't take \"name\"") && e.message.contains("no op called \"nonsense\"") && e.message.contains("\"bars\" or \"colour\""), "\(e.message)") }
+        #expect(s == before)
+    }
+    @Test func patternsTakeChordsAlsoWhenEdited() throws {
+        var s = beat(); let r = try Changes.apply([["op": "edit_pattern", "bars": 2, "chords": "Em | C"]], to: &s, Focus()); #expect(s.sections[0].chords.map(\.beat) == [0, 4] && s.sections[0].bars == 2, "\(r)"); #expect(r[0].contains("Em | C"), "\(r)")
+    }
     @Test func oneCopyCanDiffer() throws {
         var s = beat(); let id = s.sections[0].id, n = s.sections[0].name; _ = try Changes.apply([["op": "playlist", "blocks": [["pattern": .string(n), "bar": 1], ["pattern": .string(n), "bar": 5]]], ["op": "mute_part", "track": "Drums", "pattern": .string("\(n)@2")]], to: &s, Focus())
         let d = try s.find(track: "Drums", Focus()).id; #expect(s.effective(s.arrangement[0])!.parts[d]!.muted == false); #expect(s.effective(s.arrangement[1])!.parts[d]!.muted == true); #expect(s.section(id)!.parts[d]!.muted == false)
@@ -82,6 +91,13 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
     @Test func balances() throws {
         var s = beat()
         let v = Balancer.levels(s, store: AudioStore()); #expect(v.count == 3); for (t, x) in v { s.tracks[s.trackIndex(t)!].volume = x }; let w = Balancer.levels(s, store: AudioStore()); for (t, x) in v where x > -39 && x < 8.9 { #expect(abs(w[t]! - x) < 1.5) }
+    }
+    /// Balance Levels and Listen judge a voice by the same measure, so one can't bury what the other then complains about.
+    @Test func balancesVoicesTheWayItJudgesThem() throws {
+        var s = beat(); let st = AudioStore(), n = 384_000; func hum(_ hz: Double) -> [Float] { (0..<n).map { i in let t = Double(i) / 48000, on = t.truncatingRemainder(dividingBy: 0.5) < 0.42; return on ? Float(sin(2 * .pi * hz * t) + 0.5 * sin(4 * .pi * hz * t) + 0.3 * sin(6 * .pi * hz * t)) * 0.2 : 0 } }
+        for (i, v) in ["Lead", "Double"].enumerated() { st.insert(v, [hum(220 + Double(i) * 1.5)]); s.files.append(AudioFile(id: v, name: v, seconds: 8, channels: 1)); s.tracks.insert(Track(id: v, name: v, kind: .audio, volume: i == 0 ? -2 : -9), at: 0); s.sections[0].parts[v] = Part(clips: [AudioClip(name: v, start: 0, length: 8 * s.tempo / 60, takes: [Take(name: "Take 1", file: v, offset: 0)], tempo: s.tempo, stretch: .voice)]) }
+        let l = Balancer.levels(s, store: st); #expect(abs((l["Lead"]! - l["Double"]!) - 7) < 0.2, "a double keeps its distance: \(l)"); for (t, v) in l { s.tracks[s.trackIndex(t)!].volume = v }
+        let said = Ear.listen(s, store: st, scope: .song, title: "it"); #expect(said.contains("Lead while singing") && said.contains("this is right"), "\(said)"); #expect(said.contains("Double sings along with Lead"), "\(said)")
     }
     @Test func describesEverything() throws {
         for st in Starter.all { let s = Library.song(st), f = Focus(track: s.parts.first?.id, section: s.sections[0].id, use: s.arrangement[0].id); #expect(Describe.overview(s, f).contains(s.name)); for t in s.parts { for x in s.sections { _ = Describe.part(t, Place(x.id), s) }; #expect(!Describe.controls(t, s).isEmpty) } }

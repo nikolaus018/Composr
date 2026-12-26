@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import ComposrCore
 import ComposrEngine
+import ComposrAssist
 
 /// A remote control for a test copy: clicks, drags, scrolls and types at real places in the real window, one line at a time from a file, and answers with a picture.
 /// It's how the program gets used by hand without taking anybody's screen or pointer. Points are counted from the top left of the window.
@@ -39,6 +40,12 @@ extension SelfTest {
             guard var m else { return "no menu there" }; let want = l.components(separatedBy: " > ").dropFirst(); if want.isEmpty { return m.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") + ($0.state == .on ? " ✓" : "") + ($0.submenu.map { " [" + $0.items.map(\.title).joined(separator: ", ") + "]" } ?? "") }.joined(separator: ", ") }
             for (i, t) in want.enumerated() { guard let j = m.items.firstIndex(where: { $0.title == t }) else { return "no menu item \(t): \(m.items.map(\.title))" }; if i == want.count - 1 { guard m.items[j].isEnabled else { return "\(t) is off" }; m.performActionForItem(at: j) } else if let s = m.items[j].submenu { m = s } }
         case "pinch": var v = w.contentView?.superview?.hitTest(at(f(1), f(2))); while v != nil, !(v is TimeCanvas), !(v is NoteCanvas) { v = v?.superview }; let z = (v?.convert(at(f(1), f(2)), from: nil)) ?? .zero; if let c = v as? TimeCanvas { c.zoom(f(3), at: z) } else if let c = v as? NoteCanvas { c.zoom(f(3), 1, at: z) } else { return "nothing to zoom there" }
+        // Records without a microphone: `sing 32` is thirty-two beats of a made-up voice, through everything a real take goes through. `sing 32 -0.4` sings flat.
+        case "sing": guard a.track?.kind == .audio else { return "choose a voice first" }; let from = a.readyVoice(), per = 60 / a.song.tempo * engineRate, n = Int(Double(f(1)) * per), off = Double(f(2)), scale = a.song.key.scale.steps, tune = [0, 2, 4, 2, 1, 0, 4, 3]; var ph = 0.0, x = [Float](); x.reserveCapacity(n)
+            for i in 0..<n { let b = Double(i) / per, k = Int(b), r = b - Double(k), low = a.song.key.tonic > 6 ? 36 : 48, m = Double(low + a.song.key.tonic + scale[tune[k % 8] % scale.count]) + off + 0.12 * sin(b * 9); ph += 2 * .pi * 440 * pow(2, (m - 69) / 12) / engineRate; let e = min(1, r * 25) * min(1, max(0, (0.86 - r) * 25)); x.append(Float((sin(ph) + 0.55 * sin(2 * ph) + 0.3 * sin(3 * ph) + 0.15 * sin(5 * ph)) * 0.2 * e) + Float.random(in: -0.001...0.001)) }
+            a.keepVoice(Recording(channels: [x], passes: [0], passLength: Double(n) / engineRate, startBeat: from, dropped: 0)); await wait(1)
+        // What Claude does, the way Claude does it: `tool change {"why": "…", "do": […]}`.
+        case "tool": guard p.count > 1 else { return "which tool?" }; let j = JSON.parse(Data(p.dropFirst(2).joined(separator: " ").utf8)) ?? .object([:]), r = await a.assistant.handle(p[1], j, "Claude"); return (r.failed ? "REFUSED: " : "") + r.text
         case "memory": return String(format: "%.0f MB", memory())
         case "scroll": if let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-f(3)), wheel2: 0, wheel3: 0) { let s = w.convertPoint(toScreen: at(f(1), f(2))); e.location = CGPoint(x: s.x, y: (NSScreen.screens.first?.frame.height ?? 0) - s.y); if let x = NSEvent(cgEvent: e) { w.contentView?.hitTest(at(f(1), f(2)))?.scrollWheel(with: x) } }
         case "key": var m: NSEvent.ModifierFlags = []; for x in p.dropFirst(2) { switch x { case "cmd": m.insert(.command); case "shift": m.insert(.shift); case "opt": m.insert(.option); default: break } }; let named: [String: (UInt16, String)] = ["space": (49, " "), "esc": (53, "\u{1b}"), "return": (36, "\r"), "delete": (51, "\u{7f}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "tab": (48, "\t")], k = named[p[1]] ?? (0, p[1])
