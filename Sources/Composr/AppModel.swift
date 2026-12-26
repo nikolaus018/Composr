@@ -245,12 +245,20 @@ enum PartTab: String, CaseIterable {
     @ObservationIgnored private weak var editor: EditSurface?
     /// An editor came on screen. With a block selected, Delete, ⌘C and ⌘D go on meaning the block: clicking it opens its pattern below, which used to take the keys away, and so did pressing Play.
     func appeared(_ s: EditSurface) {
+        if let t = surface as? TracksCanvas, t !== s, t.window != nil, t.busy {
+            editor = s
+            return
+        }
+        if s is TracksCanvas {
+            if surface == nil { surface = s }
+            return
+        }
         if !(s is PlaylistCanvas) { editor = s }
         if let p = surface as? PlaylistCanvas, p !== s, p.window != nil, p.busy { return }
         surface = s
     }
     /// You chose an editor yourself, so the keys go there.
-    private func toEditor() { if surface is PlaylistCanvas, let editor { surface = editor } }
+    private func toEditor() { if surface is PlaylistCanvas || surface is TracksCanvas, let editor { surface = editor } }
     @ObservationIgnored weak var playlist: PlaylistCanvas?
     /// How far each editor was zoomed in and what it showed, so a look at the mixer doesn't lose your place.
     struct Place { var zoomX: CGFloat?, zoomY: CGFloat? = nil, at: CGPoint, notesInView = false }
@@ -1289,7 +1297,7 @@ enum PartTab: String, CaseIterable {
     }
     /// The beat of the song where Record would begin, if you pressed it now.
     var voiceStart: Double {
-        if isBlank || loopSection && !voiceOnly { return 0 }
+        if !isTracked, isBlank || loopSection && !voiceOnly { return 0 }
         let here = use.flatMap { u in song.placed.first { $0.use.id == u.id } }
         let alone = voiceOnly
         let head = songBeat
@@ -1311,9 +1319,9 @@ enum PartTab: String, CaseIterable {
         if loopSection, voiceOnly { loopSection = false }
         let from = voiceStart
         recordingInto = (sectionID, useID)
-        openEnded = isBlank
+        openEnded = isBlank && !isTracked
         stopQuietly()
-        if !loopSection, !isBlank {
+        if !loopSection, isTracked || !isBlank {
             reload(jump: from)
             engine.flush()
         }
@@ -1346,7 +1354,7 @@ enum PartTab: String, CaseIterable {
     private struct Unfinished: Codable { var track: ID, section: ID?, use: ID?, beat: Double, lead: Double? }
     private func unfinished(_ ext: String) -> URL? { store?.url.appendingPathComponent("unfinished." + ext) }
     @ObservationIgnored private var placed = false
-    @ObservationIgnored private(set) var recordingFrom = 0.0
+    @ObservationIgnored var recordingFrom = 0.0
     private func note(lead: Double?) {
         guard let t = recordingTo, let u = unfinished("json") else { return }
         try? JSONEncoder().encode(
@@ -1412,7 +1420,7 @@ enum PartTab: String, CaseIterable {
     /// Where the last take began, until you go somewhere else.
     @ObservationIgnored private var again: Double?
     /// The open pattern is for singing, and a voice is chosen. On its own there'd be no music to sing to, so the song plays along.
-    var voiceOnly: Bool { !isBlank && track?.kind == .audio && section.map { song.forVoices($0, on: trackID) } == true }
+    var voiceOnly: Bool { !isTracked && !isBlank && track?.kind == .audio && section.map { song.forVoices($0, on: trackID) } == true }
     func backToRecording() {
         if let t = recordingTo, t != trackID, song.track(t) != nil { trackID = t }
         recordingTo = nil
@@ -1479,7 +1487,7 @@ enum PartTab: String, CaseIterable {
         }
         engine.store.insert(id, r.channels)
         // Every take is brought to the same loudness, so singing closer or further away doesn't change the mix.
-        let tempo = section?.tempo ?? song.tempo
+        let tempo = isTracked ? song.bpm(at: max(0, r.startBeat)) : section?.tempo ?? song.tempo
         let even = Exporter.evening(r.channels)
         let clipped = r.channels.contains { c in
             var run = 0
@@ -1541,6 +1549,13 @@ enum PartTab: String, CaseIterable {
             let earlier = song
             edit(label: "Record") { s in
                 for q in sung {
+                    if s.isTracked {
+                        kept = s.keep(
+                            onTrack: t.id, take: file, offset: q.part.lowerBound,
+                            start: r.startBeat + (q.part.lowerBound - q.pass) * tempo / 60,
+                            beats: (q.part.upperBound - q.part.lowerBound) * tempo / 60, tempo: tempo, gain: even, use: !faint)
+                        continue
+                    }
                     kept = s.keep(
                         take: file, on: t, offset: q.part.lowerBound, start: r.startBeat + (q.part.lowerBound - q.pass) * tempo / 60,
                         beats: (q.part.upperBound - q.part.lowerBound) * tempo / 60, tempo: tempo, gain: even, open: into, block: block,

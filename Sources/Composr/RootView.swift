@@ -205,11 +205,13 @@ struct MainToolbar: ToolbarContent {
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help(
                 "Loop part of the song (⇧⌘L). Drag across the bar numbers to choose which.")
         }
-        ToolbarItem(placement: .principal) {
-            Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) {
-                Text("Pattern").tag(true)
-                Text("Song").tag(false)
-            }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)")
+        if !app.isTracked {
+            ToolbarItem(placement: .principal) {
+                Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) {
+                    Text("Pattern").tag(true)
+                    Text("Song").tag(false)
+                }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)")
+            }
         }
         ToolbarItem(placement: .principal) {
             Button {

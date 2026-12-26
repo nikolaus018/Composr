@@ -558,6 +558,8 @@ final class TimeRuler: NSView {
     /// Where beat 0 is, measured from the left edge when nothing is scrolled.
     var side: CGFloat = 0
     var bar = 4.0, length = 16.0, beatW: () -> CGFloat = { 20 }
+    /// Bars of the song before this editor's first one, so the numbers are the same everywhere.
+    var before = 0
     private var last = -1.0
     init(app: AppModel?, _ s: NSScrollView) {
         self.app = app
@@ -591,7 +593,7 @@ final class TimeRuler: NSView {
             NSColor.secondaryLabelColor.setFill()
             NSRect(x: x, y: 4, width: 1, height: bounds.height - 5).fill(using: .sourceOver)
             NSAttributedString(
-                string: "\(i + 1)",
+                string: "\(i + 1 + before)",
                 attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor]
             ).draw(at: NSPoint(x: x + 4, y: 2))
             if beats {
@@ -601,7 +603,7 @@ final class TimeRuler: NSView {
                     NSRect(x: q, y: 11, width: 1, height: bounds.height - 12).fill(using: .sourceOver)
                     if one >= 60 {
                         NSAttributedString(
-                            string: "\(i + 1).\(b + 1)",
+                            string: "\(i + 1 + before).\(b + 1)",
                             attributes: [
                                 .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular),
                                 .foregroundColor: NSColor.tertiaryLabelColor,
@@ -643,6 +645,7 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar
         h.ruler.length = h.canvas.length
+        h.ruler.before = app.barsBefore
         return h
     }
     /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
@@ -658,6 +661,7 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar
         h.ruler.length = h.canvas.length
+        h.ruler.before = app.barsBefore
         h.ruler.needsDisplay = true
     }
     private func apply(_ v: V) {

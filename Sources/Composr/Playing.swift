@@ -170,9 +170,12 @@ extension AppModel {
         }
         engine.metronome(true)
         if playing { return }  // join in where the music is
-        openEnded = isBlank
+        openEnded = isBlank && !isTracked
         if openEnded { openUp() }
-        engine.play(from: loopSection || openEnded ? 0 : loopRange?.lowerBound, countIn: countIn ? song.barLength : 0)
+        let bar = song.barLength
+        let here = isTracked ? ((max(0, engine.beat()) + 0.3) / bar).rounded(.down) * bar : nil
+        recordingFrom = loopRange?.lowerBound ?? here ?? 0
+        engine.play(from: loopSection || openEnded ? 0 : loopRange?.lowerBound ?? here, countIn: countIn ? song.barLength : 0)
         playing = true
     }
     func finishNotes(stop: Bool) {
@@ -195,6 +198,13 @@ extension AppModel {
         }
         guard !got.isEmpty else {
             reload(jump: wasOpen ? 0 : nil)
+            return
+        }
+        if isTracked {
+            keepOnTrack(
+                got.map {
+                    ($0.beat, max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), $0.pitch, $0.velocity)
+                })
             return
         }
         var offset = 0.0
@@ -234,6 +244,21 @@ extension AppModel {
         }
         let k = beatsPerSecond
         let loose = g.contains { $0.beat < 0 }
+        if isTracked {
+            // Played while nothing ran, it goes where the playhead is.
+            let bar = song.barLength
+            let at = (max(0, engine.beat()) / bar).rounded(.down) * bar
+            let t0 = HostTime.seconds(first.on)
+            keepOnTrack(
+                g.sorted { $0.on < $1.on }.map {
+                    (
+                        loose ? at + (HostTime.seconds($0.on) - t0) * k : $0.beat,
+                        max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k), $0.pitch, $0.velocity
+                    )
+                })
+            if !playing { play(from: at) }
+            return
+        }
         write(
             g.sorted { $0.on < $1.on }.map {
                 PlayedNote(
@@ -241,6 +266,32 @@ extension AppModel {
                     length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k), velocity: $0.velocity)
             }, open: loose && isBlank)
         if !playing { play(from: 0) }
+    }
+    /// Notes that were played along with the song go into the region they fall in, which grows with them, or into a new one.
+    private func keepOnTrack(_ all: [(beat: Double, length: Double, pitch: Int, velocity: Double)]) {
+        guard let t = trackID, let first = all.map(\.beat).min(), let last = all.map({ $0.beat + $0.length }).max() else { return }
+        let bar = song.barLength
+        let a = max(0, ((first + 0.13) / bar).rounded(.down) * bar)
+        let b = max(a + bar, ((last - 0.15) / bar).rounded(.up) * bar)
+        let n = stepMark
+        let there = song.regions(on: t).first { $0.start <= first + 0.13 && $0.end > first + 0.13 && $0.use.muted != true }
+        var u = there?.use.id
+        if let p = there, b > p.end + 0.01, p.length <= p.natural + 0.001 {
+            // It grows as far as there's room.
+            let next = song.regions(on: t).first { $0.start >= p.end - 0.01 }?.start ?? .infinity
+            edit("record", label: "Record") { $0.trim(p.use.id, end: min(b, next)) }
+        } else if there == nil {
+            edit("record", label: "Record") { u = $0.newRegion(on: t, at: a, length: b - a) }
+        }
+        guard let u, let p = song.region(u) else { return }
+        useID = u
+        regionsPicked = [u]
+        span = nil
+        write(
+            all.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - p.origin), length: $0.length, velocity: $0.velocity) }.sorted {
+                $0.start < $1.start
+            }, open: false)
+        joinSteps(from: n + 1)
     }
     private func write(_ all: [PlayedNote], open: Bool) {
         let before = song

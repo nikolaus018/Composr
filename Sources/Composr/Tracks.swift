@@ -273,6 +273,12 @@ struct TrackHeader: View, @MainActor Equatable {
 
 extension AppModel {
     var isTracked: Bool { song.isTracked }
+    /// Bars before the region that's open. Editors count like the song does, as long as the region begins with a bar.
+    var barsBefore: Int {
+        guard isTracked, let o = useID.flatMap({ song.origin(of: $0) }) else { return 0 }
+        let n = o / song.barLength
+        return abs(n - n.rounded()) < 0.001 ? max(0, Int(n.rounded())) : 0
+    }
     /// Opens a region below, and chooses its track.
     func open(region id: ID) {
         guard useID != id || trackID != song.region(id).flatMap({ song.track(of: $0.use) }) else { return }
@@ -376,8 +382,11 @@ extension AppModel {
         return true
     }
     /// The selection again, right after itself, so many times. Asked to make room, what follows moves along.
-    @discardableResult func repeatSelection(_ n: Int, linked: Bool = false, moving: Bool = false) -> Bool {
+    @discardableResult func repeatSelection(_ n: Int, linked: Bool = false, moving: Bool? = nil) -> Bool {
         if let t = span {
+            // A whole part of the song makes room for itself. Over single tracks it goes on over what's there.
+            let all = song.parts.allSatisfy { t.tracks.contains($0.id) }
+            let moving = moving ?? (all && t.b < song.totalBeats - 0.01)
             edit(label: "Repeat") { $0.repeatTime(t.a, t.b, tracks: t.tracks, times: n, moving: moving, linked: linked) }
             span = TimeSpan(a: t.b, b: t.b + t.length * Double(n), tracks: t.tracks)
             return true
@@ -709,7 +718,7 @@ extension AppModel {
 struct RepeatSheet: View {
     @Environment(AppModel.self) private var app
     @State private var times = 1
-    @State private var moving = false
+    @State private var moving = true
     @State private var linked = false
     var body: some View {
         Form {
@@ -727,7 +736,7 @@ struct RepeatSheet: View {
                 Button("Cancel", role: .cancel) { app.repeating = false }.keyboardShortcut(.cancelAction)
                 Button("Repeat") {
                     app.repeating = false
-                    app.repeatSelection(times, linked: linked, moving: moving && app.span != nil)
+                    app.repeatSelection(times, linked: linked, moving: app.span == nil ? false : moving)
                 }.keyboardShortcut(.defaultAction)
             }.padding()
         }

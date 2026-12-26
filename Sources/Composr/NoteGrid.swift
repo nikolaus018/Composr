@@ -124,6 +124,7 @@ final class GridHost: NSView {
         canvas.state = s
         ruler.bar = s.bar
         ruler.length = s.length
+        ruler.before = AppModel.shared?.barsBefore ?? 0
     }
     func show(_ s: GridState) {
         let old = canvas.state
@@ -132,6 +133,7 @@ final class GridHost: NSView {
         canvas.state = s
         ruler.bar = s.bar
         ruler.length = s.length
+        ruler.before = AppModel.shared?.barsBefore ?? 0
         if s.length != old.length || s.rows != old.rows { canvas.resize() }
         if s.place != old.place {
             canvas.center()
