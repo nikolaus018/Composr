@@ -59,7 +59,9 @@ extension AppModel {
         asOne("Use \(k.name)") {
             if t == nil { addSound(Library.preset("Trap Kit")) } else if trackID != t!.id { trackID = t!.id }
             editTrack { x in
-                let was = x.name, own = x.sound.map { $0.preset == was || $0.pads?.isEmpty == false && !["drums", "beat"].contains(was.lowercased()) } ?? true; x.take(Library.preset("Trap Kit"))
+                let was = x.name, own = x.sound.map { $0.preset == was || $0.pads?.isEmpty == false && !["drums", "beat"].contains(was.lowercased()) } ?? true
+                // Drums the folder doesn't have stay the ones that were there.
+                x.take(x.sound.map { Library.preset($0.preset) }.flatMap { $0.isDrums ? $0 : nil } ?? Library.preset("Trap Kit"))
                 // Spread a little across the stereo field, the way a kit stands in a room.
                 x.sound?.pads = Dictionary(uniqueKeysWithValues: got.map { ($0.0, $0.1.id) }); for (p, _) in got { x.sound?.params["p\(p).level"] = SampleKit.level(p); if let side = [42: 0.12, 46: 0.12, 44: 0.12, 70: -0.35, 54: 0.35, 63: -0.3, 64: 0.3, 41: 0.25, 48: -0.25, 49: -0.2, 51: 0.25, 37: -0.1, 56: 0.2, 75: 0.3][p] { x.sound?.params["p\(p).pan"] = side } }
                 x.name = own ? k.name : was
