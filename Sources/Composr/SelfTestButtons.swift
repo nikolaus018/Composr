@@ -20,12 +20,14 @@ extension SelfTest {
     private static var asked = false
     /// Whether NSApp says this window has the keyboard.
     static var typing = false
+    /// The one that has it: the window on top when a line starts with +.
+    private static weak var typedIn: NSWindow?
     static func inFront(_ w: NSWindow) {
         let yes: @convention(block) (AnyObject) -> Bool = { _ in true }, i = imp_implementationWithBlock(yes)
         for (c, n) in [(type(of: w) as AnyClass, "isKeyWindow"), (type(of: w) as AnyClass, "isMainWindow"), (type(of: NSApp!) as AnyClass, "isActive")] { let s = NSSelectorFromString(n); if let m = class_getInstanceMethod(c, s) { class_replaceMethod(c, s, i, method_getTypeEncoding(m)) } }
 // Only while a key goes in: asked at any other time, AppKit has to find out for itself that this window isn't the one, and make it so.
         if !asked { asked = true; for n in ["keyWindow", "mainWindow"] { let s = NSSelectorFromString(n); guard let m = class_getInstanceMethod(type(of: NSApp!), s) else { continue }; typealias F = @convention(c) (AnyObject, Selector) -> NSWindow?; let was = unsafeBitCast(method_getImplementation(m), to: F.self)
-            let it: @convention(block) (AnyObject) -> NSWindow? = { [weak w] me in MainActor.assumeIsolated { typing } ? w : was(me, s) }; class_replaceMethod(type(of: NSApp!), s, imp_implementationWithBlock(it), method_getTypeEncoding(m)) } }
+            let it: @convention(block) (AnyObject) -> NSWindow? = { me in MainActor.assumeIsolated { typing ? typedIn ?? main : nil } ?? was(me, s) }; class_replaceMethod(type(of: NSApp!), s, imp_implementationWithBlock(it), method_getTypeEncoding(m)) } }
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w); NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: w)
     }
     /// A shortcut with every field filled in the way the keyboard does it. Events put together by hand differ in small things that menus look at.
@@ -41,7 +43,7 @@ extension SelfTest {
         func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: w.frame.height - y) }
         var held: NSEvent.ModifierFlags = []; for x in p { switch x { case "+cmd": held.insert(.command); case "+shift": held.insert(.shift); case "+opt": held.insert(.option); default: break } }
         func ev(_ k: NSEvent.EventType, _ q: NSPoint, _ clicks: Int = 1) -> NSEvent { n += 1; return NSEvent.mouseEvent(with: k, location: q, modifierFlags: held, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: 1)! }
-        typing = ["key", "menu", "type"].contains(c); defer { typing = false }
+        typedIn = w; typing = ["key", "menu", "type"].contains(c); defer { typing = false }
         switch c {
         case "click", "double": let q = at(f(1), f(2)); for k in 1...(c == "double" ? 2 : 1) {
                 // In the background a list ignores the first click, as it should. Here it's told directly.

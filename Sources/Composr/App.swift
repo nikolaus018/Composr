@@ -77,7 +77,8 @@ struct Menus: Commands {
     var body: some Commands {
         CommandGroup(replacing: .help) { Button("Composr Help") { window(id: "help") }.keyboardShortcut("?") }
         CommandGroup(replacing: .newItem) { MenuItems(groups: Action.new(app), live: !app.sheetUp); Menu("Open Recent") { ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } }.disabled(app.sheetUp) }
-        CommandGroup(replacing: .saveItem) { MenuItems(groups: Array(Action.save(app).prefix(1)), live: live); Divider(); MenuItems(groups: Action.file(app), live: !app.sheetUp); Divider(); MenuItems(groups: Array(Action.save(app).dropFirst()), live: live) }
+        // Replacing this group takes the system's Close away as well.
+        CommandGroup(replacing: .saveItem) { Button("Close Window") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w"); Divider(); MenuItems(groups: Array(Action.save(app).prefix(1)), live: live); Divider(); MenuItems(groups: Action.file(app), live: !app.sheetUp); Divider(); MenuItems(groups: Array(Action.save(app).dropFirst()), live: live) }
         CommandGroup(replacing: .undoRedo) { Button(app.showStart && !app.trashed.isEmpty ? "Undo Move to Trash" : app.undoName) { if app.showStart, !app.trashed.isEmpty { app.putBack() } else { typing(false) { app.undo() } } }.keyboardShortcut("z").disabled(!(app.showStart && !app.trashed.isEmpty) && !app.writing && (!live || !app.canUndo)); Button(app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.writing && (!live || !app.canRedo)) }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.cutOut() != true { app.cutPicked() } } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut("c")
