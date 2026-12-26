@@ -200,7 +200,7 @@ public final class Compiler: @unchecked Sendable {
         for k in strips.keys where k.hasPrefix(prefix) && !live.contains(k + "/strip") { strips[k] = nil }
         for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }
         for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }
-        return Plan(tracks: out, tempo: tempo, bar: song.barLength, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo))
+        return Plan(tracks: out, tempo: tempo, bar: song.barLength, unit: song.beatUnit, lengthBeats: Compiler.length(song, o.scope), loop: o.loop, slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo))
     }
 
     private static func bits(_ pcs: [Int], _ up: Int = 0) -> UInt16 { pcs.reduce(0) { $0 | 1 << UInt16(mod($1 + up, 12)) } }

@@ -18,7 +18,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// The words on their own, so the lyrics page rests while notes change.
     private(set) var lyrics: String?
     /// What the window's frame shows of the song. It changes far less often than the song, so typing a note doesn't rebuild the toolbar and the menus.
-    struct Head: Equatable { var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0; init(_ s: Song) { name = s.name; tempo = s.tempo; key = s.key; bar = s.barLength } }
+    struct Head: Equatable { var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0, unit = 1.0; init(_ s: Song) { name = s.name; tempo = s.tempo; key = s.key; bar = s.barLength; unit = s.beatUnit } }
     private(set) var head = Head(Song(name: "Untitled"))
     var history = History()
     var store: ProjectStore?

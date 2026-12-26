@@ -87,6 +87,16 @@ private final class Player {
         let p = Player(); p.load(song(Rhythm(name: "r", length: 4))); p.r.commands.push(Command(.metronome, 1)); p.r.commands.push(Command(.play, 0)); p.run(96000)
         let o = onsets(p.l, quiet: 6000); #expect(o.count == 4); for (i, g) in o.enumerated() { #expect(abs(g - o[0] - i * 24000) <= 2) }
     }
+    /// In 7/8 a bar is three and a half quarter notes. Counted in quarters, every second bar line went by without a click.
+    @Test func metronomeFollowsTheTimeSignature() {
+        for (top, bottom) in [(7, 8), (6, 8), (3, 4), (5, 4), (12, 8)] {
+            let p = Player(); var s = song(Rhythm(name: "r", length: 4)); s.setMeter(top, bottom); let beat = 96_000 / bottom; p.load(s); p.r.commands.push(Command(.metronome, 1)); p.r.commands.push(Command(.play, 0)); p.run(beat * top * 3)
+            let o = onsets(p.l, quiet: 3000); #expect(o.count == top * 3, "\(top)/\(bottom): \(o.count) clicks"); for (i, g) in o.enumerated() { #expect(abs(g - o[0] - i * beat) <= 2, "\(top)/\(bottom), click \(i)") }
+            // The first of every bar is the high one.
+            func high(_ at: Int) -> Bool { var n = 0; for i in at..<min(p.l.count - 1, at + 960) where p.l[i] <= 0 && p.l[i + 1] > 0 { n += 1 }; return n > 34 }
+            for (i, g) in o.enumerated() { #expect(high(g) == (i % top == 0), "\(top)/\(bottom), click \(i)") }
+        }
+    }
     @Test func lookaheadOnOneTrackDoesNotShiftIt() {
         // Same hit on two tracks, one through a limiter: they must still land together.
         let r = Rhythm(name: "r", pattern: "x...............")!; var s = song(r); var t2 = s.tracks[0]; t2.id = "t2"; t2.effects = [EffectSlot("limiter")]; s.tracks.insert(t2, at: 1); s.sections[0].parts["t2"] = s.sections[0].parts["t"]

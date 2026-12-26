@@ -136,6 +136,8 @@ public final class Plan: @unchecked Sendable {
     public let tempo: TempoMap
     let segs: Block<TempoSegment>
     let bar: Double
+    /// One click of the metronome, in quarter notes.
+    let unit: Double
     public let length: Int                   // samples
     let loopStart: Int, loopEnd: Int
     /// The loop in beats, to tell whether it's still the same one after an edit.
@@ -147,8 +149,8 @@ public final class Plan: @unchecked Sendable {
     let chords: Block<ChordMark>
     /// Move here when adopted (beats).
     var jump: Double?
-    init(tracks: [PlanTrack], tempo: TempoMap, bar: Double, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int, jump: Double?, latency: Int = 0, chords: [ChordMark] = []) {
-        self.chords = Block(chords); self.tracks = ContiguousArray(tracks); self.tempo = tempo; self.bar = bar; length = Int(tempo.sample(lengthBeats).rounded())
+    init(tracks: [PlanTrack], tempo: TempoMap, bar: Double, unit: Double = 1, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int, jump: Double?, latency: Int = 0, chords: [ChordMark] = []) {
+        self.chords = Block(chords); self.tracks = ContiguousArray(tracks); self.tempo = tempo; self.bar = bar; self.unit = unit; length = Int(tempo.sample(lengthBeats).rounded())
         segs = Block(tempo.segs.map { TempoSegment(beat: $0.beat, sample: $0.sample, bpm: $0.bpm) })
         loopStart = loop.map { Int(tempo.sample($0.lowerBound).rounded()) } ?? 0; loopEnd = loop.map { Int(tempo.sample($0.upperBound).rounded()) } ?? 0
         self.slot = slot; self.jump = jump; self.loop = loop; self.latency = latency

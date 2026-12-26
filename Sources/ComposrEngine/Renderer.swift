@@ -325,7 +325,7 @@ public final class Renderer: @unchecked Sendable {
     }
     private func click(_ l: Buf, _ r: Buf, _ n: Int, _ p: Plan) {
         for i in 0..<n {
-            let s = Double(pos + i), b = p.beat(s), next = b.rounded(.up)
+            let s = Double(pos + i), b = p.beat(s), next = (b / p.unit).rounded(.up) * p.unit
             // A click starts on the first sample at or after each beat.
             if clickEnv < 0.5, Int(p.sample(next).rounded()) == pos + i {
                 let inBar = next.truncatingRemainder(dividingBy: p.bar)

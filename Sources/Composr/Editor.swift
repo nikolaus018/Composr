@@ -19,7 +19,7 @@ struct CountIn: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-            let b = app.engine.beat(), n = Int((-b).rounded(.up)), part = 1 - (-b - Double(n - 1))
+            let b = app.engine.beat() / app.head.unit, n = Int((-b).rounded(.up)), part = 1 - (-b - Double(n - 1))
             if b < -0.001, n < 32 { Text("\(n)").font(.system(size: 150, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.red).opacity(1 - part * 0.6).scaleEffect(1 - part * 0.12).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }

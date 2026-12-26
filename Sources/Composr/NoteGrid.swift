@@ -10,7 +10,7 @@ struct NoteGrid: View {
         let notes = app.gridNotes, live = app.liveNotes, open = app.openEnded && app.recording != nil
         GridSurface(app: app, state: GridState(
             notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.song.key, chords: app.context?.chords ?? [],
-            length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
+            length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength, unit: app.song.beatUnit, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
             sounding: Set(app.sounding.keys), playing: app.playing, busy: app.recording != nil, mark: app.pasteAt, ghosts: app.ghosts ? app.ghostNotes : [],
             place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.recording == nil)", home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves))
             .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil { empty.padding(.leading, KeyNames.width) } }
@@ -31,7 +31,7 @@ struct Span: Equatable { var start: Double, length: Double }
 /// Everything the grid needs to draw itself.
 struct GridState: Equatable {
     var notes: [GridNote] = [], spans: [NoteKey: Span] = [:], rows: [Int] = [], live: [GridNote] = [], picked: Set<NoteKey> = [], key = Key(0, .major), chords: [ChordEvent] = []
-    var length = 16.0, bar = 4.0, snap = 0.25, hue = 0, lane: ID?, sounding: Set<Int> = [], playing = false, busy = false, mark: Double?
+    var length = 16.0, bar = 4.0, unit = 1.0, snap = 0.25, hue = 0, lane: ID?, sounding: Set<Int> = [], playing = false, busy = false, mark: Double?
     /// What the other channels play, for writing around them.
     var ghosts: [GridNote] = []
     /// Changes when a different set of notes is shown, so the view can bring them into sight.
@@ -399,7 +399,7 @@ final class NoteCanvas: NSView {
         // Lines get finer as you zoom in.
         let third = abs(s.snap - 1.0 / 3) < 0.01, fine: Double = ([1, third ? 1.0 / 3 : 0.5, third ? 1.0 / 3 : 0.25, 0.125] as [Double]).last { $0 * Double(beatW) >= 11 && $0 >= min(0.25, s.snap) - 0.001 } ?? 1
         var k = Int((dirty.minX / beatW / fine).rounded(.down)); let last = Int(min(dirty.maxX / beatW, s.length) / fine) + 1
-        while k <= last { let x = Double(k) * fine, bar = abs((x / s.bar) - (x / s.bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= s.length { ink.withAlphaComponent(bar ? 0.3 : one ? 0.13 : 0.055).setFill(); NSRect(x: x * beatW, y: dirty.minY, width: bar ? 1.5 : 1, height: dirty.height).fill(using: .sourceOver) }; k += 1 }
+        while k <= last { let x = Double(k) * fine, bar = abs((x / s.bar) - (x / s.bar).rounded()) < 0.001, one = abs(x / s.unit - (x / s.unit).rounded()) < 0.001; if x <= s.length { ink.withAlphaComponent(bar ? 0.3 : one ? 0.13 : 0.055).setFill(); NSRect(x: x * beatW, y: dirty.minY, width: bar ? 1.5 : 1, height: dirty.height).fill(using: .sourceOver) }; k += 1 }
         if let m = s.mark, !s.busy, s.picked.isEmpty { NSColor.controlAccentColor.withAlphaComponent(0.8).setFill(); NSRect(x: m * beatW - 0.5, y: dirty.minY, width: 1.5, height: dirty.height).fill(using: .sourceOver) }
 
         ink.withAlphaComponent(0.11).setFill(); for n in s.ghosts { if let i = s.rows.firstIndex(of: n.pitch) { NSBezierPath(roundedRect: NSRect(x: n.time * beatW, y: CGFloat(i) * rowH + 2, width: max(4, (n.length ?? 0.25) * beatW - 1.5), height: rowH - 4.5), xRadius: 4, yRadius: 4).fill() } }
@@ -443,7 +443,7 @@ final class NoteCanvas: NSView {
     override func accessibilityChildren() -> [Any]? {
         state.notes.compactMap { n in guard let r = rect(n) else { return nil }
             let e = NoteElement(); e.setAccessibilityRole(.button); e.setAccessibilityEnabled(true); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height)); e.setAccessibilitySelected(state.picked.contains(NoteKey(n)))
-            e.setAccessibilityLabel("\(Pitch.name(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) * 100).rounded() / 100 + 1))"); e.press = { [weak self] in self?.app?.picked = [NoteKey(n)] }; return e }
+            e.setAccessibilityLabel("\(Pitch.name(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) / state.unit * 100).rounded() / 100 + 1))"); e.press = { [weak self] in self?.app?.picked = [NoteKey(n)] }; return e }
     }
     private final class NoteElement: NSAccessibilityElement { var press: (() -> Void)?; override func accessibilityPerformPress() -> Bool { press?(); return true } }
 }

@@ -192,7 +192,7 @@ struct MenuItems: View {
         }
         if dy != 0 { let list = a.song.tracks.filter { $0.kind != .master && $0.kind != .bus }; if let i = list.firstIndex(where: { $0.id == a.trackID }), list.indices.contains(i - dy) { a.trackID = list[i - dy].id }; return true }
         // Left and right move the playhead by a bar, or a beat with ⌥. They never take what you're working on away.
-        if dx != 0 { guard a.recording == nil else { return true }; let one = opt ? 1 : a.song.barLength, b = a.engine.beat(), to = max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one); if a.loopSection { a.seek(inPattern: min(to, max(0, a.sectionLength - one))) } else { a.seek(to) }; return true }
+        if dx != 0 { guard a.recording == nil else { return true }; let one = opt ? a.song.beatUnit : a.song.barLength, b = a.engine.beat(), to = max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one); if a.loopSection { a.seek(inPattern: min(to, max(0, a.sectionLength - one))) } else { a.seek(to) }; return true }
         return false
     }
 }

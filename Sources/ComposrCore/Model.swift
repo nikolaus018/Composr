@@ -576,6 +576,10 @@ public struct Song: Codable, Hashable, Sendable {
 
     public static let masterID: ID = "master"
     public var barLength: Double { Double(meterTop) * 4 / Double(meterBottom) }
+    /// How long one beat of the time signature is, in quarter notes: what the metronome clicks and the bar numbers count. An eighth in 6/8.
+    public var beatUnit: Double { 4 / Double(meterBottom) }
+    /// Beats that are felt together, in quarter notes: threes in 6/8, 9/8 and 12/8, single beats in 4/4.
+    public var pulse: Double { meterBottom == 8 && meterTop % 3 == 0 ? 1.5 : meterBottom >= 8 ? 1 : beatUnit }
     public func length(of s: Section) -> Double { Double(s.bars) * barLength }
     public func track(_ id: ID) -> Track? { tracks.first { $0.id == id } }
     public func trackIndex(_ id: ID) -> Int? { tracks.firstIndex { $0.id == id } }

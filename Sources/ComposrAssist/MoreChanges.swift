@@ -118,7 +118,10 @@ extension Changes {
             guard !did.isEmpty else { throw AssistError("Say what to change: root_note, slices or on_keys.") }; c.said = "\(t.name): " + did.joined(separator: ", ")
         },
         "lyrics": Op(keys: ["line", "text", "mode", "cues"]) { c in
-            if let q = c.o["cues"].object {
+            // By line number, or as a list of lines with their places.
+            let listed = c.o["cues"].list.map { l in Dictionary(l.compactMap { e -> (String, JSON)? in guard let n = e["line"].number else { return nil }; return ("\(Int(n))", ["at", "place", "bar", "beat"].map { e[$0] }.first { !$0.isNull } ?? .null) }) { a, _ in a } }
+            if c.text("mode") == "cues", c.o["cues"].object == nil, listed?.isEmpty != false { throw AssistError("\"cues\" says where lines are sung, by line number, like {\"2\": \"9:1\", \"3\": \"11:1\"}. A null takes a line's place away.") }
+            if let q = c.o["cues"].object ?? listed.flatMap({ $0.isEmpty ? nil : $0 }) {
                 let l = (c.song.lyrics ?? "").components(separatedBy: "\n"), bar = c.song.barLength; var new: [Int: Double?] = [:]
                 for (k, v) in q { guard let i = Int(k), l.indices.contains(i - 1), !Lyrics.isHeading(l[i - 1]), !Lyrics.words(l[i - 1]).trimmingCharacters(in: .whitespaces).isEmpty else { throw AssistError("Line \(k) has no words to sing. Read the lyrics for their numbers.") }; if v.isNull { new[i - 1] = Double?.none } else { guard let t = v.text, let b = Notation.beat(t, bar: bar) else { throw AssistError("Line \(k): places look like \"17:3\", bar 17, beat 3.") }; new[i - 1] = b } }
                 c.song.lyrics = Lyrics.setting(new, in: c.song.lyrics ?? "", bar: bar); let n = Lyrics.cues(c.song.lyrics ?? "", bar: bar).count; c.said = "\(n) line\(n == 1 ? "" : "s") now know when they're sung. The Sing view follows them while the song plays"; return

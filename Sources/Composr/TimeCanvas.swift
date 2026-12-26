@@ -138,9 +138,11 @@ class TimeCanvas: NSView, EditSurface {
     func onStep(_ s: String, first: Bool = false, _ f: () -> Void) { let k = "\(serial) \(s)"; guard k != step else { return }; if step.hasPrefix("\(serial) ") { haptic() }; step = k; f() }
 
     // MARK: Drawing helpers
+    /// A beat of the time signature, in quarter notes.
+    var unit: Double { app?.head.unit ?? 1 }
     func grid(_ dirty: NSRect, from y0: CGFloat = 0, to y1: CGFloat? = nil) {
         let ink = NSColor.labelColor, h = (y1 ?? bounds.height) - y0, fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 20 ? bar : bar * 4); var k = Int((dirty.minX / beatW / fine).rounded(.down)); let last = Int(min(dirty.maxX / beatW, length) / fine) + 1
-        while k <= last { let x = Double(k) * fine, b = abs(x / bar - (x / bar).rounded()) < 0.001, one = abs(x - x.rounded()) < 0.001; if x <= length { ink.withAlphaComponent(b ? 0.17 : one ? 0.075 : 0.035).setFill(); NSRect(x: x * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver) }; k += 1 }
+        while k <= last { let x = Double(k) * fine, b = abs(x / bar - (x / bar).rounded()) < 0.001, one = abs(x / unit - (x / unit).rounded()) < 0.001; if x <= length { ink.withAlphaComponent(b ? 0.17 : one ? 0.075 : 0.035).setFill(); NSRect(x: x * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver) }; k += 1 }
     }
     /// A small label that stays inside what you can see.
     func bubble(_ s: String, at p: CGPoint) {
@@ -219,12 +221,12 @@ final class TimeRuler: NSView {
     override func draw(_ r: NSRect) {
         NSColor.windowBackgroundColor.setFill(); bounds.fill(); NSColor.separatorColor.setFill(); NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
         NSRect(x: side, y: 0, width: bounds.width - side, height: bounds.height).clip()
-        let w = beatW(), per = CGFloat(bar) * w, every = [1, 2, 4, 8, 16, 32].first { CGFloat($0) * per >= 34 } ?? 64, beats = w >= 44 && bar > 1; var i = max(0, Int(-zero / per) / every * every)
+        let w = beatW(), per = CGFloat(bar) * w, every = [1, 2, 4, 8, 16, 32].first { CGFloat($0) * per >= 34 } ?? 64, unit = app?.head.unit ?? 1, one = CGFloat(unit) * w, beats = one >= 44 && bar > unit; var i = max(0, Int(-zero / per) / every * every)
         while Double(i) * bar < length - 0.01 {
             let x = zero + CGFloat(i) * per; if x > bounds.width { break }
             NSColor.secondaryLabelColor.setFill(); NSRect(x: x, y: 4, width: 1, height: bounds.height - 5).fill(using: .sourceOver)
             NSAttributedString(string: "\(i + 1)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor]).draw(at: NSPoint(x: x + 4, y: 2))
-            if beats { for b in 1..<Int(bar.rounded(.up)) { let q = x + CGFloat(b) * w; NSColor.tertiaryLabelColor.setFill(); NSRect(x: q, y: 11, width: 1, height: bounds.height - 12).fill(using: .sourceOver); if w >= 60 { NSAttributedString(string: "\(i + 1).\(b + 1)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: NSPoint(x: q + 4, y: 3)) } } }
+            if beats { for b in 1..<max(2, Int((bar / unit).rounded())) { let q = x + CGFloat(b) * one; NSColor.tertiaryLabelColor.setFill(); NSRect(x: q, y: 11, width: 1, height: bounds.height - 12).fill(using: .sourceOver); if one >= 60 { NSAttributedString(string: "\(i + 1).\(b + 1)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor]).draw(at: NSPoint(x: q + 4, y: 3)) } } }
             i += every
         }
     }
@@ -236,11 +238,13 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     var app: AppModel, state: S
     /// Without this SwiftUI sees nothing new when only the playhead moved, and the line stayed where the pattern had been stopped.
     var moves = AppModel.shared?.moves ?? 0
+    /// 3/4 and 6/8 have bars of the same length, so the state alone wouldn't tell them apart.
+    var unit = AppModel.shared?.head.unit ?? 1
     var make: (AppModel) -> V, show: (V, S) -> Void
-    final class Coordinator { var last: S? }
+    final class Coordinator { var last: S?, unit = 1.0 }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); context.coordinator.last = state; apply(h.canvas); h.ruler.bar = h.canvas.bar; h.ruler.length = h.canvas.length; return h }
+    func makeNSView(context: Context) -> TimeHost<V> { let h = TimeHost(make(app)); context.coordinator.last = state; context.coordinator.unit = unit; apply(h.canvas); h.ruler.bar = h.canvas.bar; h.ruler.length = h.canvas.length; return h }
     /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
-    func updateNSView(_ h: TimeHost<V>, context: Context) { let c = context.coordinator; if c.last == state, !h.canvas.held, !h.canvas.touched { h.canvas.runHead(); return }; c.last = state; if !h.canvas.held { h.canvas.touched = false }; apply(h.canvas); h.ruler.bar = h.canvas.bar; h.ruler.length = h.canvas.length; h.ruler.needsDisplay = true }
+    func updateNSView(_ h: TimeHost<V>, context: Context) { let c = context.coordinator; if c.last == state, c.unit == unit, !h.canvas.held, !h.canvas.touched { h.canvas.runHead(); return }; c.last = state; c.unit = unit; if !h.canvas.held { h.canvas.touched = false }; apply(h.canvas); h.ruler.bar = h.canvas.bar; h.ruler.length = h.canvas.length; h.ruler.needsDisplay = true }
     private func apply(_ v: V) { let l = v.length; v.partial = false; show(v, state); if v.length != l || v.view.height > 0 && v.tall(v.view.height) != v.frame.height { v.resize() }; if !v.partial { v.needsDisplay = true }; v.runHead() }
 }

@@ -15,7 +15,7 @@ extension AppModel {
     func tapLine() { guard let l = timingLines, timed.count < l.count else { return }; timed[l[timed.count]] = max(0, (songBeat * 2).rounded() / 2); if timed.count == l.count { finishTiming() } }
     func finishTiming() { let t = timed; timingLines = nil; timed = [:]; stop(); if !t.isEmpty { setCues(t.mapValues { $0 }) } }
     /// Has to match what's sung to: the line to sing now, and the next one with the beats left until it.
-    func prompt(at b: Double) -> (now: Int?, next: Int?, left: Double) { let c = cues.sorted { $0.beat < $1.beat }, i = c.lastIndex { $0.beat <= b + 0.05 }, n = c.first { $0.beat > b + 0.05 }; return (i.map { c[$0].line }, n?.line, n.map { $0.beat - b } ?? .infinity) }
+    func prompt(at b: Double) -> (now: Int?, next: Int?, left: Double) { let unit = song.beatUnit; let c = cues.sorted { $0.beat < $1.beat }, i = c.lastIndex { $0.beat <= b + 0.05 }, n = c.first { $0.beat > b + 0.05 }; return (i.map { c[$0].line }, n?.line, n.map { ($0.beat - b) / unit } ?? .infinity) }
 }
 
 /// The words, big, following the song. The line to sing is bright, and the last beats before the next one are counted down.
