@@ -379,7 +379,7 @@ final class NoteCanvas: NSView {
             if state.rows.indices.contains(i) { let pitch = state.rows[i]; add("Add \(Pitch.name(pitch, flats: state.key.prefersFlats)) Here") { app.addNote(at: t, pitch) } }
             add("Paste", "v", on: app.canPaste) { app.pasteNotes() }; m.addItem(.separator()); add("Zoom to Fit", "0") { [weak self] in self?.zoomToFit() }
         }
-        m.addItem(.separator()); add("Select All", "a", on: !state.notes.isEmpty) { app.pickAll() }; m.addItem(.separator()); add("Ask Claude About This…") { let n = app.pickedNotes.count; app.assistant.point(at: n > 0 ? "\(n) selected note\(n == 1 ? "" : "s") in \(app.track?.name ?? "")" : "\(app.track?.name ?? "") in \(app.section?.name ?? "")") }
+        m.addItem(.separator()); add("Select All", "a", on: !state.notes.isEmpty) { app.pickAll() }; m.addItem(.separator()); add("Ask Producer About This…") { let n = app.pickedNotes.count; app.assistant.point(at: n > 0 ? "\(n) selected note\(n == 1 ? "" : "s") in \(app.track?.name ?? "")" : "\(app.track?.name ?? "") in \(app.section?.name ?? "")") }
         needsDisplay = true; return m
     }
     private final class Item: NSMenuItem { let f: () -> Void; init(_ t: String, _ f: @escaping () -> Void) { self.f = f; super.init(title: t, action: #selector(go), keyEquivalent: ""); target = self }; required init(coder: NSCoder) { fatalError() }; @objc func go() { f() } }

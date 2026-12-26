@@ -25,7 +25,7 @@ import ComposrReference
     private(set) var working: String?
     /// Parts that just changed, as "track|section", so the song can show where.
     private(set) var glow: Set<String> = []
-    var open: Bool { get { AppModel.shared.map { $0.panelOpen && $0.panel == .claude } ?? false } set { AppModel.shared?.panel(.claude, newValue) } }
+    var open: Bool { get { AppModel.shared.map { $0.panelOpen && $0.panel == .producer } ?? false } set { AppModel.shared?.panel(.producer, newValue) } }
     let chat = Chat()
     @ObservationIgnored private var server: Wire.Server?
     @ObservationIgnored private var outcome: String?

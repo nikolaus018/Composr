@@ -24,7 +24,7 @@ struct ReferenceView: View {
             if let h = heard { result(h) } else if !Models.ready, before.isEmpty { ContentUnavailableView("Not in This Copy", systemImage: "waveform.badge.magnifyingglass", description: Text("Composr was built without the models that take a song apart. The README says how to add them.")).frame(maxWidth: .infinity, maxHeight: .infinity) } else { search }
             Divider()
             HStack {
-                if let h = heard { Button("Back") { heard = nil }; Spacer(); Button("Use Tempo and Key") { use(h) }; Button("Ask Claude for a Beat Like This") { ask(h) }.disabled(Chat.claude == nil); Button("Done") { app.referencing = false }.keyboardShortcut(.defaultAction) } else {
+                if let h = heard { Button("Back") { heard = nil }; Spacer(); Button("Use Tempo and Key") { use(h) }; Button("Ask Producer for a Beat Like This") { ask(h) }.disabled(!app.assistant.chat.ready); Button("Done") { app.referencing = false }.keyboardShortcut(.defaultAction) } else {
                     Button("Choose File…") { file() }.disabled(doing != nil || !Models.ready); Spacer(); Button("Cancel") { if work != nil { stop() } else { app.referencing = false } }.keyboardShortcut(.cancelAction); Button("Listen") { go() }.keyboardShortcut(.defaultAction).disabled(pick == nil && query.trimmingCharacters(in: .whitespaces).isEmpty || doing != nil || !Models.ready)
                 }
             }.padding(16)

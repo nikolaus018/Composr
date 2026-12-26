@@ -27,7 +27,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 /// One command in the menus.
 @MainActor struct Action: Identifiable {
     var id: String, title: String, key: KeyEquivalent?, mods: EventModifiers, ai: String, on: Bool, run: () -> Void
-    /// `ai` is how Claude does the same thing: a tool, or a tool and what to ask it for. It has no default on purpose: you and the AI have the same features, and a test checks it.
+    /// `ai` is how Producer and connected MCP assistants invoke the same action.
     init(_ title: String, id: String? = nil, _ key: KeyEquivalent? = nil, _ mods: EventModifiers = .command, ai: String, on: Bool = true, _ run: @escaping () -> Void) { self.id = id ?? title; self.title = title; self.key = key; self.mods = mods; self.ai = ai; self.on = on; self.run = run }
 
     static func all(_ a: AppModel) -> [Action] { [new(a), save(a), file(a), transport(a), song(a), pattern(a), channel(a), view(a)].flatMap { $0.flatMap { $0 } } }
@@ -50,7 +50,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         [Action("Detect Key", ai: "change song") { a.findKey() }, Action("Transpose Up", ai: "change song") { a.transposeSong(1) }, Action("Transpose Down", ai: "change song") { a.transposeSong(-1) }],
         [Action("Balance Levels", ai: "change balance", on: !a.balancing) { a.balance() }],
         [Action("Listen to a Reference Song…", ai: "reference") { a.referencing = true }],
-        [Action("Ask Claude…", "j", ai: "look") { a.assistant.ask() }, Action("New Chat with Claude", "j", [.command, .shift], ai: "look") { a.assistant.open = true; a.assistant.chat.startOver() }],
+        [Action("Open Producer…", "j", ai: "look") { a.assistant.ask() }, Action("New Producer Chat", "j", [.command, .shift], ai: "look") { a.assistant.open = true; a.assistant.chat.startOver() }],
     ] }
     static func pattern(_ a: AppModel) -> [[Action]] { [
         [Action("New Pattern", "p", ai: "change add_pattern") { a.newPattern() }, Action("New Vocal Pattern", ai: "change add_pattern") { a.newVocalPattern() }, Action("Duplicate Pattern", "p", [.command, .shift], ai: "change add_pattern") { a.newPattern(copy: true) }],

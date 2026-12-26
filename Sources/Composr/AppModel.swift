@@ -61,8 +61,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// Other channels' notes, faintly, behind the ones you're writing.
     var ghosts = UserDefaults.standard.object(forKey: "ghosts") as? Bool ?? true { didSet { UserDefaults.standard.set(ghosts, forKey: "ghosts") } }
     /// The panel on the right: one at a time, and it stays the way you left it.
-    enum Panel: String, CaseIterable { case claude = "Claude", lyrics = "Lyrics", channel = "Channel" }
-    var panel = Panel(rawValue: UserDefaults.standard.string(forKey: "panel") ?? "") ?? .claude { didSet { UserDefaults.standard.set(panel.rawValue, forKey: "panel") } }
+    enum Panel: String, CaseIterable { case producer = "Producer", lyrics = "Lyrics", channel = "Channel" }
+    var panel = Panel(rawValue: UserDefaults.standard.string(forKey: "panel") ?? "") ?? .producer { didSet { UserDefaults.standard.set(panel.rawValue, forKey: "panel") } }
     var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true { willSet { if newValue != panelOpen { WindowHold.shared.hold() } } didSet { UserDefaults.standard.set(panelOpen, forKey: "panelOpen"); if panelOpen, !oldValue, room < 1080, browsing { browsing = false } } }
     func panel(_ p: Panel, _ on: Bool) { if on { panel = p; panelOpen = true } else if panelOpen, panel == p { panelOpen = false } }
     var writing: Bool { get { panelOpen && panel == .lyrics } set { if newValue, (lyrics ?? "").isEmpty { singing = false }; panel(.lyrics, newValue) } }

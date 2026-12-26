@@ -43,7 +43,7 @@ extension SelfTest {
             case 5...7: v.mouseDown(with: ev(v, .leftMouseDown, p, 1, m)); for i in 1...6 { v.mouseDragged(with: ev(v, .leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * CGFloat(i) / 6, y: p.y + (q.y - p.y) * CGFloat(i) / 6), 1, m)); if i == 3 { await wait(0.01) } }; v.mouseUp(with: ev(v, .leftMouseUp, q, 1, m)); return "drag \(name)"
             default:
                 guard let menu = v.menu(for: ev(v, .rightMouseDown, p, 1, [])) else { return "no menu on \(name)" }; func flat(_ x: NSMenu) -> [NSMenuItem] { x.items.flatMap { i in i.submenu.map(flat) ?? (i.isSeparatorItem || !i.isEnabled ? [] : [i]) } }
-                guard let i = pick(flat(menu).filter { !$0.title.contains("…") || $0.title.hasPrefix("Ask Claude") }), let s = i.action else { return "an empty menu" }; _ = (i.target as? NSObject)?.perform(s, with: i); return "\(name) menu: \(i.title)"
+                guard let i = pick(flat(menu).filter { !$0.title.contains("…") || $0.title.hasPrefix("Ask Producer") }), let s = i.action else { return "an empty menu" }; _ = (i.target as? NSObject)?.perform(s, with: i); return "\(name) menu: \(i.title)"
             }
         }
         /// Presses a real button of the window, found the way VoiceOver finds it.

@@ -3,14 +3,14 @@ import AppKit
 import ComposrCore
 import ComposrEngine
 
-/// Your words, with how many syllables each line has and which lines rhyme. Claude can offer words and lines; you decide what goes in.
+/// Your words, with syllables and rhymes. Producer can offer ideas; you decide what goes in.
 struct LyricsPanel: View {
     @Environment(AppModel.self) private var app
     @State private var line = 0
     /// Something was asked from here, so the answer belongs here too.
     @State private var asked = false
     var body: some View {
-        let a = app.assistant, chat = a.chat, words = app.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? Lyrics.words(lines[line]).trimmingCharacters(in: .whitespaces) : "", ready = Chat.claude != nil && chat.signedIn != false, sings = app.singing && !words.isEmpty   // without words there's nothing to sing, only something to write
+        let a = app.assistant, chat = a.chat, words = app.lyrics ?? "", lines = words.components(separatedBy: "\n"), now = lines.indices.contains(line) ? Lyrics.words(lines[line]).trimmingCharacters(in: .whitespaces) : "", ready = chat.ready, sings = app.singing && !words.isEmpty   // without words there's nothing to sing, only something to write
         VStack(spacing: 0) {
             HStack { Picker("Lyrics", selection: Binding(get: { sings }, set: { app.singing = $0 })) { Text("Write").tag(false); Text("Sing").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(words.isEmpty).help("Write the words, or follow them while the song plays"); Spacer(); if sings { SingTools() } else { Menu("Add Heading", systemImage: "text.badge.plus") { ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } } }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help("Add a heading like Verse or Hook") } }.padding(.horizontal, 14).padding(.bottom, 8)
             if sings { SingView() } else {
@@ -24,11 +24,11 @@ struct LyricsPanel: View {
                     ask("Next Line", "Ideas for what comes after this line", now) { "Offer 4 possible next lines after line \(line + 1) of my lyrics (\"\(now)\"). Match my voice, language and the syllable count nearby. Each should take the thought somewhere different. Use the lyrics tool with kind next." }
                     ask("Rework", "Other ways to say this line", now) { "Offer 4 other ways to say line \(line + 1) of my lyrics (\"\(now)\"): same meaning, same rhyme, about the same syllables, more concrete and less expected. Use the lyrics tool with kind replace." }
                     ask("Flow", "Does this line fit the beat?", now) { "Check how line \(line + 1) of my lyrics (\"\(now)\") sits on my beat: tempo, bars, syllables against the lines around it. If it's too full or too empty, offer 3 versions that sit better with the lyrics tool and kind replace. Say in one short sentence what was off." }
-                }.controlSize(.small).disabled(chat.busy || chat.signedIn != true).padding(.horizontal, 14).padding(.vertical, 10)
+                }.controlSize(.small).disabled(chat.busy || !chat.ready).padding(.horizontal, 14).padding(.vertical, 10)
                 if asked, !chat.busy, let l = chat.lines.last, !l.mine { Text(l.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 10) }
-            } else { Text(Chat.claude == nil ? "Install Claude Code to get rhymes and line ideas here." : "Sign in to Claude to get rhymes and line ideas here.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+            } else { Text("Add a provider API key in Settings → Producer to get rhymes and line ideas here.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
             }
-        }.onAppear { chat.checkSignIn(); if words.isEmpty { app.singing = false } }.onChange(of: words.isEmpty) { if words.isEmpty { app.singing = false } }   // whoever writes the first word stays with writing
+        }.onAppear { if words.isEmpty { app.singing = false } }.onChange(of: words.isEmpty) { if words.isEmpty { app.singing = false } }   // whoever writes the first word stays with writing
     }
     private func ask(_ t: String, _ help: String, _ now: String, _ q: @escaping () -> String) -> some View { Button { app.assistant.words = []; asked = true; app.assistant.chat.ask(q(), shown: "\(t): \(now)") } label: { Text(t).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(now.isEmpty || Lyrics.isHeading(now)).help(help) }
     private func sets(_ l: [Assistant.Words]) -> some View { VStack(spacing: 0) { ForEach(Array(l.enumerated()), id: \.1.id) { i, o in if i > 0 { Divider().padding(.horizontal, 14) }; offers(o) } } }

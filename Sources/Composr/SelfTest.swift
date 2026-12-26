@@ -245,7 +245,7 @@ import ComposrEngine
 
     /// How quickly the busiest songs answer while you drag, playing at the same time.
     static func speed(_ a: AppModel) async {
-        var worst = 0.0; a.panel = .claude; a.panelOpen = true
+        var worst = 0.0; a.panel = .producer; a.panelOpen = true
         for st in Starter.all where ["Drum & bass", "Trap", "Cinematic", "Rock"].contains(st.name) {
             a.create(st); guard let t = a.song.tracks.filter({ $0.kind == .instrument }).max(by: { x, y in a.trackID = x.id; let n = a.gridNotes.count; a.trackID = y.id; return n < a.gridNotes.count }) else { continue }
             a.pane = .roll; a.trackID = t.id; a.play(from: 0); await wait(0.8); guard let g = a.grid, let w = g.window, let n = a.gridNotes.first, let i = g.state.rows.firstIndex(of: n.pitch) else { check(false, "\(st.name) has a grid"); continue }

@@ -58,7 +58,7 @@ struct Steady<C: View>: View {
         job?.cancel(); job = Task { try? await Task.sleep(for: .seconds(0.7)); if !Task.isCancelled { limit?.isActive = false; limit = nil } }
     }
 }
-/// Claude, the lyrics and the channel's settings, in the place where Mac apps keep what belongs to the document.
+/// Producer, lyrics, and channel settings beside the song.
 struct SidePanel: View {
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -66,7 +66,7 @@ struct SidePanel: View {
         Steady(width: 280) {
             VStack(spacing: 0) {
                 Picker("Panel", selection: $app.panel) { ForEach(AppModel.Panel.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 14).padding(.vertical, 10)
-                Group { switch app.panel { case .claude: AssistantPanel(); case .lyrics: LyricsPanel(); case .channel: Inspector() } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Group { switch app.panel { case .producer: AssistantPanel(); case .lyrics: LyricsPanel(); case .channel: Inspector() } }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -96,7 +96,7 @@ struct MainToolbar: ToolbarContent {
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) { Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)") }
         ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) { Button(app.panelOpen ? "Hide Panel" : "Show Panel", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.symbolEffect(.pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)).help(app.panelOpen ? "Hide Claude, lyrics and channel settings (⌥⌘I)" : "Show Claude, lyrics and channel settings (⌥⌘I)") }
+        ToolbarItem(placement: .primaryAction) { Button(app.panelOpen ? "Hide Panel" : "Show Panel", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.symbolEffect(.pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)).help(app.panelOpen ? "Hide Producer, lyrics and channel settings (⌥⌘I)" : "Show Producer, lyrics and channel settings (⌥⌘I)") }
     }
 }
 struct Position: View {
