@@ -70,7 +70,7 @@ extension Song {
         func ok(_ v: Double, _ r: ClosedRange<Double>, _ d: Double) -> Double { r.contains(v) ? v : d }
         let pace = 5.0...2000, long = 1e6
         tempo = ok(tempo, pace, 120); if !(1...64).contains(meterTop) || ![1, 2, 4, 8, 16, 32, 64].contains(meterBottom) { meterTop = 4; meterBottom = 4 }
-        var seen = Set<ID>(); tracks.removeAll { !seen.insert($0.id).inserted }
+        var seen = Set<ID>(); tracks.removeAll { !seen.insert($0.id).inserted }; seen = []; arrangement.removeAll { !seen.insert($0.id).inserted }
         for i in rhythms.indices { rhythms[i].grid = ok(rhythms[i].grid, 0.001...long, 0.25); rhythms[i].length = ok(rhythms[i].length, 0...long, 4) }
         for i in sections.indices { if !(1...100_000).contains(sections[i].bars) { sections[i].bars = 4 }; sections[i].tempo = sections[i].tempo.map { ok($0, pace, tempo) } }
         for i in arrangement.indices {

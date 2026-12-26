@@ -2,6 +2,7 @@
 
 Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, with nothing premade.
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
+Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
 ## Done and checked
@@ -53,6 +54,7 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Resonance control, leveler, exciter, doubler, transformer, vocoder, Match EQ | Unit tests for what each is there to do; stable at extreme settings, no memory use while playing |
 | Harmonies and alignment | Unit tests: the notes, the sides, the lead left alone; doubles up to 120 ms off come within 22 ms |
 | Claude and the voice tools | `selftest.sh voice`; the real Claude on a copy of a real song: a blocked nose, then harmonies in some bars |
+| Recording into a pattern that got longer or shorter since the last take | Unit tests; `selftest.sh voice`. Earlier takes used to be replaced |
 | Songs that are damaged or gone, and absurd numbers from an assistant | Unit tests; tried in the running app |
 | A build from a fresh clone, without the listening models and without a certificate | Built, and all unit tests passed there |
 | Memory errors | 207 unit tests under Address Sanitizer: none |

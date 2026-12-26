@@ -56,6 +56,7 @@ Each line: the choice, then why.
 ## Working with AI
 - **You and the AI have exactly the same features.** The menus are built from one list, `Action`, where every command names its counterpart for the AI, and a test fails when one is missing. The AI's words are the interface's words, so what Claude says can be found on screen.
 - **The Claude window inside the app is the main way in.** Outside assistants use the same tools and come second.
+- **Claude in the app, every other assistant over MCP.** A panel that talked to several companies directly was built and taken out again the same day: every message would have cost extra on an API key, and it knew less than Claude does through Claude Code, which runs on the plan people already have.
 - **A critic reads what assistants write before anyone hears it.** It looks for what an ear catches at once: clashes, a bass off its chord, a groove that never settles. The first critic punished familiar chords and repeated bars, and the beats got strange. It never judges the musician's own playing, and lets a beat through after two rewrites.
 - **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
 - **Claude may search the web and read pages, nothing else outside Composr.** Asked about a song it could only guess.

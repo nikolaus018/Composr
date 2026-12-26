@@ -87,6 +87,26 @@ import Testing
         // Several rounds of a loop share one file.
         _ = s.keep(take: file("c"), on: v, offset: 0, start: 8, beats: 8, tempo: 120, open: "voc", block: "u"); _ = s.keep(take: file("c"), on: v, offset: 4, start: 8, beats: 8, tempo: 120, open: "voc", block: "u"); #expect(s.files.filter { $0.id == "c" }.count == 1 && s.section("voc")!.parts["v"]!.clips[0].takes.count == 4)
     }
+    @Test func correctingTheTempoMovesEverythingCountedInBeats() {
+        var c = AudioClip(name: "V", start: 4, length: 16, takes: [Take(name: "Take 1", file: "a", offset: 0), Take(name: "Take 2", file: "b", offset: 0)], tempo: 120, stretch: .voice); c.comp = [CompSpan(start: 0, take: c.takes[0].id), CompSpan(start: 8, take: c.takes[1].id)]
+        var h = Harmonies([HarmonyVoice(steps: 2)]); h.only = [.init(4, 8)]; c.harmonies = h; c.madeAt(60); #expect(c.start == 4 && c.length == 8 && c.comp[1].start == 4 && c.harmonies?.only == [.init(2, 4)] && c.tempo == 60)
+    }
+    @Test func roundsNeverPushOutWhatWasSungBefore() {
+        func round(_ f: String, _ n: Int = 1, beats: Double, tempo: Double = 120) -> AudioClip { AudioClip(name: "Vocals", start: 0, length: beats, takes: (0..<n).map { Take(name: "Take \($0 + 1)", file: f, offset: Double($0) * beats / 2) }, tempo: tempo, stretch: .voice) }
+        var p = Part(); p.keep(rounds: round("a", beats: 16), length: 16); #expect(p.clips.count == 1 && p.clips[0].takes.map(\.name) == ["Take 1"])
+        // The pattern got twice as long, then shorter than at first. Every take stays, and the newest is heard as far as the pattern goes.
+        p.keep(rounds: round("b", 2, beats: 32), length: 32); #expect(p.clips.count == 1 && p.clips[0].length == 32 && p.clips[0].takes.map(\.name) == ["Take 1", "Take 2", "Take 3"] && p.clips[0].compRegions.map(\.take.name) == ["Take 3"])
+        p.keep(rounds: round("c", beats: 8), length: 8); #expect(p.clips[0].length == 32 && p.clips[0].compRegions.map(\.take.file) == ["c", "b"] && p.clips[0].compRegions[1].start == 8)
+        // One that began later in the pattern is still where it was sung.
+        var q = Part(); var late = round("a", beats: 8); late.start = 8; q.clips = [late]; let was = late.takes[0].offset; q.keep(rounds: round("b", beats: 16), length: 16)
+        #expect(q.clips.count == 1 && q.clips[0].start == 0 && q.clips[0].length == 16 && q.clips[0].takes.count == 2 && q.clips[0].takes[0].offset == was - 4 && q.clips[0].heard.map(\.take.file) == ["b"])
+        // A loop from a file isn't a take and plays on. What was sung at another tempo is kept, but quiet.
+        var r = Part(); let loop = AudioClip(name: "Loop", start: 0, length: 16, takes: [Take(name: "Loop", file: "l", offset: 0)], tempo: 120); r.clips = [loop, round("a", beats: 16, tempo: 90)]; r.keep(rounds: round("b", beats: 16), length: 16)
+        #expect(r.clips.count == 3 && r.clips.flatMap(\.heard).map(\.take.file) == ["l", "b"])
+        // Two recordings lying side by side become takes of one, each at its own place.
+        var u = Part(); var two = round("b", beats: 8); two.start = 8; two.takes[0].name = "Take 1"; two.takes[0].offset = 1; u.clips = [round("a", beats: 8), two]; u.keep(rounds: round("c", beats: 16), length: 16)
+        #expect(u.clips.count == 1 && u.clips[0].takes.map(\.name) == ["Take 1", "Take 2", "Take 3"] && u.clips[0].takes[1].offset == -3 && u.clips[0].reach(of: u.clips[0].takes[1]) == 8...16)
+    }
     @Test func singingIntoATrimmedBlockLandsWhereItWasSung() {
         // The voice pattern's first four bars are cut off in the playlist.
         var (s, v) = song(); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 48, tempo: 120, open: "voc", block: "u"); s.pullFront(of: "u", to: 16); func clip() -> Double { s.section("voc")!.parts["v"]!.clips[0].start + s.placed.first { $0.use.id == "u" }!.origin }

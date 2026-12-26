@@ -616,13 +616,12 @@ enum PartTab: String, CaseIterable { case notes, automation
             clipID = part?.clips.first?.id
         } else if loopSection {
             let len = sectionLength
+            var into: ID?
             editPart(label: "Record") { p, s in
-                s.files.append(file)
-                let i = p.clips.firstIndex { $0.start == 0 && $0.length == len && $0.tempo == tempo }, n = i.map { p.clips[$0].nextTake } ?? 1
-                let takes = r.passes.enumerated().map { levelled(Take(name: "Take \(n + $0)", file: id, offset: $1)) }
-                if let i { p.clips[i].takes += takes; p.clips[i].comp = [CompSpan(start: 0, take: takes.last!.id)] } else { p.clips = [AudioClip(name: t.name, start: 0, length: len, takes: takes, tempo: tempo, stretch: .voice).styled(s.takeStyle(of: t.id))] }
+                s.files.append(file); let takes = r.passes.enumerated().map { levelled(Take(name: "Take \($0 + 1)", file: id, offset: $1)) }
+                into = p.keep(rounds: AudioClip(name: t.name, start: 0, length: len, takes: takes, tempo: tempo, stretch: .voice).styled(s.takeStyle(of: t.id)), length: len)
             }
-            clipID = part?.clips.first?.id
+            clipID = into
         } else {
             // Across the song: another take of what was sung there before, or a pattern of its own. In a loop, every time round is a take.
             // Only what was sung counts. Whoever listens to the first part and sings the second keeps the first.

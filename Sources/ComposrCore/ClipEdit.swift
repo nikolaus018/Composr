@@ -21,6 +21,10 @@ public extension AudioClip {
         length = max(0.05, min(l, most)); comp = comp.enumerated().filter { $0.offset == 0 || $0.element.start < length - 0.01 }.map(\.element)
         let end = length * secondsPerBeat; tuning.edits.removeAll { $0.time > end }
     }
+    /// The tempo the recording was really made at. It lasts as long as before, so everything counted in beats moves along.
+    mutating func madeAt(_ bpm: Double) {
+        let k = bpm / tempo; length *= k; comp = comp.map { CompSpan(start: $0.start * k, take: $0.take) }; if let only = harmonies?.only { harmonies?.only = only.map { Harmonies.Stretch($0.from * k, $0.to * k) } }; tempo = bpm
+    }
     /// The clip with a stretch taken out: what's left before it and after it.
     func cutting(_ lo: Double, _ hi: Double) -> [AudioClip] {
         var out: [AudioClip] = []

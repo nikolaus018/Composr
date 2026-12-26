@@ -210,7 +210,7 @@ struct TuningView: View {
         let _ = app.moves
         Timeline(app: app, state: TuneState(clip: clip, voice: voice, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.song.key, length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing), make: { TuneCanvas(app: $0) }) { $0.show($1) }
             .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
-            .task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)\(clip.denoise ?? 0)\(app.tuneVoice)") { let s = app.engine.store, c = clip, n = app.tuneVoice; let t = await Task.detached { s.pitch(c, voice: min(n, max(0, c.voices.count - 1))) }.value; if Task.isCancelled { return }; pitch = t.midi; notes = VoiceAnalysis.notes(t); ready = true }
+            .task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(app.tuneVoice)") { let s = app.engine.store, c = clip, n = app.tuneVoice; let t = await Task.detached { s.pitch(c, voice: min(n, max(0, c.voices.count - 1))) }.value; if Task.isCancelled { return }; pitch = t.midi; notes = VoiceAnalysis.notes(t); ready = true }
     }
     /// The takes being tuned: the ones that take turns, or one that plays along with them.
     private var voice: [AudioClip.Region] { let v = clip.voices; return v.isEmpty ? [] : v[min(app.tuneVoice, v.count - 1)] }

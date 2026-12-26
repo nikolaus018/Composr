@@ -1,5 +1,40 @@
 import Foundation
 
+extension Part {
+    /// Rounds recorded while the pattern repeats. They join the takes that are there, also when the pattern has got longer or shorter since, and the last one is heard. Nothing that was sung before goes missing.
+    /// - Parameters: `length` is how long the pattern is now, in beats. `new` is the recording as it would be on its own, with all rounds in it.
+    /// - Returns: the recording they're in.
+    @discardableResult public mutating func keep(rounds new: AudioClip, length: Double) -> ID {
+        let spb = 60 / new.tempo
+        func meets(_ c: AudioClip) -> Bool { c.recorded && c.start < length - 0.01 && c.start + c.length > 0.01 }
+        func same(_ c: AudioClip) -> Bool { meets(c) && abs(c.tempo - new.tempo) < 1e-6 }
+        guard let k = clips.indices.filter({ same(clips[$0]) }).max(by: { clips[$0].length < clips[$1].length }) else {
+            // Sung at another tempo, it can't share a recording with these. It's kept, but it doesn't sound underneath.
+            for i in clips.indices where meets(clips[i]) { for t in clips[i].takes.indices { clips[i].takes[t].hear = false } }
+            clips.append(new); return new.id
+        }
+        var c = clips[k]; let more = c.start, long = c.length
+        // Where a take ends, its file may go on with the next round.
+        for q in c.takes.indices where c.takes[q].sung == nil { c.takes[q].sung = Take.Stretch(max(0, c.takes[q].offset), c.takes[q].offset + long * spb) }
+        if more > 1e-9 {
+            c.start = 0; c.length += more; for q in c.takes.indices { c.takes[q].offset -= more * spb }
+            c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }; c.harmonies?.shift(more)
+        }
+        c.length = max(c.length, length - c.start)
+        // Other recordings under it become takes of this one, or they'd sound along with it.
+        let others = clips.filter { $0.id != c.id && same($0) }
+        for o in others { for var t in o.takes {
+            let old = t.id, at = (o.start - c.start) * spb; if c.takes.contains(where: { $0.id == t.id }) { t.id = newID() }; if c.takes.contains(where: { $0.name == t.name }) { t.name = "Take \(c.nextTake)" }
+            t.offset -= at; let g = (t.gain ?? 0) + o.gain - c.gain; t.gain = abs(g) < 1e-9 ? nil : g; t.hear = nil; if t.sung == nil { t.sung = Take.Stretch(max(0, t.offset + at), t.offset + at + o.length * spb) }; c.takes.append(t)
+            c.tuning.edits += o.tuning.edits.filter { $0.take == old }.map { PitchEdit(time: $0.time + at, pitch: $0.pitch, take: t.id) }
+        } }
+        c.tuning.edits.sort { $0.time < $1.time }
+        for var t in new.takes { t.name = "Take \(c.nextTake)"; t.offset += c.start * spb; c.takes.append(t) }
+        if let last = c.takes.last { c.choose(take: last.id, from: -c.start, to: length - c.start) }
+        clips[k] = c; clips.removeAll { x in others.contains { $0.id == x.id } }; return c.id
+    }
+}
+
 extension Song {
     /// Where a new recording across the song ended up.
     public struct Kept: Equatable, Sendable { public var use: ID, section: ID, clip: ID, take: Int }

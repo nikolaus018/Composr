@@ -97,7 +97,9 @@ extension AppModel {
         if stop || got.isEmpty && wasOpen { engine.stop(); playing = false }
         guard !got.isEmpty else { reload(jump: wasOpen ? 0 : nil); return }
         var offset = 0.0; if !loopSection, !wasOpen, let u = useID { offset = song.origin(of: u) ?? 0 }
-        write(got.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - offset), length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), velocity: $0.velocity) }, open: wasOpen)
+        // Played ahead of the block, over another part of the song: it keeps its place in the bars. All of it at the block's start would be one big chord.
+        let len = max(0.25, sectionLength); func into(_ b: Double) -> Double { b > -0.25 ? max(0, b) : (b.truncatingRemainder(dividingBy: len) + len).truncatingRemainder(dividingBy: len) }
+        write(got.map { PlayedNote(pitch: $0.pitch, start: into($0.beat - offset), length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), velocity: $0.velocity) }, open: wasOpen)
         // You hear what you played straight away.
         if wasOpen { reload(jump: 0); if !stop { engine.play(from: 0); playing = true } }
     }
