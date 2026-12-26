@@ -4,6 +4,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 3.3, 2026-12-26: sung notes can be held and moved, crossfades, levels for stretches, saved effects and chains.
 Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
 ## Done and checked

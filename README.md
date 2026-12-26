@@ -66,6 +66,8 @@ Make a vocal pattern and press the red button beside a voice: the song plays und
 hear: the new one, the earlier one, or both at once. Level, pitch correction, noise reduction and effects belong to the voice, so every
 later take has them.
 
+- **Pitch editor:** drag a sung note up or down, sideways to move it, or pull its end to hold it longer. Notes beside it stay where they are.
+- **Edit the recording:** make a stretch louder, quieter or silent, split it into phrases, reverse or normalize it. Two recordings that overlap crossfade by themselves.
 - **Repair** (in the Channel panel): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
 - **Harmonies** out of your own take, in the scale or in the chords, everywhere or only in some bars. **Vocal Alignment** moves a double to the timing of the lead.
 - **Voice effects:** Resonance control for nasal and boxy tones, Vocal leveler, Exciter, Doubler, Vocal transformer, Vocoder, and a Match EQ that takes on
