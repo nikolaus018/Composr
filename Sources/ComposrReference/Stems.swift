@@ -18,9 +18,11 @@ public enum Models {
         (ProcessInfo.processInfo.environment["COMPOSR_MODELS"].map { [URL(fileURLWithPath: $0)] } ?? []) + [Bundle.main.resourceURL?.appendingPathComponent("Models"), URL(fileURLWithPath: "Models")].compactMap { $0 }
     }
     static func find(_ n: String) -> URL? { places.map { $0.appendingPathComponent(n + ".mlmodelc") }.first { FileManager.default.fileExists(atPath: $0.path) } }
+    /// They're too big for the repository, so a copy built from the source alone doesn't have them.
+    static let missing = AssistError("This copy of Composr was built without the models that listen to songs, so it can't hear references. The README says how to add them. Everything else works.")
     public static var ready: Bool { names.allSatisfy { find($0) != nil } }
     static func load(_ n: String) throws -> MLModel {
-        guard let u = find(n) else { throw AssistError("The part of Composr that listens to songs is missing. Install Composr again.") }
+        guard let u = find(n) else { throw missing }
         let c = MLModelConfiguration(); c.computeUnits = .cpuAndGPU; return try MLModel(contentsOf: u, configuration: c)
     }
 }

@@ -9,11 +9,10 @@ Each line: the choice, then why.
 - **The result must not be AI slop.** That's what the strict guidelines are for: the critic, style notes from how records are really made, real recordings, listening to references, no stock patterns. A new AI feature has to make beats more particular and human, or it doesn't go in.
 
 ## Product
-- **Name: Composr**, chosen by the user on 2026-12-25 and used everywhere since 2026-12-26: the code, the bundle ID, the folder and the repository. The user didn't want a trace of the old one.
 - **Everything the app needs is inside it.** The listening models used to be found only on this Mac, so a downloaded copy couldn't have heard a reference song.
 - **Kept the Notes / Rhythm / Articulation / Feel split.** It removes note-edge dragging. Extended with *lanes* so one part can hold independent voices.
 - **Drums use the same model as everything else.** A drum pad is a lane with one pitch and a rhythm, so rhythms can move freely between drums, bass and chords.
-- **Playing normally still works.** A recorded performance is decomposed into notes + rhythm, keeping raw timing and lengths, because the user plays piano.
+- **Playing normally still works.** A recorded performance is decomposed into notes + rhythm, keeping raw timing and lengths. Someone who plays the piano shouldn't have to program it.
 - **Raw timing is always stored; "tighten" is part of Feel.** Quantising is then reversible at any time.
 - **Tightening applies to playing, not to placing.** Notes put on a spot by hand, and rhythms in triplets or 1/32 steps, stay exactly there.
 - **Chords are a label and never move a note.** Notes used to follow later chord changes. That silently turned written bass lines into other ones, a tritone off.
@@ -26,7 +25,7 @@ Each line: the choice, then why.
 - **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
 
 ## The workflow (rebuilt 2026-12-23)
-- **Patterns, a step rack, a piano roll and a free playlist.** The user wanted FL Studio's way of working, made easier. The song view with fixed sections and ready-made parts is gone.
+- **Patterns, a step rack, a piano roll and a free playlist.** FL Studio's way of working, made easier. The song view with fixed sections and ready-made parts is gone.
 - **Nothing premade in the interface.** No styles, patterns, progressions or auto-arranging. A song starts with four empty drum rows. The old starters remain only as test material.
 - **One window.** Browser, playlist and editor sit together instead of floating, so there's nothing to arrange.
 - **Standard names, standard places.** Velocity, quantize, swing, humanize, sends, automation, mute and solo as M and S, metronome, count-in and loop in the toolbar. The first version avoided such words as jargon, but anyone who has seen another DAW, or a tutorial, then had to translate. A short help tag says what each one does.
@@ -55,16 +54,16 @@ Each line: the choice, then why.
 - **The lyrics helper offers and never writes.** Syllables and rhymes are counted by ear-like rules, so they work without a dictionary, in more than one language.
 
 ## Working with AI
-- **You and the AI have exactly the same features.** The user's rule. The menus are built from one list, `Action`, where every command names its counterpart for the AI, and a test fails when one is missing. The AI's words are the interface's words, so what Claude says can be found on screen.
+- **You and the AI have exactly the same features.** The menus are built from one list, `Action`, where every command names its counterpart for the AI, and a test fails when one is missing. The AI's words are the interface's words, so what Claude says can be found on screen.
 - **The Claude window inside the app is the main way in.** Outside assistants use the same tools and come second.
 - **A critic reads what assistants write before anyone hears it.** It looks for what an ear catches at once: clashes, a bass off its chord, a groove that never settles. The first critic punished familiar chords and repeated bars, and the beats got strange. It never judges the musician's own playing, and lets a beat through after two rewrites.
 - **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
 - **Claude may search the web and read pages, nothing else outside Composr.** Asked about a song it could only guess.
-- **Claude listens to the song you name instead of reading about it.** Asked for a beat like a Lil Peep song it searched five times, found no chords and guessed. Tempo websites were its best source; the recording is a better one.
+- **Claude listens to the song you name instead of reading about it.** Asked for a beat like a song it knew, it searched five times, found no chords and guessed. Tempo websites were its best source; the recording is a better one.
 - **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
 - **The drums overrule the beat tracker.** Programmed drums lie on an even grid. The tracker heard 97 bpm in 3/4 where the drums say 130 in 4/4.
 - **The recording is thrown away, and its voice and main tune aren't handed over as parts to use.** A reference is there to learn from. The beat stays yours.
-- **You can sign in to YouTube yourself.** The user asked for it, because YouTube stopped handing songs out without. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
+- **You can sign in to YouTube yourself.** YouTube stopped handing some songs out without. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
 - **A new beat starts from a real song.** Written from memory, they all came out the same.
 - **Only what's broken is written again.** A rejected request waits, and Claude sends the correction. The critic never counts rests, builds, drops and fills as a groove, and small remarks never block.
 - **Every song has a Claude of its own,** with short notes about you that carry over. One conversation ran through six songs and half a million tokens.
@@ -79,7 +78,7 @@ Each line: the choice, then why.
 - **Errors say what would have worked,** so an assistant can correct itself without asking.
 - **Edits wait while you record, tap or drag.** Otherwise one of you loses work.
 - **The panel always shows that Claude is working, and for how long.** Between two steps it showed nothing, which looked stuck.
-- **Claude stays with the music.** It once asked personal questions in a chat about a song. It's told the musician's country, for prices and phone numbers that fit.
+- **Claude stays with the music.** It's a music app, not a place for personal questions. It's told the country the Mac is set to, so prices and phone numbers fit.
 - **A liked beat is never overwritten.** Asked to make it catchier, Claude offers versions. When it does replace something, the version before is kept and can be brought back.
 - **A beat is held against the record it's modelled on,** without the record's voice: loudness of drums, bass and tunes, brightness and width.
 - **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
@@ -92,7 +91,7 @@ Each line: the choice, then why.
 - **The first take is put at the level of the beat.** Measured over the moments with singing in them. It matched mixes that were already found good to within 1.5 dB.
 - **Covering an earlier take asks: new, earlier or both.** A canon was cut off, because takes on one channel replace each other as in every DAW. Both plays them on the same channel.
 - **Every take has a speaker.** Newer takes silently covered older ones, and "why is take 8 muted" had no answer on screen. Now each take says whether it's heard, partly heard or silent, and a click changes it. Takes that sound together are tuned and timed one by one, because two voices at once have no pitch.
-- **Both used to make a new channel, and doesn't any more.** The user wanted all takes audible in the channel they were sung on, and asked for them to be moved back. A channel of its own is still there for a take that needs its own level or effects.
+- **Both used to make a new channel, and doesn't any more.** Takes belong in the channel they were sung on. A channel of its own is still there for a take that needs its own level or effects.
 - **A note pinned by hand belongs to its take.** Pins stayed where they were in time, so they bent the next take sung over them.
 - **Which part of a take has singing in it is kept with the take.** Without it, playing all of a take would also play the minutes of waiting.
 - **Noise reduction works on the recording, not as an effect.** It can learn the noise from the whole take, costs nothing while playing, and carries over to later takes. A gate only helps between the words.
@@ -107,7 +106,7 @@ Each line: the choice, then why.
 - **A pattern with only a voice in it records over the whole song,** whatever the Pattern / Song switch says. On its own there'd be nothing to sing to.
 - **When a line is sung is part of the line** (`▸17.3 words`). It survives editing, can be typed, and the Sing view follows it.
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
-- **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** The user asked for software that looks made by Apple.
+- **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** It should look as if Apple had made it.
 - **One panel on the right, with named tabs: Claude, Lyrics, Channel.** Five look-alike toolbar toggles made people guess. The panel keeps its place and its tab, also between songs.
 - **The browser is a real sidebar.** Same look, search field and button as in every other Mac app. In a small window it takes turns with the panel, so there's always room to work.
 - **The message box is always there; suggestions are extras.** New Chat is always visible, and earlier chats are kept with the song.
@@ -119,6 +118,8 @@ Each line: the choice, then why.
 - **A random user is part of the tests.** `selftest.sh monkey` clicks, drags, types and undoes at random, and checks the window, the song, undo and saving after each step. It found bugs that planned tests hadn't, a crash among them.
 - **Volume, mute and solo are always visible, in the same place.** They used to appear under the pointer, and balancing meant leaving the song.
 - **One list of all songs is the first thing you see,** as a plain Mac table: sort, search, rename, duplicate, trash with Undo. The narrow list before it had no columns, and with "Untitled 12" to "Untitled 19" nobody could tell which was which. Space plays a song's fullest part, because names don't say how something sounds.
+- **Opening a song never creates anything.** A song that had been deleted came back as an empty folder, and a folder picked by mistake got two new ones inside.
+- **Numbers no song has are put right as it opens.** Songs get passed on, and a tempo of zero would stop the app.
 - **A song that was only opened isn't saved again.** The date in the list says when you last worked on it.
 - **A song nobody changed is removed when you leave it.** The folder used to fill up with "Untitled 27".
 - **A failed save stays on screen until it works.** It used to be recorded and never shown.
@@ -161,4 +162,4 @@ Each line: the choice, then why.
 - **Signed with the Apple Development certificate when there is one, ad hoc otherwise.** Permissions then survive rebuilds.
 - **Swift 5 language mode.** Real-time code needs unchecked sharing that strict concurrency can't express usefully.
 - **Always build and test with `-c release`.** Debug DSP is far too slow for real time.
-- **Project lives in `~/Documents/Composr`, mirrored to a private GitHub repo.** The user asked for both; private is the safer default.
+- **The models aren't in the repository, and the app builds without them.** They're 380 MB, and one of them may not be used commercially. A copy without them does everything except listening to reference songs, and says so.

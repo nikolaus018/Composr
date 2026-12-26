@@ -43,13 +43,14 @@ public struct SampleTags: Sendable, Hashable {
             if id == "caff" { caf(&t) } else if id == "FORM" { iff(&t, little: false) } else if id == "RIFF", form == "WAVE" { iff(&t, little: true) }
         }
         func caf(_ t: inout SampleTags) {
-            var at: UInt64 = 8, rate = 44100.0, packet = 0, per = 0, frames = 0
+            var at: UInt64 = 8, rate = 44100.0, packet = 0, per = 0, frames = 0.0
             for _ in 0..<200 {
                 let h = bytes(at, 12); guard h.count == 12 else { break }; let id = String(decoding: h[0..<4], as: UTF8.self), n = Int(bitPattern: UInt(truncatingIfNeeded: Header.int(h[4..<12]))), body = at + 12
                 switch id {
                 case "desc": let b = bytes(body, 32); if b.count == 32 { rate = Double(bitPattern: b[0..<8].reduce(0) { ($0 << 8) | UInt64($1) }); packet = Header.int(b[16..<20]); per = Header.int(b[20..<24]) }
-                case "pakt": let b = bytes(body, 24); if b.count == 24 { frames = Header.int(b[8..<16]) }
-                case "data": if frames == 0, packet > 0, n > 4 { frames = (n - 4) / packet * max(1, per) }
+                case "pakt": let b = bytes(body, 24); if b.count == 24 { frames = Double(Header.int(b[8..<16])) }
+                // A damaged file can claim any size, and whole numbers would overflow.
+                case "data": if frames == 0, packet > 0, n > 4 { frames = Double((n - 4) / packet) * Double(max(1, per)) }
                 case "uuid":
                     let b = bytes(body, min(max(0, n), 4000)); guard b.count > 24, Array(b[0..<4]) == [0x29, 0x81, 0x92, 0x73] else { break }
                     let w = b[20...].split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }; var d: [String: String] = [:]; for i in stride(from: 0, to: w.count - 1, by: 2) { d[w[i]] = w[i + 1] }
@@ -60,7 +61,7 @@ public struct SampleTags: Sendable, Hashable {
                 }
                 if n < 0 { break }; at = body + UInt64(n)
             }
-            if rate > 0 { t.seconds = Double(frames) / rate }
+            if rate > 0, frames > 0, frames / rate < 1e6 { t.seconds = frames / rate }
         }
         /// AIFF and WAV share a shape and differ in byte order.
         func iff(_ t: inout SampleTags, little: Bool) {

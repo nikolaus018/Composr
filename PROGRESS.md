@@ -14,8 +14,8 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Kits and loops from Logic Pro, fitted to the song | Unit tests; self-test in the real app; chords of one loop checked against its spectrum |
 | Web search in the Claude panel | Real run with the app's own settings |
 | Claude writing a beat from an empty song, offering versions of one that's liked, and lyrics | Real runs, read and measured, not heard |
-| Builds, drops and fills pass, horror notes and copied loops don't | Unit tests, with the grooves and the hook from the chats where it went wrong |
-| Signing in to YouTube and fetching a song with it | Done once for real, by the user |
+| Builds, drops and fills pass, horror notes and copied loops don't | Unit tests, with grooves and a hook that had gone wrong before |
+| Signing in to YouTube and fetching a song with it | Done once for real, by hand |
 | A chat for each song, also when Claude opens another one | `selftest.sh window` with a stand-in for Claude |
 | Playing, recording, pass choosing, quantize, loop range, split, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
 | Grid gestures: select, add, delete, move, resize, copy, paste, zoom, edge scrolling | Self-test with real mouse events, and by hand. Pinch itself and haptics need fingers |
@@ -49,7 +49,9 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | The list of songs: sort, listen, copy, rename, trash, Undo, true dates | Self-test, and by hand on copies of 34 real songs |
 | Several takes heard at once, silenced, nudged, moved to a channel and back | Unit tests; `selftest.sh voice`; real Claude in a copy of the song where it had failed |
 | Noise reduction | Unit tests; on eight real takes with singing the noise goes down by about 22 dB and the level of the voice stays the same. Measured, not heard |
-| Songs sound as before | Eight real songs rendered with 2.2 and 3.0 |
+| Songs that are damaged or gone, and absurd numbers from an assistant | Unit tests; tried in the running app |
+| A build from a fresh clone, without the listening models and without a certificate | Built, and all unit tests passed there |
+| Songs sound as before | Eight real songs rendered with 2.2 and 3.0. Nothing in the sound has changed since |
 | New, earlier or both takes; settings that carry over; saved samples | `selftest.sh voice`; unit tests |
 
 ## Falls short
@@ -59,14 +61,14 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 - No plug-ins (Audio Units). Everything comes with the app.
 - The time signature is the same for the whole song. Key changes work by transposing sections.
 - Audio is held in memory: about 11 MB per mono minute.
-- The app is signed for development, so it runs on this Mac but can't be handed to others without notarizing.
+- There's no download. The app isn't notarized, so everyone builds their own copy.
 
 ## Not checked
 - A physical MIDI keyboard, and an external audio interface.
 - Hearing yourself through effects while recording (needs headphones).
 - Recording alignment in the latest build: the speakers were muted. It measured 0.0 ms off in an earlier build, and that code hasn't changed.
 - The slide animations of the panels: the display was asleep during the last round, so only the layout at rest was checked.
-- The Connect buttons for Claude Code, Claude and Cursor: they change those apps' settings, so they were left for you.
+- The Connect buttons for Claude Code, Claude and Cursor: they change those apps' settings, so no test presses them.
 - What a beat is worth musically. It's measured, compared with rules of the style and rewritten when it's generic, but taste has no test.
 - Dragging from the browser and from Finder by hand.
 - The save and open dialogs and drag and drop by hand; the code behind them is tested, except for replacing an existing file on export.

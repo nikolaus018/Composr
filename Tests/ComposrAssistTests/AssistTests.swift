@@ -196,6 +196,17 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
         let c = await send(m, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"look","arguments":{"x":"y"}}}"#); #expect(c["result"]["content"].list?[0]["text"].text == "look y Claude Code" && c["result"]["isError"].bool == false)
         #expect(await send(m, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"undo"}}"#)["result"]["isError"].bool == true); #expect(await send(m, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope"}}"#)["error"]["code"].number == -32602); #expect(await send(m, "{oops")["error"]["code"].number == -32700); #expect(await send(m, #"{"jsonrpc":"2.0","id":5,"method":"x/y"}"#)["error"]["code"].number == -32601)
     }
+    /// A model can write any number. None of them may bring the app down.
+    @Test func absurdNumbersAreRefused() {
+        for n in ["1e30", "-1e300", "1e12", "\"nan\"", "\"inf\""] { #expect(JSON.parse("{\"x\": \(n)}")!["x"].number == nil, "\(n)") }; #expect(JSON.parse("{\"x\": \"12.5\"}")!["x"].number == 12.5)
+        let big: JSON = .number(1e30), s = ComposrAssistTests.beat(), f = Focus(section: s.sections[0].id), p = JSON.string(s.sections[0].name)
+        for o in [["op": "playlist", "blocks": [["pattern": p, "bar": 1, "row": big]]], ["op": "playlist", "blocks": [["pattern": p, "bar": 1, "transpose": big]]], ["op": "edit_block", "pattern": p, "row": big], ["op": "drums", "bars": [big], "lines": ["Kick": "x..."]]] as [JSON] { var t = s; #expect(throws: AssistError.self) { try Changes.apply([o], to: &t, f) }; #expect(t == s) }
+        var t = s; #expect(throws: Never.self) { try Changes.apply([["op": "playlist", "blocks": [["pattern": p, "bar": 2, "row": .null, "transpose": -3]]]], to: &t, f) }; #expect(t.arrangement.count == 1 && t.arrangement[0].variation.transpose == -3 && t.arrangement[0].row == 0)
+    }
+    @Test func saysItsRealVersion() async throws {
+        let u = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Info.plist"), i = try PropertyListSerialization.propertyList(from: Data(contentsOf: u), format: nil) as? [String: Any]
+        #expect(i?["CFBundleShortVersionString"] as? String == MCP.version)
+    }
     @Test func aiCanDoWhatAPersonCan() { for p in Tools.parity { #expect(Tools.exists(p.ai), "\(p.person): \(p.ai)") }; let used = Set(Tools.parity.map(\.ai)); for op in Changes.names where !["add_pattern", "add_track", "clear", "mute_part", "velocity", "duplicate_track", "delete_track", "balance"].contains(op) { #expect(used.contains("change \(op)"), "\(op) isn't in the parity list") } }
     @Test func guideCoversEveryOp() { for k in Changes.all.keys { #expect((Tools.guide + Tools.rest).contains(k), "\(k) isn't explained") } }
     /// Claude Code cuts longer texts off without a word, and what's cut isn't known to anyone.

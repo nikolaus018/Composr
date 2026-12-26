@@ -12,8 +12,9 @@ cp Resources/Info.plist $A/Contents/Info.plist
 cp Resources/Credits.rtf $A/Contents/Resources/
 rsync -a --delete Resources/Packs/ $A/Contents/Resources/Packs/
 # The models that take a reference song apart. They're too big for GitHub, so they lie beside the code in Models/. Cloned, so the copy takes no room.
-for m in StemRoformer BeatThis Structure; do [ -d Models/$m.mlmodelc ] || { echo "error: Models/$m.mlmodelc is missing. See README, Models."; exit 1 }; done
-rm -rf $A/Contents/Resources/Models; cp -Rc Models $A/Contents/Resources/Models
+# Without them everything works except listening to reference songs.
+rm -rf $A/Contents/Resources/Models; M=1; for m in StemRoformer BeatThis Structure; do [ -d Models/$m.mlmodelc ] || M=; done
+if [ $M ]; then cp -Rc Models $A/Contents/Resources/Models; else echo "note: built without the models in Models/, so this copy can't listen to reference songs. See README, Models."; fi
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns $A/Contents/Resources/
 ID=${COMPOSR_SIGN_ID:-$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')}
 codesign --force --sign "${ID:--}" $A/Contents/Helpers/composr-mcp 2>&1 | grep -v "replacing existing"

@@ -225,7 +225,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     func open(_ url: URL) {
         if url.standardizedFileURL == store?.url.standardizedFileURL { showStart = false; return }
         leave()
-        do { let st = try ProjectStore(url: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = when } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
+        do { let st = try ProjectStore(opening: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = when } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
@@ -563,7 +563,12 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// Brings back a take that was cut off by a crash.
     private func recoverTake() {
         guard let f = unfinished("caf"), FileManager.default.fileExists(atPath: f.path) else { return }
-        guard let r = try? AudioFiles.read(f), r.seconds > 1, r.channels[0].contains(where: { abs($0) > 0.0001 }) else { forgetUnfinished(); return }
+        guard let r = try? AudioFiles.read(f) else {
+            // Nothing worth keeping fits into so little. Anything larger is set aside, never thrown away: someone sang it.
+            let size = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? Int ?? 0; guard size > 200_000, let to = store?.url.appendingPathComponent("damaged take \(newID()).caf") else { forgetUnfinished(); return }
+            if (try? FileManager.default.moveItem(at: f, to: to)) != nil { forgetUnfinished(); notice = "Composr closed while you were recording, and that take can't be read. It's kept in the song's folder as \(to.lastPathComponent)." }; return
+        }
+        guard r.seconds > 1, r.channels[0].contains(where: { abs($0) > 0.0001 }) else { forgetUnfinished(); return }
         // Without the note, or with its channel gone, the take still comes back: on a voice, at the start of the song.
         let u = unfinished("json").flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Unfinished.self, from: $0) }
         if let t = u?.track, song.track(t)?.kind == .audio { trackID = t } else if let v = song.parts.first(where: song.isVoice) { trackID = v.id } else { addVoice() }

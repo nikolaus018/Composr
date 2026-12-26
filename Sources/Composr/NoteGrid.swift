@@ -40,7 +40,7 @@ struct GridState: Equatable {
 
 struct GridSurface: NSViewRepresentable {
     var app: AppModel, state: GridState
-    func makeNSView(context: Context) -> GridHost { let v = GridHost(app: app); v.canvas.state = state; return v }
+    func makeNSView(context: Context) -> GridHost { let v = GridHost(app: app); v.start(state); return v }
     func updateNSView(_ v: GridHost, context: Context) { v.show(state) }
 }
 
@@ -59,6 +59,8 @@ final class GridHost: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
+    /// What's shown from the first moment on. The ruler has to know it too, or it counts to bar 4 in every pattern.
+    func start(_ s: GridState) { canvas.state = s; ruler.bar = s.bar; ruler.length = s.length }
     func show(_ s: GridState) {
         let old = canvas.state; guard s != old else { return }
         canvas.app?.grid = canvas; canvas.state = s; ruler.bar = s.bar; ruler.length = s.length

@@ -14,6 +14,11 @@ import ComposrCore
         // Damaged and foreign files say nothing, and never crash.
         for b in [[], Array("caff".utf8), Array("caff".utf8) + [UInt8](repeating: 255, count: 400), Array("RIFF".utf8) + [255, 255, 255, 255] + Array("WAVEfmt ".utf8) + [255, 255, 255, 255, 1]] as [[UInt8]] { #expect(!SampleTags.read(try file("b.wav", b)).isLoop) }
     }
+    @Test func damagedSizesDontOverflow() throws {
+        // A header that promises more sound than there are numbers for.
+        let rate = (44100.0).bitPattern, desc = (0..<8).map { UInt8(rate >> (56 - $0 * 8) & 255) } + Array("lpcm".utf8) + u32(0) + u32(1) + [255, 255, 255, 255], b = Array("caff".utf8) + [0, 1, 0, 0] + Array("desc".utf8) + u32(0) + u32(32) + desc + [0, 0, 0, 0, 0, 0, 0, 0] + Array("data".utf8) + [127, 255, 255, 255, 255, 255, 255, 255]
+        #expect(SampleTags.read(try file("big.caf", b)).seconds == 0)
+    }
     @Test func readsNames() throws {
         func t(_ n: String, _ s: Double) throws -> SampleTags { let u = try file(n + ".wav", []); try AudioFiles.write([[Float](repeating: 0.1, count: Int(s * engineRate))], to: u); return SampleTags.read(u) }
         let a = try t("sad_guitar_120bpm_F#min", 8); #expect(a.beats == 16 && a.tonic == 6 && a.minor == true); #expect(try !t("Kick 808", 0.5).isLoop && !t("vocal 120bpm", 7.3).isLoop); #expect(try t("Bass Am 90 bpm", 60.0 / 90 * 8).beats == 8)

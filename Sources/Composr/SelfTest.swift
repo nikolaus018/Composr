@@ -120,6 +120,8 @@ import ComposrEngine
     static func hands(_ a: AppModel) async {
         if let w = main, let v = NSScreen.main?.visibleFrame { w.setFrame(NSRect(x: v.minX, y: v.minY, width: min(1320, v.width), height: min(860, v.height)), display: true) }
         print("gestures"); a.create(Starter.all.first { $0.name == "Pop" }!)
+        // Opened on a longer pattern, the ruler counts all of its bars from the first moment on.
+        a.trackID = a.song.parts.first { $0.kind == .instrument }!.id; a.pane = .steps; a.setBars(8); await wait(0.2); a.pane = .roll; await wait(0.4); check(a.grid?.ruler?.length == a.sectionLength && a.sectionLength == 32, "the ruler counts every bar", "\(a.grid?.ruler?.length ?? 0) of \(a.sectionLength)"); a.pane = .steps; a.undo(); await wait(0.2)
         a.addTrack(.instrument, preset: "Grand Piano"); a.pane = .roll; await wait(0.4); guard let g = a.grid, let w = g.window else { check(false, "the grid is on screen"); return }
         var n = 0
         func ev(_ t: NSEvent.EventType, _ p: CGPoint, _ clicks: Int = 1, _ m: NSEvent.ModifierFlags = []) -> NSEvent { n += 1; return NSEvent.mouseEvent(with: t, location: g.convert(p, to: nil), modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: 1)! }

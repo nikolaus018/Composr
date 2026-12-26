@@ -14,13 +14,18 @@ public final class ProjectStore: @unchecked Sendable {
     private var written = Set<String>()
     private let queue = DispatchQueue(label: "composr.save")
 
+    /// A song that's already there. Never creates anything, so a song that was deleted doesn't come back as an empty folder, and one that isn't a song stays as it is.
+    public convenience init(opening url: URL) throws {
+        guard FileManager.default.fileExists(atPath: url.appendingPathComponent("song.json").path) else { throw Missing.song }; try self.init(url: url)
+    }
+    public enum Missing: LocalizedError { case song; public var errorDescription: String? { "There's no Composr song there." } }
     public init(url: URL) throws {
         self.url = url
         for d in [url, url.appendingPathComponent("audio"), url.appendingPathComponent("objects")] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
         written = Set(try FileManager.default.contentsOfDirectory(atPath: url.appendingPathComponent("objects").path))
     }
     public func load() throws -> (Song, History) {
-        var song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json"))); song.numberTakes()
+        var song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json"))); song.repair(); song.numberTakes()
         var h = History()
         if let d = try? Data(contentsOf: url.appendingPathComponent("history.json")) {
             let dec = JSONDecoder(); dec.dateDecodingStrategy = .secondsSince1970
@@ -60,6 +65,19 @@ public final class ProjectStore: @unchecked Sendable {
 }
 
 extension Song {
+    /// A song from somewhere else, or one that was damaged, can hold numbers no song has. They'd stop the app when it works out where things are, so they're put right as it opens. Everything Composr writes itself passes unchanged.
+    mutating func repair() {
+        func ok(_ v: Double, _ r: ClosedRange<Double>, _ d: Double) -> Double { r.contains(v) ? v : d }
+        let pace = 5.0...2000, long = 1e6
+        tempo = ok(tempo, pace, 120); if !(1...64).contains(meterTop) || ![1, 2, 4, 8, 16, 32, 64].contains(meterBottom) { meterTop = 4; meterBottom = 4 }
+        var seen = Set<ID>(); tracks.removeAll { !seen.insert($0.id).inserted }
+        for i in rhythms.indices { rhythms[i].grid = ok(rhythms[i].grid, 0.001...long, 0.25); rhythms[i].length = ok(rhythms[i].length, 0...long, 4) }
+        for i in sections.indices { if !(1...100_000).contains(sections[i].bars) { sections[i].bars = 4 }; sections[i].tempo = sections[i].tempo.map { ok($0, pace, tempo) } }
+        for i in arrangement.indices {
+            arrangement[i].at = arrangement[i].at.map { ok($0, 0...long, 0) }; arrangement[i].span = arrangement[i].span.flatMap { (0...long).contains($0) ? $0 : nil }
+            arrangement[i].skip = arrangement[i].skip.flatMap { (0...long).contains($0) ? $0 : nil }; arrangement[i].variation.tempo = arrangement[i].variation.tempo.map { ok($0, pace, tempo) }
+        }
+    }
     /// Where the tempo changes along the playlist. When blocks overlap, the one that started first decides, the same as in playback.
     var tempos: [(Double, Double)] {
         let p = placed.filter { $0.use.muted != true && $0.natural > 0 }; var o: [(Double, Double)] = []

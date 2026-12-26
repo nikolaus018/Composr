@@ -123,7 +123,7 @@ struct SongSettings: View {
             Picker("Scale", selection: Binding(get: { app.song.key.scale }, set: { s in app.edit { $0.key = Key($0.key.tonic, s) } })) { ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) } }
             LabeledContent("From Your Notes") { Button("Detect Key") { app.findKey() } }.help("Works out the key from the notes in your song")
             LabeledContent("Transpose Song") { HStack { ForEach([("Down", "minus", -1), ("Up", "plus", 1)], id: \.0) { n, i, d in Button { app.transposeSong(d) } label: { Image(systemName: i).frame(width: 12, height: 12) }.accessibilityLabel("Transpose \(n)") } } }
-            Picker("Time Signature", selection: Binding(get: { "\(app.song.meterTop)/\(app.song.meterBottom)" }, set: { v in let p = v.split(separator: "/").compactMap { Int($0) }; app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1]) } })) { ForEach(["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"], id: \.self) { Text($0).tag($0) } }
+            Picker("Time Signature", selection: Binding(get: { "\(app.song.meterTop)/\(app.song.meterBottom)" }, set: { v in let p = v.split(separator: "/").compactMap { Int($0) }; app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1]) } })) { let usual = ["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"], now = "\(app.song.meterTop)/\(app.song.meterBottom)"; ForEach(usual + (usual.contains(now) ? [] : [now]), id: \.self) { Text($0).tag($0) } }
         }.formStyle(.grouped)
     }
 }

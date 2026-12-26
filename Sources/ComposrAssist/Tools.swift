@@ -147,6 +147,8 @@ public final class MCP: @unchecked Sendable {
     /// Claude in the app gets the instructions with its first words, so the helper doesn't repeat them.
     private let inside: Bool
     public init(inside: Bool = false, call: @escaping @Sendable (String, JSON, String) async -> Reply) { self.inside = inside; self.call = call }
+    /// The app's own version. A test holds it against Info.plist.
+    static let version = "3.0"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.
@@ -158,7 +160,7 @@ public final class MCP: @unchecked Sendable {
         case "initialize":
             if let n = p["clientInfo"]["title"].text ?? p["clientInfo"]["name"].text { lock.withLock { name = MCP.nice(n) } }
             let v = p["protocolVersion"].text ?? ""
-            return ok(["protocolVersion": .string(MCP.versions.contains(v) ? v : MCP.versions[0]), "capabilities": ["tools": .object([:]), "prompts": .object([:])], "serverInfo": ["name": "composr", "title": "Composr", "version": "2.0"], "instructions": .string(inside ? "" : Tools.instructions)])
+            return ok(["protocolVersion": .string(MCP.versions.contains(v) ? v : MCP.versions[0]), "capabilities": ["tools": .object([:]), "prompts": .object([:])], "serverInfo": ["name": "composr", "title": "Composr", "version": .string(MCP.version)], "instructions": .string(inside ? "" : Tools.instructions)])
         case "ping": return ok(.object([:]))
         case "tools/list": return ok(["tools": Tools.listing])
         case "prompts/list": return ok(["prompts": .array(Tools.prompts.map { ["name": .string($0.name), "title": .string($0.title), "description": .string($0.text)] })])

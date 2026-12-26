@@ -33,7 +33,8 @@ public enum JSON: Codable, Equatable, Sendable, ExpressibleByStringLiteral, Expr
     public subscript(_ k: String) -> JSON { if case .object(let o) = self { return o[k] ?? .null }; return .null }
     public var isNull: Bool { self == .null }
     public var text: String? { switch self { case .string(let s): s; case .number(let n): n == n.rounded() && abs(n) < 1e15 ? String(Int64(n)) : String(n); default: nil } }
-    public var number: Double? { switch self { case .number(let n): n; case .string(let s): Double(s.trimmingCharacters(in: .whitespaces)); default: nil } }
+    /// Nothing in a song is counted in billions. Such a number, or one that isn't finite, is a mistake, and turning it into a whole one would crash.
+    public var number: Double? { let v: Double? = switch self { case .number(let n): n; case .string(let s): Double(s.trimmingCharacters(in: .whitespaces)); default: nil }; return v.flatMap { abs($0) < 1e9 ? $0 : nil } }
     public var bool: Bool? { switch self { case .bool(let b): b; case .number(let n): n != 0; case .string(let s): ["true": true, "yes": true, "on": true, "false": false, "no": false, "off": false][s.lowercased()]; default: nil } }
     /// A list, also when just one thing was given, or when the list arrived as text.
     public var list: [JSON]? {

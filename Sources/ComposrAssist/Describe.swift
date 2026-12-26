@@ -25,7 +25,7 @@ public enum Describe {
         if !f.picked.isEmpty { see.append("selected notes: \(Notation.text(f.picked, bar: s.barLength, flats: s.key.prefersFlats))") }
         see.append(f.playing ? f.looping ? "playing this pattern on repeat" : "playing the playlist" : "stopped"); o.append("The musician has open: " + see.joined(separator: "; "))
         o.append("Playlist (bars): " + (order.isEmpty ? "empty" : order.joined(separator: ", "))); if let l = s.lyrics, !l.isEmpty { o.append("Lyrics: \(l.split(separator: "\n").count) lines, read them with the lyrics tool") }; o.append(""); o.append("Patterns:")
-        for x in s.sections { let n = s.arrangement.filter { $0.section == x.id }.count, c = x.chords.isEmpty ? "no chords yet" : "chords " + brief(Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats)); o.append("- \(x.name): \(x.bars) bars, in the playlist \(n)×, \(c)" + (x.tempo.map { ", \(Notation.short($0)) bpm" } ?? "")) }
+        for x in s.sections { let n = s.arrangement.filter { $0.section == x.id }.count, c = x.chords.isEmpty ? "no chords yet" : "chords " + brief(Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats)); o.append("- \(x.name): \(x.bars) bar\(x.bars == 1 ? "" : "s"), in the playlist \(n)×, \(c)" + (x.tempo.map { ", \(Notation.short($0)) bpm" } ?? "")) }
         o.append(""); o.append(s.parts.isEmpty ? "No instruments yet. Buses and master:" : "Tracks:")
         for t in s.tracks { o.append("- " + track(t, s)) }
         if !s.notes.isEmpty { o.append(""); o.append("Notes: \(s.notes)") }

@@ -37,7 +37,7 @@ extension Assistant {
             case "channel": app.addSample(p); said = "\(name) is a new channel of steps, called \(app.track?.name ?? name). Write its steps with the hits op."
             case "instrument": app.addSample(p); if let t = app.trackID { app.playOnKeys(t) }; let m = app.track?.sound?.sampler; said = "\(app.track?.name ?? name) plays the sample at any pitch, in tune. Its own note is \(Pitch.name(m?.root ?? 60, flats: app.song.key.prefersFlats)). Write notes for it."
             case "drum": let t = try track(a); guard t.kind == .drums, t.sound?.sampler == nil else { throw AssistError("\(t.name) isn't a drum kit.") }; let d = try Notation.drum(a["drum"].text ?? "", in: app.section?.parts[t.id]); app.trackID = t.id; app.usePad(p, d.pitch, d.name); said = "\(d.name) on \(t.name) now plays \(name)."
-            case "playlist": app.placeAudio(p, at: (max(1, a["bar"].number ?? 1) - 1) * app.song.barLength, row: max(0, Int(a["row"].number ?? 1) - 1)); said = "\(name) is in the playlist at bar \(Int(a["bar"].number ?? 1))."
+            case "playlist": guard (1...2000).contains(a["bar"].number ?? 1), (1...200).contains(a["row"].number ?? 1) else { throw AssistError("\"bar\" goes from 1 to 2000 and \"row\" from 1 to 200.") }; app.placeAudio(p, at: ((a["bar"].number ?? 1) - 1) * app.song.barLength, row: Int(a["row"].number ?? 1) - 1); said = "\(name) is in the playlist at bar \(Int(a["bar"].number ?? 1))."
             case "recording": app.importAudio(p); said = "\(name) is a recording in \(app.section?.name ?? "the pattern")."
             default: throw AssistError("\"as\" is kit, loop, chops, channel, instrument, drum, playlist or recording.")
             }
@@ -56,6 +56,7 @@ extension Assistant {
     }
 
     func transport(_ a: JSON) throws -> String {
+        for k in ["bar", "to_bar"] where !a[k].isNull { guard let n = a[k].number, (1...2000).contains(n) else { throw AssistError("\"\(k)\" is a bar number from 1 to 2000.") } }
         let w = a["action"].text ?? "", bar = app.song.barLength, at = a["bar"].number.map { ($0 - 1) * bar }
         if w == "stop" { app.stop(); return "Stopped." }; guard app.recording == nil else { throw AssistError("The musician is recording, so playback was left alone.") }; if app.showStart { app.showStart = false }
         switch w {

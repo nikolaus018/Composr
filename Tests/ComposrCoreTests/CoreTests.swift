@@ -187,6 +187,20 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         try ProjectStore(url: u).save(s, h)
         let (s2, h2) = try ProjectStore(url: u).load(); #expect(s2 == s); #expect(h2.branches == h.branches); #expect(try h2.song(at: h2.headCommit!.id) == s); #expect(h2.isClean(s2))
     }
+    @Test func openingNeverCreatesAnything() throws {
+        let fm = FileManager.default, d = fm.temporaryDirectory.appendingPathComponent(newID()); defer { try? fm.removeItem(at: d) }
+        // A song that was deleted, and a folder that isn't one.
+        #expect(throws: ProjectStore.Missing.self) { try ProjectStore(opening: d.appendingPathComponent("Gone.composr")) }; #expect(!fm.fileExists(atPath: d.path))
+        try fm.createDirectory(at: d, withIntermediateDirectories: true); #expect(throws: ProjectStore.Missing.self) { try ProjectStore(opening: d) }; #expect(try fm.contentsOfDirectory(atPath: d.path).isEmpty)
+        let u = d.appendingPathComponent("A.composr"), s = Starter.all[1].song(); try ProjectStore(url: u).save(s, History()); #expect(try ProjectStore(opening: u).load().0 == s)
+    }
+    @Test func damagedSongsStillOpen() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent(newID() + ".composr"); defer { try? FileManager.default.removeItem(at: u) }
+        var s = Starter.all[1].song(); s.pin(); s.tempo = 0; s.meterTop = 0; s.meterBottom = 0; s.rhythms[0].grid = 0; s.rhythms[1].length = -4; s.sections[0].bars = -2; s.sections[0].tempo = 0; s.tracks.append(s.tracks[0]); s.arrangement[0].at = 1e300; s.arrangement[0].span = -5
+        try ProjectStore(url: u).save(s, History()); let b = try ProjectStore(opening: u).load().0
+        #expect(b.tempo == 120 && b.barLength == 4 && b.sections[0].bars == 4 && Set(b.tracks.map(\.id)).count == b.tracks.count && b.totalBeats < 1e6 && b.rhythms.allSatisfy { $0.stepCount > 0 }); #expect(MIDIFile.data(b).count > 100)
+        for x in Starter.all { let a = x.song(); var c = a; c.repair(); #expect(a == c, "\(x.name)") }
+    }
 }
 
 @Suite struct CaptureTests {

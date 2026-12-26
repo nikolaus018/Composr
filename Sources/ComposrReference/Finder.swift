@@ -155,7 +155,7 @@ public actor References {
     /// One song at a time takes the graphics chip, and the same song is never listened to twice.
     private var last: Task<Heard, Error>?
     private func hear(_ id: String, _ f: @escaping @Sendable () throws -> Heard) async throws -> Heard {
-        if let k = Self.kept(id) { return k }; if let b = busy[id] { return try await b.value }; let before = last
+        if let k = Self.kept(id) { return k }; if let b = busy[id] { return try await b.value }; guard Models.ready else { throw Models.missing }; let before = last
         let t = Task.detached(priority: .userInitiated) { _ = try? await before?.value; let h = try f(); try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true); try? JSONEncoder().encode(h).write(to: Self.file(id), options: .atomic); return h }
         busy[id] = t; last = t; defer { busy[id] = nil }; return try await t.value
     }

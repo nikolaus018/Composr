@@ -42,7 +42,7 @@ public struct History: Codable, Sendable {
 
     public func song(at id: String) throws -> Song {
         guard let c = commits[id], let d = objects[c.object] else { throw CocoaError(.fileNoSuchFile) }
-        var song = try JSONDecoder().decode(Song.self, from: d); song.numberTakes(); return song
+        var song = try JSONDecoder().decode(Song.self, from: d); song.repair(); song.numberTakes(); return song
     }
     public func isClean(_ song: Song) -> Bool {
         guard let h = headCommit, let d = try? History.encoder.encode(song) else { return false }
