@@ -423,20 +423,23 @@ final class Rotary: Effect, @unchecked Sendable {
     }
 }
 final class BeatRepeat: Effect, @unchecked Sendable {
-    var dl = DelayLine(96000), dr = DelayLine(96000), since = 0, on = false, g: Float = 0
-    deinit { dl.free(); dr.free() }
+    static let most = 90000
+    var dl = DelayLine(BeatRepeat.most), dr = DelayLine(BeatRepeat.most), since = 0, slice = 1, on = false, g: Float = 0
+    /// The slice that was caught. It's kept apart from what goes on arriving, so it can be repeated for as long as it takes.
+    let kept = allocate(BeatRepeat.most * 2)
+    deinit { dl.free(); dr.free(); kept.deallocate() }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
-        let spb = 60 / Double(cx.tempo) * engineRate, every = Double(syncBeats(Int(p(1)), cx.bar)), slice = min(90000, Int(Double(syncBeats(Int(p(0)), cx.bar)) * spb))
+        let spb = 60 / Double(cx.tempo) * engineRate, every = Double(syncBeats(Int(p(1)), cx.bar))
         for i in 0..<n {
             let x = ((cx.beat + Double(i) / spb) / every).truncatingRemainder(dividingBy: 1), want = cx.playing && x > 1 - Double(p(2))
-            if want && !on { on = true; since = 0 } else if !want { on = false }
+            if want && !on { on = true; since = 0; slice = max(1, min(BeatRepeat.most, Int(Double(syncBeats(Int(p(0)), cx.bar)) * spb))) } else if !want { on = false }
             dl.write(l[i]); dr.write(r[i])
             if on {
-                since += 1
-                // Always reach back to the slice captured at the start, however many repeats have passed.
-                let k = since / slice + 1, d = min(95000, k * slice), at = since % slice, e = Float(min(1, Double(min(at, slice - at)) / 64)) * pow(1 - p(3), Float(k - 1))
+                let at = since % slice, k = since / slice; since += 1
+                if k == 0 { kept[at * 2] = dl.at(slice + 1); kept[at * 2 + 1] = dr.at(slice + 1) }
+                let e = Float(min(1, Double(min(at, slice - at)) / 64)) * pow(1 - p(3), Float(k))
                 g += (p(4) - g) * 0.02
-                l[i] = l[i] * (1 - g) + dl.at(d) * e * g; r[i] = r[i] * (1 - g) + dr.at(d) * e * g
+                l[i] = l[i] * (1 - g) + kept[at * 2] * e * g; r[i] = r[i] * (1 - g) + kept[at * 2 + 1] * e * g
             } else if g > 0.0001 { g *= 0.98; l[i] *= 1 - g; r[i] *= 1 - g }
         }
     }
@@ -520,9 +523,11 @@ final class PitchShift: Effect, @unchecked Sendable {
     let sine = Wavetable.sine
     deinit { dl.free(); dr.free() }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
-        let ratio = semis(p(0) + p(1) / 100), win = p(2) * sr, inc = (1 - ratio) / win, m = p(3)
+        let shift = p(0) + p(1) / 100, still = abs(shift) < 0.005, ratio = semis(shift), win = p(2) * sr, inc = (1 - ratio) / win, m = p(3)
         for i in 0..<n {
             dl.write(l[i]); dr.write(r[i]); ph += inc; ph -= ph.rounded(.down)
+            // With nothing to shift, two places standing still would cancel some tones. It settles on one of them.
+            if still { ph += ((ph < 0.25 ? 0 : ph < 0.75 ? 0.5 : 1) - ph) * 0.001; if ph >= 1 { ph = 0 } }
             let q = ph + 0.5 >= 1 ? ph - 0.5 : ph + 0.5, a = sinCycles(ph * 0.5, sine), b = sinCycles(q * 0.5, sine), d1 = 2 + ph * win, d2 = 2 + q * win
             let x = dl.linear(d1) * a * a + dl.linear(d2) * b * b, y = dr.linear(d1) * a * a + dr.linear(d2) * b * b
             l[i] += (x - l[i]) * m; r[i] += (y - r[i]) * m

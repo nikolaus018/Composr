@@ -86,6 +86,8 @@ Not finished. Pass 1 touched every area, some only lightly. Passes 2 and 3 so fa
 | Code | Thread Sanitizer, `leaks` | Unused code. Instruments, effects, repairs and the listening code are still unread | – | Leftovers of the first interface removed |
 | README and help | Numbers checked | – | – | Mixer picture renewed |
 
+Open: in one full check the self-test's "a held key stops when you go to another channel" failed because the held organ made no sound at all. A build was running beside it. It passed in 12 further runs, 9 of them under load, and a key pressed right after adding a channel sounded 300 times out of 300. The cause isn't known; the check now says more when it fails.
+
 ## Falls short
 - **Not everything is a recording.** Some solo instruments, choirs and synths are synthesised. `SOUNDS.md` lists which are recorded.
 - **Sounds were balanced by measurement.** Taste needs ears.
