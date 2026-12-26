@@ -76,7 +76,9 @@ final class CurveCanvas: TimeCanvas {
     private(set) var picked = Set<Int>()
     private enum Act { case none, points(Int), line(Int), box(Set<Int>), pen([AutomationPoint]) }
     private var act = Act.none, base: [AutomationPoint] = [], area: NSRect?, wasPicked = false
-    private static var clipboard: [AutomationPoint] = []
+    private static var clipboard: [AutomationPoint] = [], until = 0.0
+    /// Where the next paste lands: the last empty spot you clicked. Without one, in the bar after what was copied.
+    private var mark: Double?
     private let pad: CGFloat = 9
     override var ruled: Bool { true }
     func show(_ n: CurveState) {
@@ -100,7 +102,7 @@ final class CurveCanvas: TimeCanvas {
             haptic(); put(all, key); s.points = all; let i = all.firstIndex { $0.beat == n.beat }!; picked = [i]; act = .pen([n]); return
         }
         if let i = line(p) { picked = []; act = .line(i); return }
-        if !more { picked = [] }; act = .box(picked)
+        if !more { picked = []; mark = min(length, max(0, snapped(p.x / beatW, f))) }; act = .box(picked)
     }
     override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         switch act {
@@ -120,7 +122,7 @@ final class CurveCanvas: TimeCanvas {
             if f.contains(.option), base.indices.contains(i) { q[i].curve = min(1, max(-1, base[i].curve + (from.y - p.y) / 70)); q[i].hold = false } else {
                 let ends = [i, i + 1].filter { q.indices.contains($0) }, d = v(p.y) - v(from.y), lo = ends.map { q[$0].value }.min() ?? 0, hi = ends.map { q[$0].value }.max() ?? 0; for k in ends { q[k].value += max(-lo, min(1 - hi, d)) } }
             s.points = q; put(q, key)
-        case .box(let kept): let r = NSRect(x: min(from.x, p.x), y: min(from.y, p.y), width: max(1, abs(p.x - from.x)), height: max(1, abs(p.y - from.y))); area = r; let n = kept.union(s.points.indices.filter { r.contains(at(s.points[$0])) }); if n.count > picked.count { haptic() }; picked = n
+        case .box(let kept): mark = nil; let r = NSRect(x: min(from.x, p.x), y: min(from.y, p.y), width: max(1, abs(p.x - from.x)), height: max(1, abs(p.y - from.y))); area = r; let n = kept.union(s.points.indices.filter { r.contains(at(s.points[$0])) }); if n.count > picked.count { haptic() }; picked = n
         case .pen(var ink):
             let b = min(length, max(0, p.x / beatW)), q = AutomationPoint(b, v(p.y))
             if abs(p.x - from.x) < 7, ink.count == 1 { ink[0].value = q.value } else { NSCursor.crosshair.set(); if let l = ink.last, b < l.beat, b < ink[0].beat { ink.insert(q, at: 0) } else { let first = ink[0].beat; ink.removeAll { $0.beat >= b && $0.beat > first }; ink.append(q) } }
@@ -143,9 +145,9 @@ final class CurveCanvas: TimeCanvas {
         guard !picked.isEmpty else { return false }; var q = s.points; let lo = picked.min()!, hi = picked.max()!, step = fine ? 1.0 / 96 : snap, a = lo > 0 ? q[lo - 1].beat : 0, b = hi + 1 < q.count ? q[hi + 1].beat : length, d = max(a - q[lo].beat, min(b - q[hi].beat, Double(dx) * step))
         for i in picked { q[i].beat += d; q[i].value = min(1, max(0, q[i].value + Double(dy) * (fine ? 0.005 : 0.02))) }; s.points = q; put(q, "autonudge"); needsDisplay = true; return true
     }
-    override func copyOut() -> Bool { let p = picked.sorted().map { s.points[$0] }; if let a = p.first?.beat { Self.clipboard = p.map { var q = $0; q.beat -= a; return q } }; return true }
+    override func copyOut() -> Bool { let p = picked.sorted().map { s.points[$0] }; if let a = p.first?.beat { Self.clipboard = p.map { var q = $0; q.beat -= a; return q }; Self.until = ((p.last!.beat + 0.01) / bar).rounded(.up) * bar + a - (a / bar + 0.001).rounded(.down) * bar; mark = nil }; return true }
     override func pasteIn() -> Bool {
-        guard let w = Self.clipboard.last?.beat else { return true }; let b = pointer.map { snapped($0.x / beatW, []) } ?? 0, new = Self.clipboard.map { q -> AutomationPoint in var q = q; q.beat += b; return q }.filter { $0.beat <= length }
+        guard let w = Self.clipboard.last?.beat else { return true }; let b = mark ?? Self.until; guard b < length - 0.001 else { app?.notice = "There's no room there. Click where the points should start, then paste."; return true }; mark = nil; let new = Self.clipboard.map { q -> AutomationPoint in var q = q; q.beat += b; return q }.filter { $0.beat <= length }
         let all = (s.points.filter { $0.beat < b - 0.01 || $0.beat > b + w + 0.01 } + new).sorted { $0.beat < $1.beat }; serial += 1; s.points = all; picked = Set(all.indices.filter { new.contains(all[$0]) }); put(all, key); needsDisplay = true; return true
     }
     override func fill(_ m: NSMenu, at p: CGPoint) {
@@ -156,6 +158,7 @@ final class CurveCanvas: TimeCanvas {
             func set(_ t: String, _ on: Bool, _ g: @escaping (inout AutomationPoint) -> Void) { m.add(t, check: on) { [weak self] in guard let self, self.s.points.indices.contains(i) else { return }; self.serial += 1; var q = self.s.points; g(&q[i]); self.put(q, self.key) } }
             let a = s.points[i]; set("Straight Line", !a.hold && a.curve == 0) { $0.hold = false; $0.curve = 0 }; set("Slow Start", !a.hold && a.curve < 0) { $0.hold = false; $0.curve = -0.5 }; set("Fast Start", !a.hold && a.curve > 0) { $0.hold = false; $0.curve = 0.5 }; set("Hold, Then Jump", a.hold) { $0.hold = true }; m.line()
         }
+        let at = snapped(p.x / beatW, []); m.add("Copy", on: !picked.isEmpty) { [weak self] in _ = self?.copyOut() }; m.add("Paste", on: !Self.clipboard.isEmpty) { [weak self] in self?.mark = at; _ = self?.pasteIn() }
         m.add("Select All", on: !s.points.isEmpty) { [weak self] in _ = self?.pickEverything() }
     }
     override func draw(_ r: NSRect) {
@@ -169,6 +172,7 @@ final class CurveCanvas: TimeCanvas {
         let hot = held ? nil : pointer.flatMap { dot($0) }, onLine = !held && hot == nil && pointer.flatMap { line($0) } != nil; p.lineWidth = onLine ? 3 : 2; tint.setStroke(); p.stroke()
         for (i, a) in s.points.enumerated() { let q = at(a), on = picked.contains(i), k: CGFloat = on || hot == i ? 6.5 : 5; let o = NSBezierPath(ovalIn: NSRect(x: q.x - k, y: q.y - k, width: k * 2, height: k * 2)); (on ? NSColor.controlAccentColor : .labelColor).setFill(); o.fill(); if on { NSColor.white.setStroke(); o.lineWidth = 1.5; o.stroke() } }
         if let a = area { box(a) }
+        if let k = mark, !Self.clipboard.isEmpty, picked.isEmpty { NSColor.controlAccentColor.withAlphaComponent(0.8).setFill(); NSRect(x: k * beatW - 0.5, y: r.minY, width: 1.5, height: r.height).fill(using: .sourceOver) }
         if let i = held ? grabbed ?? (picked.count == 1 ? picked.first : nil) : hot, s.points.indices.contains(i) { bubble(words(s.points[i].value), at: at(s.points[i])) } else if onLine || { if case .line = act, held { return true }; return false }(), let q = pointer, let w = c.value(at: q.x / beatW) { bubble(words(w), at: CGPoint(x: q.x, y: y(w))) } else if case .pen = act, let q = pointer { bubble(words(v(q.y)), at: q) }
     }
     override func isAccessibilityElement() -> Bool { true }

@@ -80,7 +80,7 @@ final class ClipCanvas: TimeCanvas {
     override func cursor(at p: CGPoint) -> NSCursor { let at = find(p), tip = at.flatMap { c, z -> String? in if case .speaker(let i) = z { Self.help(c.heard(c.takes[i].id)) } else { nil } }; if toolTip != tip { toolTip = tip }; switch at?.1 { case .left, .right, .join, .fadeIn, .fadeOut: return .resizeLeftRight; case .bar: return NSEvent.modifierFlags.contains(.option) ? .dragCopy : .openHand; case .take: return main?.takes.count == 1 ? .iBeam : .pointingHand; case .speaker: return .pointingHand; default: return .arrow } }
     private func rel(_ p: CGPoint, _ c: AudioClip, _ f: NSEvent.ModifierFlags) -> Double { min(c.length, max(0, snapped(p.x / beatW, f) - c.start)) }
     override func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
-        base = s.clips; sweep = nil; says = nil; whole = false; guard let (c, z) = find(p) else { zone = .none; range = nil; app?.clipID = nil; return }
+        base = s.clips; sweep = nil; says = nil; whole = false; guard let (c, z) = find(p) else { zone = .none; range = nil; app?.clipID = nil; mark = min(length, max(0, snapped(p.x / beatW, f))); return }; mark = nil
         id = c.id; zone = z; if c.id != s.main { app?.clipID = c.id; s.main = c.id; if case .take = z { zone = .none } } else if app?.clipID != c.id { app?.clipID = c.id }
         if z == .bar { whole = true }; range = nil
     }
@@ -128,16 +128,27 @@ final class ClipCanvas: TimeCanvas {
     override func beginErase() -> Bool { false }
     override func letGo() -> Bool { guard range != nil || whole else { return false }; range = nil; whole = false; needsDisplay = true; return true }
     override func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool { guard whole, dx != 0, let c = main else { return false }; id = c.id; base = s.clips; let to = max(0, min(length - 0.1, c.start + Double(dx) * (fine ? 1.0 / 96 : snap))); s.clips = s.clips.map { var q = $0; if q.id == c.id { q.start = to }; return q }; let k = s.clips; app?.editPart(nil, "clipnudge") { p, _ in p.clips = k }; needsDisplay = true; return true }
-    override func copyOut() -> Bool { true }
+    /// Where the next paste lands: the last empty spot you clicked, as in the other editors. Without one, right after what was copied.
+    private var mark: Double?
+    override func copyOut() -> Bool {
+        guard let c = main else { return true }; if let r = range { var q = c; q.trimEnd(to: r.upperBound, seconds: s.seconds); q.trimStart(by: r.lowerBound); app?.audioClip = q } else if whole || c.takes.count > 1 { app?.audioClip = c } else { app?.audioClip = c; whole = true; needsDisplay = true }
+        mark = nil; return true
+    }
+    override func pasteIn() -> Bool {
+        guard let app, var c = app.audioClip else { return false }; let at = mark ?? ((c.start + c.length) / snap - 0.01).rounded(.up) * snap
+        guard at < length - 0.1 else { app.notice = "There's no room there. Click where the recording should start, then paste."; return true }
+        serial += 1; c.id = newID(); c.start = at; mark = nil; range = nil; whole = true; s.main = c.id; app.clipID = c.id; commit(s.clips + [c]); app.audioClip = c; haptic(); needsDisplay = true; return true
+    }
     override func pickEverything() -> Bool { guard let c = main, c.takes.count == 1 else { whole = true; needsDisplay = true; return true }; range = 0...c.length; needsDisplay = true; return true }
     override func fill(_ m: NSMenu, at p: CGPoint) {
-        guard let (c, z) = find(p) else { m.add("Import Audio…") { [weak self] in self?.app?.importPanel() }; return }; if app?.clipID != c.id { app?.clipID = c.id; s.main = c.id }; id = c.id; let b = rel(p, c, [])
+        guard let (c, z) = find(p) else { m.add("Import Audio…") { [weak self] in self?.app?.importPanel() }; let at = snapped(p.x / beatW, []); m.add("Paste", on: app?.audioClip != nil) { [weak self] in self?.mark = at; _ = self?.pasteIn() }; return }; if app?.clipID != c.id { app?.clipID = c.id; s.main = c.id }; id = c.id; let b = rel(p, c, [])
         func edit(_ t: String, on: Bool = true, _ g: @escaping (inout AudioClip) -> Void) { m.add(t, on: on) { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change(g) } }
         if case .take(let i) = z, c.takes.count > 1 { let t = c.takes[i]; edit("Use Only \(t.name)") { $0.comp = [CompSpan(start: 0, take: t.id)]; for q in $0.takes { $0.hear(q.id, nil) } }; if c.heard(t.id) != .all { edit("Play All of \(t.name) with the Others") { $0.hear(t.id, true) } }; if c.heard(t.id) != .none { edit("Silence \(t.name)") { $0.hear(t.id, false) } }; if c.takes.contains(where: { c.heard($0.id) != .all }) { edit("Play All Takes Together") { for q in $0.takes { $0.hear(q.id, true) } } }
             m.sub("Move \(t.name) in Time") { n in for ms in [-50.0, -20, -10, 10, 20, 50] { n.add("\(Int(abs(ms))) ms \(ms < 0 ? "Earlier" : "Later")") { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change { $0.nudge(t.id, by: ms / 1000) } } } }
             m.add("Move \(t.name) to a Channel of Its Own") { [weak self] in self?.app?.separate(t.id, of: c.id) }; edit("Delete \(t.name)") { $0.removeTake(t.id) }; m.line() }
         for w in app?.joinTargets(c.id) ?? [] { m.add("Move Into \(w.name) as a Take") { [weak self] in self?.app?.join(c.id, into: w.id) } }
         if range != nil { m.add("Cut This Out") { [weak self] in _ = self?.dropSelection() } }
+        m.add("Copy") { [weak self] in _ = self?.copyOut() }
         m.add("Split Here", on: b > 0.05 && b < c.length - 0.05) { [weak self] in _ = self?.split(at: c.start + b) }
         m.add("Duplicate", on: c.start + c.length < length - 0.1) { [weak self] in guard let self else { return }; self.serial += 1; var n = c; n.id = newID(); n.start += (c.length / self.snap - 0.01).rounded(.up) * self.snap; self.commit(self.s.clips + [n]) }
         let part = range; m.add(part == nil ? "Save as Sample" : "Save Selection as Sample") { [weak self] in guard let a = self?.app else { return }; a.keepSample { await a.saveSample(clip: c.id, range: part) } }
@@ -190,6 +201,7 @@ final class ClipCanvas: TimeCanvas {
                 if w > 26, pointer.map({ abs($0.x - z) < 60 && $0.y < y0 + h0 }) == true || real > 0.03 { let k = NSBezierPath(ovalIn: NSRect(x: z - 5, y: y0 + 4, width: 10, height: 10)); NSColor.white.setFill(); k.fill(); NSColor.black.withAlphaComponent(0.35).setStroke(); k.stroke() } }
             if let g = range, c.takes.count == 1 { box(NSRect(x: (c.start + g.lowerBound) * beatW, y: y0, width: (g.upperBound - g.lowerBound) * beatW, height: h0)) }
         }
+        if let k = mark, app?.audioClip != nil { NSColor.controlAccentColor.withAlphaComponent(0.8).setFill(); NSRect(x: k * beatW - 0.5, y: 0, width: 1.5, height: bounds.height).fill(using: .sourceOver) }
         if let t = says, let p = pointer { bubble(t, at: CGPoint(x: p.x, y: max(p.y, 40))) }
     }
     override func isAccessibilityElement() -> Bool { true }

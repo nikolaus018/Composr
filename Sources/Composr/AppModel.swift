@@ -108,6 +108,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     @ObservationIgnored var places: [String: Place] = [:]
     /// Copied blocks. They're kept here because the playlist itself is gone while you're in the mixer.
     @ObservationIgnored var blockClip: [Song.Placed] = []
+    /// A copied recording, or the stretch of it that was selected.
+    @ObservationIgnored var audioClip: AudioClip?
     /// Snap, in beats.
     var snap = 0.25
     /// Shows only the rows of the song's scale in the piano roll.
@@ -236,7 +238,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         stop()
         if case .part(_, .audio) = rowClip { rowClip = nil }; patternHome = 0   // a recording belongs to its song's folder
         marked = true; store = st; fresh = nil; notice = nil; assistant.songChanged(); history = h; song = s; engine.store.reset(folder: st.audio)
-        undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []; places = [:]; blockClip = []
+        undoStack = []; redoStack = []; lastKey = nil; compare = nil; hearingOther = false; recent = []; places = [:]; blockClip = []; audioClip = nil
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
         findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; if (s.lyrics ?? "").isEmpty { singing = false }; loopSection = s.arrangement.count <= 1; cycle = nil; cycling = false; review = nil; overlap = nil; keysOpen = false; choosing = false
