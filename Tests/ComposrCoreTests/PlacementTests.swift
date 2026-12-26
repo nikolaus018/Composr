@@ -64,4 +64,12 @@ import Testing
         // One that was laid over another on purpose stays as it is.
         s.arrangement[1].at = 2; s.setBars(4, section: "a"); #expect(s.placed[0].length == 16)
     }
+    @Test func twoBusesNeverGoIntoEachOther() {
+        var s = Song(name: "s", tempo: 120); s.tracks = [Track(id: "v", name: "v", kind: .audio), Track(id: "r", name: "Reverb", kind: .bus), Track(id: "e", name: "Echo", kind: .bus), Track(id: "g", name: "Group", kind: .bus), Track(id: Song.masterID, name: "M", kind: .master)]
+        #expect(s.canSend("v", to: "r") && s.canSend("r", to: "e") && s.canSend("e", to: "r")); #expect(!s.canSend("r", to: "r") && !s.canSend("r", to: "v") && !s.canSend("v", to: Song.masterID))
+        s.tracks[1].sends["e"] = -12; #expect(s.canSend("r", to: "e") && !s.canSend("e", to: "r") && s.canSend("v", to: "e"))
+        // Also round a corner: Reverb into Echo, Echo out through Group.
+        s.tracks[2].output = "g"; #expect(!s.canSend("g", to: "r") && !s.canSend("g", to: "e") && s.canSend("r", to: "g"))
+        s.tracks[3].sends["r"] = -6; #expect(!s.canSend("g", to: "r"), "a circle from an old song is seen, and doesn't hang")
+    }
 }

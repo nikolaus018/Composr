@@ -291,9 +291,10 @@ public enum Changes {
         for (k, j) in sends.sorted(by: { $0.key < $1.key }) {
             guard let b = match(k, c.song.buses, { $0.name }).first, b.id != id else { throw AssistError("There's no bus called \(k). Buses: \(c.song.buses.map(\.name).joined(separator: ", ")).") }
             guard let v = j.number, (0...100).contains(v) else { throw AssistError("\(b.name) goes from 0 (off) to 100.") }
+            guard v < 1.5 || c.song.canSend(id, to: b.id) else { throw AssistError("\(b.name) already goes into this one, and two buses into each other would go round forever.") }
             try c.edit(id) { $0.sends[b.id] = v < 1.5 ? nil : Send.db(v) }; did.append("\(b.name) \(Int(v))%")
         }
-        if let o = c.text("output") { if o.lowercased() == "master" { try c.edit(id) { $0.output = nil }; did.append("goes to the master") } else { let b = try c.song.find(track: o, c.focus, any: true); guard b.kind == .bus, b.id != id else { throw AssistError("\(b.name) isn't a bus.") }; try c.edit(id) { $0.output = b.id }; did.append("goes to \(b.name)") } }
+        if let o = c.text("output") { if o.lowercased() == "master" { try c.edit(id) { $0.output = nil }; did.append("goes to the master") } else { let b = try c.song.find(track: o, c.focus, any: true); guard b.kind == .bus, b.id != id else { throw AssistError("\(b.name) isn't a bus.") }; guard c.song.canSend(id, to: b.id) else { throw AssistError("\(b.name) already goes into this one, and two buses into each other would go round forever.") }; try c.edit(id) { $0.output = b.id }; did.append("goes to \(b.name)") } }
         return did
     }
     static func sound(_ q: String) throws -> Preset {

@@ -152,7 +152,7 @@ struct EffectSettings: View {
     var body: some View {
         let sends = track.kind == .master ? [] : app.song.buses.filter { $0.id != track.id }
         if !sends.isEmpty {
-            SwiftUI.Section("Sends") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: Send.percent(db) / 100, range: 0...1, reset: 0, text: Send.text(db), over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } } } }
+            SwiftUI.Section("Sends") { ForEach(sends) { b in let db = track.sends[b.id] ?? -60; Slide(name: b.name, value: Send.percent(db) / 100, range: 0...1, reset: 0, text: Send.text(db), over: (track.id, "send.\(b.id)")) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } }.disabled(track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id)).help(track.sends[b.id] != nil || app.song.canSend(track.id, to: b.id) ? "" : "\(b.name) already goes into \(track.name)") } }
         }
         SwiftUI.Section("Effects") {
             if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }

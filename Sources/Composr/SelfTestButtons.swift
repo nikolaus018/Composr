@@ -8,13 +8,19 @@ import ComposrAssist
 /// It's how the program gets used by hand without taking anybody's screen or pointer. Points are counted from the top left of the window.
 extension SelfTest {
     static func drive(_ a: AppModel) async {
-        let env = ProcessInfo.processInfo.environment, dir = URL(fileURLWithPath: env["COMPOSR_DRIVE"] ?? AppModel.home.path), ask = dir.appendingPathComponent("ask"), answer = dir.appendingPathComponent("answer"); var n = 0, idle = 0; await wait(0.8); guard main != nil else { exit(1) }
+        let env = ProcessInfo.processInfo.environment, dir = URL(fileURLWithPath: env["COMPOSR_DRIVE"] ?? AppModel.home.path), ask = dir.appendingPathComponent("ask"), answer = dir.appendingPathComponent("answer"); var n = 0, idle = 0; await wait(0.8); guard let m = main else { exit(1) }; inFront(m)
         try? "ready".write(to: answer, atomically: true, encoding: .utf8)
         while idle < 6000 {
             guard let t = try? String(contentsOf: ask, encoding: .utf8), !t.isEmpty else { idle += 1; await wait(0.05); continue }; idle = 0; try? FileManager.default.removeItem(at: ask); var said: [String] = []
             for l in t.split(separator: "\n") { said.append(await act(String(l), a, dir, &n)) }; try? said.joined(separator: "\n").write(to: answer, atomically: true, encoding: .utf8)
         }
         a.leave(); exit(0)
+    }
+    /// Clicks and drags in a window at the back are ignored, as they should be: the first one only brings it forward. This window thinks it's in front, so everything can be tried while somebody works in another app.
+    static func inFront(_ w: NSWindow) {
+        let yes: @convention(block) (AnyObject) -> Bool = { _ in true }, i = imp_implementationWithBlock(yes)
+        for (c, n) in [(type(of: w) as AnyClass, "isKeyWindow"), (type(of: w) as AnyClass, "isMainWindow"), (type(of: NSApp!) as AnyClass, "isActive")] { let s = NSSelectorFromString(n); if let m = class_getInstanceMethod(c, s) { class_replaceMethod(c, s, i, method_getTypeEncoding(m)) } }
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w); NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: w)
     }
     /// A shortcut with every field filled in the way the keyboard does it. Events put together by hand differ in small things that menus look at.
     static func shortcut(_ c: String, _ m: NSEvent.ModifierFlags) async {
@@ -34,7 +40,11 @@ extension SelfTest {
                 // In the background a list ignores the first click, as it should. Here it's told directly.
                 if !w.isKeyWindow, var v = w.contentView?.superview?.hitTest(q) { while !(v is NSTableView), let u = v.superview { v = u }; if let t = v as? NSTableView { let i = t.row(at: t.convert(q, from: nil)); if i >= 0 { t.selectRowIndexes([i], byExtendingSelection: p.contains("add")); if k == 2 { _ = t.doubleAction.map { NSApp.sendAction($0, to: t.target, from: t) } }; continue } } }
                 NSApp.postEvent(ev(.leftMouseUp, q, k), atStart: false); NSApp.sendEvent(ev(.leftMouseDown, q, k)); await wait(0.03); NSApp.sendEvent(ev(.leftMouseUp, q, k)); await wait(0.05) }
-        case "drag": let q = at(f(1), f(2)), z = at(f(3), f(4)); NSApp.sendEvent(ev(.leftMouseDown, q)); for i in 1...10 { let k = CGFloat(i) / 10; NSApp.sendEvent(ev(.leftMouseDragged, NSPoint(x: q.x + (z.x - q.x) * k, y: q.y + (z.y - q.y) * k))); await wait(0.015) }; NSApp.sendEvent(ev(.leftMouseUp, z))
+        // One press from start to end carries one number, as a real one does. Everything but the editors waits for what follows a press while it handles it, so that has to be there already.
+        case "drag": let q = at(f(1), f(2)), z = at(f(3), f(4)), first = n + 1; func d(_ k: NSEvent.EventType, _ q: NSPoint) -> NSEvent { n = first - 1; return ev(k, q) }
+            let path = (1...10).map { i in let k = CGFloat(i) / 10; return NSPoint(x: q.x + (z.x - q.x) * k, y: q.y + (z.y - q.y) * k) }; var hit = w.contentView?.superview?.hitTest(q); while let v = hit, !(v is TimeCanvas), !(v is NoteCanvas) { hit = v.superview }
+            if hit == nil { for x in path { NSApp.postEvent(d(.leftMouseDragged, x), atStart: false) }; NSApp.postEvent(d(.leftMouseUp, z), atStart: false); NSApp.sendEvent(d(.leftMouseDown, q)); await wait(0.1); break }
+            NSApp.sendEvent(d(.leftMouseDown, q)); await wait(0.05); for x in path { NSApp.sendEvent(d(.leftMouseDragged, x)); await wait(0.015) }; NSApp.sendEvent(d(.leftMouseUp, z))
         // A two-finger click: lists what the menu offers, or picks from it. `context 300 200` or `context 300 200 > Velocity > Accent`.
         case "context": let q = at(f(1), f(2)), e = ev(.rightMouseDown, q); var v = w.contentView?.superview?.hitTest(q), m: NSMenu?; while m == nil, let x = v { m = x.menu(for: e); v = x.superview }
             guard var m else { return "no menu there" }; let want = l.components(separatedBy: " > ").dropFirst(); if want.isEmpty { return m.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") + ($0.state == .on ? " ✓" : "") + ($0.submenu.map { " [" + $0.items.map(\.title).joined(separator: ", ") + "]" } ?? "") }.joined(separator: ", ") }

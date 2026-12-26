@@ -589,6 +589,11 @@ public struct Song: Codable, Hashable, Sendable {
     public func feel(_ id: ID?) -> Feel? { id.flatMap { i in feels.first { $0.id == i } } }
     public var master: Track? { tracks.first { $0.kind == .master } }
     public var buses: [Track] { tracks.filter { $0.kind == .bus } }
+    /// Whether one channel can go into a bus. Two buses into each other would go round forever, so whichever came first stays.
+    public func canSend(_ from: ID, to bus: ID) -> Bool {
+        guard from != bus, track(bus)?.kind == .bus else { return false }; guard track(from)?.kind == .bus else { return true }
+        var seen: Set<ID> = [], next = [bus]; while let x = next.popLast() { if x == from { return false }; guard seen.insert(x).inserted, let t = track(x) else { continue }; next += t.sends.keys; if let o = t.output { next.append(o) } }; return true
+    }
     /// A block with its place worked out.
     public struct Placed: Sendable {
         public var use: SectionUse, start: Double, length: Double, natural: Double, skip = 0.0
