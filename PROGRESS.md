@@ -3,6 +3,7 @@
 Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, with nothing premade.
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
+Version 3.2, the same day: a full review, see below.
 Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
 ## Done and checked
@@ -61,32 +62,32 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Songs sound as before | Eight real songs rendered with 2.2 and 3.0. Nothing in the sound has changed since |
 | New, earlier or both takes; settings that carry over; saved samples | `selftest.sh voice`; unit tests |
 
-## Full review for 3.2, started 2026-12-26
-Not finished. Pass 1 touched every area, some only lightly. Passes 2 and 3 so far went through some of them, as marked. It's done when one pass over all of them finds nothing to change.
+## Full review for 3.2, 2026-12-26
+Rounds went over the app until one found nothing to change. The first few were uneven, some areas only glanced at, as noted in earlier versions of this page. Then four more: the first of those found about ten things, the second one, the third one, the fourth none. "By hand" means clicks, drags and keys sent to the real window of a test copy by a remote control (`COMPOSR_SELFTEST=drive`), with a look at the song and pictures of the window. Nobody listened to it, and no finger touched a trackpad.
 
-| Area | Pass 1 | Pass 2 | Pass 3 | What changed |
-|---|---|---|---|---|
-| First launch, blank song | By hand, all three ways to start | – | – | 98 MB at the list of songs instead of 705: recorded instruments load when a song needs them |
-| Drum steps and patterns | Clicks and painting; 1/32 steps, 16 bars, 6/8 and 7/8 set by tool and looked at | Lengths | Painting, velocity, rolls, zoom | Every time signature counts its own beats. A longer pattern no longer slides over the next block |
-| Piano roll | Adding, menus, copying, undo while playing | – | Barely | Zoom and place are kept, notes stay in view |
-| Playlist | Moving, loops, copying | Overlaps | Placing, pasting, loops | Copied blocks survive the mixer, Paste lands where you clicked |
-| Recording notes, tapping, MIDI | Three notes with count-in by hand; self-test | Interrupted by hand | – | The metronome was off the bar line in 6/8, 7/8 and 12/8 |
-| Mixer, effects, sends | Looked at, processor time and clicks measured. Few controls moved by hand | – | – | Meters follow the scale beside them and cost far less. No clicks when effects change |
-| Automation | Points, menu, undo | Copying | Points, undo | Paste lands where you clicked |
-| Sound browser, samples, kits | Search and use by tool, damaged and missing files | – | – | Three drums are a kit. Damaged files say so in words |
-| Vocals | A whole song: takes, retake, Both, double, preset, harmonies, alignment, by hand and by tool. Pitch editor only as a picture | Two voices taking turns, copying recordings | Looked at | A take is held in memory once, not three times. Recordings can be copied |
-| Lyrics and Sing | Typing, places by tool, countdown. Tapping lines in not tried | – | – | Claude can give places as a list |
-| Claude panel, ideas, MCP tools | A song made with the tools; ideas shown. Not with the real Claude | A second song | Ideas picked, undo, settings | A leak of 76 MB for every listen, export and preview. All slips in a request named at once |
-| Reference songs | One file heard | – | – | – |
-| Saving, versions, undo, crash recovery | Comparing versions; self-test | Odd names, copies | Listed by tool | – |
-| Export | Song and stems by tool | AAC | – | – |
-| Settings, menus, shortcuts, help | Menus listed, help and AI settings looked at | – | – | Help names every shortcut |
-| Light and dark, small windows, VoiceOver | Every screen as an off-screen picture; VoiceOver from the code only | Panels in the real window | – | Automation points and sung notes can be reached |
-| Audio engine | Read in part, clicks and levels measured | Five songs rendered with 3.1 and 3.2: the same | – | No clicks when a playing recording changes. Balance Levels and Listen agree |
-| Code | Thread Sanitizer, `leaks` | Unused code. Instruments, effects, repairs and the listening code are still unread | – | Leftovers of the first interface removed |
-| README and help | Numbers checked | – | – | Mixer picture renewed |
+| Area | The last round | What changed in the review |
+|---|---|---|
+| First launch, blank song | All three ways to start, by hand | 98 MB at the list of songs instead of 705: recorded instruments load when a song needs them, and a note played meanwhile is still heard |
+| Drum steps and patterns | Clicks, painting, velocity, a roll, doubling, by hand | Every time signature counts its own beats. A longer pattern no longer slides over the next block |
+| Piano roll | Selecting, quantizing, moving, by hand. Writing, stretching, copying in the rounds before | Zoom and place are kept. Notes that don't fit are mentioned |
+| Playlist | Copying, deleting after playing, looping, by hand. Trimming, splitting, ⌥-copying in the rounds before | A chosen block keeps Delete, ⌘C and ⌘D for itself. They went to the piano roll as soon as you played or opened another block |
+| Recording notes, tapping, MIDI | Recording by hand; a MIDI file out and in. Controllers by self-test with a made-up one | Recording adds to the notes that are there instead of deleting them. The metronome was off in 6/8, 7/8 and 12/8 |
+| Mixer, effects, sends | Fader, solo and reset, by hand. Effects at the ends of all controls by test | A double-click resets every slider. Meters cost far less. No clicks when effects change. Beat repeat and Pitch shift repaired |
+| Automation | Adding and deleting points, by hand. The Shapes menu only read in the code | Paste lands where you clicked |
+| Sound browser, samples, kits | A sound changed by key; in the first round searched and chosen by keyboard. Kits by tool | "Rhodes" or "Hammond" finds something, for you and for Claude. Arrows and Return work in the list of sounds. Drums a kit doesn't have stay |
+| Vocals | Two takes, comping, splitting and the pitch editor by hand; repair and presets by tool. All with a made-up voice | A note tuned by hand lands where it's put. It was drawn in tune and sounded flat, by a third of a semitone at the usual setting. Moving one note no longer corrects the others |
+| Lyrics and Sing | Writing and following along, by hand. Tapping lines in, in the first round | Space and Return tap. Undo goes line by line |
+| Claude panel, ideas, MCP tools | Ideas offered and picked, with a stand-in for Claude | Places inside a recording are bars of the pattern. Claude knows that velocity 100 on screen is 79 for it. A used-up account says whose it is and can be switched. Ignored fields are named |
+| Reference songs | Not in the last round. In the first: one local file, through the window | – |
+| Saving, versions, undo, crash recovery | Saving, comparing, and the app killed: what was done in the last 0.8 seconds is lost, no more | – |
+| Export | A song to −14 LUFS and MIDI. All formats and tracks in the first round | – |
+| Settings, menus, shortcuts, help | Not in the last round. Settings and help looked at in the rounds before, shortcuts used all along | Notes you play don't end up in the chat after a list of sounds closes |
+| Light and dark, small windows, VoiceOver | Light mode and the smallest window, in the real window. VoiceOver only from the code | Automation points and sung notes can be reached |
+| Audio engine | By test and measurement; self-tests while playing | No clicks when a playing recording changes. A leak of 76 MB for every listen, export and preview |
+| Code | Changes since 3.1 read line by line, and the listening, repair and notation code. The table of sounds and parts of the self-tests and tools weren't read | Leftovers of the first interface removed |
+| README and help | Read against what changed | Mixer picture renewed |
 
-Open: in one full check the self-test's "a held key stops when you go to another channel" failed because the held organ made no sound at all. A build was running beside it. It passed in 12 further runs, 9 of them under load, and a key pressed right after adding a channel sounded 300 times out of 300. The cause isn't known; the check now says more when it fails.
+The self-test's "a held key stops when you go to another channel" had once failed without a reason. It was the test: keys are let go when a controller is unplugged, the test unplugs one just before, and on a busy Mac word of that came late. Reproduced by unplugging it 0.1 to 0.2 seconds before the key. The test now waits for it.
 
 ## Falls short
 - **Not everything is a recording.** Some solo instruments, choirs and synths are synthesised. `SOUNDS.md` lists which are recorded.
@@ -101,7 +102,10 @@ Open: in one full check the self-test's "a held key stops when you go to another
 - A physical MIDI keyboard, and an external audio interface.
 - Hearing yourself through effects while recording (needs headphones).
 - Recording alignment in the latest build: the speakers were muted. It measured 0.0 ms off in an earlier build, and that code hasn't changed.
-- The slide animations of the panels: the display was asleep during the last round, so only the layout at rest was checked.
+- The slide animations of the panels. The layout at rest was checked.
+- VoiceOver itself, and fetching a song from the internet since 3.1.
+- Signing in with another Claude account for real. The self-test does it with a stand-in.
+- The real Claude with the last changes. The account on this Mac was used up that day.
 - The Connect buttons for Claude and Cursor: they change those apps' settings, so no test presses them.
 - What a beat is worth musically. It's measured, compared with rules of the style and rewritten when it's generic, but taste has no test.
 - Dragging from the browser and from Finder by hand.

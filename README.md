@@ -81,7 +81,8 @@ later take has them.
 ![The piano roll beside lyrics that follow the song](docs/images/piano-roll-and-lyrics.png)
 
 ## Work with Claude
-⌘J opens the chat. It uses [Claude Code](https://claude.com/claude-code) on your Mac, signed in with your own account. Other assistants that
+⌘J opens the chat. It uses [Claude Code](https://claude.com/claude-code) on your Mac, signed in with your own account. The Claude
+app has a sign-in of its own; if the two differ, Settings › AI says which one Composr uses and switches it. Other assistants that
 speak MCP work too: Settings › AI has Connect buttons and a setup to copy.
 
 Ask in your own words: "drums that answer my piano", "three darker basslines", "why does the mix sound muddy?"

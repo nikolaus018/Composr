@@ -153,6 +153,9 @@ Each line: the choice, then why.
 - **Automation starts from the slider it changes.** A separate screen with a list of targets was hard to find and to connect to a sound.
 - **Drum kits and recordings are kept only while in use.** Loading everything up front took 1.3 GB.
 - **Test songs live outside Documents, and builds are signed with one certificate.** Otherwise macOS asks for permission again after every build.
+- **Keys act where you clicked last.** An editor that appears or redraws itself doesn't take them: a block you chose stays what Delete and ⌘D mean, until you click elsewhere or go to an editor yourself.
+- **You and Claude search sounds the same way,** by name first, then by what musicians call them, then by how they're described.
+- **A note tuned by hand goes all the way.** The amount of pitch correction is for the notes nobody touched, and moving one note doesn't switch it on for them.
 - **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.
 - **The first recording has no fixed length.** You don't have to know how long the idea is before playing it.
 - **Exports are As Mixed unless you choose otherwise.** The old default turned a finished, loud mix down to −14.
