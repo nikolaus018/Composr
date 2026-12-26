@@ -239,6 +239,9 @@ extension Assistant {
                 app.regionsPicked = []
                 app.span = TimeSpan(a: r.from, b: r.to, tracks: [t.id])
             }
+            if let l = a["with"].list?.compactMap(\.text) {
+                app.armed = Set(try l.map { try app.song.find(track: $0, focus).id })
+            }
             app.record()
             return "Recording on \(t.name)\(app.countIn ? " after a count-in" : ""). The musician stops it with Space, or you with stop."
         case "keep_last":

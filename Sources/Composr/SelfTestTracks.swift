@@ -197,6 +197,24 @@ extension SelfTest {
                 "a few bars are sung again and the rest stays", "\(r)")
             a.undo()
         }
+        // Two microphones at once, each on its own track.
+        a.addVoice()
+        await wait(0.1)
+        let second = a.trackID!
+        a.trackID = v
+        a.armed = [second]
+        check(a.recordsOn.map(\.id) == [v, second], "an armed track records along")
+        let had = a.song.regions(on: v).count
+        a.keepTogether(a.recordsOn, [sing(8, from: 80), sing(8, from: 80)])
+        a.stop()
+        await wait(0.3)
+        check(
+            a.song.regions(on: v).count == had + 1 && a.song.regions(on: second).count == 1 && a.trackID == v, "each gets its own recording"
+        )
+        a.undo()
+        await wait(0.1)
+        check(a.song.regions(on: v).count == had && a.song.regions(on: second).isEmpty, "in one step")
+        a.armed = []
         // Notes, played while the song runs.
         a.trackID = a.song.parts[1].id
         a.countIn = false

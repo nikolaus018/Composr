@@ -538,11 +538,14 @@ public final class AudioEngine: @unchecked Sendable {
                 } : []
         }
     }
-    public func finishRecording(channel: Int, stereo: Bool) -> Recording? {
+    public func finishRecording(channel: Int, stereo: Bool) -> Recording? { finishRecordings([(channel, stereo)])[0] }
+    /// Everything that was recorded together, one for each track: which input it had, and whether it took the next one as well.
+    public func finishRecordings(_ want: [(channel: Int, stereo: Bool)]) -> [Recording?] {
+        let none = [Recording?](repeating: nil, count: want.count)
         guard let i = taping, let r = recStart else {
             recStart = nil
             taping = nil
-            return nil
+            return none
         }
         defer {
             taping = nil
@@ -564,9 +567,16 @@ public final class AudioEngine: @unchecked Sendable {
             tape = []
             return t
         }
-        guard first > 0, heard > 0, channel < ch.count, !ch[channel].isEmpty, let p = currentPlan() else { return nil }
-        let real = stereo ? channel : AudioEngine.pick(channel, ch)
-        ch = stereo && channel + 1 < ch.count ? [ch[channel], ch[channel + 1]] : [ch[real]]
+        guard first > 0, heard > 0, ch.first?.isEmpty == false, let p = currentPlan() else { return none }
+        // Only what somebody wanted is worked on. A single microphone may be on the other input than the one that was chosen.
+        let from = want.map { w -> [Int] in
+            guard w.channel < ch.count else { return [] }
+            if w.stereo, w.channel + 1 < ch.count { return [w.channel, w.channel + 1] }
+            return [want.count == 1 ? AudioEngine.pick(w.channel, ch) : w.channel]
+        }
+        let used = Array(Set(from.flatMap { $0 })).sorted()
+        guard !used.isEmpty else { return none }
+        ch = used.map { ch[$0] }
         if i.rate != engineRate { ch = ch.map { AudioFiles.resample($0, from: i.rate) } }
         // Both devices run on clocks of their own. Where one of them stumbled or drifted, the take is put back in time with the song.
         let lead = HostTime.seconds(heard) - HostTime.seconds(first)
@@ -580,14 +590,19 @@ public final class AudioEngine: @unchecked Sendable {
             firstSample: HostTime.seconds(first), heardStart: HostTime.seconds(heard) + Double(p.latency) / engineRate,
             duration: Double(ch[0].count) / engineRate, passLength: passSec, looping: r.looping,
             trim: (settings.trims[devicePair] ?? 0) / 1000)
-        var rec = Recording(
-            channels: ch, passes: ps, passLength: r.looping ? passSec : max(0, Double(ch[0].count) / engineRate - ps[0]), startBeat: r.beat,
-            dropped: i.dropped.load(ordering: .relaxed))
-        rec.channel = real
-        rec.lost = fixed.lost
-        rec.moved = fixed.moved
-        rec.stalls = renderer.overloads.load(ordering: .relaxed) - stalls
-        return rec
+        let lost = i.dropped.load(ordering: .relaxed)
+        let stumbled = renderer.overloads.load(ordering: .relaxed) - stalls
+        return from.map { f -> Recording? in
+            guard !f.isEmpty else { return nil }
+            var rec = Recording(
+                channels: f.map { c in ch[used.firstIndex(of: c)!] }, passes: ps,
+                passLength: r.looping ? passSec : max(0, Double(ch[0].count) / engineRate - ps[0]), startBeat: r.beat, dropped: lost)
+            rec.channel = f[0]
+            rec.lost = fixed.lost
+            rec.moved = fixed.moved
+            rec.stalls = stumbled
+            return rec
+        }
     }
 }
 

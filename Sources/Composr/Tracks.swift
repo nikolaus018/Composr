@@ -129,7 +129,10 @@ struct TrackHeaders: View {
         let kinds = Dictionary(app.song.sections.compactMap { x in x.track.map { ($0, 1) } }) { a, _ in a }
         VStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.1.id) { i, t in
-                TrackHeader(t: t, on: app.trackID == t.id, number: i + 1, tall: app.trackHeight, empty: kinds[t.id] == nil).equatable()
+                TrackHeader(
+                    t: t, on: app.trackID == t.id, number: i + 1, tall: app.trackHeight, empty: kinds[t.id] == nil,
+                    armed: app.armed.contains(t.id)
+                ).equatable()
             }
             Spacer(minLength: 0)
         }.padding(.top, TracksCanvas.top).frame(width: 232).frame(maxHeight: .infinity, alignment: .top).overlay(alignment: .trailing) {
@@ -140,11 +143,11 @@ struct TrackHeaders: View {
 /// Name, record, mute, solo and volume, always in the same places.
 struct TrackHeader: View, @MainActor Equatable {
     @Environment(AppModel.self) private var app
-    var t: Track, on: Bool, number: Int, tall: CGFloat, empty: Bool
+    var t: Track, on: Bool, number: Int, tall: CGFloat, empty: Bool, armed = false
     @State private var naming = false
     @State private var over = false
     static func == (a: Self, b: Self) -> Bool {
-        a.on == b.on && a.number == b.number && a.tall == b.tall && a.empty == b.empty && a.t == b.t
+        a.on == b.on && a.number == b.number && a.tall == b.tall && a.empty == b.empty && a.armed == b.armed && a.t == b.t
     }
     var body: some View {
         framed.contentShape(Rectangle())
@@ -202,12 +205,32 @@ struct TrackHeader: View, @MainActor Equatable {
         }
     }
     @ViewBuilder private var record: some View {
-        let live = app.recording != nil && (app.recordingTo ?? app.trackID) == t.id
+        let live = app.recording != nil && ((app.recordingTo ?? app.trackID) == t.id || app.recording == .audio && app.armed.contains(t.id))
+        let armed = app.armed.contains(t.id)
         if on || live || t.kind == .audio {
-            Button(live ? "Stop" : "Record on \(t.name)", systemImage: live ? "stop.circle.fill" : "record.circle") { app.record(on: t.id) }
-                .labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 14)).foregroundStyle(.red).disabled(
-                    app.recording != nil && !live
-                ).help(live ? "Stop recording" : "Record on this track")
+            Button(
+                live ? "Stop" : "Record on \(t.name)",
+                systemImage: live ? "stop.circle.fill" : armed ? "record.circle.fill" : "record.circle"
+            ) {
+                if t.kind == .audio, app.recording == nil, NSEvent.modifierFlags.contains(.option) {
+                    app.arm(t.id)
+                } else if live, app.recordingTo != t.id {
+                    app.record()
+                } else {
+                    app.record(on: t.id)
+                }
+            }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 14)).foregroundStyle(.red).disabled(
+                app.recording != nil && !live
+            )
+            .help(
+                live
+                    ? "Stop recording"
+                    : t.kind == .audio
+                        ? armed
+                            ? "Records along with the others. ⌥-click to leave it out"
+                            : "Record on this track. ⌥-click to record several at once"
+                        : "Record on this track")
         }
     }
     private var level: Binding<Double> {
@@ -252,6 +275,9 @@ struct TrackHeader: View, @MainActor Equatable {
         Button("Ask Claude About This…") {
             app.trackID = t.id
             app.assistant.point(at: t.name)
+        }
+        if t.kind == .audio {
+            Toggle("Record Along with Others", isOn: Binding(get: { app.armed.contains(t.id) }, set: { _ in app.arm(t.id) }))
         }
         Divider()
         Button("Select All Regions") {

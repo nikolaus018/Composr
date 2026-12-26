@@ -556,6 +556,7 @@ enum PartTab: String, CaseIterable {
         loopSection = !s.isTracked && s.arrangement.count <= 1
         regionsPicked = []
         span = nil
+        armed = []
         around = true
         cycle = nil
         cycling = false
@@ -1396,7 +1397,9 @@ enum PartTab: String, CaseIterable {
         guard
             engine.record(
                 from: from, countIn: countInBeats, loop: round, spool: unfinished("caf"),
-                channels: track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input)
+                channels: recordsOn.count > 1
+                    ? recordsOn.map(\.input).min()!...recordsOn.map { $0.input + ($0.stereoInput ? 1 : 0) }.max()!
+                    : track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input)
         else { return }
         liveTape = []
         recording = .audio
@@ -1473,6 +1476,24 @@ enum PartTab: String, CaseIterable {
     }
     /// The channel a recording began on. It goes there even if you looked at another one meanwhile.
     @ObservationIgnored var recordingTo: ID?
+    /// Tracks that record along with the chosen one, each from its own input.
+    var armed: Set<ID> = []
+    /// The audio tracks a recording goes to now, the chosen one first.
+    var recordsOn: [Track] {
+        guard let t = track, t.kind == .audio else { return [] }
+        return [t] + song.parts.filter { $0.kind == .audio && $0.id != t.id && armed.contains($0.id) }
+    }
+    func arm(_ id: ID) {
+        guard recording == nil else { return }
+        armed.formSymmetricDifference([id])
+        // Two tracks from the same input would be the same recording twice, so a newly armed one takes the next free input.
+        guard armed.contains(id), let t = song.track(id) else { return }
+        let others = song.parts.filter { $0.kind == .audio && $0.id != id && (armed.contains($0.id) || $0.id == trackID) }
+        let taken = Set(others.flatMap { $0.stereoInput ? [$0.input, $0.input + 1] : [$0.input] })
+        if taken.contains(t.input), let free = (0..<max(1, engine.inputChannels)).first(where: { !taken.contains($0) }) {
+            editTrack(id, label: "Choose Input") { $0.input = free }
+        }
+    }
     /// The pattern that was open when it began.
     @ObservationIgnored private var recordingInto: (section: ID?, use: ID?) = (nil, nil)
     /// The pattern for singing in which you asked to see the other channels too.
@@ -1490,12 +1511,20 @@ enum PartTab: String, CaseIterable {
         backToRecording()
         playing = false
         engine.metronome(metronome)
-        guard let t = track, let r = engine.finishRecording(channel: t.input, stereo: t.stereoInput) else {
+        let all = recordsOn
+        let got = all.isEmpty ? [] : engine.finishRecordings(all.map { ($0.input, $0.stereoInput) })
+        guard let t = track, let r = got.first ?? nil else {
+            if all.isEmpty { _ = engine.finishRecording(channel: 0, stereo: false) }
             forgetUnfinished()
             notice = "Nothing was recorded. Check the input in Settings."
             return
         }
         let n = stepMark
+        if all.count > 1 {
+            keepTogether(all, got)
+            if saveError == nil { forgetUnfinished() }
+            return
+        }
         let kept = keepVoice(r)
         if kept, saveError == nil { forgetUnfinished() }
         if kept, r.channel != t.input {
@@ -1508,6 +1537,33 @@ enum PartTab: String, CaseIterable {
             }
             notice = "Your microphone is on input \(r.channel + 1) of \(inputName), so \(t.name) records from there now."
         }
+    }
+    /// Several tracks recorded at once: each gets its own, and all of it is one step.
+    func keepTogether(_ on: [Track], _ got: [Recording?]) {
+        let n = stepMark
+        let bars = punch
+        let beat = under
+        let first = on[0].id
+        var bad: [String] = []
+        // The chosen track comes last, so it's the one that's open afterwards.
+        for (t, r) in zip(on, got).reversed() {
+            guard let r else {
+                bad.append(t.name)
+                continue
+            }
+            trackID = t.id
+            punch = bars
+            under = t.id == first ? beat : nil
+            notice = nil
+            keepVoice(r, play: false)
+            overlap = nil
+            if notice?.contains("silent") == true { bad.append(t.name) }
+        }
+        markSteps(from: n, by: nil, label: "Record")
+        notice =
+            bad.isEmpty
+            ? nil : "Nothing came in for \(bad.joined(separator: ", ")). Check which input \(bad.count == 1 ? "it uses" : "they use")."
+        play(from: got.compactMap { $0?.startBeat }.first ?? 0)
     }
     /// The microphone or interface recordings come from.
     var inputName: String {

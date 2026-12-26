@@ -275,6 +275,7 @@ public enum Tools {
                             ["part", "song", "loop", "loop_off", "stop", "record", "keep_last"])
                     ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")), ("bar", n("Start here")),
                     ("to_bar", n("For loop: the last bar in it")), ("track", t("For record: on which track")),
+                    ("with", list("For record: other audio tracks that record at the same time, each from its own input", t("A track"))),
                 ], need: ["action"]), reads: false),
         Tool(
             name: "show", title: "Show Something",
@@ -385,7 +386,7 @@ public enum Tools {
         ("Write lyrics", "change lyrics"), ("Rhymes and line ideas", "lyrics offer"), ("Say when each line is sung", "change lyrics"),
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
-        ("Sing only the selected bars again", "play record"),
+        ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
         ("Audio devices and timing", "settings output"), ("Sound, division and volume of the metronome, count-in", "settings click_sound"),
         ("Compare versions and bring parts back", "versions bring"),
         ("Alternatives", "versions new_alternative"), ("Rename or delete an alternative", "versions rename_alternative"),
@@ -449,7 +450,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "4.1"
+    static let version = "4.2"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

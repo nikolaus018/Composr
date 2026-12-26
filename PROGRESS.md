@@ -4,6 +4,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 4.2, 2026-12-26: several tracks recorded at once, a tuner, count-in of up to four bars, metronome sounds. Several real microphones at once not tried yet.
 Version 4.1, 2026-12-26: punch in, a short beat goes on under the voice, tempo changes on the ruler.
 Version 4.0, 2026-12-26: tracks with regions instead of patterns in a playlist.
 Version 3.3, 2026-12-26: sung notes can be held and moved, crossfades, levels for stretches, saved effects and chains.
