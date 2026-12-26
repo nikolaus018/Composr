@@ -115,6 +115,8 @@ struct MenuItems: View {
     private static var printed: [String]?
     /// The keys that move an octave down and up.
     static var octaveKeys: (down: String, up: String) { (Keyboard.name(6), Keyboard.name(7)) }
+    /// What the brackets that step through sounds are on this keyboard: ⌘Ö and ⌘Ä on a German one. macOS moves them there by itself.
+    static var stepKeys: String { let l = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? [], k = ["Previous Sound", "Next Sound"].compactMap { n in l.first { $0.title == n }?.keyEquivalent.uppercased() }.filter { !$0.isEmpty }; return k.count == 2 ? "⌘\(k[0]) and ⌘\(k[1])" : "The Channel menu" }
     /// The cursor is in a text.
     static var typing: Bool { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.firstResponder is NSTextView }
     /// Someone was typing when the window stopped being the active one.
