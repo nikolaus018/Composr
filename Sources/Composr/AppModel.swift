@@ -104,7 +104,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     @ObservationIgnored weak var surface: EditSurface?
     @ObservationIgnored weak var playlist: PlaylistCanvas?
     /// How far each editor was zoomed in and what it showed, so a look at the mixer doesn't lose your place.
-    struct Place { var zoomX: CGFloat?, zoomY: CGFloat? = nil, at: CGPoint }
+    struct Place { var zoomX: CGFloat?, zoomY: CGFloat? = nil, at: CGPoint, notesInView = false }
     @ObservationIgnored var places: [String: Place] = [:]
     /// Copied blocks. They're kept here because the playlist itself is gone while you're in the mixer.
     @ObservationIgnored var blockClip: [Song.Placed] = []

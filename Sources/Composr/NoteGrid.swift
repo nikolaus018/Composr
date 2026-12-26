@@ -222,9 +222,9 @@ final class NoteCanvas: NSView {
     }
     func zoomStep(_ k: CGFloat) { let v = visibleRect; zoom(k, 1, at: pointer.flatMap { v.contains($0) ? $0 : nil } ?? CGPoint(x: v.midX, y: v.midY)) }
     func zoomToFit() { zoomX = nil; zoomY = nil; autoY = nil; resize(); center() }
-    /// The same notes as last time are shown the way you left them.
-    func comeBack() -> Bool { guard let p = app?.places["roll" + state.place] else { return false }; zoomX = p.zoomX; zoomY = p.zoomY; if zoomY == nil { fitRows() }; resize(); scrollTo(x: p.at.x, y: p.at.y); return true }
-    override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil, window != nil, let v = enclosingScrollView?.contentView.bounds, v.width > 20 { app?.places["roll" + state.place] = AppModel.Place(zoomX: zoomX, zoomY: zoomY, at: v.origin) } }
+    /// The same notes as last time are shown the way you left them. Rows may have another height by now, so it's the row in the middle that's remembered.
+    func comeBack() -> Bool { guard let p = app?.places["roll" + state.place] else { return false }; zoomX = p.zoomX; zoomY = p.zoomY; if zoomY == nil { fitRows() }; resize(); scrollTo(x: p.at.x, y: p.at.y * rowH - view.height / 2); if p.notesInView, !notesInView { centerRows() }; return true }
+    override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil, window != nil, let v = enclosingScrollView?.contentView.bounds, v.width > 20 { app?.places["roll" + state.place] = AppModel.Place(zoomX: zoomX, zoomY: zoomY, at: CGPoint(x: v.minX, y: v.midY / rowH), notesInView: notesInView) } }
     private var pinch = (x: true, y: true)
     override func magnify(with e: NSEvent) {
         if e.phase.contains(.began) {

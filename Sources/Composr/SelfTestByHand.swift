@@ -27,9 +27,10 @@ extension SelfTest {
         for k in [0, 4, 8, 12] { await click(r, step(0, k)) }; for k in [4, 12] { await click(r, step(1, k)) }; await drag(r, step(3, 0), step(3, 15)); check(a.song.rhythms.map(\.hits.count).sorted() == [0, 2, 4, 16], "clicks and one stroke make a beat"); await shot("beat")
         await key(49, " "); await wait(0.5); check(a.playing && a.loopSection, "Space plays the pattern"); await key(49, " "); await wait(0.15); check(!a.playing && a.engine.beat() < 0.01, "and stops it, back at the top", "\(a.engine.beat())"); if let h = r.layer?.sublayers?.first(where: { $0.zPosition == 10 }) { check(h.isHidden || h.frame.minX < 1, "and the playhead is drawn there too", "\(h.frame.minX)") }
         // An instrument, notes by double-clicking.
-        a.use(sound: Library.preset("Grand Piano")); await wait(0.4); await shot("empty-roll"); guard let g = a.grid else { check(false, "a piano roll"); exit(1) }
+        a.use(sound: Library.preset("Grand Piano")); await wait(0.4); await shot("empty-roll"); guard var g = a.grid else { check(false, "a piano roll"); exit(1) }
         func at(_ b: Double, _ p: Int) -> CGPoint { CGPoint(x: b * g.beatW + 3, y: (CGFloat(g.state.rows.firstIndex(of: p)!) + 0.5) * g.rowH) }
         for (b, p) in [(0.0, 60), (1, 63), (2, 67), (3, 58)] { await click(g, at(b, p), 2) }; check(a.gridNotes.count == 4, "double-clicks write notes", "\(a.gridNotes.count)"); await shot("four-notes")
+        a.screen = .mix; await wait(0.3); a.screen = .song; await wait(0.4); check(a.grid?.notesInView == true, "every note is still in sight after a look at the mixer"); guard let back = a.grid else { check(false, "a piano roll after the mixer"); exit(1) }; g = back
         atOnce { a.panelOpen = true }; await wait(0.5); check(g.notesInView, "every note stays in sight when a panel opens"); await shot("panel-open"); atOnce { a.panelOpen = false }; await wait(0.3)
         // The playlist: another pattern, placed by double-clicking, then the whole thing as a song.
         guard var l = find(PlaylistCanvas.self) else { check(false, "a playlist"); exit(1) }; let first = a.sectionID!
