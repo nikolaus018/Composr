@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 import ComposrCore
 import ComposrEngine
 
@@ -102,6 +103,13 @@ extension SelfTest {
         // A new song that was only talked about is kept with its chat. One that was only looked at isn't.
         let mine = a.store!.url; a.newSong(); let talked = a.store!.url; for _ in 0..<40 where a.assistant.chat.signedIn == nil { await wait(0.1) }; a.assistant.chat.ask("hello"); for _ in 0..<60 where a.assistant.chat.busy { await wait(0.1) }; a.newSong(); let looked = a.store!.url; a.open(mine); check(FileManager.default.fileExists(atPath: talked.path) && !FileManager.default.fileExists(atPath: looked.path), "a chat isn't thrown away with an empty song"); try? FileManager.default.removeItem(at: talked)
         let c = a.assistant.chat; for _ in 0..<40 where c.signedIn == nil { c.checkSignIn(); await wait(0.1) }; c.checkSignIn(again: true); await wait(0.6); check(c.signedIn == true && c.account == "someone@example.com", "the account is shown", c.account ?? "-")
+        // The page you sign in to YouTube on has the keys while it's in front. ⌘V once pasted notes into the song behind it, so no password could be pasted.
+        YouTube.offline = "<input id=a value=hello>"; let songBefore = a.song; YouTube.shared.signIn(); await wait(1)
+        if let sheet = NSApp.windows.first(where: { $0.title == "Sign In to YouTube" }), let web = { () -> WKWebView? in func f(_ v: NSView) -> WKWebView? { v as? WKWebView ?? v.subviews.lazy.compactMap(f).first }; return sheet.contentView.flatMap(f) }() {
+            sheet.makeFirstResponder(web); _ = try? await web.evaluateJavaScript("a.focus(); a.setSelectionRange(5, 5); 0"); typedIn = sheet; typing = true; await shortcut("a", .command); await wait(0.3); await shortcut("r", .command); await shortcut("d", .command); await wait(0.4); typing = false; typedIn = nil
+            let marked = (try? await web.evaluateJavaScript("a.selectionEnd - a.selectionStart")) as? Int; check(marked == 5, "shortcuts reach the sign-in page", "\(marked ?? -1) of 5 letters selected"); check(a.recording == nil && a.song == songBefore && a.picked.isEmpty, "and leave the song behind it alone")
+            sheet.close(); await wait(0.3); check(!YouTube.shared.inFront, "afterwards they're the song's again"); await shortcut("3", .command); check(a.screen == .mix, "as before"); a.screen = .song
+        } else { check(false, "the sign-in window") }; YouTube.offline = nil
         // An account that's used up says so with its name, and after switching the question is asked again by a new Claude.
         c.ask("used up"); for _ in 0..<80 where c.busy { await wait(0.1) }; check(c.lines.last?.failed == true && Chat.isLimit(c.lines.last?.text ?? ""), "a used-up account is recognised", c.lines.last?.text ?? "-"); let flag = AppModel.home.appendingPathComponent("other-account"); try? Data().write(to: flag); c.checkSignIn(again: true); for _ in 0..<50 where c.account != "other@example.com" { await wait(0.1) }; check(c.account == "other@example.com", "another account is noticed", c.account ?? "-"); c.switched(to: c.account ?? ""); for _ in 0..<80 where c.busy { await wait(0.1) }; check(c.lines.last?.failed != true && c.lines.last?.text.contains("used up") == true, "and the question is asked again", c.lines.last?.text ?? "-"); try? FileManager.default.removeItem(at: flag)
         a.leave(); print(failures == 0 ? "all fine" : "\(failures) FAILED"); exit(failures == 0 ? 0 : 1)

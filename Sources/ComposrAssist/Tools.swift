@@ -150,7 +150,7 @@ public final class MCP: @unchecked Sendable {
     private let inside: Bool
     public init(inside: Bool = false, call: @escaping @Sendable (String, JSON, String) async -> Reply) { self.inside = inside; self.call = call }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "3.2"
+    static let version = "3.2.1"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

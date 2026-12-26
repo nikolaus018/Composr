@@ -12,16 +12,22 @@ import ComposrReference
     var problem: String?
     private(set) var working = false
     @ObservationIgnored private var window: NSWindow?
-    @ObservationIgnored private var watching: NSObjectProtocol?
+    @ObservationIgnored private var watching: [NSObjectProtocol] = []
+    /// The sign-in window is in front. The menus belong to its page then: ⌘V once put notes into the song behind it instead of a password into the page, and ⌘R would have recorded.
+    private(set) var inFront = false
+    /// Tests open a page of their own, behind everything, and never go online.
+    static var offline: String?
     @ObservationIgnored private var after: (() -> Void)?
 
     /// `then` runs once you're signed in.
     func signIn(then: (() -> Void)? = nil) {
         after = then ?? after; problem = nil; if let w = window { w.makeKeyAndOrderFront(nil); return }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        w.title = "Sign In to YouTube"; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 420, height: 520); w.contentView = NSHostingView(rootView: SignInPage()); w.center(); window = w
-        watching = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let o = self?.watching { NotificationCenter.default.removeObserver(o); self?.watching = nil }; self?.window = nil; self?.after = nil } }
-        w.makeKeyAndOrderFront(nil); NSApp.activate()
+        w.title = "Sign In to YouTube"; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 420, height: 520); w.contentView = NSHostingView(rootView: SignInPage()); w.center(); window = w; inFront = true
+        func on(_ n: Notification.Name, _ f: @escaping @MainActor (YouTube) -> Void) { watching.append(NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let self { f(self) } } }) }
+        on(NSWindow.didBecomeKeyNotification) { $0.inFront = true }; on(NSWindow.didResignKeyNotification) { $0.inFront = false }
+        on(NSWindow.willCloseNotification) { y in y.watching.forEach(NotificationCenter.default.removeObserver); y.watching = []; y.window = nil; y.after = nil; y.inFront = false }
+        if YouTube.offline != nil { w.orderBack(nil); return }; w.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func signOut() { Login.keep(nil); signedIn = false }
     func done(_ cookies: [HTTPCookie]) {
@@ -57,6 +63,7 @@ private struct SignInPage: View {
         func makeNSView(context: Context) -> WKWebView {
             let c = WKWebViewConfiguration(); c.websiteDataStore = .nonPersistent(); c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
             let v = WKWebView(frame: .zero, configuration: c); v.navigationDelegate = context.coordinator; v.uiDelegate = context.coordinator; v.allowsBackForwardNavigationGestures = true
+            if let t = YouTube.offline { v.loadHTMLString(t, baseURL: nil); return v }
             v.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3D%252F")!)); return v
         }
         func updateNSView(_ v: WKWebView, context: Context) {}

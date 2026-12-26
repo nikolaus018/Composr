@@ -21,7 +21,7 @@ extension SelfTest {
     /// Whether NSApp says this window has the keyboard.
     static var typing = false
     /// The one that has it: the window on top when a line starts with +.
-    private static weak var typedIn: NSWindow?
+    static weak var typedIn: NSWindow?
     static func inFront(_ w: NSWindow) {
         let yes: @convention(block) (AnyObject) -> Bool = { _ in true }, i = imp_implementationWithBlock(yes)
         for (c, n) in [(type(of: w) as AnyClass, "isKeyWindow"), (type(of: w) as AnyClass, "isMainWindow"), (type(of: NSApp!) as AnyClass, "isActive")] { let s = NSSelectorFromString(n); if let m = class_getInstanceMethod(c, s) { class_replaceMethod(c, s, i, method_getTypeEncoding(m)) } }

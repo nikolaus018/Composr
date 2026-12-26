@@ -72,14 +72,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
 struct Menus: Commands {
     var app: AppModel
     /// A song is on screen, so there's something for the commands to work on.
-    private var live: Bool { app.isOpen && !app.showStart && !app.sheetUp }
+    private var live: Bool { app.isOpen && !app.showStart && !app.sheetUp && !YouTube.shared.inFront }
     @Environment(\.openWindow) private var window
     var body: some Commands {
         CommandGroup(replacing: .help) { Button("Composr Help") { window(id: "help") }.keyboardShortcut("?") }
         CommandGroup(replacing: .newItem) { MenuItems(groups: Action.new(app), live: !app.sheetUp); Menu("Open Recent") { ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } }.disabled(app.sheetUp) }
         // Replacing this group takes the system's Close away as well.
         CommandGroup(replacing: .saveItem) { Button("Close Window") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w"); Divider(); MenuItems(groups: Array(Action.save(app).prefix(1)), live: live); Divider(); MenuItems(groups: Action.file(app), live: !app.sheetUp); Divider(); MenuItems(groups: Array(Action.save(app).dropFirst()), live: live) }
-        CommandGroup(replacing: .undoRedo) { Button(app.showStart && !app.trashed.isEmpty ? "Undo Move to Trash" : app.undoName) { if app.showStart, !app.trashed.isEmpty { app.putBack() } else { typing(false) { app.undo() } } }.keyboardShortcut("z").disabled(!(app.showStart && !app.trashed.isEmpty) && !app.writing && (!live || !app.canUndo)); Button(app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.writing && (!live || !app.canRedo)) }
+        CommandGroup(replacing: .undoRedo) { Button(YouTube.shared.inFront ? "Undo" : app.showStart && !app.trashed.isEmpty ? "Undo Move to Trash" : app.undoName) { if !YouTube.shared.inFront, app.showStart, !app.trashed.isEmpty { app.putBack() } else { typing(false) { app.undo() } } }.keyboardShortcut("z").disabled(!YouTube.shared.inFront && !(app.showStart && !app.trashed.isEmpty) && !app.writing && (!live || !app.canUndo)); Button(YouTube.shared.inFront ? "Redo" : app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!YouTube.shared.inFront && !app.writing && (!live || !app.canRedo)) }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.cutOut() != true { app.cutPicked() } } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut("c")
             Button("Paste") { text(#selector(NSText.paste(_:))) { if app.surface?.pasteIn() != true { app.pasteNotes() } } }.keyboardShortcut("v"); Button("Delete") { text(#selector(NSText.delete(_:))) { if app.surface?.dropSelection() != true { app.deletePicked() } } }; Button("Select All") { text(#selector(NSText.selectAll(_:))) { if app.surface?.pickEverything() != true { app.pickAll() } } }.keyboardShortcut("a"); Divider()
@@ -92,7 +92,7 @@ struct Menus: Commands {
         CommandGroup(before: .sidebar) { MenuItems(groups: Action.view(app), live: live); Divider() }
     }
     /// Undo belongs to the words while you're writing, and to the song otherwise. Typing is a step in both, so the song's own copy of it isn't undone from here: that would bring back what was just taken away.
-    private func typing(_ redo: Bool, else g: () -> Void) { if let v = NSApp.keyWindow?.firstResponder as? NSTextView, let u = v.undoManager, !v.isFieldEditor { if redo ? u.canRedo : u.canUndo { redo ? u.redo() : u.undo() } else if (redo ? app.redoName : app.undoName).hasSuffix("Edit Lyrics") { NSSound.beep() } else { g() } } else { g() } }
+    private func typing(_ redo: Bool, else g: () -> Void) { if YouTube.shared.inFront { let u = NSApp.keyWindow?.firstResponder?.undoManager; if redo { u?.redo() } else { u?.undo() } } else if let v = NSApp.keyWindow?.firstResponder as? NSTextView, let u = v.undoManager, !v.isFieldEditor { if redo ? u.canRedo : u.canUndo { redo ? u.redo() : u.undo() } else if (redo ? app.redoName : app.undoName).hasSuffix("Edit Lyrics") { NSSound.beep() } else { g() } } else { g() } }
     /// Edit commands belong to a text field while one is being typed in, and to the notes otherwise.
     private func text(_ a: Selector, else f: () -> Void) { if NSApp.keyWindow?.firstResponder is NSTextView || !live { NSApp.sendAction(a, to: nil, from: nil) } else { f() } }
 }
