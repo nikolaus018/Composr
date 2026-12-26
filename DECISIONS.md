@@ -119,6 +119,8 @@ Each line: the choice, then why.
 - **A take is on disk while it's being recorded** (`unfinished.caf`, a format that can be read even when it was never closed), and comes back if Composr or the Mac goes down.
 - **Only the stretch that was sung counts as a take.** People listen to the last part and sing the next; their silence once replaced what was already there. A short overlap at a join ends the older part, a longer one is a second voice and stays.
 - **Recording begins on a bar line, and trying again goes back to where the last take began.**
+- **Recorded notes are added to the ones that are there,** on every instrument, as they always were on drums. A checkbox right after recording replaces them instead. A second line once deleted the first without a word.
+- **In a list, the keyboard belongs to the list.** Arrows and Delete once reached past the browser and changed the song.
 - **A pattern with only a voice in it records over the whole song,** whatever the Pattern / Song switch says. On its own there'd be nothing to sing to.
 - **When a line is sung is part of the line** (`▸17.3 words`). It survives editing, can be typed, and the Sing view follows it.
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.

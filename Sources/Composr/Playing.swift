@@ -120,15 +120,16 @@ extension AppModel {
         if isDrums { put(all, on: before, open: open); return }
         // A few stray notes at the end of the last time round don't count as a pass.
         let most = passes.map(\.count).max() ?? 0; passes = passes.filter { $0.count * 3 >= most }
-        put(passes.last ?? all, on: before, open: open)
-        if passes.count > 1 { review = Review(passes: passes, choice: passes.count - 1, before: before) }
+        // What was there stays, as with drums. Recording a second line once deleted the first without a word.
+        let over = !gridNotes.isEmpty; put(passes.last ?? all, on: before, open: open)
+        if passes.count > 1 || over { review = Review(passes: passes, choice: passes.count - 1, before: before, over: over) }
     }
     /// Swaps in another pass, or all of them together.
-    func choosePass(_ i: Int?) {
+    func choosePass(_ i: Int?, keep: Bool? = nil) {
         guard var r = review else { return }
-        r.choice = i; let n = stepMark; put(i.map { r.passes[$0] } ?? r.passes.flatMap { $0 }, on: r.before, open: false); joinSteps(from: n); review = r
+        r.choice = i; r.keep = keep ?? r.keep; let n = stepMark; put(i.map { r.passes[$0] } ?? r.passes.flatMap { $0 }, on: r.before, open: false, keep: r.keep); joinSteps(from: n); review = r
     }
-    private func put(_ all: [PlayedNote], on base: Song, open: Bool) {
+    private func put(_ all: [PlayedNote], on base: Song, open: Bool, keep: Bool = true) {
         guard let t = track, let sid = sectionID else { return }
         // A first take starts where you started playing. Bars spent getting ready aren't part of it.
         let bar = song.barLength, wait = open ? (((all.map(\.start).min() ?? 0) + 0.13) / bar).rounded(.down) * bar : 0, played = wait > 0 ? all.map { var n = $0; n.start = max(0, n.start - wait); return n } : all
@@ -158,6 +159,12 @@ extension AppModel {
                         s.rhythms.append(r); p.lanes[i].rhythm = r.id
                     } else { s.rhythms.append(r); p.lanes.append(Lane(name: r.name, steps: [NoteStep([pitch])], rhythm: r.id, articulation: Articulation(.ring), follow: .off)) }
                 }
+            } else if keep, case let old = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels), !old.isEmpty {
+                // A line of its own beside the ones that are there, or more on the one that was played before.
+                let k = p.lanes.lastIndex { $0.name == "Played" && $0.source == .written }, line = k.map { p.lanes[$0] } ?? Lane(name: "Played", rhythm: "", articulation: Articulation(.played), follow: .off)
+                let new = notes.map { GridNote(lane: line.id, time: $0.start, pitch: $0.pitch - cx.transpose, velocity: $0.velocity, held: $0.length) }.filter { n in !old.contains { $0.pitch == n.pitch && abs($0.time - n.time) < 0.12 } }
+                let (l, r) = NoteEdit.write(old.filter { $0.lane == line.id } + new, to: line, in: cx, grid: grid, name: "Played"); s.rhythms.append(r); if let k { p.lanes[k] = l } else { p.lanes.append(l) }
+                return
             } else {
                 let hands: [(String, [PlayedNote])] = Capture.hands(notes).map { [("Left hand", $0.low), ("Right hand", $0.high)] } ?? [("Played", notes)]
                 p.lanes = hands.map { name, ns in
@@ -241,16 +248,18 @@ extension AppModel {
     func pasteNotes() {
         guard canPaste, let first = clipboard.map(\.time).min(), let last = clipboard.map({ $0.time + ($0.length ?? 0.25) }).max() else { return }
         let bar = song.barLength, span = last - first, unit = span > bar * 0.75 ? bar : 1, base = (first / unit).rounded(.down) * unit, at = pasteAt.map { $0 } ?? base + ((last - base) / unit - 0.01).rounded(.up) * unit, dt = pasteAt == nil ? at - base : at - first
-        let id = lane?.id ?? newID(), new = clipboard.map { n -> GridNote in var n = n; n.time += dt; n.lane = id; return n }.filter { $0.time < sectionLength - 0.01 }
+        let id = lane?.id ?? newID(), all = clipboard.map { n -> GridNote in var n = n; n.time += dt; n.lane = id; return n }, new = all.filter { $0.time < sectionLength - 0.01 }
         guard !new.isEmpty else { notice = "There's no room there. Click where the notes should start, then paste."; return }
-        let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new); clipboard = new; pasteAt = nil
+        let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new); clipboard = all; pasteAt = nil; left(all.count - new.count)
     }
+    /// Notes past the end of the pattern stay out. Without a word they'd simply be missing.
+    private func left(_ n: Int) { if n > 0 { notice = "\(n) note\(n == 1 ? "" : "s") didn't fit into the pattern. Undo, make it longer, then try again." } }
     func duplicatePicked() {
         let p = pickedNotes; guard let a = p.map(\.time).min(), let b = p.map(\.time).max() else { return }
         let span = max(1, ((b - a) + 0.25).rounded(.up)), bar = song.barLength, step = span <= 1 ? 1 : span <= 2 ? 2 : (span / bar).rounded(.up) * bar
-        let new = p.map { var n = $0; n.time += step; return n }.filter { $0.time < sectionLength - 0.01 }
+        let all = p.map { var n = $0; n.time += step; return n }, new = all.filter { $0.time < sectionLength - 0.01 }
         guard !new.isEmpty else { notice = "There's no room after these notes. Make the pattern longer first."; return }
-        let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new)
+        let k = Set(new.map(NoteKey.init)); setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new); left(all.count - new.count)
     }
     func hear(_ pitches: [Int], _ v: Double = 0.75) { guard !playing || pitches.count == 1, let t = trackID else { return }; let up = context?.transpose ?? 0; for p in pitches { engine.audition(t, min(127, max(0, p + up)), v, seconds: 0.35) } }
 

@@ -52,6 +52,8 @@ import ComposrEngine
         // 5. Record over a loop several times and choose.
         a.trackID = a.song.tracks[0].id; a.addTrack(.instrument, preset: "Electric Piano"); a.record(); for (b, p) in [(1.0, 62), (3.0, 65), (6.0, 69)] { await press(a, p, at: b) }; await wait(3.6); for (b, p) in [(1.0, 74), (3.0, 77), (6.0, 81)] { await press(a, p, at: b) }; a.record()
         check(a.review?.passes.count == 2 && a.gridNotes.map(\.pitch) == [74, 77, 81], "the last time round is kept", "\(a.gridNotes.map(\.pitch))"); a.choosePass(0); check(a.gridNotes.map(\.pitch) == [62, 65, 69], "or an earlier one"); a.choosePass(nil); check(a.gridNotes.count == 6, "or all together"); a.review = nil; a.stop()
+        // A second line over the first one. The first was once deleted without a word.
+        let had = a.gridNotes; a.record(); await press(a, 50, at: 2); a.record(); a.stop(); check(a.gridNotes.count == 7 && had.allSatisfy { h in a.gridNotes.contains { $0.pitch == h.pitch && abs($0.time - h.time) < 0.01 } } && a.review?.over == true, "recording adds to what's there", "\(a.gridNotes.map(\.pitch))"); a.choosePass(0, keep: false); check(a.gridNotes.map(\.pitch) == [50], "or replaces it, if you say so"); a.choosePass(0, keep: true); check(a.gridNotes.count == 7, "and back"); a.review = nil
 
         // 6. Play drums with letters or pads.
         a.addTrack(.drums); check(MIDITarget.pad(36) == 36 && DrumKit.slots.contains { $0.0 == MIDITarget.pad(60) }, "any key reaches a pad"); a.record(); for (b, p) in [(0.0, 36), (2.0, 38), (4.0, 36)] { await press(a, p, at: b) }; a.stop(); check(a.part?.lanes.count == 2, "pads record onto their own rows")

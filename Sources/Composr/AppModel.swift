@@ -142,7 +142,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     var openEnded = false
     /// After recording several times round, lets you pick which pass to keep.
     var review: Review?
-    struct Review { var passes: [[PlayedNote]], choice: Int?, before: Song }
+    /// `over` when there were notes already, and `keep` whether they stay.
+    struct Review { var passes: [[PlayedNote]], choice: Int?, before: Song, over = false, keep = true }
     /// A take was just sung over an earlier one. You choose which of them is heard, or both.
     var overlap: Overlap?
     struct Overlap { enum Keep: String, CaseIterable { case new = "New", old = "Earlier", both = "Both" }; var after: Song, section: ID, use: ID, track: ID, clip: ID, take: ID, was: [CompSpan], length: Double, from: Int, to: Int, keep = Keep.new }

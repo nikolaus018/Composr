@@ -9,7 +9,7 @@ struct Editor: View {
         VStack(spacing: 0) {
             Group { if app.review != nil { ReviewBar() } else if app.overlap != nil { OverlapBar() } else { EditorBar() } }.frame(height: 42)
             if app.tab == .automation, let t = app.track { AutomationEditor(track: t) } else if app.pane == .steps { RackView() } else if let t = app.track, t.kind == .audio { AudioEditor() } else if let t = app.track, t.kind == .instrument { NoteGrid().padding(.horizontal, 14).padding(.bottom, 12) } else {
-                VStack(spacing: 12) { Text("Nothing to write notes for yet").font(.title3.weight(.semibold)); Text("Pick a sound from the browser, or record something.").foregroundStyle(.secondary); HStack { Button("Show Sounds") { app.browsing = true; app.browser.kind = .sounds }.buttonStyle(.borderedProminent); Button("Add Voice") { app.addVoice() } } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 12) { Text("Nothing to write notes for yet").font(.title3.weight(.semibold)); Text("Pick a sound from the browser, or record something.").foregroundStyle(.secondary); HStack { Button("Show Sounds") { app.browsing = true; app.browser.kind = .sounds; app.browser.cursor = .search }.buttonStyle(.borderedProminent); Button("Add Voice") { app.addVoice() } } }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.panel).overlay { if app.recording != nil { CountIn() } }
     }
@@ -138,8 +138,9 @@ struct ReviewBar: View {
     var body: some View {
         if let r = app.review {
             HStack(spacing: 8) {
-                Text("\(r.passes.count) takes. Keep:").font(.headline)
-                Picker("Take", selection: Binding(get: { r.choice }, set: { app.choosePass($0) })) { ForEach(r.passes.indices, id: \.self) { Text($0 == r.passes.count - 1 ? "Last" : "\($0 + 1)").tag(Int?.some($0)) }; Text("Merge All").tag(Int?.none) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Text(r.passes.count > 1 ? "\(r.passes.count) takes. Keep:" : "Added to the notes that were here.").font(.headline)
+                if r.passes.count > 1 { Picker("Take", selection: Binding(get: { r.choice }, set: { app.choosePass($0) })) { ForEach(r.passes.indices, id: \.self) { Text($0 == r.passes.count - 1 ? "Last" : "\($0 + 1)").tag(Int?.some($0)) }; Text("Merge All").tag(Int?.none) }.pickerStyle(.segmented).labelsHidden().fixedSize() }
+                if r.over { Toggle("Keep Earlier Notes", isOn: Binding(get: { r.keep }, set: { app.choosePass(r.choice, keep: $0) })).toggleStyle(.checkbox).fixedSize().padding(.leading, 4).help("Turn this off to replace them with what you just played.") }
                 Spacer(); Button("Done") { app.review = nil }.buttonStyle(.borderedProminent)
             }.padding(.horizontal, 16)
         }

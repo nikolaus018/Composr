@@ -167,7 +167,7 @@ struct AddChannel: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let have = Set((app.track?.kind == .drums ? app.part?.lanes : nil ?? []) .map { $0.compactMap { $0.steps.first?.notes.first?.pitch } } ?? [])
-        Menu { Menu("Drum") { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrumRow(s.0, s.1) } } }; Button("Sound…") { app.browsing = true; app.browser.kind = .sounds }; Button("Sample from a File…") { app.samplePanel() }; Button("Voice (Microphone)") { app.addVoice() } } label: { Label("Add Channel", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
+        Menu { Menu("Drum") { ForEach(DrumKit.slots.filter { !have.contains($0.0) }, id: \.0) { s in Button(s.1) { app.addDrumRow(s.0, s.1) } } }; Button("Sound…") { app.browsing = true; app.browser.kind = .sounds; app.browser.cursor = .search }; Button("Sample from a File…") { app.samplePanel() }; Button("Voice (Microphone)") { app.addVoice() } } label: { Label("Add Channel", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
     }
 }
 
