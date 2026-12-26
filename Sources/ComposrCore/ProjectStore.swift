@@ -30,8 +30,13 @@ public final class ProjectStore: @unchecked Sendable {
                 if let z = try? Data(contentsOf: objects.appendingPathComponent(c.object)), let raw = try? (z as NSData).decompressed(using: .zlib) { h.objects[c.object] = raw as Data }
             }
         }
-        return (song, h)
+        queue.sync { saved = song; index = try? ProjectStore.index(h) }; return (song, h)
     }
+    /// What's on disk. A song that was only looked at isn't written again, so the date it was last worked on stays true.
+    private var saved: Song?, index: Data?
+    /// Something was worked out again that isn't a change to the song, so it needn't be written until something else is.
+    public func expect(_ song: Song) { queue.sync { saved = song } }
+    private static func index(_ h: History) throws -> Data { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; e.dateEncodingStrategy = .secondsSince1970; return try e.encode(h) }
     public func save(_ song: Song, _ history: History) throws { try queue.sync { try write(song, history) } }
     public func saveLater(_ song: Song, _ history: History, done: @escaping @Sendable (Error?) -> Void) {
         queue.async { do { try self.write(song, history); done(nil) } catch { done(error) } }
@@ -45,10 +50,11 @@ public final class ProjectStore: @unchecked Sendable {
         for (h, d) in history.objects where !written.contains(h) {
             try ((d as NSData).compressed(using: .zlib) as Data).write(to: objects.appendingPathComponent(h), options: .atomic); written.insert(h)
         }
-        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; e.dateEncodingStrategy = .secondsSince1970
-        try e.encode(history).write(to: url.appendingPathComponent("history.json"), options: .atomic)
-        e.outputFormatting = [.sortedKeys, .prettyPrinted]
-        try e.encode(song).write(to: url.appendingPathComponent("song.json"), options: .atomic)
+        let i = try ProjectStore.index(history); if i != index { try i.write(to: url.appendingPathComponent("history.json"), options: .atomic); index = i }
+        // The name is the file's, so a new one alone is no change to the music.
+        var same = saved; same?.name = song.name; if same == song, FileManager.default.fileExists(atPath: url.appendingPathComponent("song.json").path) { return }
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try e.encode(song).write(to: url.appendingPathComponent("song.json"), options: .atomic); saved = song
     }
     public static let fileExtension = "composr"
 }

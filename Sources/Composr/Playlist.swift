@@ -52,7 +52,7 @@ struct PatternArt: Equatable {
         let rows = drums.flatMap { t in (x.parts[t.id]?.lanes ?? []).map { (t, $0.id) } }
         for t in on { guard let p = x.parts[t.id], !p.muted else { continue }; let n = Resolver.resolve(p, in: cx, rhythms: s.rhythms, feels: []); let up = busy.isEmpty ? 0 : room
             if t.kind == .drums { for h in n { if let i = rows.firstIndex(where: { $0.1 == h.lane }) { o.append(Mark(x: h.start, w: 0.12, y: split + (1 - split) * (Double(i) + 0.5) / Double(max(1, rows.count)), hue: t.color)) } } } else if let a = n.map(\.pitch).min(), let b = n.map(\.pitch).max() { let span = Double(max(14, b - a)); for h in n { o.append(Mark(x: h.start, w: max(0.1, h.length * 0.94), y: up + (split - up) * (0.94 - 0.88 * (Double(h.pitch - a) / span)), hue: t.color)) } }
-            if !p.clips.isEmpty, let i = lanes[t.id] { let one = room / Double(max(1, busy.count)); for c in p.clips { for r in c.compRegions { waves.append(Wave(x: c.start + r.start, w: r.end - r.start, file: r.take.file, from: r.take.offset + r.start * 60 / c.tempo, tempo: c.tempo, gain: c.gain + (r.take.gain ?? 0), y: one * Double(i), h: one, hue: t.color)) } } } }
+            if !p.clips.isEmpty, let i = lanes[t.id] { let one = room / Double(max(1, busy.count)); for c in p.clips { for r in c.heard { waves.append(Wave(x: c.start + r.start, w: r.end - r.start, file: r.take.file, from: r.take.offset + r.start * 60 / c.tempo, tempo: c.tempo, gain: c.gain + (r.take.gain ?? 0), y: one * Double(i), h: one, hue: t.color)) } } } }
         let a = PatternArt(marks: Array(o.prefix(1200)), waves: waves); memo[x.id] = (x, rs, hues, a); if memo.count > 200 { memo = [:] }; return a
     }
 }

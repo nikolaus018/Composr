@@ -4,7 +4,7 @@ extension Song {
     /// Where a new recording across the song ended up.
     public struct Kept: Equatable, Sendable { public var use: ID, section: ID, clip: ID, take: Int }
     /// Nothing to hear in this part: no recording, no hit, no note.
-    func silent(_ q: Part) -> Bool { q.clips.isEmpty && q.lanes.allSatisfy { $0.source == .written && ($0.steps.isEmpty || rhythm($0.rhythm)?.hits.isEmpty != false) } }
+    public func silent(_ q: Part) -> Bool { q.clips.isEmpty && q.lanes.allSatisfy { $0.source == .written && ($0.steps.isEmpty || rhythm($0.rhythm)?.hits.isEmpty != false) } }
     /// A pattern for singing: nothing in it but recordings, or nothing at all yet. It can hold as many voices as you like, each on its own channel.
     /// `on` is a channel that counts as a voice whatever is on it, such as one an acapella was dropped on.
     public func forVoices(_ x: Section, on own: ID? = nil) -> Bool { x.parts.allSatisfy { k, q in silent(q) || q.lanes.isEmpty && (k == own || track(k).map(isVoice) == true) } }
@@ -29,15 +29,16 @@ extension Song {
     @discardableResult public mutating func layer(take id: ID, of clip: ID, on t: ID, in section: ID, was: [CompSpan]? = nil, length: Double? = nil) -> ID? {
         guard let i = sectionIndex(section), let ti = trackIndex(t), let k = sections[i].parts[t]?.clips.firstIndex(where: { $0.id == clip }), let c = sections[i].parts[t]?.clips[k], c.takes.count > 1, let take = c.takes.first(where: { $0.id == id }) else { return nil }
         let spb = 60 / c.tempo, secs = Dictionary(files.map { ($0.id, $0.seconds) }) { a, _ in a }
-        func reach(_ q: Take) -> ClosedRange<Double> { let a = max(0, -q.offset / spb); return a...max(a, min(c.length, ((secs[q.file] ?? .infinity) - q.offset) / spb)) }
-        let mine = c.compRegions.filter { $0.take.id == id }, lo = mine.map(\.start).min() ?? reach(take).lowerBound, hi = mine.map(\.end).max() ?? reach(take).upperBound; guard hi - lo > 0.05 else { return nil }
+        func reach(_ q: Take) -> ClosedRange<Double> { if q.sung != nil { return c.reach(of: q) }; let a = max(0, -q.offset / spb); return a...max(a, min(c.length, ((secs[q.file] ?? .infinity) - q.offset) / spb)) }
+        // All of it, if all of it is heard or none. Otherwise just the stretches that were.
+        let some = c.compRegions.filter { $0.take.id == id }, all = take.hear == true || some.isEmpty ? c.reach(of: take) : nil, mine = all.map { [(start: $0.lowerBound, end: $0.upperBound, take: take)] } ?? some, lo = mine.map(\.start).min() ?? reach(take).lowerBound, hi = mine.map(\.end).max() ?? reach(take).upperBound; guard hi - lo > 0.05 else { return nil }
         // The new voice plays just the stretch this take was heard in.
-        var own = c; own.id = newID(); own.takes = [take]; own.takes[0].name = "Take 1"; own.comp = [CompSpan(start: 0, take: id)]; own.trimEnd(to: hi); own.trimStart(by: lo); own.fadeOut = max(own.fadeOut, 0.02)
+        var own = c; own.id = newID(); own.takes = [take]; own.takes[0].name = "Take 1"; own.takes[0].hear = nil; own.tuning.edits.removeAll { $0.take != nil && $0.take != id }; own.comp = [CompSpan(start: 0, take: id)]; own.trimEnd(to: hi); own.trimStart(by: lo); own.fadeOut = max(own.fadeOut, 0.02)
         var v = voice(like: tracks[ti]); own.name = v.name; v.mute = tracks[ti].mute; tracks.insert(v, at: ti + 1); sections[i].parts[v.id] = Part(clips: [own])
-        var rest = c; rest.takes.removeAll { $0.id == id }; let left = Set(rest.takes.map(\.id))
+        var rest = c; rest.takes.removeAll { $0.id == id }; rest.tuning.edits.removeAll { $0.take == id }; let left = Set(rest.takes.map(\.id))
         if let was, !was.isEmpty, was.allSatisfy({ left.contains($0.take) }) { rest.comp = was } else {
             rest.comp.removeAll { $0.take == id }
-            for m in mine {
+            for m in some {
                 // The newest take that has something there fills the hole, then the one before it, and so on.
                 var at = m.start; while at < m.end - 0.01 { guard let q = rest.takes.last(where: { reach($0).contains(at + 0.005) }) else { break }; let to = min(m.end, reach(q).upperBound); rest.comp.append(CompSpan(start: at, take: q.id)); if to <= at + 0.005 { break }; at = to }
             }
@@ -48,7 +49,7 @@ extension Song {
         rest.length = min(length ?? rest.length, max(0.1, rest.takes.map { reach($0).upperBound }.max() ?? rest.length)); rest.comp = rest.comp.enumerated().filter { $0.offset == 0 || $0.element.start < rest.length - 0.01 }.map(\.element)
         sections[i].parts[t]!.clips[k] = rest; return v.id
     }
-    /// The other way round from `layer`: a recording on one channel becomes takes of the recording on another, and is heard where it was. A channel left with nothing goes.
+    /// The other way round from `layer`: a recording on one channel becomes takes of the recording on another, and is heard where it was, together with what's there. A channel left with nothing goes.
     /// - Returns: false when there's nothing to move.
     @discardableResult public mutating func join(clip id: ID, of from: ID, into t: ID, in section: ID) -> Bool {
         guard from != t, track(t)?.kind == .audio, let i = sectionIndex(section), var source = sections[i].parts[from], let n = source.clips.firstIndex(where: { $0.id == id }) else { return false }
@@ -68,10 +69,14 @@ extension Song {
                 if c.takes.contains(where: { $0.name == take.name }) { take.name = "Take \(c.nextTake)" }
                 take.offset -= at * spb; let gain = (take.gain ?? 0) + own.gain - c.gain; take.gain = abs(gain) < 1e-9 ? nil : gain; c.takes.append(take)
             }
-            for r in own.compRegions { c.choose(take: ids[r.take.id]!, from: at + r.start, to: at + r.end) }
-            // Notes pinned by hand come along for the stretch that's moved.
-            c.tuning.edits.removeAll { $0.time >= at * spb && $0.time <= (at + own.length) * spb }
-            c.tuning.edits += own.tuning.edits.map { PitchEdit(time: $0.time + at * spb, pitch: $0.pitch) }; c.tuning.edits.sort { $0.time < $1.time }
+            // Moving it changes nothing you hear: where something already sounds on that channel, they go on playing together.
+            func sounds(_ r: AudioClip.Region) -> (Double, Double) { let q = c.reach(of: r.take); return (max(r.start, q.lowerBound), min(r.end, q.upperBound)) }
+            let there = c.heard.filter { r in !ids.values.contains(r.take.id) }.map(sounds).filter { $0.1 - $0.0 > 0.05 }
+            for old in own.takes { guard let id = ids[old.id], let n = c.takes.firstIndex(where: { $0.id == id }) else { continue }; let r = own.heard.filter { $0.take.id == old.id }; guard let a = r.map(\.start).min(), let b = r.map(\.end).max() else { continue }
+                if there.contains(where: { q in r.contains { $0.start + at < q.1 - 0.05 && $0.end + at > q.0 + 0.05 } }) { c.takes[n].hear = true; c.takes[n].sung = Take.Stretch(old.offset + a * spb, old.offset + b * spb) } else { c.takes[n].hear = nil; for q in r { c.choose(take: id, from: at + q.start, to: at + q.end) } }
+            }
+            // Notes pinned by hand come along with their takes.
+            c.tuning.edits += own.tuning.edits.map { PitchEdit(time: $0.time + at * spb, pitch: $0.pitch, take: $0.take.flatMap { ids[$0] }) }; c.tuning.edits.sort { $0.time < $1.time }; c.sortTakes()
             part.clips[k] = c
         } else { part.clips.append(own) }
         sections[i].parts[t] = part; sections[i].parts[from] = source
@@ -84,7 +89,7 @@ extension Song {
     /// It goes into the pattern that's open, if that one is for this voice. Then into another take that's there, then into an empty pattern waiting there. Only then is a new one made.
     /// - Parameters: `open` is the pattern being looked at, `block` its place in the playlist. `offset` is where in the file, in seconds, `start` was heard. `start` and `beats` are places in the song. Without `use` the take is kept, but earlier ones go on playing.
     @discardableResult public mutating func keep(take file: AudioFile, on t: Track, offset: Double, start: Double, beats: Double, tempo: Double, gain: Double? = nil, open: ID? = nil, block: ID? = nil, use choose: Bool = true) -> Kept {
-        pin(); if !files.contains(where: { $0.id == file.id }) { files.append(file) }; let spb = 60 / tempo, bar = barLength, style = takeStyle(of: t.id); var one = Take(name: "Take 1", file: file.id, offset: offset); one.gain = gain
+        pin(); if !files.contains(where: { $0.id == file.id }) { files.append(file) }; let spb = 60 / tempo, bar = barLength, style = takeStyle(of: t.id); var one = Take(name: "Take 1", file: file.id, offset: offset); one.gain = gain; one.sung = Take.Stretch(offset, offset + beats * spb)
         func clip(_ at: Double) -> AudioClip { var c = AudioClip(name: t.name, start: at, length: beats, takes: [one], tempo: tempo, stretch: .voice).styled(style); c.fadeOut = 0.02; return c }
         // Going on where the last part ends: a breath of the old one under the new one isn't a second voice, so it stops there.
         for p in placed where p.use.muted != true && p.use.section != open && arrangement.filter({ $0.section == p.use.section }).count == 1 {
@@ -118,7 +123,7 @@ extension Song {
                 c.start -= more; c.length += more; for q in c.takes.indices { c.takes[q].offset -= more * spb }; c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }; for q in c.tuning.edits.indices { c.tuning.edits[q].time += more * spb }
             }
             uncover(u, p); let at = start - from - c.start, had = c.length; c.length = max(had, at + beats)
-            var new = Take(name: "Take \(c.nextTake)", file: file.id, offset: offset - at * spb); new.gain = gain; c.takes.append(new); if choose { c.choose(take: new.id, from: at, to: at + beats) }
+            var new = Take(name: "Take \(c.nextTake)", file: file.id, offset: offset - at * spb); new.gain = gain; new.sung = one.sung; c.takes.append(new); if choose { c.choose(take: new.id, from: at, to: at + beats) }
             part.clips[k] = c; sections[i].parts[t.id] = part; let need = Int(((c.start + c.length) / bar - 0.02).rounded(.up)); if need > sections[i].bars { setBars(need, section: sections[i].id) }
             if let s = arrangement[u].span, s < length(of: sections[i]) - (arrangement[u].skip ?? 0) { arrangement[u].span = nil }; return Kept(use: p.use.id, section: sections[i].id, clip: c.id, take: c.takes.count)
         }

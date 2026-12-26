@@ -118,7 +118,7 @@ import ComposrReference
                 var o = Describe.overview(s, f); if let t = f.track.flatMap({ s.track($0) }), let x = f.section { o += "\n\nOpen part: " + Describe.part(t, Place(x, use: f.use), s) }
                 if let q = offer { o += "\n\nIdeas waiting for the musician: \(q.title). " + (q.choice.map { "Trying \"\(q.options[$0].name)\" now." } ?? "None tried yet.") } else if let x = outcome { o += "\n\n" + x }; return o
             }
-            let at = try s.find(section: sq, f); if tq?.lowercased() == "all" || tq == nil { return s.parts.filter { s.part($0.id, at)?.isEmpty == false }.map { Describe.part($0, at, s) }.joined(separator: "\n\n").ifEmpty("\(s.title(at)) is empty.") }
+            let at = try s.find(section: sq, f); if tq?.lowercased() == "all" || tq == nil { let c = s.seen(at).map { x in x.chords.isEmpty ? "" : "Chords of \(s.title(at)): " + Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats) + "\n\n" } ?? ""; return c + s.parts.filter { s.part($0.id, at)?.isEmpty == false }.map { Describe.part($0, at, s) }.joined(separator: "\n\n").ifEmpty("\(s.title(at)) is empty.") }
             return Describe.part(try s.find(track: tq, f, any: true), at, s)
         case "find": if ["craft", "how"].contains(a["kind"].text) { readAt = Date() }; let s = app.isOpen ? app.song : nil; return try Catalog.find(a["kind"].text ?? "", a["query"].text, track: a["kind"].text == "controls" ? try s?.find(track: a["track"].text, focus, any: true) : nil, s)
         case "change":
@@ -160,7 +160,7 @@ import ComposrReference
             return await Task.detached { let s = Score(r.heard, count: count); return bars.map { s.exactly($0) } ?? s.text + (r.others.isEmpty ? "" : "\n\nIf this was the wrong song, call again with one of these links: " + r.others.map { "\($0.name) \($0.link)" }.joined(separator: "; ")) }.value
         case "remember": return try Remembered.remember(a)
         case "play": try need(); return try transport(a)
-        case "show": if a["view"].text != "start" { try need() }; return try show(a)
+        case "show": if !["start", "songs"].contains(a["view"].text) { try need() }; return try show(a)
         case "settings": return try settings(a)
         case "samples": return try await samples(a, who)
         case "undo":
@@ -183,19 +183,24 @@ import ComposrReference
     private func songs(_ a: JSON) async throws -> String {
         let n = a["name"].text?.trimmingCharacters(in: .whitespaces) ?? ""
         switch a["action"].text {
-        case "list": app.findRecents(); return app.recents.prefix(60).map { "- " + $0.deletingPathExtension().lastPathComponent + ($0.standardizedFileURL == app.store?.url.standardizedFileURL ? " (open)" : "") }.joined(separator: "\n").ifEmpty("There are no songs yet.")
+        case "list": app.findRecents(); let l = Array(app.recents.prefix(60)), open = app.store?.url.standardizedFileURL; return await Task.detached { l.map { u in let i = SongInfo.read(u); return "- \(i.name)\(u.standardizedFileURL == open ? " (open)" : ""): last changed \(i.modified.formatted(date: .abbreviated, time: .shortened)), \(i.length), \(i.tempo.map { Notation.short($0) } ?? "?") bpm, \(i.key)\(i.recordings > 0 ? ", \(i.recordings) takes" : "")" } }.value.joined(separator: "\n").ifEmpty("There are no songs yet.")
         case "open":
             app.findRecents(); let all = app.recents.map { ($0, $0.deletingPathExtension().lastPathComponent) }, l = n.lowercased(); guard !l.isEmpty else { throw AssistError("Say which song.") }
             let hit = all.filter { $0.1.lowercased() == l }.first.map { [$0] } ?? all.filter { $0.1.lowercased().contains(l) }; guard hit.count == 1 else { throw AssistError(hit.isEmpty ? "There's no song called \"\(n)\". Songs: \(all.prefix(20).map(\.1).joined(separator: ", "))." : "Several songs match: \(hit.map(\.1).joined(separator: ", ")).") }
             try await quiet(); app.open(hit[0].0); guard app.song.name == hit[0].1 || app.store?.url.standardizedFileURL == hit[0].0.standardizedFileURL else { throw AssistError(app.notice ?? "Couldn't open it.") }; return "Opened.\n\n" + Describe.overview(app.song, focus)
         case "new":
             try await quiet(); app.newSong(named: n.isEmpty ? "New Song" : n); return "Started \"\(app.song.name)\" with four empty drum rows.\n\n" + Describe.overview(app.song, focus) + "\n\n" + ready
-        case "rename": try need(); guard !n.isEmpty else { throw AssistError("What should it be called?") }; app.notice = nil; app.rename(n); guard app.song.name == AppModel.fileName(n) else { throw AssistError(app.notice ?? "It couldn't be renamed.") }; return "The song is called \(app.song.name)."
-        case "duplicate": try need(); app.duplicateSong(); return "Made a copy, \(app.song.name), and opened it."
+        case "rename":
+            if let q = a["song"].text, !q.isEmpty { guard !n.isEmpty else { throw AssistError("What should it be called?") }; let u = try which(q); if u.standardizedFileURL != app.store?.url.standardizedFileURL { app.notice = nil; app.rename(file: u, to: n); if let no = app.notice { throw AssistError(no) }; return "\(q) is called \(AppModel.fileName(n)) now." } }
+            try need(); guard !n.isEmpty else { throw AssistError("What should it be called?") }; app.notice = nil; app.rename(n); guard app.song.name == AppModel.fileName(n) else { throw AssistError(app.notice ?? "It couldn't be renamed.") }; return "The song is called \(app.song.name)."
+        case "duplicate":
+            if !n.isEmpty, case let u = try which(n), u.standardizedFileURL != app.store?.url.standardizedFileURL { guard let to = app.duplicate(file: u) else { throw AssistError(app.notice ?? "Couldn't copy it.") }; return "Made a copy, \(to.deletingPathExtension().lastPathComponent). It isn't open." }
+            try need(); app.duplicateSong(); return "Made a copy, \(app.song.name), and opened it."
         case "trash": app.findRecents(); guard let u = n.isEmpty ? app.store?.url : app.recents.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == n.lowercased() }) else { throw AssistError("There's no song called \"\(n)\".") }; app.trashing = u; return "Composr is asking the musician to confirm moving \(u.deletingPathExtension().lastPathComponent) to the Trash."
         default: throw AssistError("\"action\" is list, open, new, rename, duplicate or trash.")
         }
     }
+    private func which(_ q: String) throws -> URL { app.findRecents(); guard let u = app.recents.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == q.lowercased() }) else { throw AssistError("There's no song called \"\(q)\". Songs: \(app.recents.prefix(30).map { $0.deletingPathExtension().lastPathComponent }.joined(separator: ", ")).") }; return u }
     /// What to do before writing into an empty song.
     private var ready: String { (heardAt == nil || readAt == nil ? "Before the first beat in it: " + [heardAt == nil ? "hear one or two real songs with reference" : nil, readAt == nil ? "read find, kind craft, for the style" : nil].compactMap { $0 }.joined(separator: ", ") + "." + (heardAt == nil ? Assistant.known : "") + "\n" : "") + (Remembered.habits.text ?? "") }
     private func export(_ a: JSON) async throws -> String {

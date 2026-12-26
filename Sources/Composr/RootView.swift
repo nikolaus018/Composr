@@ -22,7 +22,7 @@ struct RootView: View {
                 }.inspector(isPresented: $app.panelOpen) { SidePanel().inspectorColumnWidth(min: 280, ideal: 320, max: 440) }
                     .toolbar { MainToolbar() }.navigationTitle(Binding(get: { app.head.name }, set: { app.rename($0) })).navigationSubtitle(app.history.head == "main" ? "" : app.history.head)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { app.room = $0 }
-            } else { StartView().navigationTitle("Composr") }
+            } else { StartView() }
         }
         .overlay(alignment: .bottom) { if let n = app.notice { Notice(text: n).padding(.bottom, app.keysOpen ? 104 : 16) } }.animation(.default, value: app.notice)
         .alert("Rename Song", isPresented: $app.renaming) { TextField("Name", text: $name); Button("Rename") { app.rename(name) }; Button("Cancel", role: .cancel) {} }.onChange(of: app.renaming) { if app.renaming { name = app.song.name } }
@@ -39,7 +39,7 @@ struct Notice: View {
     @Environment(AppModel.self) private var app
     var text: String
     var body: some View {
-        HStack(spacing: 10) { Text(text).font(.callout).fixedSize(horizontal: false, vertical: true); Button("Dismiss", systemImage: "xmark") { app.notice = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 560).fixedSize(horizontal: true, vertical: false).glassEffect(in: .capsule).transition(.move(edge: .bottom).combined(with: .opacity))
+        HStack(spacing: 10) { Text(text).font(.callout).fixedSize(horizontal: false, vertical: true); if !app.trashed.isEmpty, text.hasSuffix("in the Trash.") { Button("Undo") { app.putBack() }.buttonStyle(.borderless).foregroundStyle(.tint) }; Button("Dismiss", systemImage: "xmark") { app.notice = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 560).fixedSize(horizontal: true, vertical: false).glassEffect(in: .capsule).transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: text) { try? await Task.sleep(for: .seconds(7)); if app.notice == text { app.notice = nil } }.accessibilityAddTraits(.updatesFrequently)
     }
 }
@@ -76,6 +76,7 @@ struct MainToolbar: ToolbarContent {
     @Environment(AppModel.self) private var app
     @State private var settings = false
     var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { Button("Songs", systemImage: "music.note.list") { app.showLibrary() }.help("All your songs (⌘O)") }
         ToolbarItemGroup(placement: .principal) {
             Button("Go to Beginning", systemImage: "backward.end.fill") { app.rewind() }.help("Go to the beginning (Return)")
             Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }.help("Play or stop (Space)")
@@ -185,54 +186,5 @@ struct KeyStrip: View {
                 if p != pressed { if let q = pressed { app.up(q) }; pressed = p; app.down(p, min(1, 0.45 + 0.55 * d.location.y / h)) }
             }.onEnded { _ in if let q = pressed { app.up(q) }; pressed = nil }).accessibilityLabel("Piano keyboard")
         }
-    }
-}
-
-/// Start with nothing, or go on with something of yours.
-struct StartView: View {
-    @Environment(AppModel.self) private var app
-    @State private var about: [URL: String] = [:]
-    @State private var picked: URL?
-    @State private var renaming: URL?
-    @State private var name = ""
-    @State private var query = ""
-    var body: some View {
-        let songs = query.isEmpty ? app.recents : app.recents.filter { $0.deletingPathExtension().lastPathComponent.localizedCaseInsensitiveContains(query) }
-        HStack(spacing: 0) {
-            VStack(spacing: 26) {
-                VStack(spacing: 6) { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84); Text("Composr").font(.largeTitle.weight(.semibold)) }
-                VStack(spacing: 10) {
-                    Button { app.newSong() } label: { Label("New Beat", systemImage: "circle.grid.2x2.fill").frame(width: 220) }.buttonStyle(.borderedProminent).keyboardShortcut(picked == nil ? .defaultAction : nil)
-                    Button { app.newSong { app.addTrack(.instrument, preset: "Grand Piano"); app.pane = .roll } } label: { Label("Play an Instrument", systemImage: "pianokeys").frame(width: 220) }
-                    Button { app.newSong { app.addVoice(); app.pane = .roll } } label: { Label("Record Your Voice", systemImage: "mic.fill").frame(width: 220) }
-                    Button { app.openPanel() } label: { Label("Open…", systemImage: "folder").frame(width: 220) }
-                }.controlSize(.extraLarge)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            VStack(spacing: 0) {
-                HStack { Text("Your Songs").font(.headline).fixedSize(); if app.recents.count > 6 { TextField("Search", text: $query).textFieldStyle(.roundedBorder).onExitCommand { query = "" } } else { Spacer() } }.padding(.horizontal, 16).frame(height: 44); Divider()
-                if !app.recentsRead { ProgressView().controlSize(.small).frame(maxHeight: .infinity) } else if app.recents.isEmpty { ContentUnavailableView("No Songs Yet", systemImage: "music.note.list", description: Text("Your songs are saved automatically, in the Composr folder in Music.")).frame(maxHeight: .infinity) } else {
-                    List(songs, id: \.self, selection: $picked) { u in
-                        VStack(alignment: .leading, spacing: 2) { Text(u.deletingPathExtension().lastPathComponent).lineLimit(1); Text(about[u] ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1) }.padding(.vertical, 3).tag(u)
-                    }.listStyle(.inset).scrollContentBackground(.hidden).contextMenu(forSelectionType: URL.self) { s in
-                        if let u = s.first { Button("Open") { app.open(u) }; Button("Rename…") { name = u.deletingPathExtension().lastPathComponent; renaming = u }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }; Divider(); Button("Move to Trash", role: .destructive) { app.trash(u) } }
-                    } primaryAction: { s in if let u = s.first { app.open(u) } }
-                }
-            }.frame(width: 300).background(Look.panel)
-        }.background(Look.desk).toolbar { if app.isOpen { ToolbarItem(placement: .navigation) { Button("Back to Song", systemImage: "chevron.backward") { app.showStart = false } } } }
-            .alert("Rename Song", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) { TextField("Name", text: $name); Button("Rename") { if let u = renaming { app.rename(file: u, to: name) } }; Button("Cancel", role: .cancel) {} }
-            .task(id: app.recents) { let l = app.recents; about = await Task.detached { SongNote.read(l) }.value }
-    }
-}
-/// The line under a song's name: when it was last worked on, tempo and key.
-enum SongNote {
-    private struct Brief: Decodable { var tempo: Double, key: Key }
-    static func read(_ l: [URL]) -> [URL: String] {
-        var o: [URL: String] = [:]
-        for u in l.prefix(200) {
-            let f = u.appendingPathComponent("song.json"), d = ((try? FileManager.default.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date).map { $0.formatted(.relative(presentation: .named)) } ?? ""
-            let b = (try? Data(contentsOf: f)).flatMap { try? JSONDecoder().decode(Brief.self, from: $0) }; o[u] = [b.map { "\(String(format: "%g", $0.tempo)) bpm, \($0.key.name)" }, d].compactMap { $0 }.joined(separator: " · ")
-        }
-        return o
     }
 }

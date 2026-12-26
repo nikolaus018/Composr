@@ -74,6 +74,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     var inspecting: Bool { get { panelOpen && panel == .channel } set { panel(.channel, newValue) } }
     /// Shows the notes of a recording instead of its takes.
     var tuning = false
+    /// Which of the takes that sound together is being tuned.
+    var tuneVoice = 0
     /// Which settings of the channel to bring into view.
     var side = Side.sound { didSet { sideWanted = side } }
     /// Asked for, and not yet shown.
@@ -105,7 +107,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     var snap = 0.25
     /// Shows only the rows of the song's scale in the piano roll.
     var onlyKeyNotes = UserDefaults.standard.bool(forKey: "onlyKeyNotes") { didSet { UserDefaults.standard.set(onlyKeyNotes, forKey: "onlyKeyNotes") } }
-    var clipID: ID?
+    var clipID: ID? { didSet { if clipID != oldValue { tuneVoice = 0 } } }
     // Transport
     var playing = false
     var loopSection = true
@@ -198,8 +200,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     func findRecents() { recents = AppModel.readRecents(); recentsRead = true }
     nonisolated private static func readRecents() -> [URL] {
         let u = (try? FileManager.default.contentsOfDirectory(at: AppModel.home, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        func date(_ u: URL) -> Date { ((try? FileManager.default.attributesOfItem(atPath: u.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? .distantPast }
-        return u.filter(Folders.isSong).map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        return u.filter(Folders.isSong).map { ($0, SongInfo.date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
     func create(_ s: Starter, named: String? = nil, _ fill: (() -> Void)? = nil) {
         leave()
@@ -226,7 +227,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     func open(_ url: URL) {
         if url.standardizedFileURL == store?.url.standardizedFileURL { showStart = false; return }
         leave()
-        do { let st = try ProjectStore(url: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = "Where you left off on \(when.formatted(.dateTime.day().month(.wide)))" } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
+        do { let st = try ProjectStore(url: url); var (s, h) = try st.load(); s.name = url.deletingPathExtension().lastPathComponent; let when = ((try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent("song.json").path))?[.modificationDate] as? Date) ?? Date(); adopt(st, s, h); marked = false; opened = "Where you left off on \(when.formatted(.dateTime.day().month(.wide))), \(when.formatted(date: .omitted, time: .shortened))" } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
@@ -236,9 +237,20 @@ enum PartTab: String, CaseIterable { case notes, automation
         useID = s.arrangement.first(where: { $0.variation.isEmpty })?.id ?? s.arrangement.first?.id; looseSection = s.sections.first?.id
         trackID = s.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
         findRecents(); screen = .song; tab = .notes; showStart = false; pane = .steps; lastTune = nil; timingLines = nil; timed = [:]; again = nil; if (s.lyrics ?? "").isEmpty { singing = false }; loopSection = s.arrangement.count <= 1; cycle = nil; cycling = false; review = nil; overlap = nil; keysOpen = false; choosing = false
-        reload(jump: 0); Keys.letGo(); recoverTake()
+        reload(jump: 0); Keys.letGo(); recoverTake(); findSinging()
         let used = s.audioInUse, gone = s.files.filter { used.contains($0.id) && !FileManager.default.fileExists(atPath: st.audio.appendingPathComponent($0.id + ".wav").path) }.map(\.name)
         if !gone.isEmpty { notice = gone.count == 1 ? "The recording \(gone[0]) is missing from this song's folder, so it stays silent." : "\(gone.count) recordings are missing from this song's folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")" }
+    }
+    /// Works out which part of every take has singing in it, for songs recorded before that was written down. What you hear stays the same.
+    private func findSinging() {
+        let st = engine.store, url = store?.url, todo = song.sections.flatMap { x in x.parts.values.flatMap { $0.clips }.filter(\.recorded).flatMap(\.takes) }.filter { $0.sung == nil }; guard !todo.isEmpty else { return }; let shared = Dictionary(grouping: todo, by: \.file)
+        Task {
+            let found = await Task.detached(priority: .utility) { () -> [ID: Take.Stretch] in
+                var o: [ID: Take.Stretch] = [:]; for (f, l) in shared { guard let x = st.channels(f)?.first else { continue }; let starts = l.map(\.offset).sorted(); for t in l { let from = max(0, t.offset), to = starts.first { $0 > t.offset + 0.5 }; if let r = VoiceAnalysis.voiced(x, from: from, to: to) { o[t.id] = Take.Stretch(r.lowerBound, r.upperBound) } } }; return o }.value
+            guard store?.url == url, !found.isEmpty, recording == nil else { return }; let clean = undoStack.isEmpty; var s = song
+            for i in s.sections.indices { for k in Array(s.sections[i].parts.keys) { for c in s.sections[i].parts[k]!.clips.indices { for t in s.sections[i].parts[k]!.clips[c].takes.indices { let q = s.sections[i].parts[k]!.clips[c].takes[t]; if q.sung == nil, let r = found[q.id] { s.sections[i].parts[k]!.clips[c].takes[t].sung = r } } } } }
+            song = s; if clean { store?.expect(s) }
+        }
     }
     /// The song's name is its file's name, so both change together.
     func rename(_ to: String) {
@@ -255,16 +267,16 @@ enum PartTab: String, CaseIterable { case notes, automation
         guard !FileManager.default.fileExists(atPath: new.path) || new.path.lowercased() == u.path.lowercased() else { notice = "There's already a song called \(n)."; return }
         do { try FileManager.default.moveItem(at: u, to: new) } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }; findRecents()
     }
-    func duplicateSong() {
-        guard let old = store?.url else { return }; if recording != nil { stop() }; saveNow()
-        var n = song.name + " copy", k = 2; while FileManager.default.fileExists(atPath: old.deletingLastPathComponent().appendingPathComponent(n + ".composr").path) { n = song.name + " copy \(k)"; k += 1 }
-        let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
-        do { try FileManager.default.copyItem(at: old, to: new); Chat.split(new); open(new); edit(label: "Rename") { $0.name = n } } catch { notice = "Couldn't duplicate the song: \(error.localizedDescription)" }
-    }
+    func duplicateSong() { guard let old = store?.url else { return }; if recording != nil { stop() }; if let new = duplicate(file: old) { open(new) } }
     var renaming = false
     var balancing = false
     /// A song an assistant wants to throw away. Only the musician can say yes.
     var trashing: URL?
+    /// Songs just moved to the Trash, and where they are now, for Undo.
+    var trashed: [(from: URL, to: URL)] = []
+    /// What's selected in the list of songs, and the one being renamed there.
+    var songsPicked: Set<URL> = []
+    var songRenaming: URL?
     func use(audio a: AudioSettings) { let reopen = a.output != audio.output || a.input != audio.input || a.buffer != audio.buffer; audio = a; UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: "audio"); if reopen { engine.apply(a) } }
     /// The click that closes a popover should do only that.
     @ObservationIgnored private var swallowing = false
@@ -652,8 +664,15 @@ enum PartTab: String, CaseIterable { case notes, automation
     func keep(_ k: Overlap.Keep) {
         guard var o = overlap, recording == nil else { return }; o.keep = k; let n = stepMark
         edit("record") { s in
-            s = o.after; guard k != .new, let i = s.sectionIndex(o.section), let c = s.sections[i].parts[o.track]?.clips.firstIndex(where: { $0.id == o.clip }) else { return }
-            if k == .both { s.layer(take: o.take, of: o.clip, on: o.track, in: o.section, was: o.was, length: o.length) } else { s.sections[i].parts[o.track]!.clips[c].comp = o.was; s.sections[i].parts[o.track]!.clips[c].length = o.length }
+            s = o.after; guard let i = s.sectionIndex(o.section), let c = s.sections[i].parts[o.track]?.clips.firstIndex(where: { $0.id == o.clip }) else { return }
+            var x = s.sections[i].parts[o.track]!.clips[c]
+            switch k {
+            // Nothing else over the new one, not even a take that was set to play along before.
+            case .new: if let t = x.takes.first(where: { $0.id == o.take }) { let r = x.reach(of: t); for q in x.takes where q.hear == true && x.reach(of: q).overlaps(r) { x.hear(q.id, nil) } }
+            // What was heard before stays exactly as it was, and the new one sounds on top of it.
+            case .both: x.comp = o.was + (o.length < x.length - 0.01 ? [CompSpan(start: o.length, take: o.take)] : []); x.hear(o.take, true)
+            case .old: x.comp = o.was; x.length = o.length }
+            s.sections[i].parts[o.track]!.clips[c] = x
         }
         joinSteps(from: n); overlap = o; useID = o.use; if track?.id != o.track { trackID = o.track }; clipID = o.clip
     }
@@ -749,7 +768,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     }
     func defaultVersionName() -> String {
         guard let h = history.headCommit, let old = try? history.song(at: h.id) else { return "First version" }
-        let c = SongDiff.changes(from: old, to: song); return c.isEmpty ? "No changes" : c.prefix(2).map { $0.detail.isEmpty ? $0.what : "\($0.what): \($0.detail)" }.joined(separator: ", ") + (c.count > 2 ? " +\(c.count - 2) more" : "")
+        let c = SongDiff.changes(from: old, to: song); return c.isEmpty ? "Saved version" : c.prefix(2).map { $0.detail.isEmpty ? $0.what : "\($0.what): \($0.detail)" }.joined(separator: ", ") + (c.count > 2 ? " +\(c.count - 2) more" : "")
     }
     func branch(_ name: String) { if !history.isClean(song) { saveVersion() }; if !history.branch(name) { notice = "There's already an alternative called \(name)." }; saveSoon() }
     func switchTo(branch: String) { if !history.isClean(song) { saveVersion() }; do { let s = try history.checkout(branch); undoStack.append(Step(song: song, label: "Switch", by: nil)); redoStack = []; restore(s) } catch { notice = "Couldn't open that alternative." } }

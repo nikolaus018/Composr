@@ -288,10 +288,6 @@ extension AppModel {
         guard let k = Balancer.key(song) else { notice = "There aren't enough different notes yet to tell the key."; return }
         if k == song.key { notice = "The key is \(k.name), as set." } else { edit(label: "Change Key") { $0.key = k }; notice = "It sounds like \(k.name)." }
     }
-    func trash(_ u: URL) {
-        if u.standardizedFileURL == store?.url.standardizedFileURL { stop(); saveNow(); store = nil; showStart = true }
-        do { try FileManager.default.trashItem(at: u, resultingItemURL: nil) } catch { notice = "Couldn't move it to the Trash: \(error.localizedDescription)" }; findRecents()
-    }
     /// The lines the length and feel controls act on: the chosen one, or all of them.
     private func eachLane(_ key: String? = nil, _ f: @escaping (inout Lane) -> Void) { let only = laneID; editPart(nil, key) { p, _ in for i in p.lanes.indices where only == nil || p.lanes[i].id == only { f(&p.lanes[i]) } } }
     func setLength(_ s: Articulation.Style) { eachLane { l in l.articulation.style = s; for i in l.steps.indices { l.steps[i].articulation = nil; for k in l.steps[i].notes.indices { l.steps[i].notes[k].length = nil } } } }

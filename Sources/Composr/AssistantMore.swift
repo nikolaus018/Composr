@@ -7,7 +7,9 @@ import ComposrAssist
 extension Assistant {
     private var app: AppModel { AppModel.shared! }
     private func track(_ a: JSON) throws -> Track { try app.song.find(track: a["track"].text, focus, any: true) }
-    private func version(_ n: String) throws -> Commit { guard !n.isEmpty, let c = app.history.log.first(where: { $0.message.lowercased() == n.lowercased() }) ?? app.history.log.first(where: { $0.message.lowercased().contains(n.lowercased()) }) else { throw AssistError("There's no version called \"\(n)\". Versions: \(app.history.log.prefix(20).map(\.message).joined(separator: ", ")).") }; return c }
+    /// By its name, or the way list writes it, with the date behind it. Several versions can share a name; the newest is meant then.
+    private func version(_ n: String) throws -> Commit { if n.isEmpty { throw AssistError("Say which version. Versions, newest first: \(app.history.log.prefix(20).map(listed).joined(separator: "; ")).") }; if let c = app.history.log.first(where: { listed($0).lowercased() == n.lowercased() }) { return c }; guard let c = app.history.log.first(where: { $0.message.lowercased() == n.lowercased() }) ?? app.history.log.first(where: { $0.message.lowercased().contains(n.lowercased()) }) else { throw AssistError("There's no version called \"\(n)\". Versions, newest first: \(app.history.log.prefix(20).map(listed).joined(separator: "; ")).") }; return c }
+    private func listed(_ c: Commit) -> String { "\(c.message) (\(c.date.formatted(date: .abbreviated, time: .shortened)))" }
 
     func samples(_ a: JSON, _ who: String) async throws -> String {
         let b = app.browser, q = a["query"].text ?? ""
@@ -68,7 +70,7 @@ extension Assistant {
     }
 
     func show(_ a: JSON) throws -> String {
-        if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }; if a["track"].text != nil { app.trackID = try track(a).id }; if app.showStart, a["view"].text != "start" { app.showStart = false }
+        if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }; if a["track"].text != nil { app.trackID = try track(a).id }; if app.showStart, !["start", "songs"].contains(a["view"].text) { app.showStart = false }
         func song() { app.screen = .song; app.tab = .notes }
         switch a["view"].text {
         case nil: song(); if a["track"].text != nil { app.showEditor() }
@@ -81,9 +83,9 @@ extension Assistant {
         case "browser": app.browsing = true
         case "versions": app.versions = true
         case "export": app.exporting = true
-        case "start": app.stop(); app.showStart = true
+        case "songs", "start": app.showLibrary()
         case "automation": let t = try track(a), g = try Controls.id(a["control"].text ?? "volume", t, app.song); app.automate(g, t.id)
-        default: throw AssistError("\"view\" is steps, piano roll, mixer, lyrics, sing, sound, effects, groove, automation, browser, versions, export or start.")
+        default: throw AssistError("\"view\" is steps, piano roll, mixer, lyrics, sing, sound, effects, groove, automation, browser, versions, export or songs.")
         }
         if let n = a["notes"].text { guard app.track?.kind == .instrument else { throw AssistError("Only instruments have notes to select.") }; let want = try Notation.notes(n, lane: "", bar: app.song.barLength, length: app.sectionLength); app.picked = Set(app.gridNotes.filter { g in want.contains { $0.pitch == g.pitch && abs($0.time - g.time) < 0.07 } }.map(NoteKey.init)); return "Selected \(app.picked.count) notes." }
         return "They see it now."
@@ -112,7 +114,7 @@ extension Assistant {
     func versions(_ a: JSON, _ who: String) async throws -> String {
         let n = a["name"].text?.trimmingCharacters(in: .whitespaces) ?? ""
         switch a["action"].text {
-        case "list": return app.history.log.map { "- \($0.message) (\($0.date.formatted(date: .abbreviated, time: .shortened)))" }.joined(separator: "\n") + "\nAlternatives: \(app.history.branches.keys.sorted().map { ($0 == "main" ? "main song" : $0) + ($0 == app.history.head ? " (open)" : "") }.joined(separator: ", "))"
+        case "list": return app.history.log.map { "- " + listed($0) }.joined(separator: "\n") + "\nAlternatives: \(app.history.branches.keys.sorted().map { ($0 == "main" ? "main song" : $0) + ($0 == app.history.head ? " (open)" : "") }.joined(separator: ", "))"
         case "save": if app.history.isClean(app.song) { return "Nothing has changed since the last version, \"\(app.history.headCommit?.message ?? "")\"." }; app.saveVersion(n.isEmpty ? nil : n); return "Saved version \"\(app.history.headCommit?.message ?? n)\"."
         case "restore": try await quiet(); let c = try version(n); if !app.history.isClean(app.song) { app.saveVersion("Before going back to \(c.message)") }; let s = try app.history.song(at: c.id), old = app.song; app.edit(label: "Go Back to \(c.message)", by: who) { $0 = s }; wrote(who, "Went back to \(c.message)", old, s); return "The song is back at \"\(c.message)\". What it was before is saved as a version too."
         case "compare": let c = try version(n), d = SongDiff.changes(from: app.song, to: try app.history.song(at: c.id)); return d.isEmpty ? "\"\(c.message)\" is the same as the song now." : "In \"\(c.message)\", compared with now:\n" + d.map { "- \($0.what)" + ($0.kind == .added ? ": only there" : $0.kind == .removed ? ": missing there" : $0.detail.isEmpty ? "" : ": \($0.detail)") }.joined(separator: "\n")

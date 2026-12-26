@@ -26,7 +26,7 @@ struct AudioEditor: View {
         }
     }
     private func hint(_ c: AudioClip) -> String {
-        app.tuning ? "Drag a note up or down to change its pitch. Double-click to reset it." : c.takes.count > 1 ? "Click or drag across a take to use it there. Drag the bar on top to move the recording, its ends to trim." : "Drag the bar on top to move it, its ends to trim. Drag across the waveform and press Delete to cut a piece out."
+        app.tuning ? "Drag a note up or down to change its pitch. Double-click to reset it." : c.takes.count > 1 ? "Drag across a take to use it there. The speaker beside each take plays it with the others, or silences it." : "Drag the bar on top to move it, its ends to trim. Drag across the waveform and press Delete to cut a piece out."
     }
 }
 /// The last few seconds of what the microphone hears, while it records.
@@ -49,7 +49,7 @@ final class ClipCanvas: TimeCanvas {
     private(set) var range: ClosedRange<Double>?
     /// The whole recording is selected, by its bar.
     private(set) var whole = false
-    enum Zone: Equatable { case none, bar, left, right, fadeIn, fadeOut, join(Int), take(Int) }
+    enum Zone: Equatable { case none, bar, left, right, fadeIn, fadeOut, join(Int), take(Int), speaker(Int) }
     private var zone = Zone.none, id: ID = "", base: [AudioClip] = [], sweep: (take: ID, a: Double, b: Double)?, says: String?
     private let strip: CGFloat = 22, top: CGFloat = 27, gap: CGFloat = 6
     private static var peaks: [ID: [Float]] = [:]
@@ -62,17 +62,22 @@ final class ClipCanvas: TimeCanvas {
     private func spb(_ c: AudioClip) -> Double { 60 / c.tempo }
     private func fadeX(_ c: AudioClip) -> (CGFloat, CGFloat) { let a = c.start * beatW, b = (c.start + c.length) * beatW; return (a + max(11, c.fadeIn / spb(c) * beatW), b - max(11, c.fadeOut / spb(c) * beatW)) }
 
+    /// The button that plays a take or silences it. It stays in view while the timeline scrolls.
+    private func speaker(_ c: AudioClip, _ i: Int) -> NSRect { NSRect(x: min(max(c.start * beatW, visibleRect.minX) + 6, max(c.start * beatW, (c.start + c.length) * beatW - 26)), y: row(i).y + 5, width: 20, height: 18) }
+    /// Whether every take can be heard in full.
+    static func help(_ h: AudioClip.Heard) -> String { switch h { case .all: "Heard. Click to silence this take."; case .part: "Partly heard. Click to hear all of it, together with the other takes."; case .none: "Not heard. Click to hear it, together with the other takes." } }
     func find(_ p: CGPoint) -> (AudioClip, Zone)? {
         let b = p.x / beatW, e = 6 / beatW, near = s.clips.filter { b >= $0.start - e && b <= $0.start + $0.length + e }; guard let c = near.first(where: { $0.id == s.main }) ?? near.last else { return nil }
         let l = abs(b - c.start) * beatW, r = abs(b - c.start - c.length) * beatW, wide = c.length * beatW > 26
         if p.y <= top - 2 { return (c, wide && l < 9 ? .left : r < 9 ? .right : .bar) }
         guard c.id == s.main else { return (c, .take(0)) }
+        if c.takes.count > 1, let i = c.takes.indices.first(where: { speaker(c, $0).insetBy(dx: -4, dy: -4).contains(p) }) { return (c, .speaker(i)) }
         let f = fadeX(c), y = row(0).y + 9; if wide { if hypot(p.x - f.0, p.y - y) < 11 { return (c, .fadeIn) }; if hypot(p.x - f.1, p.y - y) < 11 { return (c, .fadeOut) } }
         for i in 1..<max(1, c.comp.count) where i < c.comp.count && abs((c.start + c.comp[i].start) * beatW - p.x) < 7 { return (c, .join(i)) }
         if wide, l < 7 { return (c, .left) }; if r < 7 { return (c, .right) }
         let i = Int((p.y - top) / (row(0).h + gap)); return (c, c.takes.indices.contains(i) && b >= c.start && b <= c.start + c.length ? .take(i) : .none)
     }
-    override func cursor(at p: CGPoint) -> NSCursor { switch find(p)?.1 { case .left, .right, .join, .fadeIn, .fadeOut: return .resizeLeftRight; case .bar: return NSEvent.modifierFlags.contains(.option) ? .dragCopy : .openHand; case .take: return main?.takes.count == 1 ? .iBeam : .pointingHand; default: return .arrow } }
+    override func cursor(at p: CGPoint) -> NSCursor { let at = find(p), tip = at.flatMap { c, z -> String? in if case .speaker(let i) = z { Self.help(c.heard(c.takes[i].id)) } else { nil } }; if toolTip != tip { toolTip = tip }; switch at?.1 { case .left, .right, .join, .fadeIn, .fadeOut: return .resizeLeftRight; case .bar: return NSEvent.modifierFlags.contains(.option) ? .dragCopy : .openHand; case .take: return main?.takes.count == 1 ? .iBeam : .pointingHand; case .speaker: return .pointingHand; default: return .arrow } }
     private func rel(_ p: CGPoint, _ c: AudioClip, _ f: NSEvent.ModifierFlags) -> Double { min(c.length, max(0, snapped(p.x / beatW, f) - c.start)) }
     override func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         base = s.clips; sweep = nil; says = nil; whole = false; guard let (c, z) = find(p) else { zone = .none; range = nil; app?.clipID = nil; return }
@@ -84,7 +89,7 @@ final class ClipCanvas: TimeCanvas {
     override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         guard let c = base.first(where: { $0.id == id }) else { return }; let d = (p.x - from.x) / beatW, sec = s.seconds
         switch zone {
-        case .none: break
+        case .none, .speaker: break
         case .bar:
             let copy = f.contains(.option), to = max(0, min(length - 0.1, snapped(c.start + d, f))); (copy ? NSCursor.dragCopy : .closedHand).set()
             onStep("\(to)\(copy)") { if copy { var n = c; n.id = copyID; n.start = to; commit(base + [n]) } else { change { $0.start = to } } }; says = place(to)
@@ -104,6 +109,7 @@ final class ClipCanvas: TimeCanvas {
         if case .take(let i) = zone, let c = base.first(where: { $0.id == id }), c.takes.count > 1 {
             if let q = sweep, q.b - q.a > 0.05 { change { $0.choose(take: q.take, from: q.a, to: q.b) } } else if !moved { let b = p.x / beatW - c.start; if let r = c.compRegions.first(where: { b >= $0.start && b < $0.end }), r.take.id != c.takes[i].id { haptic(); change { $0.choose(take: c.takes[i].id, from: r.start, to: r.end) } } }
         }
+        if case .speaker(let i) = zone, !moved, let c = base.first(where: { $0.id == id }), c.takes.indices.contains(i) { haptic(); let t = c.takes[i].id, on = c.heard(t) != .all; change { $0.hear(t, on) } }
         if let r = range, r.upperBound - r.lowerBound < 0.05 { range = nil }
         copyID = newID(); sweep = nil; says = nil; zone = .none; base = []
     }
@@ -126,7 +132,9 @@ final class ClipCanvas: TimeCanvas {
     override func fill(_ m: NSMenu, at p: CGPoint) {
         guard let (c, z) = find(p) else { m.add("Import Audio…") { [weak self] in self?.app?.importPanel() }; return }; if app?.clipID != c.id { app?.clipID = c.id; s.main = c.id }; id = c.id; let b = rel(p, c, [])
         func edit(_ t: String, on: Bool = true, _ g: @escaping (inout AudioClip) -> Void) { m.add(t, on: on) { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change(g) } }
-        if case .take(let i) = z, c.takes.count > 1 { let t = c.takes[i]; edit("Use All of \(t.name)") { $0.comp = [CompSpan(start: 0, take: t.id)] }; m.add("Play \(t.name) Together with the Others") { [weak self] in self?.app?.separate(t.id, of: c.id) }; edit("Delete \(t.name)") { $0.removeTake(t.id) }; m.line() }
+        if case .take(let i) = z, c.takes.count > 1 { let t = c.takes[i]; edit("Use Only \(t.name)") { $0.comp = [CompSpan(start: 0, take: t.id)]; for q in $0.takes { $0.hear(q.id, nil) } }; if c.heard(t.id) != .all { edit("Play All of \(t.name) with the Others") { $0.hear(t.id, true) } }; if c.heard(t.id) != .none { edit("Silence \(t.name)") { $0.hear(t.id, false) } }; if c.takes.contains(where: { c.heard($0.id) != .all }) { edit("Play All Takes Together") { for q in $0.takes { $0.hear(q.id, true) } } }
+            m.sub("Move \(t.name) in Time") { n in for ms in [-50.0, -20, -10, 10, 20, 50] { n.add("\(Int(abs(ms))) ms \(ms < 0 ? "Earlier" : "Later")") { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change { $0.nudge(t.id, by: ms / 1000) } } } }
+            m.add("Move \(t.name) to a Channel of Its Own") { [weak self] in self?.app?.separate(t.id, of: c.id) }; edit("Delete \(t.name)") { $0.removeTake(t.id) }; m.line() }
         for w in app?.joinTargets(c.id) ?? [] { m.add("Move Into \(w.name) as a Take") { [weak self] in self?.app?.join(c.id, into: w.id) } }
         if range != nil { m.add("Cut This Out") { [weak self] in _ = self?.dropSelection() } }
         m.add("Split Here", on: b > 0.05 && b < c.length - 0.05) { [weak self] in _ = self?.split(at: c.start + b) }
@@ -142,6 +150,11 @@ final class ClipCanvas: TimeCanvas {
         Task { let p = await Task.detached { outline(st.channels(f) ?? [[]]) }.value; peaks[f] = p; let w = waiting.removeValue(forKey: f) ?? []; w.forEach { $0() } }; return nil
     }
     private static var waiting: [ID: [() -> Void]] = [:]
+    /// A symbol in the middle of a 20 by 18 button.
+    private static func icon(_ n: String, _ c: NSColor) -> NSImage? {
+        guard let i = NSImage(systemSymbolName: n, accessibilityDescription: nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold).applying(.init(paletteColors: [c]))) else { return nil }
+        return NSImage(size: NSSize(width: 20, height: 18), flipped: false) { r in i.draw(in: NSRect(x: (r.width - i.size.width) / 2, y: (r.height - i.size.height) / 2, width: i.size.width, height: i.size.height)); return true }
+    }
     nonisolated private static func outline(_ c: [[Float]]) -> [Float] { stride(from: 0, to: c[0].count, by: 128).map { i in var m: Float = 0; for ch in c.prefix(2) { for k in i..<min(ch.count, i + 128) { m = max(m, abs(ch[k])) } }; return m } }
     private func load(_ f: ID) {
         _ = Self.wave(f, app?.engine.store) { [weak self] in self?.needsDisplay = true }
@@ -163,9 +176,11 @@ final class ClipCanvas: TimeCanvas {
                 let (y, h) = row(i), q = NSRect(x: x, y: y, width: w, height: h); tint.withAlphaComponent(on ? 0.08 : 0.04).setFill(); NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill()
                 if !on || c.takes.count == 1 { wave(c, t, 0, c.length, y, h, r, tint.withAlphaComponent(on ? 1 : 0.4)); continue }
                 wave(c, t, 0, c.length, y, h, r, ink.withAlphaComponent(0.22))
-                for g in c.compRegions where g.take.id == t.id { let u = NSRect(x: (c.start + g.start) * beatW, y: y, width: (g.end - g.start) * beatW, height: h); tint.withAlphaComponent(0.22).setFill(); u.fill(using: .sourceOver); wave(c, t, g.start, g.end, y, h, r, tint); tint.setStroke(); let o = NSBezierPath(roundedRect: u.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4); o.lineWidth = 1.5; o.stroke() }
+                let sung = c.reach(of: t); for g in c.heard where g.take.id == t.id && g.start < sung.upperBound && g.end > sung.lowerBound { let g = (start: max(g.start, sung.lowerBound), end: min(g.end, sung.upperBound)), u = NSRect(x: (c.start + g.start) * beatW, y: y, width: (g.end - g.start) * beatW, height: h); tint.withAlphaComponent(0.22).setFill(); u.fill(using: .sourceOver); wave(c, t, g.start, g.end, y, h, r, tint); tint.setStroke(); let o = NSBezierPath(roundedRect: u.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4); o.lineWidth = 1.5; o.stroke() }
                 if let z = sweep, z.take == t.id { box(NSRect(x: (c.start + z.a) * beatW, y: y, width: (z.b - z.a) * beatW, height: h)) }
-                let n = NSAttributedString(string: t.name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: ink.withAlphaComponent(0.85)]), z = n.size(), nx = min(max(x, visibleRect.minX) + 7, x + w - z.width - 8); NSColor.textBackgroundColor.withAlphaComponent(0.75).setFill(); NSBezierPath(roundedRect: NSRect(x: nx - 4, y: y + 3, width: z.width + 8, height: z.height + 2), xRadius: 4, yRadius: 4).fill(); n.draw(at: NSPoint(x: nx, y: y + 4))
+                let can = c.heard(t.id), n = NSAttributedString(string: t.name + (can == .none ? "  silent" : can == .part ? "  partly heard" : ""), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: ink.withAlphaComponent(can == .none ? 0.55 : 0.85)]), z = n.size(), k = speaker(c, i), nx = min(k.maxX + 8, x + w - z.width - 8)
+                let hot = pointer.map { k.insetBy(dx: -4, dy: -4).contains($0) } == true; NSColor.textBackgroundColor.withAlphaComponent(0.85).setFill(); let b = NSBezierPath(roundedRect: k, xRadius: 4, yRadius: 4); b.fill(); if hot { ink.withAlphaComponent(0.12).setFill(); b.fill() }
+                Self.icon(can == .none ? "speaker.slash.fill" : can == .part ? "speaker.wave.1.fill" : "speaker.wave.2.fill", can == .all ? tint : ink.withAlphaComponent(can == .none ? 0.55 : 0.8))?.draw(in: k); NSColor.textBackgroundColor.withAlphaComponent(0.75).setFill(); NSBezierPath(roundedRect: NSRect(x: nx - 4, y: y + 3, width: z.width + 8, height: z.height + 2), xRadius: 4, yRadius: 4).fill(); n.draw(at: NSPoint(x: nx, y: y + 4))
             }
             guard on else { continue }
             let (y0, h0) = row(0), f = fadeX(c), yb = c.takes.count == 1 ? y0 + h0 : row(c.takes.count - 1).y + h0
@@ -179,6 +194,7 @@ final class ClipCanvas: TimeCanvas {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityLabel() -> String? { "Recording, \(main?.takes.count ?? 0) take\(main?.takes.count == 1 ? "" : "s")" }
+    override var spots: [Spot] { guard let c = main, c.takes.count > 1 else { return [] }; return c.takes.enumerated().map { i, t in let h = c.heard(t.id); return Spot(speaker(c, i), "\(t.name), \(h == .all ? "heard" : h == .part ? "partly heard" : "silent")", h == .all) { [weak self] in guard let self else { return }; self.serial += 1; self.base = self.s.clips; self.id = c.id; self.change { $0.hear(t.id, h != .all) } } } }
 }
 
 // MARK: Tuning
@@ -191,23 +207,29 @@ struct TuningView: View {
     @State private var ready = false
     var body: some View {
         let _ = app.moves
-        Timeline(app: app, state: TuneState(clip: clip, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.song.key, length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing), make: { TuneCanvas(app: $0) }) { $0.show($1) }
+        Timeline(app: app, state: TuneState(clip: clip, voice: voice, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.song.key, length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing), make: { TuneCanvas(app: $0) }) { $0.show($1) }
             .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
-            .task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)") { let s = app.engine.store, c = clip; let t = await Task.detached { s.pitch(c) }.value; if Task.isCancelled { return }; pitch = t.midi; notes = VoiceAnalysis.notes(t); ready = true }
+            .task(id: "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)\(clip.denoise ?? 0)\(app.tuneVoice)") { let s = app.engine.store, c = clip, n = app.tuneVoice; let t = await Task.detached { s.pitch(c, voice: min(n, max(0, c.voices.count - 1))) }.value; if Task.isCancelled { return }; pitch = t.midi; notes = VoiceAnalysis.notes(t); ready = true }
     }
+    /// The takes being tuned: the ones that take turns, or one that plays along with them.
+    private var voice: [AudioClip.Region] { let v = clip.voices; return v.isEmpty ? [] : v[min(app.tuneVoice, v.count - 1)] }
     private func goal(_ n: SungNote) -> Double {
-        if let e = clip.tuning.edits.first(where: { abs($0.time - n.start) < 0.05 }) { return e.pitch }
+        if let e = clip.pins(in: voice).first(where: { abs($0.time - n.start) < 0.05 }) { return e.pitch }
         if !clip.tuning.on { return n.pitch }
         let b = clip.start + (n.start + n.end) / 2 * clip.tempo / 60
         return n.pitch + (Tuner.target(n.pitch, clip.tuning.target, app.song.key, app.context?.chord(at: b)) - n.pitch) * clip.tuning.strength
     }
 }
-struct TuneState: Equatable { var clip = AudioClip(name: "", start: 0, length: 1, takes: [], tempo: 120), notes: [SungNote] = [], goals: [Double] = [], midi: [Float] = [], ready = false, key = Key(0, .major), length = 16.0, bar = 4.0, snap = 0.25, hue = 0, playing = false }
+struct TuneState: Equatable { var clip = AudioClip(name: "", start: 0, length: 1, takes: [], tempo: 120), voice: [AudioClip.Region] = [], notes: [SungNote] = [], goals: [Double] = [], midi: [Float] = [], ready = false, key = Key(0, .major), length = 16.0, bar = 4.0, snap = 0.25, hue = 0, playing = false
+    static func == (a: Self, b: Self) -> Bool { a.clip == b.clip && a.voice.map(\.take) == b.voice.map(\.take) && a.notes == b.notes && a.goals == b.goals && a.midi == b.midi && a.ready == b.ready && a.key == b.key && a.length == b.length && a.bar == b.bar && a.snap == b.snap && a.hue == b.hue && a.playing == b.playing }
+    /// Whose note is sung there.
+    func take(at sec: Double) -> ID? { let b = sec * clip.tempo / 60; return (voice.last { $0.start <= b + 0.02 } ?? voice.first)?.take.id }
+}
 
 final class TuneCanvas: TimeCanvas {
     private(set) var s = TuneState(); private(set) var picked = Set<Double>()
     private var grab: Int?, start: [Double: Double] = [:], area: NSRect?, kept = Set<Double>(), wasPicked = false, moves = 0.0
-    func show(_ n: TuneState) { if n.clip.id != s.clip.id { picked = [] }; let first = s.notes.isEmpty && !n.notes.isEmpty; s = n; length = n.length; bar = n.bar; snap = n.snap; tint = NSColor(Look.hue(n.hue)); playing = n.playing; if first { DispatchQueue.main.async { [weak self] in self?.settle() } } }
+    func show(_ n: TuneState) { if n.clip.id != s.clip.id || n.voice.map(\.take.id) != s.voice.map(\.take.id) { picked = [] }; let first = s.notes.isEmpty && !n.notes.isEmpty; s = n; length = n.length; bar = n.bar; snap = n.snap; tint = NSColor(Look.hue(n.hue)); playing = n.playing; if first { DispatchQueue.main.async { [weak self] in self?.settle() } } }
     private var span: (lo: Double, hi: Double) { let p = s.notes.map(\.pitch) + s.goals, lo = ((p.min() ?? 55) - 3).rounded(.down), hi = ((p.max() ?? 67) + 4).rounded(.up); return hi - lo < 12 ? (lo, lo + 12) : (lo, hi) }
     private var rowH: CGFloat { max(18, view.height / CGFloat(span.hi - span.lo)) }
     override func tall(_ h: CGFloat) -> CGFloat { max(h, CGFloat(span.hi - span.lo) * max(18, h / CGFloat(span.hi - span.lo))) }
@@ -236,12 +258,12 @@ final class TuneCanvas: TimeCanvas {
     }
     /// Pins notes to a pitch, or with nil lets them follow the settings again.
     private func set(_ v: [Double: Double?], _ k: String? = nil) {
-        let id = s.clip.id; for i in s.notes.indices { if let q = v[s.notes[i].start], let g = q { s.goals[i] = g } }
+        let id = s.clip.id, whose = Dictionary(v.keys.map { ($0, s.take(at: $0)) }) { a, _ in a }; for i in s.notes.indices { if let q = v[s.notes[i].start], let g = q { s.goals[i] = g } }
         app?.editPart(nil, k ?? key) { p, _ in guard let c = p.clips.firstIndex(where: { $0.id == id }) else { return }; if v.values.contains(where: { $0 != nil }), !p.clips[c].tuning.on { p.clips[c].tuning.on = true; if p.clips[c].stretch == .off { p.clips[c].stretch = .voice } }
-            for (t, g) in v { p.clips[c].tuning.edits.removeAll { abs($0.time - t) < 0.05 }; if let g { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: g)) } } }
+            for (t, g) in v { let own = whose[t] ?? nil; p.clips[c].tuning.edits.removeAll { abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == own) }; if let g { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: g, take: own)) } } }
     }
     private func put(back k: Set<Double>) { serial += 1; haptic(.levelChange); set(Dictionary(uniqueKeysWithValues: k.map { ($0, Double?.none) })) }
-    private func edited(_ i: Int) -> Bool { s.clip.tuning.edits.contains { abs($0.time - s.notes[i].start) < 0.05 } }
+    private func edited(_ i: Int) -> Bool { s.clip.pins(in: s.voice).contains { abs($0.time - s.notes[i].start) < 0.05 } }
     override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { if let i = grab, !moved { if clicks % 2 == 0 { put(back: [s.notes[i].start]) } else if wasPicked, !f.contains(.shift), !f.contains(.command) { picked = [s.notes[i].start] } }; grab = nil; area = nil }
     override func dropSelection() -> Bool { if !picked.isEmpty { put(back: picked) }; return true }
     override func beginErase() -> Bool { false }

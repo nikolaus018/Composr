@@ -10,6 +10,12 @@ public enum Describe {
         return f.name + (d.isEmpty ? "" : " (\(d.joined(separator: ", ")))")
     }
 
+    /// The chords of a long pattern without writing out every round of them.
+    public static func brief(_ t: String) -> String {
+        let b = t.components(separatedBy: " | "); guard b.count > 12 else { return t }
+        if let n = [1, 2, 4, 8, 16].first(where: { n in n * 2 <= b.count && b.indices.allSatisfy { b[$0] == b[$0 % n] } }) { return b.prefix(n).joined(separator: " | ") + " (repeats)" }
+        return b.prefix(8).joined(separator: " | ") + " … (\(b.count) bars, look at the pattern for all of them)"
+    }
     public static func overview(_ s: Song, _ f: Focus) -> String {
         var o: [String] = []; let bar = s.barLength, order = s.placed.sorted { ($0.start, $0.use.row ?? 0) < ($1.start, $1.use.row ?? 0) }.map { p in "\(s.effective(p.use)?.name ?? "") \(Int(p.start / bar) + 1)–\(Int((p.end / bar).rounded(.up))) row \((p.use.row ?? 0) + 1)" + (p.skip > 0 ? " (starts \(Notation.short(p.skip / bar)) bars into the pattern)" : "") + (p.use.muted == true ? " muted" : "") + (p.use.variation.parts.isEmpty && p.use.variation.chords == nil ? "" : " (differs from the pattern here)") + (p.use.variation.transpose == 0 ? "" : " \(p.use.variation.transpose > 0 ? "+" : "")\(p.use.variation.transpose) semitones") }
         o.append("Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.totalBeats / bar, 1)) bars, \(time(s.totalBeats * 60 / s.tempo))")
@@ -19,7 +25,7 @@ public enum Describe {
         if !f.picked.isEmpty { see.append("selected notes: \(Notation.text(f.picked, bar: s.barLength, flats: s.key.prefersFlats))") }
         see.append(f.playing ? f.looping ? "playing this pattern on repeat" : "playing the playlist" : "stopped"); o.append("The musician has open: " + see.joined(separator: "; "))
         o.append("Playlist (bars): " + (order.isEmpty ? "empty" : order.joined(separator: ", "))); if let l = s.lyrics, !l.isEmpty { o.append("Lyrics: \(l.split(separator: "\n").count) lines, read them with the lyrics tool") }; o.append(""); o.append("Patterns:")
-        for x in s.sections { let n = s.arrangement.filter { $0.section == x.id }.count, c = x.chords.isEmpty ? "no chords yet" : "chords " + Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats); o.append("- \(x.name): \(x.bars) bars, in the playlist \(n)×, \(c)" + (x.tempo.map { ", \(Notation.short($0)) bpm" } ?? "")) }
+        for x in s.sections { let n = s.arrangement.filter { $0.section == x.id }.count, c = x.chords.isEmpty ? "no chords yet" : "chords " + brief(Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats)); o.append("- \(x.name): \(x.bars) bars, in the playlist \(n)×, \(c)" + (x.tempo.map { ", \(Notation.short($0)) bpm" } ?? "")) }
         o.append(""); o.append(s.parts.isEmpty ? "No instruments yet. Buses and master:" : "Tracks:")
         for t in s.tracks { o.append("- " + track(t, s)) }
         if !s.notes.isEmpty { o.append(""); o.append("Notes: \(s.notes)") }
@@ -49,7 +55,7 @@ public enum Describe {
             o.append("  \(n.count) notes\(full ? ": " + text : "")")
         }
         for c in p.clips {
-            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]; if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }; if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }; if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }; if c.useFeel { d.append("timing quantized") }; if c.tuning.on { d.append("pitch corrected \(Int(c.tuning.strength * 100))% to the \(c.tuning.target.rawValue)") }; if c.takes.count > 1 { d.append("takes: \(c.takes.map(\.name).joined(separator: ", ")); used: \(c.compRegions.map { "\($0.take.name) from \(Notation.position($0.start, bar: cx.bar))" }.joined(separator: ", "))") }
+            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]; if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }; if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }; if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }; if c.useFeel { d.append("timing quantized") }; if c.tuning.on { d.append("pitch corrected \(Int(c.tuning.strength * 100))% to the \(c.tuning.target.rawValue)") }; if c.takes.count > 1 { d.append("takes: \(c.takes.map(\.name).joined(separator: ", ")); heard: \(c.heard.map { r in "\(r.take.name) \(Notation.position(max(r.start, c.reach(of: r.take).lowerBound), bar: cx.bar)) to \(Notation.position(min(r.end, c.reach(of: r.take).upperBound), bar: cx.bar))" }.joined(separator: ", "))"); let not = c.takes.filter { c.heard($0.id) == .none }.map(\.name); if !not.isEmpty { d.append("not heard: \(not.joined(separator: ", "))") } }; if let n = c.denoise, n > 0 { d.append("noise reduced \(Int(n * 100))%") }
             o.append("  recording \"\(c.name)\": " + d.joined(separator: ", "))
         }
         for a in p.automation where !a.points.isEmpty { if let g = Controls.title(a.target, t, s) { o.append("  \(g.name) changes: \(a.points.sorted { $0.beat < $1.beat }.map { "\(Notation.position($0.beat, bar: cx.bar)) \(g.show($0.value))" }.joined(separator: ", "))") } }

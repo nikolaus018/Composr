@@ -28,13 +28,17 @@ extension SelfTest {
         func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: w.frame.height - y) }
         func ev(_ k: NSEvent.EventType, _ q: NSPoint, _ clicks: Int = 1) -> NSEvent { n += 1; return NSEvent.mouseEvent(with: k, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: 1)! }
         switch c {
-        case "click", "double": let q = at(f(1), f(2)); for k in 1...(c == "double" ? 2 : 1) { NSApp.postEvent(ev(.leftMouseUp, q, k), atStart: false); NSApp.sendEvent(ev(.leftMouseDown, q, k)); await wait(0.03); NSApp.sendEvent(ev(.leftMouseUp, q, k)); await wait(0.05) }
+        case "click", "double": let q = at(f(1), f(2)); for k in 1...(c == "double" ? 2 : 1) {
+                // In the background a list ignores the first click, as it should. Here it's told directly.
+                if !w.isKeyWindow, var v = w.contentView?.superview?.hitTest(q) { while !(v is NSTableView), let u = v.superview { v = u }; if let t = v as? NSTableView { let i = t.row(at: t.convert(q, from: nil)); if i >= 0 { t.selectRowIndexes([i], byExtendingSelection: p.contains("add")); if k == 2 { _ = t.doubleAction.map { NSApp.sendAction($0, to: t.target, from: t) } }; continue } } }
+                NSApp.postEvent(ev(.leftMouseUp, q, k), atStart: false); NSApp.sendEvent(ev(.leftMouseDown, q, k)); await wait(0.03); NSApp.sendEvent(ev(.leftMouseUp, q, k)); await wait(0.05) }
         case "drag": let q = at(f(1), f(2)), z = at(f(3), f(4)); NSApp.sendEvent(ev(.leftMouseDown, q)); for i in 1...10 { let k = CGFloat(i) / 10; NSApp.sendEvent(ev(.leftMouseDragged, NSPoint(x: q.x + (z.x - q.x) * k, y: q.y + (z.y - q.y) * k))); await wait(0.015) }; NSApp.sendEvent(ev(.leftMouseUp, z))
         case "scroll": if let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-f(3)), wheel2: 0, wheel3: 0) { let s = w.convertPoint(toScreen: at(f(1), f(2))); e.location = CGPoint(x: s.x, y: (NSScreen.screens.first?.frame.height ?? 0) - s.y); if let x = NSEvent(cgEvent: e) { w.contentView?.hitTest(at(f(1), f(2)))?.scrollWheel(with: x) } }
         case "key": var m: NSEvent.ModifierFlags = []; for x in p.dropFirst(2) { switch x { case "cmd": m.insert(.command); case "shift": m.insert(.shift); case "opt": m.insert(.option); default: break } }; let named: [String: (UInt16, String)] = ["space": (49, " "), "esc": (53, "\u{1b}"), "return": (36, "\r"), "delete": (51, "\u{7f}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "tab": (48, "\t")], k = named[p[1]] ?? (0, p[1])
             if m.contains(.command) { await shortcut(p[1].lowercased(), m); break }
             for t in [NSEvent.EventType.keyDown, .keyUp] { let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: k.1, charactersIgnoringModifiers: k.1, isARepeat: false, keyCode: k.0)!; NSApp.sendEvent(e); await wait(0.03) }
         case "type": (w.firstResponder as? NSTextView)?.insertText(p.dropFirst().joined(separator: " "), replacementRange: NSRange(location: NSNotFound, length: 0)); if !(w.firstResponder is NSTextView) { return "nothing to type in" }
+        case "focus": w.contentView.flatMap { v in func f(_ v: NSView) -> NSView? { v is NSTableView ? v : v.subviews.lazy.compactMap(f).first }; return f(v) }.map { _ = w.makeFirstResponder($0) }
         case "size": w.setContentSize(NSSize(width: f(1), height: f(2)))
         case "wait": await wait(f(1))
         case "open": if let id = a.song.sections.first(where: { $0.name == p.dropFirst().joined(separator: " ") })?.id { a.open(pattern: id) } else { a.open(URL(fileURLWithPath: p.dropFirst().joined(separator: " "))) }
@@ -46,6 +50,6 @@ extension SelfTest {
         }
         await wait(0.3); let s = front ?? w; if c == "say" || p.last == "shot" { }
         if let v = s.contentView?.superview ?? s.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("now.png")) }
-        return "\(l) -> \(s === main ? "main" : s.className.prefix(30)) \(Int(s.frame.width))x\(Int(s.frame.height)) | \(a.section?.name ?? "-") / \(a.track?.name ?? "-") | \(a.screen) \(a.tab) \(a.pane) | \(a.playing ? "playing" : "stopped") \(a.loopSection ? "pattern" : "song") \(String(format: "%.2f", a.engine.beat())) | steps \(a.undoStack.count) | \(a.notice ?? "")"
+        return "\(l) -> \(s === main ? "main" : s.className.prefix(30)) \(Int(s.frame.width))x\(Int(s.frame.height)) | \(a.section?.name ?? "-") / \(a.track?.name ?? "-") | \(a.screen) \(a.tab) \(a.pane) | \(a.playing ? "playing" : "stopped") \(a.loopSection ? "pattern" : "song") \(String(format: "%.2f", a.engine.beat())) | steps \(a.undoStack.count) | \(a.notice ?? "")" + (a.showStart ? " | songs \(a.recents.count), picked \(a.songsPicked.map { $0.deletingPathExtension().lastPathComponent })" : "")
     }
 }

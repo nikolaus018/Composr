@@ -25,6 +25,8 @@ public struct Singing: Sendable {
     public var dynamics = 0.0
     /// The longest stretch without a breath, in seconds.
     public var breath = 0.0
+    /// How far the background noise lies under the voice, in decibels, if there's enough to tell.
+    public var room: Double?
     public var clipped = 0, loudness = -120.0, peak = -120.0
     public var seconds = 0.0
     public var key = Key(0, .minor), bar = 4.0, tempo = 120.0
@@ -52,6 +54,7 @@ public struct Singing: Sendable {
         let long = notes.filter { $0.length * spb >= 0.45 }.count; if long >= 4, swings.count >= 2 { vibrato = (Double(swings.count) / Double(long), middle(swings.map { ($0.rate, 1) }), middle(swings.map { ($0.depth, 1) })) }
         // How loud it was in the file itself, before anything evens it out.
         var over = 0; for r in clip.compRegions { let a = Int((max(from, r.start * spb) + r.take.offset) * engineRate), b = Int((min(to, r.end * spb) + r.take.offset) * engineRate); for c in store.channels(r.take.file) ?? [] { var run = 0; for i in max(0, a)..<max(0, a, min(c.count, b)) { if abs(c[i]) > 0.985 { run += 1; if run == 3 { over += 1 } } else { run = 0 } } } }; clipped = over
+        if clip.denoise ?? 0 == 0, let f = clip.heard.first?.take.file, let c = store.channels(f) { room = Denoiser.room(c[0]) }
         let i0 = min(one.count, Int(from * engineRate)), i1 = max(i0, Int(to * engineRate)), m = Exporter.measure([Array(one[i0..<i1]), Array(x.last![i0..<i1])]); loudness = m.integrated; peak = m.peak
         let lines = (song.lyrics ?? "").components(separatedBy: "\n"), end = min(at + clip.length, within?.upperBound ?? .infinity)
         for q in Lyrics.cues(song.lyrics ?? "", bar: bar) where q.beat >= at + from / spb - 1 && q.beat < end - 0.5 { if let n = starts.filter({ abs($0 - q.beat) <= 2.5 }).min(by: { abs($0 - q.beat) < abs($1 - q.beat) }) { entries.append(Entry(beat: q.beat, words: Lyrics.words(lines[q.line]), late: n - q.beat)) } }
@@ -68,6 +71,8 @@ public struct Singing: Sendable {
         return (3.8...8.5).contains(rate) && depth > 12 && depth < 200 && gaps.allSatisfy { abs($0 * rate - 1) < 0.5 } ? (rate, depth) : nil
     }
     public var heard: Bool { seconds > 1.5 }
+    /// Loud enough to hear between the words once the voice is compressed.
+    public var noisy: Bool { room.map { $0 < 42 } ?? false }
     private func place(_ b: Double) -> String { let b = (b * 2).rounded() / 2, n = Int((b / bar + 1e-6).rounded(.down)); return "bar \(n + 1), beat \(String(format: "%g", b - Double(n) * bar + 1))" }
     private func name(_ p: Int) -> String { Pitch.name(p, flats: key.prefersFlats) }
     /// Held notes that missed, the longest misses first.
@@ -93,6 +98,7 @@ public struct Singing: Sendable {
         if let t = timing { o.append("- Timing, measured from \(String(format: "%+.0f", t.late)) ms against the beat's grid (+ is behind), agreement \(String(format: "%.2f", t.tight)) of 1. Under 30 ms is on the beat. This, not the cues, says whether they were in time.") }
         var voice: [String] = []; if let v = vibrato { voice.append("vibrato on \(Int(v.share * 100))% of the long notes, \(String(format: "%.1f", v.rate)) times a second, ±\(Int(v.depth)) cents") } else { voice.append("long notes held straight, without vibrato") }
         if scooped > 0.25 { voice.append("slides up into \(Int(scooped * 100))% of the held notes") }; voice.append("\(Int(dynamics.rounded())) dB between quiet and loud notes"); voice.append("longest stretch without a breath \(String(format: "%.1f", breath)) s"); o.append("- Character: " + voice.joined(separator: "; ") + ".")
+        if noisy, let room { o.append("- Background noise only \(Int(room)) dB under the voice. noise_reduction in the recording op takes it out, also under the words.") }
         if !entries.isEmpty { o.append("- Lines against the lyric cues, in beats (+ is later). The cues are only a rough reading guide, so don't judge timing by this: " + entries.map { "\(place($0.beat)) \(String(format: "%+.1f", $0.late))" }.joined(separator: "; ")) }
         o.append("- Notes held, with cents off: " + notes.filter { $0.length * 60 / tempo >= 0.2 }.prefix(90).map { let b = ($0.beat * 10).rounded() / 10, n = Int((b / bar + 1e-6).rounded(.down)); return "\(n + 1):\(String(format: "%.1f", b - Double(n) * bar + 1)) \(name($0.to))\(abs($0.cents) < 15 ? "" : String(format: "%+.0f", $0.cents))" }.joined(separator: " "))
         return o.joined(separator: "\n")

@@ -76,9 +76,9 @@ public final class AudioStore: @unchecked Sendable {
     public var onReady: (@Sendable () -> Void)?
     public init(folder: URL? = nil) { self.folder = folder }
 
-    public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; shared = [:]; done = [:]; used = [:]; order = []; latest = [:]; tracks = [:] } }
+    public func reset(folder: URL?) { lock.withLock { self.folder = folder; files = [:]; cleaned = [:]; shared = [:]; done = [:]; used = [:]; order = []; latest = [:]; tracks = [:] } }
     public func url(_ id: ID) -> URL? { folder?.appendingPathComponent(id + ".wav") }
-    public func insert(_ id: ID, _ chans: [[Float]]) { lock.withLock { files[id] = chans; shared[id] = nil } }
+    public func insert(_ id: ID, _ chans: [[Float]]) { lock.withLock { files[id] = chans; shared[id] = nil; cleaned = cleaned.filter { !$0.key.hasPrefix(id + "|") } } }
     /// A drum hit from the user's own file: from its first sound on, as loud as the kit's own hits.
     func hit(_ id: ID) -> AudioData? {
         guard let c = channels(id), let n = c.first?.count, n > 32 else { return nil }; let r = c.count > 1 ? c[1] : c[0]
@@ -92,6 +92,12 @@ public final class AudioStore: @unchecked Sendable {
         lock.withLock { files[id] = r.channels }
         return r.channels
     }
+    /// A recording with its steady noise taken out, or as it is. Kept for the last few amounts, so dragging the slider doesn't pile them up.
+    private var cleaned: [String: [[Float]]] = [:]
+    func source(_ id: ID, _ amount: Double) -> [[Float]]? {
+        guard amount > 0.005, let c = channels(id) else { return channels(id) }; let a = (amount * 100).rounded(), k = "\(id)|\(a)"
+        if let d = lock.withLock({ cleaned[k] }) { return d }; let d = Denoiser.clean(c, a / 100); lock.withLock { cleaned = cleaned.filter { !$0.key.hasPrefix(id + "|") }; cleaned[k] = d }; return d
+    }
     func data(_ id: ID) -> AudioData? {
         if let d = lock.withLock({ shared[id] }) { return d }
         guard let c = channels(id) else { return nil }
@@ -100,22 +106,23 @@ public final class AudioStore: @unchecked Sendable {
         return d
     }
 
-    /// The chosen takes joined into one recording, with short crossfades at the joins.
-    public func flatten(_ clip: AudioClip) -> [[Float]] {
+    /// Everything that's heard in a recording as one piece, with short crossfades at the joins.
+    public func flatten(_ clip: AudioClip) -> [[Float]] { flatten(clip, clip.heard) }
+    func flatten(_ clip: AudioClip, _ regions: [AudioClip.Region]) -> [[Float]] {
         let spb = 60 / clip.tempo * engineRate, n = max(1, Int(clip.length * spb)), xf = 240
         var out = [[Float](repeating: 0, count: n), [Float](repeating: 0, count: n)], stereo = false
-        for (k, rg) in clip.compRegions.enumerated() {
-            guard let c = channels(rg.take.file) else { continue }
+        for rg in regions {
+            guard let c = source(rg.take.file, clip.denoise ?? 0) else { continue }
             stereo = stereo || c.count > 1
             let a = Int(rg.start * spb), b = min(n, Int(rg.end * spb)), off = Int(rg.take.offset * engineRate)
-            let lo = k == 0 ? a : max(0, a - xf), hi = b >= n ? b : min(n, b + xf)
+            let lo = a <= 0 ? a : max(0, a - xf), hi = b >= n ? b : min(n, b + xf)
             for ch in 0..<2 {
                 let s = c[min(ch, c.count - 1)], level = Float(pow(10, (rg.take.gain ?? 0) / 20))
                 for i in lo..<max(lo, hi) {
                     let q = i + off
                     guard q >= 0, q < s.count else { continue }
                     var g: Float = 1
-                    if k > 0, i < a + xf { g = sin(Float(i - lo) / Float(2 * xf) * .pi / 2) }
+                    if a > 0, i < a + xf { g = sin(Float(i - lo) / Float(2 * xf) * .pi / 2) }
                     if b < n, i > b - xf { g *= cos(Float(i - (b - xf)) / Float(2 * xf) * .pi / 2) }
                     out[ch][i] += s[q] * g * level
                 }
@@ -123,10 +130,11 @@ public final class AudioStore: @unchecked Sendable {
         }
         return stereo ? out : [out[0]]
     }
-    public func pitch(_ clip: AudioClip) -> PitchTrack {
-        let k = "\(clip.takes.map { $0.file + "\($0.offset)\($0.gain ?? 0)" })\(clip.comp)\(clip.length)\(clip.tempo)"
+    /// The pitch of one of the voices in a recording. Two at once have no pitch of their own.
+    public func pitch(_ clip: AudioClip, voice n: Int = 0) -> PitchTrack {
+        let v = clip.voices, r = v.indices.contains(n) ? v[n] : [], k = "\(r.map { "\($0.take.file)\($0.take.offset)\($0.take.gain ?? 0)|\($0.start)|\($0.end)" })\(clip.length)\(clip.tempo)\(clip.denoise ?? 0)"
         if let t = lock.withLock({ tracks[k] }) { return t }
-        let t = VoiceAnalysis.track(flatten(clip)[0])
+        let t = VoiceAnalysis.track(flatten(clip, r)[0])
         lock.withLock { tracks[k] = t }
         return t
     }
@@ -134,9 +142,11 @@ public final class AudioStore: @unchecked Sendable {
     struct Job { var clip: AudioClip, tempo: Double, feel: Feel?, chords: [ChordEvent], key: Key, startInSection: Double }
     /// A recording that plays as it is, from one take, needs no copy of its own: where it starts in the file, in samples.
     func direct(_ j: Job) -> (data: AudioData, source: Int)? {
-        guard AudioStore.plain(j), j.clip.compRegions.count == 1, let only = j.clip.compRegions.first, only.start < 1e-9, case let t = only.take, let d = data(t.file) else { return nil }; return (d, Int(t.offset * engineRate))
+        let all = j.clip.heard; guard AudioStore.plain(j), all.count == 1, let only = all.first, only.start < 1e-9, only.end > j.clip.length - 1e-6, case let t = only.take, let d = data(t.file) else { return nil }; return (d, Int(t.offset * engineRate))
     }
-    static func plain(_ j: Job) -> Bool { !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0) && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel)) }
+    static func plain(_ j: Job) -> Bool { (j.clip.denoise ?? 0) == 0 && still(j) }
+    /// Neither its pitch nor its timing changes.
+    static func still(_ j: Job) -> Bool { !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0) && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel)) }
 
     /// Returns the clip ready to play. While a slow version renders in the background, the last good one stands in.
     func ready(_ j: Job, wait: Bool) -> AudioData? {
@@ -173,8 +183,14 @@ public final class AudioStore: @unchecked Sendable {
     private var made = 0
     private func render(_ j: Job) -> AudioData {
         lock.withLock { made += 1 }
-        let flat = flatten(j.clip)
-        if AudioStore.plain(j) { return AudioData(l: flat[0], r: flat.last!) }
+        let v = j.clip.voices; guard v.count > 1, !AudioStore.still(j) else { return render(j, v.first ?? [], 0) }
+        // Takes that sound together are tuned and timed one by one, and then added up.
+        let all = v.indices.map { render(j, v[$0], $0) }, n = all.map(\.count).max() ?? 0; var l = [Float](repeating: 0, count: n), r = l
+        for d in all { for i in 0..<d.count { l[i] += d.l[i]; r[i] += d.r[i] } }; return AudioData(l: l, r: r)
+    }
+    private func render(_ j: Job, _ regions: [AudioClip.Region], _ voice: Int) -> AudioData {
+        let flat = flatten(j.clip, AudioStore.still(j) ? j.clip.heard : regions)
+        if AudioStore.still(j) { return AudioData(l: flat[0], r: flat.last!) }
         let secs = Double(flat[0].count) / engineRate, ratio = j.clip.stretch == .off ? 1 : j.clip.tempo / j.tempo, outLen = Int(secs * ratio * engineRate)
         var map = TimeMap(out: [0, secs * ratio], src: [0, secs])
         if j.clip.useFeel, let feel = j.feel, j.clip.stretch != .off {
@@ -196,7 +212,7 @@ public final class AudioStore: @unchecked Sendable {
             let k = pow(2, tu.transpose / 12), long = Int(Double(outLen) * k) + 8, m = TimeMap(out: map.out.map { $0 * k }, src: map.src), y = Stretcher.instrument(flat, map: m, length: long)
             out = y.map { c in Stretcher.resample(c, by: k, length: outLen) }
         } else if j.clip.stretch == .voice || pitched {
-            let tr = pitch(j.clip), curve = Tuner.curve(tr, tuning: tu, key: j.key, chords: j.chords) { $0 * j.clip.tempo / 60 + j.startInSection }
+            var tu = tu; tu.edits = j.clip.pins(in: regions); let tr = pitch(j.clip, voice: voice), curve = Tuner.curve(tr, tuning: tu, key: j.key, chords: j.chords) { $0 * j.clip.tempo / 60 + j.startInSection }
             out = Stretcher.voice(flat, track: tr, map: map, length: outLen, shift: { s in let i = Int(s * engineRate / Double(PitchTrack.hop)); return i >= 0 && i < curve.count ? Double(curve[i]) : tu.transpose }, formant: tu.formant)
         } else { out = Stretcher.instrument(flat, map: map, length: outLen) }
         return AudioData(l: out[0], r: out.last!)

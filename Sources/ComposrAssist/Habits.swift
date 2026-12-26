@@ -29,13 +29,13 @@ public struct Habits: Codable, Sendable, Equatable {
         var r: [[Int]] = [], many: [[Int]: Int] = [:]; let bar = s.barLength
         for sec in s.sections { for l in Critic.lines(s, sec) where !l.bass { for x in Habits.shapes(l.notes, bars: sec.bars, bar: bar) where Habits.own(x) { many[x, default: 0] += 1 } } }
         r = many.filter { $0.value > 1 }.sorted { ($0.value, $1.key.count) > ($1.value, $0.key.count) }.prefix(6).map(\.key)
-        let c = s.sections.max { $0.chords.count < $1.chords.count }.map { x in Progression.format(x.chords, barLength: bar, length: s.length(of: x), flats: s.key.prefersFlats) } ?? "", sounds = s.parts.compactMap { $0.sound?.preset }
+        let c = s.sections.filter { x in !s.forVoices(x) || s.sections.count == 1 }.max { $0.chords.count < $1.chords.count }.map { x in Describe.brief(Progression.format(x.chords, barLength: bar, length: s.length(of: x), flats: s.key.prefersFlats)) } ?? "", sounds = s.parts.compactMap { $0.sound?.preset }
         guard !sounds.isEmpty, !r.isEmpty || !c.isEmpty else { return }; let keep = songs.first { $0.song == s.name }
         songs.removeAll { $0.song == s.name }; songs.append(Entry(song: s.name, at: keep?.at ?? Date(), rhythms: r, chords: c.isEmpty ? "" : "\(c) in \(s.key.name)", sounds: Array(sounds.prefix(8)))); songs = Array(songs.sorted { $0.at < $1.at }.suffix(10))
     }
     /// For an assistant about to start something new.
     public var text: String? {
-        let l = songs.suffix(5).reversed().map { e in "- \(e.song): " + [e.chords, e.rhythms.first.map { "rhythm on " + $0.map { Notation.short(Double($0) / 4 + 1) }.joined(separator: ", ") } ?? "", e.sounds.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: "; ") }
+        let l = songs.suffix(5).reversed().map { e in "- \(e.song): " + [e.chords.count > 160 ? Describe.brief(e.chords) : e.chords, e.rhythms.first.map { "rhythm on " + $0.map { Notation.short(Double($0) / 4 + 1) }.joined(separator: ", ") } ?? "", e.sounds.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: "; ") }
         return l.isEmpty ? nil : "Your last beats, so this one doesn't come out the same:\n" + l.joined(separator: "\n")
     }
 }

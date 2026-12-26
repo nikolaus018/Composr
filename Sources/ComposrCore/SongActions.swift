@@ -136,3 +136,21 @@ extension Song {
         }
     }
 }
+
+// MARK: Listening to a piece of a song
+
+extension Song {
+    /// Only what plays between two beats, moved to the start.
+    public func excerpt(_ a: Double, _ b: Double) -> Song {
+        var s = self; s.pin(); let keep = Set(s.placed.filter { $0.use.muted != true && $0.start < b - 0.01 && $0.end > a + 0.01 }.map(\.use.id)); s.arrangement.removeAll { !keep.contains($0.id) }
+        for id in s.arrangement.map(\.id) { if let p = s.placed.first(where: { $0.use.id == id }), p.start < a { s.pullFront(of: id, to: a) } }
+        for p in s.placed { guard let i = s.arrangement.firstIndex(where: { $0.id == p.use.id }) else { continue }; s.arrangement[i].span = min(p.end, b) - p.start; s.arrangement[i].at = p.start - a }
+        return s
+    }
+    /// Where the stretch of this many beats begins in which the most channels play. The earliest, if several are as full.
+    public func fullest(_ beats: Double) -> Double {
+        let p = placed.filter { $0.use.muted != true }, end = p.map(\.end).max() ?? 0; guard end > beats else { return 0 }; let busy = p.map { q in (q.start, q.end, Set(effective(q.use)?.parts.filter { t, x in !x.muted && track(t)?.mute != true && !silent(x) }.keys.map { $0 } ?? [])) }
+        var best = (0.0, -1.0); for a in stride(from: 0, through: end - beats, by: barLength * 2) { var n = 0.0; for k in 0..<4 { let at = a + (Double(k) + 0.5) * beats / 4; n += Double(busy.filter { $0.0 <= at && $0.1 > at }.reduce(into: Set<ID>()) { $0.formUnion($1.2) }.count) }; if n > best.1 + 0.01 { best = (a, n) } }
+        return best.0
+    }
+}

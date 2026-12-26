@@ -52,12 +52,13 @@ struct ClipSettings: View {
         if let c = clip {
             SwiftUI.Section("Audio") {
                 Slide(name: "Gain", value: c.gain, range: -24...18, reset: 0, text: dB(c.gain)) { v in change(c, "gain") { $0.gain = v } }
+                Slide(name: "Noise Reduction", value: c.denoise ?? 0, range: 0...1, reset: 0, text: (c.denoise ?? 0) < 0.01 ? "Off" : "\(Int(((c.denoise ?? 0) * 100).rounded()))%", help: "Takes out steady noise like hiss, hum or a fan, also under the words. It learns the noise from the quiet moments of the recording.") { v in change(c, "dn") { $0.denoise = v < 0.01 ? nil : v } }
                 Picker("Time Stretch", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) { Text("Voice").tag(AudioClip.Stretch.voice); Text("Instrument").tag(AudioClip.Stretch.instrument); Text("Off").tag(AudioClip.Stretch.off) }
                 Toggle("Quantize Audio", isOn: Binding(get: { c.useFeel }, set: { v in change(c) { $0.useFeel = v; if v, $0.stretch == .off { $0.stretch = .instrument } } })).help("Moves each word or strum to the channel's groove")
                 Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in change(c, "fi") { $0.fadeIn = v } }; Slide(name: "Fade Out", value: c.fadeOut, range: 0...4, reset: 0.01, text: String(format: "%.2f s", c.fadeOut)) { v in change(c, "fo") { $0.fadeOut = v } }
                 LabeledContent("Start Beat") { Field(value: Notation.short(c.start + 1), width: 60) { t in guard let v = number(t), v >= 1 else { return false }; change(c) { $0.start = v - 1 }; return true } }
                 LabeledContent("Original Tempo") { Field(value: String(format: "%g", c.tempo), width: 60) { t in guard let v = number(t), (20...300).contains(v) else { return false }; change(c) { let k = v / $0.tempo; $0.length *= k; $0.comp = $0.comp.map { CompSpan(start: $0.start * k, take: $0.take) }; $0.tempo = v }; return true } }
-                Button("Slice to Instrument") { if let t = c.compRegions.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
+                Button("Slice to Instrument") { if let t = c.heard.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) { app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo) } }
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
             }
             if c.stretch == .voice { SungSection(clip: c) }
@@ -70,6 +71,7 @@ struct ClipSettings: View {
                     Slide(name: "Retune Speed", value: u.glide, range: 0...300, reset: 60, text: "\(Int(u.glide)) ms", help: "How quickly a note is pulled in tune. 0 ms is the hard-tuned effect.") { v in change(c, "tg") { $0.tuning.glide = v } }
                     Slide(name: "Transpose", value: u.transpose, range: -12...12, reset: 0, text: u.transpose == 0 ? "0" : String(format: "%+.0f semitones", u.transpose), neutral: 0) { v in change(c, "tt") { $0.tuning.transpose = v.rounded() } }
                     Slide(name: "Formant", value: u.formant, range: -6...6, reset: 0, text: abs(u.formant) < 0.05 ? "0" : String(format: "%+.1f", u.formant), neutral: 0, help: "Makes the voice deeper or brighter without changing the notes.") { v in change(c, "tf") { $0.tuning.formant = v } }
+                    Slide(name: "Vibrato", value: u.vibrato, range: 0...2, reset: 1, text: "\(Int((u.vibrato * 100).rounded()))%", help: "How much of your natural vibrato is kept.") { v in change(c, "tv") { $0.tuning.vibrato = v } }
                     if !u.edits.isEmpty { Button("Undo \(u.edits.count) Moved Note\(u.edits.count == 1 ? "" : "s")") { change(c) { $0.tuning.edits = [] } } }
                 }
             }

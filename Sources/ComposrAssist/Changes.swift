@@ -253,7 +253,10 @@ public enum Changes {
             c.said = "\(t.name): \(k.name) \(had == nil ? "added" : "changed")" + (did.isEmpty ? "" : " (\(did.joined(separator: ", ")))")
         },
         "automate": Op(keys: ["track", "pattern", "target", "points", "hold"]) { c in
-            let t = try c.track(any: true), at = try c.place(), bar = c.song.barLength, tg = try Controls.target(c.need("target"), t, c.song), text = c.o["points"].list?.compactMap(\.text).joined(separator: ",") ?? "", len = c.song.context(at)?.length ?? 0; var pts: [AutomationPoint] = []
+            var t = try c.track(any: true); let at = try c.place(), bar = c.song.barLength
+            // The one everybody asks for. It's added wide open, so nothing changes where the curve doesn't reach.
+            if ["filter cutoff", "cutoff", "filter"].contains(c.text("target")?.lowercased() ?? ""), !t.effects.contains(where: { $0.type == "filter" }) { try c.edit(t.id) { $0.effects.insert(EffectSlot("filter", ["cutoff": 20000]), at: 0) }; t = c.song.track(t.id)!; c.notes.append("a Filter was added to \(t.name) for this, open everywhere else") }
+            let tg = try Controls.target(["cutoff", "filter"].contains(c.text("target")?.lowercased() ?? "") ? "Filter Cutoff" : c.need("target"), t, c.song), text = c.o["points"].list?.compactMap(\.text).joined(separator: ",") ?? "", len = c.song.context(at)?.length ?? 0; var pts: [AutomationPoint] = []
             for item in text.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }).map({ $0.trimmingCharacters(in: .whitespaces) }) where !item.isEmpty {
                 let w = item.split(maxSplits: 1, whereSeparator: \.isWhitespace).map(String.init)
                 guard w.count == 2, let b = w[0].lowercased() == "end" ? len : Notation.beat(w[0], bar: bar), b <= len + 1e-6 else { throw AssistError("Can't read the point \"\(item)\". Write position and value, like \"1:1 -20, 3:1 0, end 0\", inside the pattern.") }

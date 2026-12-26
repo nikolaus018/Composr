@@ -131,7 +131,7 @@ public enum SongDiff {
             }
         }
         for s in a.sections where b.section(s.id) == nil { add(.removed, s.name, "pattern", section: s.id) }
-        if a.arrangement != b.arrangement { add(.changed, "Playlist", "\(a.arrangement.count) → \(b.arrangement.count) blocks") }
+        if a.arrangement != b.arrangement { add(.changed, "Playlist", a.arrangement.count == b.arrangement.count ? "blocks moved or changed" : "\(a.arrangement.count) → \(b.arrangement.count) blocks") }
         return out
     }
     static func fmt(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(format: "%.1f", d) }

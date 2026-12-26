@@ -69,7 +69,7 @@ import Testing
         _ = s.keep(take: file("d"), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u")
         #expect(s.section("voc")!.parts["v"]!.clips[0].takes.map(\.name) == ["Take 1", "Take 3", "Take 4"])
         // A song already saved with two of one name is put right when it's opened.
-        c.takes[1].name = "Take 3"; c.numberTakes()
+        c.takes[1].name = "Take 3"; c.numberTakes()   // they come out in order
         #expect(c.takes.map(\.name) == ["Take 1", "Take 3", "Take 4"])
     }
     @Test func aLongTakeMakesThePatternLonger() { var (s, v) = song(vocalBars: 4); _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 62, tempo: 120, open: "voc", block: "u"); #expect(s.section("voc")!.bars == 16 && s.placed.first { $0.use.id == "u" }!.length == 64) }

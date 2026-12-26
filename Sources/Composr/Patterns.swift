@@ -53,8 +53,8 @@ extension AppModel {
 
     /// Moves a take to a voice of its own, so it's heard together with what it covered.
     func separate(_ take: ID, of clip: ID) {
-        guard let t = trackID, let x = sectionID else { return }; var made: ID?; edit(label: "Play Takes Together") { made = $0.layer(take: take, of: clip, on: t, in: x) }
-        if let made, let n = song.track(made)?.name { pane = .steps; notice = "That take is on \(n) now, so both are heard. Turn one down, or pan them apart." }
+        guard let t = trackID, let x = sectionID else { return }; var made: ID?; edit(label: "Move Take to Its Own Channel") { made = $0.layer(take: take, of: clip, on: t, in: x) }
+        if let made, let n = song.track(made)?.name { pane = .steps; notice = "That take is on \(n) now, with a level, pan and effects of its own." }
     }
 
     /// The other voices a recording could become a take of: those singing over the same stretch of this pattern.
@@ -193,15 +193,30 @@ extension AppModel {
     var name: String { what.map { $0.hasPrefix("/") ? (SampleFile.types.contains(($0 as NSString).pathExtension.lowercased()) ? (($0 as NSString).lastPathComponent as NSString).deletingPathExtension : ($0 as NSString).lastPathComponent) : $0 } ?? "" }
     /// How far it is and how long it lasts, in seconds.
     var time: (now: Double, all: Double) { player.map { ($0.currentTime, $0.duration) } ?? (0, 0) }
-    func stop() { job?.cancel(); job = nil; player?.stop(); player = nil; if playing { playing = false } }
+    func stop() { job?.cancel(); job = nil; player?.stop(); player = nil; if playing { playing = false }; if sounding { sounding = false } }
     func close() { stop(); what = nil }
     func toggle() { playing ? stop() : what.map(play) }
     func play(_ x: String) {
-        stop(); what = x; if Library.exists(x) { play(Library.preset(x)); return }; let u = URL(fileURLWithPath: x)
+        stop(); what = x; if Library.exists(x) { play(Library.preset(x)); return }; let u = URL(fileURLWithPath: x); if Folders.isSong(u) { play(song: u); return }
         // A kit is heard as a few hits in a row.
         if let k = SampleKit(u) { playing = true; job = Task { for q in [36, 38, 42, 42] { guard !Task.isCancelled else { return }; guard let f = k.pads[q] ?? k.pads[39], let p = try? AVAudioPlayer(contentsOf: f) else { continue }; start(p, 0.8 * pow(10, SampleKit.level(q) / 20)); try? await Task.sleep(for: .milliseconds(q == 38 ? 380 : 260)) }; await finish() } } else if let p = try? AVAudioPlayer(contentsOf: u) { playing = true; start(p, 0.8); job = Task { await finish() } } else { what = nil }
     }
-    private func start(_ p: AVAudioPlayer, _ v: Double) { p.volume = silent ? 0 : Float(v); p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p }
+    /// Something is coming out of the speakers. A song has to be put together first.
+    private(set) var sounding = false
+    @ObservationIgnored private var rendered: [(key: String, data: Data)] = []
+    /// About twenty seconds from where most of a song plays at once.
+    private func play(song u: URL) {
+        playing = true; let k = u.path + "\(SongInfo.date(u).timeIntervalSince1970)", had = rendered.first { $0.key == k }?.data
+        job = Task {
+            let d: Data? = if let had { had } else { await Task.detached { () -> Data? in
+                guard var s = (try? Data(contentsOf: u.appendingPathComponent("song.json"))).flatMap({ try? JSONDecoder().decode(Song.self, from: $0) }) else { return nil }; let long = 20 * s.tempo / 60, a = s.fullest(long); s = s.excerpt(a, a + long); guard !s.arrangement.isEmpty else { return nil }
+                let x = Exporter.render(s, store: AudioStore(folder: u.appendingPathComponent("audio")), tail: 1), f = FileManager.default.temporaryDirectory.appendingPathComponent("composr-song-\(newID()).wav"); defer { try? FileManager.default.removeItem(at: f) }; guard x[0].contains(where: { abs($0) > 0.0005 }) else { return nil }
+                try? AudioFiles.write(x, to: f, format: .wav16); return try? Data(contentsOf: f) }.value }
+            guard !Task.isCancelled else { return }; guard let d, let q = try? AVAudioPlayer(data: d) else { close(); AppModel.shared?.notice = "There's nothing to hear in \u{201C}\(u.deletingPathExtension().lastPathComponent)\u{201D} yet."; return }
+            if had == nil { rendered = Array((rendered + [(k, d)]).suffix(6)) }; start(q, 0.9); await finish(); if !Task.isCancelled { what = nil }
+        }
+    }
+    private func start(_ p: AVAudioPlayer, _ v: Double) { p.volume = silent ? 0 : Float(v); p.currentDevice = AppModel.shared?.audio.output; p.play(); player = p; sounding = true }
     private func finish() async { while !Task.isCancelled, player?.isPlaying == true { try? await Task.sleep(for: .milliseconds(80)) }; if !Task.isCancelled { stop() } }
     private func play(_ p: Preset) {
         playing = true

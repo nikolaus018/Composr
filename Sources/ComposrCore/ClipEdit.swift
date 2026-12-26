@@ -39,16 +39,27 @@ public extension AudioClip {
     mutating func numberTakes() {
         var used = Set<String>()
         for i in takes.indices where !used.insert(takes[i].name).inserted { takes[i].name = "Take \(nextTake)"; used.insert(takes[i].name) }
+        sortTakes()
     }
+    /// In the order they were sung, also when one went to another channel and came back.
+    mutating func sortTakes() { let n = takes.map { $0.name.hasPrefix("Take ") ? Int($0.name.dropFirst(5)) : nil }; if n.allSatisfy({ $0 != nil }) { takes = zip(takes, n).enumerated().sorted { ($0.element.1!, $0.offset) < ($1.element.1!, $1.offset) }.map(\.element.0) } }
+    /// Sung or played here, not brought in from a file.
+    var recorded: Bool { stretch == .voice && takes.contains { $0.name.hasPrefix("Take ") } }
     mutating func removeTake(_ id: ID) {
-        guard takes.count > 1 else { return }; takes.removeAll { $0.id == id }; comp.removeAll { $0.take == id }
+        guard takes.count > 1 else { return }; takes.removeAll { $0.id == id }; comp.removeAll { $0.take == id }; tuning.edits.removeAll { $0.take == id }
         if comp.isEmpty { comp = [CompSpan(start: 0, take: takes.last!.id)] } else { comp[0].start = 0 }
     }
 }
 
 extension Song {
     mutating func numberTakes() {
-        for i in sections.indices { for k in Array(sections[i].parts.keys) { for n in sections[i].parts[k]!.clips.indices { sections[i].parts[k]!.clips[n].numberTakes() } } }
+        for i in sections.indices { for k in Array(sections[i].parts.keys) { for n in sections[i].parts[k]!.clips.indices { sections[i].parts[k]!.clips[n].numberTakes(); sections[i].parts[k]!.clips[n].claimPins() } } }
+        nameClips()
+    }
+    /// A recording is called what its channel is called, also after the channel got another name.
+    mutating func nameClips() {
+        let names = Dictionary(tracks.filter { $0.kind == .audio }.map { ($0.id, $0.name) }) { a, _ in a }
+        for i in sections.indices { for (t, n) in names { guard let c = sections[i].parts[t]?.clips, c.contains(where: { $0.recorded && $0.name != n }) else { continue }; for k in c.indices where c[k].recorded { sections[i].parts[t]!.clips[k].name = n } } }
     }
 }
 

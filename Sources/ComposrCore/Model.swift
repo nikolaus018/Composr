@@ -261,6 +261,11 @@ public struct Take: Codable, Hashable, Identifiable, Sendable {
     public var offset: Double
     /// Decibels that bring this take to the same loudness as the others.
     public var gain: Double?
+    /// True plays all of it, together with whatever else is heard there. False keeps it silent. Nil plays only the stretches chosen for it.
+    public var hear: Bool?
+    /// The part of the file with singing in it, in seconds. Listening to the song before coming in isn't part of a take.
+    public var sung: Stretch?
+    public struct Stretch: Codable, Hashable, Sendable { public var from: Double, to: Double; public init(_ a: Double, _ b: Double) { from = a; to = b } }
     public init(id: ID = newID(), name: String, file: ID, offset: Double) { self.id = id; self.name = name; self.file = file; self.offset = offset }
 }
 
@@ -273,7 +278,9 @@ public struct CompSpan: Codable, Hashable, Sendable {
 public struct PitchEdit: Codable, Hashable, Sendable {
     public var time: Double    // seconds into the clip
     public var pitch: Double
-    public init(time: Double, pitch: Double) { self.time = time; self.pitch = pitch }
+    /// Whose note it is. Another take at the same place has notes of its own, which this one mustn't bend.
+    public var take: ID?
+    public init(time: Double, pitch: Double, take: ID? = nil) { self.time = time; self.pitch = pitch; self.take = take }
 }
 
 public struct PitchCorrection: Codable, Hashable, Sendable {
@@ -309,6 +316,8 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     /// Lets the part's feel move the audio's onsets.
     public var useFeel: Bool
     public var tuning: PitchCorrection
+    /// How much of the steady noise behind the voice is taken out, from 0 to 1.
+    public var denoise: Double?
     public init(id: ID = newID(), name: String, start: Double, length: Double, takes: [Take], tempo: Double, stretch: Stretch = .instrument) {
         self.id = id; self.name = name; self.start = start; self.length = length; self.takes = takes
         comp = takes.last.map { [CompSpan(start: 0, take: $0.id)] } ?? []
@@ -318,7 +327,8 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     /// Uses `take` between two beats, leaving the rest of the comp as it was.
     public mutating func choose(take: ID, from lo: Double, to hi: Double) {
         let lo = max(0, lo), hi = min(length, hi)
-        guard hi > lo, takes.contains(where: { $0.id == take }) else { return }
+        guard hi > lo, let k = takes.firstIndex(where: { $0.id == take }) else { return }
+        if takes[k].hear == false { takes[k].hear = nil }   // whoever picks a take wants to hear it
         let resume = comp.last { $0.start <= hi + 1e-9 }?.take
         comp.removeAll { $0.start >= lo - 1e-9 && $0.start <= hi + 1e-9 }
         comp.append(CompSpan(start: lo, take: take))
@@ -334,16 +344,47 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
             return (s.start, i + 1 < comp.count ? comp[i + 1].start : length, t)
         }
     }
+    public typealias Region = (start: Double, end: Double, take: Take)
+    /// The beats of the clip in which a take has something to play.
+    public func reach(of t: Take) -> ClosedRange<Double> {
+        let spb = 60 / tempo, a = min(length, max(0, ((t.sung?.from ?? 0) - t.offset) / spb)), b = t.sung.map { ($0.to - t.offset) / spb } ?? length; return a...max(a, min(length, b))
+    }
+    /// What really sounds, voice by voice. Inside one voice nothing overlaps, so each can be tuned and timed on its own. The first holds the chosen stretches.
+    public var voices: [[Region]] {
+        let plain = compRegions.filter { $0.take.hear == nil }; guard takes.contains(where: { $0.hear == true }) else { return plain.isEmpty ? [] : [plain] }
+        var out: [[Region]] = plain.isEmpty ? [] : [plain]
+        for t in takes where t.hear == true {
+            let r = reach(of: t), mine = compRegions.filter { $0.take.id == t.id }, one: Region = (min(r.lowerBound, mine.map(\.start).min() ?? length), max(r.upperBound, mine.map(\.end).max() ?? 0), t); guard one.end - one.start > 0.01 else { continue }
+            if let k = out.firstIndex(where: { v in !v.contains { $0.start < one.end - 1e-6 && $0.end > one.start + 1e-6 } }) { out[k].append(one); out[k].sort { $0.start < $1.start } } else { out.append([one]) }
+        }
+        return out
+    }
+    public var heard: [Region] { voices.flatMap { $0 } }
+    /// How much of a take you hear.
+    public enum Heard: Sendable { case all, part, none }
+    public func heard(_ id: ID) -> Heard {
+        guard let t = takes.first(where: { $0.id == id }), t.hear != false else { return .none }; if t.hear == true { return .all }
+        let r = reach(of: t), mine = compRegions.filter { $0.take.id == id }, got = mine.reduce(0) { $0 + max(0, min($1.end, r.upperBound) - max($1.start, r.lowerBound)) }
+        return got < 0.01 ? .none : got > (r.upperBound - r.lowerBound) * 0.97 ? .all : .part
+    }
+    /// Plays all of a take, silences it, or goes back to the stretches chosen for it.
+    public mutating func hear(_ id: ID, _ on: Bool?) { if let i = takes.firstIndex(where: { $0.id == id }) { takes[i].hear = on } }
+    /// Moves one take in time, later with a positive number of seconds. What's chosen from it stays chosen.
+    public mutating func nudge(_ id: ID, by seconds: Double) { if let i = takes.firstIndex(where: { $0.id == id }) { takes[i].offset -= seconds; for k in tuning.edits.indices where tuning.edits[k].take == id { tuning.edits[k].time += seconds } } }
+    /// The notes pinned by hand that belong to what a voice sings.
+    public func pins(in v: [Region]) -> [PitchEdit] { let spb = 60 / tempo; return tuning.edits.filter { e in e.take == nil || v.contains { $0.take.id == e.take && e.time >= $0.start * spb - 0.06 && e.time <= $0.end * spb + 0.06 } } }
+    /// Notes pinned in songs from before belonged to nobody. They were made for the take that's heard there.
+    mutating func claimPins() { let spb = 60 / tempo, r = compRegions; for i in tuning.edits.indices where tuning.edits[i].take == nil { let b = tuning.edits[i].time / spb; tuning.edits[i].take = (r.last { $0.start <= b + 0.02 } ?? r.first)?.take.id } }
 }
 
 /// What was set up on a recording and belongs to the voice rather than to one take: its level, pitch correction, and how it follows the tempo.
 public struct TakeStyle: Codable, Hashable, Sendable {
-    public var gain: Double, tuning: PitchCorrection, stretch: AudioClip.Stretch, useFeel: Bool
-    public init(_ c: AudioClip) { gain = c.gain; tuning = c.tuning; tuning.edits = []; stretch = c.stretch; useFeel = c.useFeel }
+    public var gain: Double, tuning: PitchCorrection, stretch: AudioClip.Stretch, useFeel: Bool, denoise: Double?
+    public init(_ c: AudioClip) { gain = c.gain; tuning = c.tuning; tuning.edits = []; stretch = c.stretch; useFeel = c.useFeel; denoise = c.denoise }
 }
 public extension AudioClip {
     /// The same recording, sounding like the ones before it on its channel.
-    func styled(_ s: TakeStyle?) -> AudioClip { guard let s else { return self }; var c = self; c.gain = s.gain; c.tuning = s.tuning; c.stretch = s.stretch; c.useFeel = s.useFeel; return c }
+    func styled(_ s: TakeStyle?) -> AudioClip { guard let s else { return self }; var c = self; c.gain = s.gain; c.tuning = s.tuning; c.stretch = s.stretch; c.useFeel = s.useFeel; c.denoise = s.denoise; return c }
 }
 
 // MARK: - Sections and arrangement
@@ -529,6 +570,7 @@ public struct Song: Codable, Hashable, Sendable {
         for s in sections { for p in s.parts.values { for l in p.lanes { r.insert(l.rhythm) }; if let x = p.feel { f.insert(x) } } }
         for u in arrangement { for p in u.variation.parts.values { for l in p.lanes.values { if let x = l.rhythm { r.insert(x) } }; for l in p.added { r.insert(l.rhythm) }; if let x = p.feel { f.insert(x) } } }
         if rhythms.contains(where: { !r.contains($0.id) }) { rhythms.removeAll { !r.contains($0.id) } }
+        nameClips()
         // Nothing may be left behind for a channel that's gone.
         let there = Set(tracks.map(\.id))
         for i in sections.indices { for k in sections[i].parts.keys where !there.contains(k) { sections[i].parts[k] = nil } }

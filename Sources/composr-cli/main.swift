@@ -208,6 +208,12 @@ case "dump":
     // The last moments of a sound, to see why it isn't silent.
     let p = Library.preset(args.last!), x = Exporter.render(soloSong(p, p.center), store: AudioStore(), tail: 14)[0]
     for k in stride(from: 0, to: x.count, by: 48000) { let q = x[k..<min(x.count, k + 2400)]; print(k / 48000, q.max()!, q.min()!) }
+case "denoise":
+    // denoise <file> <amount 0–1> <out.wav>: takes noise out of a recording and says how far it lies under the voice, before and after.
+    let a = Array(args.dropFirst()), x = try AudioFiles.read(URL(fileURLWithPath: a[0])).channels, t0 = Date(), y = Denoiser.clean(x, Double(a[1])!), el = Date().timeIntervalSince(t0)
+    func bandsText(_ v: [Float]) -> String { VoiceAnalysis.bands(v).map { String(format: "%.0f", $0) }.joined(separator: " ") }
+    print(String(format: "%.0f s of audio in %.2f s, room %.0f dB → %.0f dB", Double(x[0].count) / engineRate, el, Denoiser.room(x[0]) ?? 0, Denoiser.room(y[0]) ?? 0), "bands", bandsText(x[0]), "→", bandsText(y[0]))
+    if a.count > 2 { try AudioFiles.write(y, to: URL(fileURLWithPath: a[2])) }
 case "calibrate":
     // Rewrites the loudness trims from measurements. Run until the changes settle.
     let list = Library.presets

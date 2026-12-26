@@ -11,7 +11,7 @@ import ComposrAssist
         Window("Composr", id: "main") {
             RootView().environment(app).frame(minWidth: 960, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity).onAppear { Keys.install(app); MediaKeys.install(app); if let t = ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] { Task { await SelfTest.start(t, app) } } }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1320, height: 820).windowToolbarStyle(.unified).commands { Menus(app: app) }
-        Window("Composr Help", id: "help") { HelpView() }.windowResizability(.contentSize).defaultPosition(.center).commandsRemoved()
+        Window("Composr Help", id: "help") { HelpView() }.windowResizability(.contentSize).defaultPosition(.center).restorationBehavior(.disabled).commandsRemoved()
         Settings { SettingsView().environment(app) }
     }
 }
@@ -30,12 +30,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
     /// `ai` is how Claude does the same thing: a tool, or a tool and what to ask it for. It has no default on purpose: you and the AI have the same features, and a test checks it.
     init(_ title: String, id: String? = nil, _ key: KeyEquivalent? = nil, _ mods: EventModifiers = .command, ai: String, on: Bool = true, _ run: @escaping () -> Void) { self.id = id ?? title; self.title = title; self.key = key; self.mods = mods; self.ai = ai; self.on = on; self.run = run }
 
-    static func all(_ a: AppModel) -> [Action] { [new(a), save(a), transport(a), song(a), pattern(a), channel(a), view(a)].flatMap { $0.flatMap { $0 } } }
-    static func new(_ a: AppModel) -> [[Action]] { [[Action("New Song…", "n", ai: "songs new", on: true) { a.stop(); a.showStart = true }, Action("Open…", "o", ai: "songs open", on: true) { a.openPanel() }]] }
+    static func all(_ a: AppModel) -> [Action] { [new(a), save(a), file(a), transport(a), song(a), pattern(a), channel(a), view(a)].flatMap { $0.flatMap { $0 } } }
+    static func new(_ a: AppModel) -> [[Action]] { [[Action("New Song", "n", ai: "songs new") { a.newSong() }, Action("Songs…", "o", ai: "songs list") { a.showLibrary() }, Action("Open Other…", "o", [.command, .shift], ai: "songs open") { a.openPanel() }]] }
     static func save(_ a: AppModel) -> [[Action]] { [
         [Action("Save Version", "s", ai: "versions save") { a.saveNamed() }, Action("Versions…", "5", ai: "versions list") { a.versions = true }],
-        [Action("Rename Song…", ai: "songs rename") { a.renaming = true }, Action("Duplicate Song", ai: "songs duplicate") { a.duplicateSong() }, Action("Show in Finder", ai: "songs list") { if let u = a.store?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }],
         [Action("Import Audio or MIDI…", "i", ai: "samples use") { a.importPanel() }, Action("Export…", "e", ai: "export") { a.exporting = true }],
+    ] }
+    /// Works for the open song, and in the list of songs for the one that's selected.
+    static func file(_ a: AppModel) -> [[Action]] { let u = a.songInQuestion, list = a.showStart || !a.isOpen, many = list && !a.songsPicked.isEmpty; return [
+        [Action("Rename Song…", ai: "songs rename", on: u != nil) { if list { a.songRenaming = u } else { a.renaming = true } }, Action("Duplicate Song", ai: "songs duplicate", on: u != nil) { if let u, list { a.duplicate(file: u) } else { a.duplicateSong() } }, Action("Show in Finder", ai: "songs list", on: u != nil || many) { NSWorkspace.shared.activateFileViewerSelecting(list ? Array(a.songsPicked) : u.map { [$0] } ?? []) }],
+        [Action("Move Song to Trash", list ? .delete : nil, ai: "songs trash", on: u != nil || many) { if let v = NSApp.keyWindow?.firstResponder as? NSTextView { v.deleteToBeginningOfLine(nil) } else if list { a.trash(Array(a.songsPicked)) } else { a.trashing = u } }],
     ] }
     static func transport(_ a: AppModel) -> [[Action]] { [
         [Action(a.playing ? "Stop" : "Play", id: "Play", ai: "play") { a.togglePlay() }, Action(a.recording != nil ? "Stop Recording" : "Record", id: "Record", "r", ai: "play record") { a.record() }, Action("Capture Last Performance", "r", [.command, .shift], ai: "play keep_last") { a.keepRecent() }, Action("Go to Beginning", ai: "play song") { a.rewind() }],
@@ -73,8 +77,8 @@ struct Menus: Commands {
     var body: some Commands {
         CommandGroup(replacing: .help) { Button("Composr Help") { window(id: "help") }.keyboardShortcut("?") }
         CommandGroup(replacing: .newItem) { MenuItems(groups: Action.new(app), live: !app.sheetUp); Menu("Open Recent") { ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } } }.disabled(app.sheetUp) }
-        CommandGroup(replacing: .saveItem) { MenuItems(groups: Action.save(app), live: live) }
-        CommandGroup(replacing: .undoRedo) { Button(app.undoName) { typing(false) { app.undo() } }.keyboardShortcut("z").disabled(!app.writing && (!live || !app.canUndo)); Button(app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.writing && (!live || !app.canRedo)) }
+        CommandGroup(replacing: .saveItem) { MenuItems(groups: Array(Action.save(app).prefix(1)), live: live); Divider(); MenuItems(groups: Action.file(app), live: !app.sheetUp); Divider(); MenuItems(groups: Array(Action.save(app).dropFirst()), live: live) }
+        CommandGroup(replacing: .undoRedo) { Button(app.showStart && !app.trashed.isEmpty ? "Undo Move to Trash" : app.undoName) { if app.showStart, !app.trashed.isEmpty { app.putBack() } else { typing(false) { app.undo() } } }.keyboardShortcut("z").disabled(!(app.showStart && !app.trashed.isEmpty) && !app.writing && (!live || !app.canUndo)); Button(app.redoName) { typing(true) { app.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!app.writing && (!live || !app.canRedo)) }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.cutOut() != true { app.cutPicked() } } }.keyboardShortcut("x"); Button("Copy") { text(#selector(NSText.copy(_:))) { if app.surface?.copyOut() != true { app.copyPicked() } } }.keyboardShortcut("c")
             Button("Paste") { text(#selector(NSText.paste(_:))) { if app.surface?.pasteIn() != true { app.pasteNotes() } } }.keyboardShortcut("v"); Button("Delete") { text(#selector(NSText.delete(_:))) { if app.surface?.dropSelection() != true { app.deletePicked() } } }; Button("Select All") { text(#selector(NSText.selectAll(_:))) { if app.surface?.pickEverything() != true { app.pickAll() } } }.keyboardShortcut("a"); Divider()
@@ -89,7 +93,7 @@ struct Menus: Commands {
     /// Undo belongs to the words while you're writing, and to the song otherwise. Typing is a step in both, so the song's own copy of it isn't undone from here: that would bring back what was just taken away.
     private func typing(_ redo: Bool, else g: () -> Void) { if let v = NSApp.keyWindow?.firstResponder as? NSTextView, let u = v.undoManager, !v.isFieldEditor { if redo ? u.canRedo : u.canUndo { redo ? u.redo() : u.undo() } else if (redo ? app.redoName : app.undoName).hasSuffix("Edit Lyrics") { NSSound.beep() } else { g() } } else { g() } }
     /// Edit commands belong to a text field while one is being typed in, and to the notes otherwise.
-    private func text(_ a: Selector, else f: () -> Void) { if NSApp.keyWindow?.firstResponder is NSTextView { NSApp.sendAction(a, to: nil, from: nil) } else { f() } }
+    private func text(_ a: Selector, else f: () -> Void) { if NSApp.keyWindow?.firstResponder is NSTextView || !live { NSApp.sendAction(a, to: nil, from: nil) } else { f() } }
 }
 /// Commands with a line between groups.
 struct MenuItems: View {
