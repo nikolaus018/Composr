@@ -14,7 +14,11 @@ struct EQCurve: View {
         GeometryReader { g in
             Canvas { c, s in draw(&c, s) }.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag($0, g.size) }.onEnded { _ in grab = nil })
-        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("EQ curve")
+                .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { t in
+                    // The point under the pointer goes back to 0 dB, as every slider and fader does.
+                    if let b = Self.bands.first(where: { hypot(x(v($0.0), g.size.width) - t.location.x, y(v($0.1), g.size.height) - t.location.y) < 12 }), v(b.1) != 0 { set(b.1, 0) }
+                })
+        }.help("Drag a point to shape the sound. Double-click it for 0 dB.").background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("EQ curve")
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
         let W = s.width, H = s.height

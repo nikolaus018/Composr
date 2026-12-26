@@ -28,6 +28,8 @@ public struct ParamSpec: Sendable, Identifiable {
         default: return (min + (max - min) * n).rounded()
         }
     }
+    /// Where nothing happens, for controls that go both ways from there. From 0 to 1, like the slider.
+    public var middle: Double? { kind == .linear && min < 0 && max > 0 ? Double(normalized(0)) : nil }
     public func text(_ v: Float) -> String {
         switch kind {
         case .choice(let o): return o[Swift.max(0, Swift.min(o.count - 1, Int(v.rounded())))]

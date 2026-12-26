@@ -44,13 +44,24 @@ struct Inspector: View {
     }
 }
 /// One engine parameter as a standard form row.
+/// The name goes into the song once it's written, and an empty one brings the old one back.
+private struct NameField: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    @State private var draft = ""
+    @FocusState private var focus: Bool
+    var body: some View {
+        TextField("Name", text: $draft).focused($focus).onAppear { draft = track.name }.onChange(of: track.name) { if !focus { draft = track.name } }.onSubmit(keep).onChange(of: focus) { if !focus { keep() } }.onDisappear(perform: keep).onExitCommand { draft = track.name; NSApp.keyWindow?.makeFirstResponder(nil) }
+    }
+    private func keep() { let n = draft.trimmingCharacters(in: .whitespaces); guard !n.isEmpty, app.song.track(track.id) != nil else { draft = track.name; return }; if n != app.song.track(track.id)?.name { app.editTrack(track.id, label: "Rename Channel") { $0.name = n } }; draft = n }
+}
 struct ParamRow: View {
     var spec: ParamSpec, value: Float, def: Float? = nil, over: (track: ID, target: String)? = nil, set: (Double) -> Void
     var body: some View {
         switch spec.kind {
         case .choice(let o): Picker(spec.name, selection: Binding(get: { Int(value.rounded()) }, set: { set(Double($0)) })) { ForEach(o.indices, id: \.self) { Text(o[$0]).tag($0) } }
         case .toggle: Toggle(spec.name, isOn: Binding(get: { value > 0.5 }, set: { set($0 ? 1 : 0) }))
-        default: Slide(name: spec.name, value: Double(spec.normalized(value)), range: 0...1, reset: Double(spec.normalized(def ?? spec.def)), text: spec.text(value), over: over) { set(Double(spec.value(Float($0)))) }
+        default: Slide(name: spec.name, value: Double(spec.normalized(value)), range: 0...1, reset: Double(spec.normalized(def ?? spec.def)), text: spec.text(value), neutral: spec.middle, over: over) { set(Double(spec.value(Float($0)))) }
         }
     }
 }
@@ -99,7 +110,7 @@ struct TrackSettings: View {
     var track: Track
     var body: some View {
         SwiftUI.Section {
-            if track.kind != .master { TextField("Name", text: Binding(get: { track.name }, set: { n in app.editTrack(track.id, "name") { $0.name = n } })) }
+            if track.kind != .master { NameField(track: track).id(track.id) }
             Slide(name: "Volume", value: Fader.pos(track.volume), range: 0...1, reset: Fader.pos(0), text: track.volume <= -59.5 ? "−∞" : dB(track.volume), over: (track.id, "volume")) { v in app.editTrack(track.id, "vol") { $0.volume = Fader.db(v) } }
             Slide(name: "Pan", value: track.pan, range: -1...1, reset: 0, text: abs(track.pan) < 0.02 ? "Center" : "\(Int((abs(track.pan) * 100).rounded())) \(track.pan < 0 ? "Left" : "Right")", neutral: 0, over: (track.id, "pan")) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
         }
@@ -116,7 +127,7 @@ struct SoundSettings: View {
             if let s = sound.sampler { SamplerRows(source: s) }
             ForEach(Array(p.macros.enumerated()), id: \.1.id) { i, m in
                 let d = Double(p.macroDefault(i, sound)), x = sound.macros[i] ?? d, sp = p.specs.first { $0.id == m.targets[0].param }
-                Slide(name: m.name, value: min(1, max(0, x)), range: 0...1, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "", over: (track.id, "macro.\(i)"), learn: "macro.\(i)") { app.setMacro(i, $0) }
+                Slide(name: m.name, value: min(1, max(0, x)), range: 0...1, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "", neutral: sp?.middle, over: (track.id, "macro.\(i)"), learn: "macro.\(i)") { app.setMacro(i, $0) }
             }
             if !sound.macros.isEmpty || !sound.params.isEmpty { Button("Reset Sound") { app.editTrack { $0.sound?.params = [:]; $0.sound?.macros = [:] } } }
         }.id(Side.sound)
@@ -179,7 +190,8 @@ struct EffectSection: View {
             } header: {
                 HStack {
                     Button { byHand = !open } label: { Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 12) }.buttonStyle(.borderless).accessibilityLabel(open ? "Collapse" : "Expand")
-                    Text(k.name); Spacer()
+                    // Said outright: left to itself, every folded header comes out fainter than the one above, as if it were off.
+                    Text(k.name).font(.callout.weight(.semibold)).foregroundStyle(Color(nsColor: slot.bypass ? .tertiaryLabelColor : .labelColor)); Spacer()
                     Menu("Options", systemImage: "ellipsis.circle") { Button("Move Up") { move(-1) }.disabled(index == 0); Button("Move Down") { move(1) }.disabled(index == track.effects.count - 1); Button("Reset") { change { $0.params = [:] } }; Divider(); Button("Remove", role: .destructive) { app.editTrack(track.id) { $0.effects.removeAll { $0.id == slot.id } } } }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     Toggle(k.name, isOn: Binding(get: { !slot.bypass }, set: { v in change { $0.bypass = !v } })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 }
