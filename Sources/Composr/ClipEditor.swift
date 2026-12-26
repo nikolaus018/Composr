@@ -296,4 +296,5 @@ final class TuneCanvas: TimeCanvas {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityLabel() -> String? { "Sung notes, \(s.notes.count)" }
+    override var spots: [Spot] { s.notes.indices.filter { s.goals.indices.contains($0) }.map { i in let n = s.notes[i]; return Spot(rect(i), "\(Pitch.name(Int(s.goals[i].rounded()), flats: s.key.prefersFlats)), \(placed(s.clip.start + n.start * s.clip.tempo / 60))\(edited(i) ? ", moved by hand" : "")", picked.contains(n.start)) { [weak self] in self?.picked = [n.start]; self?.needsDisplay = true } } }
 }

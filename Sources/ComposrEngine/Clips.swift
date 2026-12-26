@@ -7,7 +7,7 @@ public enum AudioIOError: LocalizedError {
     case unreadable(String), long(String), empty, device(String, OSStatus)
     public var errorDescription: String? {
         switch self {
-        case .unreadable(let s): "Can't read \(s)."
+        case .unreadable: "The file is damaged, or it isn't sound."
         case .long(let s): "\(s) is too long. Cut it into shorter pieces first."
         case .empty: "The audio is empty."
         case .device(let w, let c): "\(w) failed (\(c))."
@@ -18,7 +18,8 @@ public enum AudioIOError: LocalizedError {
 public enum AudioFiles {
     /// Reads any format macOS understands, converted to the engine's sample rate.
     public static func read(_ url: URL) throws -> (channels: [[Float]], seconds: Double) {
-        let f = try AVAudioFile(forReading: url)
+        // What macOS says about a damaged file is a number.
+        guard let f = try? AVAudioFile(forReading: url) else { throw AudioIOError.unreadable(url.lastPathComponent) }
         let inF = f.processingFormat, chans = min(2, inF.channelCount)
         // macOS counts a buffer's length in 32 bits. That's about a day of sound.
         guard Double(f.length) * max(1, engineRate / inF.sampleRate) < 4e9 else { throw AudioIOError.long(url.lastPathComponent) }

@@ -51,6 +51,7 @@ extension Assistant {
     /// A sample by its path, or by its name as find lists it.
     private func file(_ q: String) async throws -> URL {
         let x = (q as NSString).expandingTildeInPath; if x.hasPrefix("/"), FileManager.default.fileExists(atPath: x) { return URL(fileURLWithPath: x) }
+        if x.hasPrefix("/") { throw AssistError("There's no file at \(x).") }
         let roots = app.sampleRoots, n = q.lowercased(), all = await Task.detached { SampleIndex.shared.entries(roots) }.value, hit = all.filter { $0.name.lowercased() == n }, near = hit.isEmpty ? all.filter { $0.name.lowercased().contains(n) } : hit
         guard !q.isEmpty, let f = near.first(where: { $0.kind == .kit }) ?? near.first else { throw AssistError("There's no sample called \"\(q)\". Search with find, then use its exact name.") }; guard hit.count > 0 || near.count == 1 else { throw AssistError("\"\(q)\" could be: \(near.prefix(10).map(\.name).joined(separator: "; ")).") }; return f.url
     }

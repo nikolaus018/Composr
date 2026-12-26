@@ -155,6 +155,9 @@ class TimeCanvas: NSView, EditSurface {
 
     // MARK: VoiceOver
 
+    /// "bar 3, beat 2.5"
+    func placed(_ b: Double) -> String { "bar \(Int(b / bar + 0.001) + 1), beat \(String(format: "%g", (b.truncatingRemainder(dividingBy: bar) / unit * 100).rounded() / 100 + 1))" }
+
     /// Something in the drawing that can be pressed, for people who don't see it.
     struct Spot { var r: NSRect, label: String, on: Bool, press: () -> Void; init(_ r: NSRect, _ l: String, _ on: Bool = false, _ f: @escaping () -> Void) { self.r = r; label = l; self.on = on; press = f } }
     var spots: [Spot] { [] }

@@ -69,4 +69,10 @@ import ComposrCore
         var s = Song(name: "x", tempo: 60); let r = Rhythm(name: "r", length: 4, hits: [Hit(0, velocity: 0.7, length: beats)]); s.rhythms = [r]; s.tracks = [Track(id: "t", name: "t", kind: .instrument, sound: Sound(preset: p)), Track(id: Song.masterID, name: "M", kind: .master)]
         var x = Section(name: "a", bars: 1); x.parts["t"] = Part(lanes: [Lane(steps: [NoteStep([n])], rhythm: r.id, articulation: Articulation(.played), follow: .off)]); s.sections = [x]; s.arrangement = [SectionUse(section: x.id)]; return s
     }
+    @Test func threeDrumsAreAKit() throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("kit-\(newID())"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: d) }
+        for n in ["Kick", "Snare"] { try Data([1]).write(to: d.appendingPathComponent(n + ".wav")) }; #expect(SampleKit(d) == nil); try Data([1]).write(to: d.appendingPathComponent("Closed Hat.flac")); #expect(SampleKit(d)?.pads.keys.sorted() == [36, 38, 42])
+        // And a file that isn't sound says so in words.
+        do { _ = try AudioFiles.read(d.appendingPathComponent("Kick.wav")); Issue.record("read it") } catch { #expect(error.localizedDescription.contains("damaged"), "\(error.localizedDescription)") }
+    }
 }

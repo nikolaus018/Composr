@@ -46,6 +46,12 @@ extension SelfTest {
             a.keepVoice(Recording(channels: [x], passes: [0], passLength: Double(n) / engineRate, startBeat: from, dropped: 0)); await wait(1)
         // What Claude does, the way Claude does it: `tool change {"why": "…", "do": […]}`.
         case "tool": guard p.count > 1 else { return "which tool?" }; let j = JSON.parse(Data(p.dropFirst(2).joined(separator: " ").utf8)) ?? .object([:]), r = await a.assistant.handle(p[1], j, "Claude"); return (r.failed ? "REFUSED: " : "") + r.text
+        // What VoiceOver finds: how many controls there are, and which of them have no name.
+        case "names": var seen = 0, bare: [String] = [], depth = 0
+            func walk(_ e: Any) { depth += 1; defer { depth -= 1 }; guard depth < 60, let x = e as? NSAccessibilityProtocol else { return }; let r = x.accessibilityRole()
+                if let r, [.button, .slider, .checkBox, .popUpButton, .menuButton, .textField, .radioButton, .incrementor].contains(r) { seen += 1; let n = [x.accessibilityLabel(), x.accessibilityTitle(), x.accessibilityHelp(), x.accessibilityPlaceholderValue()].compactMap { $0 }.first { !$0.isEmpty } ?? (x.accessibilityTitleUIElement() as? NSAccessibilityProtocol)?.accessibilityLabel(); if n == nil { let f = x.accessibilityFrame(), w0 = w.frame; bare.append("\(r.rawValue) at \(Int(f.minX - w0.minX)),\(Int(w0.maxY - f.maxY)) \(Int(f.width))x\(Int(f.height))") } }
+                for c in x.accessibilityChildren() ?? [] { walk(c) } }
+            walk(w); return "\(seen) controls, \(bare.count) without a name" + (bare.isEmpty ? "" : ": " + bare.prefix(30).joined(separator: "; "))
         case "memory": return String(format: "%.0f MB", memory())
         case "scroll": if let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-f(3)), wheel2: 0, wheel3: 0) { let s = w.convertPoint(toScreen: at(f(1), f(2))); e.location = CGPoint(x: s.x, y: (NSScreen.screens.first?.frame.height ?? 0) - s.y); if let x = NSEvent(cgEvent: e) { w.contentView?.hitTest(at(f(1), f(2)))?.scrollWheel(with: x) } }
         case "key": var m: NSEvent.ModifierFlags = []; for x in p.dropFirst(2) { switch x { case "cmd": m.insert(.command); case "shift": m.insert(.shift); case "opt": m.insert(.option); default: break } }; let named: [String: (UInt16, String)] = ["space": (49, " "), "esc": (53, "\u{1b}"), "return": (36, "\r"), "delete": (51, "\u{7f}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "tab": (48, "\t")], k = named[p[1]] ?? (0, p[1])

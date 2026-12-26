@@ -174,4 +174,5 @@ final class CurveCanvas: TimeCanvas {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityLabel() -> String? { "\(s.name) over time, \(s.points.count) points" }
+    override var spots: [Spot] { s.points.enumerated().map { i, p in let q = at(p); return Spot(NSRect(x: q.x - 8, y: q.y - 8, width: 16, height: 16), "\(words(p.value)), \(placed(p.beat))", picked.contains(i)) { [weak self] in self?.picked = [i]; self?.needsDisplay = true } } }
 }

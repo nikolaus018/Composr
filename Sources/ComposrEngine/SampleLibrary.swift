@@ -107,7 +107,7 @@ public struct SampleKit: Sendable {
         self.init(name: folder.lastPathComponent, files: all)
     }
     init?(name: String, files: [URL]) {
-        self.name = name; pads = [:]; spare = []; subs = []; guard (4...400).contains(files.count) else { return nil }
+        self.name = name; pads = [:]; spare = []; subs = []; guard (3...400).contains(files.count) else { return nil }
         for f in files {
             // Kits often repeat their own name in every file, which mustn't pass for a drum.
             let n = f.deletingPathExtension().lastPathComponent.replacingOccurrences(of: name, with: "", options: .caseInsensitive); if SampleKit.isSub(n) { subs.append(f); continue }
