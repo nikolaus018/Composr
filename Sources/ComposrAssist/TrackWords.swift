@@ -52,7 +52,8 @@ extension Describe {
                         let x = s.section(p.use.section)
                         return "\(Changes.span(p, s)) \(x?.name ?? "")"
                             + (same[p.use.section]! > 1 ? " [linked \(letter(p.use.section, r))]" : "")
-                            + (p.length > p.natural - p.skip + 0.001 ? " (goes round every \(Notation.short(p.natural / L, 2)) bars)" : "")
+                            + (p.length > p.natural - p.skip + 0.001
+                                ? " (goes round every \(Notation.short(p.natural / L, 2)) bar\(p.natural == L ? "" : "s"))" : "")
                             + (p.use.variation.transpose != 0
                                 ? " \(p.use.variation.transpose > 0 ? "+" : "")\(p.use.variation.transpose) semitones" : "")
                             + (p.use.muted == true ? " MUTED" : "")

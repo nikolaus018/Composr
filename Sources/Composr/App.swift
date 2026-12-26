@@ -117,13 +117,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Go to Beginning", ai: "play song") { a.rewind() },
             ],
             [
-                Action(a.loopSection ? "Switch to Song Mode" : "Switch to Pattern Mode", id: "Mode", "l", ai: "play song", on: !a.isTracked)
-                {
-                    a.toggleLoop()
-                },
                 Action(a.loopRange != nil ? "Turn Loop Off" : "Loop", id: "Loop", "l", [.command, .shift], ai: "play loop") {
                     a.toggleCycle()
-                },
+                }
             ],
             [
                 Action(
@@ -254,9 +250,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
             ],
             [
                 Action(
-                    a.isTracked ? "Duplicate Track" : "Duplicate Channel", id: "Duplicate Channel", ai: "change duplicate_track", on: plays
+                    a.isTracked ? "Duplicate Track" : "Duplicate Track", id: "Duplicate Channel", ai: "change duplicate_track", on: plays
                 ) { if let t = a.trackID { a.duplicateTrack(t) } },
-                Action(a.isTracked ? "Delete Track" : "Delete Channel", id: "Delete Channel", ai: "change delete_track", on: plays) {
+                Action(a.isTracked ? "Delete Track" : "Delete Track", id: "Delete Channel", ai: "change delete_track", on: plays) {
                     if let t = a.trackID { a.deleteTrack(t) }
                 },
             ],
@@ -286,7 +282,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Automation", "6", ai: "show automation", on: a.track != nil) {
                     a.screen = .song
                     a.tab = a.tab == .automation ? .notes : .automation
-                }, Action("Channel Settings", "7", ai: "show sound") { a.inspecting.toggle() },
+                }, Action("Track Settings", "7", ai: "show sound") { a.inspecting.toggle() },
             ],
             [
                 Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) },
@@ -361,7 +357,7 @@ struct Menus: Commands {
         CommandMenu(app.isTracked ? "Region" : "Pattern") {
             MenuItems(groups: app.isTracked ? Action.region(app) : Action.pattern(app), live: live)
         }
-        CommandMenu(app.isTracked ? "Track" : "Channel") { MenuItems(groups: Action.channel(app), live: live) }
+        CommandMenu(app.isTracked ? "Track" : "Track") { MenuItems(groups: Action.channel(app), live: live) }
         CommandGroup(before: .sidebar) {
             MenuItems(groups: Action.view(app), live: live)
             Divider()
@@ -422,7 +418,7 @@ struct MenuItems: View {
         let k = ["Previous Sound", "Next Sound"].compactMap { n in l.first { $0.title == n }?.keyEquivalent.uppercased() }.filter {
             !$0.isEmpty
         }
-        return k.count == 2 ? "⌘\(k[0]) and ⌘\(k[1])" : "The Channel menu"
+        return k.count == 2 ? "⌘\(k[0]) and ⌘\(k[1])" : "The Track menu"
     }
     /// The cursor is in a text.
     static var typing: Bool { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.firstResponder is NSTextView }

@@ -140,7 +140,7 @@ struct ChannelStrip: View {
                     Field(value: track.name, small: true, first: true) { n in
                         naming = false
                         guard !n.isEmpty else { return false }
-                        app.editTrack(track.id, label: "Rename Channel") { $0.name = n }
+                        app.editTrack(track.id, label: "Rename Track") { $0.name = n }
                         return true
                     }
                 } else {
@@ -471,8 +471,9 @@ struct ExportView: View {
                 SwiftUI.Section {
                     Picker("Export", selection: $what) {
                         Text("Whole Song").tag(What.song)
-                        Text("This Pattern").tag(What.section)
-                        Text("Stems (One File per Channel)").tag(What.stems)
+                        if !app.isTracked { Text("This Pattern").tag(What.section) }
+                        if let c = chosen { Text(c.name).tag(What.section) }
+                        Text("Stems (One File per Track)").tag(What.stems)
                         Text("MIDI File").tag(What.midi)
                     }.onChange(of: what) { done = nil }
                     if what != .midi {
@@ -487,14 +488,14 @@ struct ExportView: View {
                     if silent {
                         Text(
                             what == .section
-                                ? "Nothing plays in this pattern yet."
+                                ? "Nothing plays there yet."
                                 : what == .midi
-                                    ? "There are no notes or drum hits in the playlist yet."
-                                    : "Nothing plays in the playlist yet. Place your patterns there, or export just this pattern.")
+                                    ? "There are no notes or drum hits in the song yet."
+                                    : "Nothing plays in the song yet.")
                     } else if what == .stems {
                         Text("All files start together, without the master effects, so they line up in any other program.")
                     } else if what == .midi {
-                        Text("Every channel exactly as it plays.")
+                        Text("Every track exactly as it plays.")
                     }
                 }
                 if busy || done != nil || failed != nil {
@@ -521,6 +522,14 @@ struct ExportView: View {
     }
     /// There'd be nothing to hear in the file.
     private var silent: Bool { !hasSound(in: what) }
+    /// The bars that are selected, or that loop.
+    private var chosen: (from: Double, to: Double, name: String)? {
+        guard app.isTracked,
+            let r = app.span.map({ ($0.a, $0.b) }) ?? (app.cycling ? app.cycle.map { ($0.lowerBound, $0.upperBound) } : nil)
+        else { return nil }
+        let bar = app.song.barLength
+        return (r.0, r.1, "Bars \(Int(r.0 / bar) + 1)–\(max(Int(r.0 / bar) + 1, Int((r.1 / bar - 0.01).rounded(.up))))")
+    }
     private func hasSound(in w: What) -> Bool {
         let s = app.song
         func plays(_ x: SongSection) -> Bool {
@@ -532,7 +541,7 @@ struct ExportView: View {
                         })
             }
         }
-        return w == .section
+        return w == .section && !app.isTracked
             ? app.section.map(plays) == true : s.arrangement.contains { $0.muted != true && s.effective($0).map(plays) == true }
     }
     private func go() {
@@ -540,18 +549,19 @@ struct ExportView: View {
         done = nil
         let p = NSSavePanel()
         p.canCreateDirectories = true
-        let base = what == .section ? "\(app.song.name) \(app.section?.name ?? "")" : app.song.name
+        let base = what == .section ? "\(app.song.name) \(chosen?.name ?? app.section?.name ?? "")" : app.song.name
         if what != .stems, let ut = UTType(filenameExtension: what == .midi ? "mid" : o.format.ext) { p.allowedContentTypes = [ut] }
         p.nameFieldStringValue = what == .midi ? base + ".mid" : what == .stems ? base + " stems" : base + "." + o.format.ext
         guard p.runModal() == .OK, let u = p.url else { return }
-        let song = app.song
+        let part = what == .section ? chosen : nil
+        let song = part.map { app.song.excerptForBounce($0.from, $0.to) } ?? app.song
         let st = app.engine.store
         let w = what
         let flag = Flag()
         cancel = flag
         var x = o
         x.loudness = loud.target
-        x.scope = w == .section ? .section(app.sectionID ?? "", use: app.useID) : .song
+        x.scope = w == .section && part == nil ? .section(app.sectionID ?? "", use: app.useID) : .song
         busy = true
         progress = 0
         let tick: @Sendable (Double) -> Bool = { v in
@@ -629,7 +639,7 @@ struct AudioSettingsView: View {
                 Picker("Input", selection: bind(\.input)) {
                     Text("System Default").tag(String?.none)
                     ForEach(devices.filter { $0.inputs > 0 }) {
-                        Text("\($0.name) (\($0.inputs) channel\($0.inputs == 1 ? "" : "s"))").tag(String?.some($0.uid))
+                        Text("\($0.name) (\($0.inputs) track\($0.inputs == 1 ? "" : "s"))").tag(String?.some($0.uid))
                     }
                 }
                 Picker("Buffer Size", selection: bind(\.buffer)) {

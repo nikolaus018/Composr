@@ -173,8 +173,10 @@ struct SidePanel: View {
         @Bindable var app = app
         Steady(width: 280) {
             VStack(spacing: 0) {
-                Picker("Panel", selection: $app.panel) { ForEach(AppModel.Panel.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 14).padding(.vertical, 10)
+                Picker("Panel", selection: $app.panel) {
+                    ForEach(AppModel.Panel.allCases, id: \.self) { Text($0 == .channel ? "Track" : $0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 14).padding(.vertical, 10)
                 Group {
                     switch app.panel {
                     case .claude: AssistantPanel()
@@ -201,7 +203,7 @@ struct MainToolbar: ToolbarContent {
             Button(
                 app.recording != nil ? "Finish Recording" : "Record",
                 systemImage: app.recording != nil ? "record.circle.fill" : "record.circle"
-            ) { app.record() }.foregroundStyle(.red).help("Record on the selected channel (⌘R)")
+            ) { app.record() }.foregroundStyle(.red).help("Record on the selected track (⌘R)")
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help(
                 "Loop part of the song (⇧⌘L). Drag across the bar numbers to choose which.")
         }
@@ -249,7 +251,7 @@ struct MainToolbar: ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button(app.panelOpen ? "Hide Panel" : "Show Panel", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.symbolEffect(
                 .pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)
-            ).help(app.panelOpen ? "Hide Claude, lyrics and channel settings (⌥⌘I)" : "Show Claude, lyrics and channel settings (⌥⌘I)")
+            ).help(app.panelOpen ? "Hide Claude, lyrics and track settings (⌥⌘I)" : "Show Claude, lyrics and track settings (⌥⌘I)")
         }
     }
 }

@@ -135,7 +135,7 @@ struct EditorBar: View {
                             if x.id == app.trackID { Label(x.name, systemImage: "checkmark") } else { Text(x.name) }
                         }
                     }
-                }.fontWeight(.semibold).fixedSize().help("Which channel you're automating")
+                }.fontWeight(.semibold).fixedSize().help("Which track you're automating")
                 Spacer()
             } else if app.pane == .steps {
                 ViewThatFits(in: .horizontal) {
@@ -239,7 +239,7 @@ struct RollBar: View {
                                 if x.id == t.id { Label(x.name, systemImage: "checkmark") } else { Text(x.name) }
                             }
                         }
-                    }.fontWeight(.semibold).fixedSize().help("Which channel you're writing for")
+                    }.fontWeight(.semibold).fixedSize().help("Which track you're writing for")
                 }
                 if t.kind == .instrument {
                     Button {
@@ -284,13 +284,13 @@ struct RollBar: View {
                                 }
                             }.pickerStyle(.inline).labelsHidden()
                             Divider()
-                            Button("Apply to All Channels") { app.shareFeel() }
+                            Button("Apply to All Tracks") { app.shareFeel() }
                             Button("Quantize, Swing and Humanize…") {
                                 app.side = .part
                                 app.inspecting = true
                                 app.assistant.open = false
                             }
-                        }.fixedSize().help("Swing and feel for this channel. The notes themselves stay where you put them.")
+                        }.fixedSize().help("Swing and feel for this track. The notes themselves stay where you put them.")
                     }
                 }
                 MoreMenu()
@@ -401,7 +401,7 @@ struct MoreMenu: View {
             Button("Capture Last Performance") { app.keepRecent() }
             Divider()
             Toggle("Fold to Scale (\(app.song.key.name))", isOn: Bindable(app).onlyKeyNotes)
-            Toggle("Ghost Notes from Other Channels", isOn: Bindable(app).ghosts)
+            Toggle("Ghost Notes from Other Tracks", isOn: Bindable(app).ghosts)
             Divider()
             Button("Chords…") { chords = true }
             Button("Detect Chords") { app.readChords() }.disabled(!has)

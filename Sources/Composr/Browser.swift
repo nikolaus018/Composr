@@ -99,7 +99,7 @@ struct BrowserView: View {
                             if app.isPlayable, Library.preset(x).isDrums == app.isDrums {
                                 Button("Use for \(app.track?.name ?? "")") { app.swap(app.trackID ?? "", Library.preset(x)) }
                             }
-                            Button("Add as New Channel") { app.addSound(Library.preset(x)) }
+                            Button("Add as New Track") { app.addSound(Library.preset(x)) }
                             Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") {
                                 b.stars.formSymmetricDifference([x])
                             }
@@ -109,7 +109,7 @@ struct BrowserView: View {
                                 Button("Use as Drum Kit") { app.use(sample: u) }
                             } else if !u.hasDirectoryPath {
                                 if SampleTags.read(u).isLoop { Button("Add Loop to Pattern") { app.use(sample: u) } }
-                                Button("Add as Channel") { app.addSample(u) }
+                                Button("Add as Track") { app.addSample(u) }
                                 Button("Use as Instrument") {
                                     app.asOne("Add \(u.deletingPathExtension().lastPathComponent)") {
                                         app.addSample(u)
@@ -184,7 +184,7 @@ struct BrowserView: View {
             Text(p.name).lineLimit(1)
             if app.isPlayable, app.track?.sound?.sampler == nil, app.track?.sound?.preset == p.name {
                 Spacer(minLength: 4)
-                Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("On this channel")
+                Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("On this track")
             }
         }.tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) }
     }

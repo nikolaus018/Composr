@@ -43,7 +43,7 @@ struct RackView: View {
                     if voices {
                         Button("Add Voice", systemImage: "plus") { app.addVoice() }.help(
                             "Another voice in this pattern, for ad-libs, doubles or harmonies. It sounds like the one you have.")
-                        Button("Show All Channels") { app.allRowsIn = app.sectionID }.buttonStyle(.link)
+                        Button("Show All Tracks") { app.allRowsIn = app.sectionID }.buttonStyle(.link)
                     } else if app.isTracked {
                         AddDrum()
                     } else {
@@ -183,7 +183,7 @@ struct ChannelName: View, @MainActor Equatable {
                     app.record(on: t.id)
                 }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 17)).foregroundStyle(.red).disabled(
                     app.recording != nil && !live
-                ).help(live ? "Stop recording" : "Record on this channel")
+                ).help(live ? "Stop recording" : "Record on this track")
             }
             volume(t, kit).frame(width: 62)
         }.padding(.horizontal, 8).frame(height: tall).background(
@@ -360,7 +360,7 @@ struct ChannelName: View, @MainActor Equatable {
         if row.lane == nil || !kit {
             Button("Move Up") { app.moveTrack(row.track, by: -1) }
             Button("Move Down") { app.moveTrack(row.track, by: 1) }
-            Button("Duplicate Channel") { app.duplicateTrack(row.track) }
+            Button("Duplicate Track") { app.duplicateTrack(row.track) }
             if let t, app.song.isVoice(t) { Button("Add Voice with the Same Sound") { app.addVoice(like: t.id) } }
         }
         Menu("Color") { ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.editTrack(row.track) { $0.color = i } } } }
@@ -544,7 +544,7 @@ struct AddChannel: View {
             Button("Sample from a File…") { app.samplePanel() }
             Button("Voice (Microphone)") { app.addVoice() }
         } label: {
-            Label("Add Channel", systemImage: "plus")
+            Label("Add Track", systemImage: "plus")
         }.menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Or drag a sound in from the browser")
     }
 }

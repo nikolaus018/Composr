@@ -151,7 +151,7 @@ extension AppModel {
         picked = []
         Preview.shared.stop()
         guard let t = track, t.kind != .bus, t.kind != .master else {
-            notice = "Choose the channel you want to record on."
+            notice = "Choose the track you want to record on."
             return
         }
         if t.kind == .audio {
@@ -765,7 +765,7 @@ extension AppModel {
         let n = gridNotes.map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.held ?? $0.length ?? 1, velocity: $0.velocity) }
         let c = Listen.chords(n, length: song.length(of: s), bar: song.barLength, key: song.key)
         guard !c.isEmpty else {
-            notice = "There are no clear chords in this channel."
+            notice = "There are no clear chords in this track."
             return
         }
         setChords(c)

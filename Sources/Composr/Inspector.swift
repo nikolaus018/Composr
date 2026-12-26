@@ -61,7 +61,7 @@ struct SoundList: View {
                 if !app.isPlayable {
                     ContentUnavailableView(
                         "No Sounds", systemImage: "music.note",
-                        description: Text("Select an instrument or drum channel to choose its sound."))
+                        description: Text("Select an instrument or drum track to choose its sound."))
                 } else if !query.isEmpty, found.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
@@ -106,7 +106,7 @@ struct Inspector: View {
             }
         } else {
             ContentUnavailableView(
-                "No Channel Selected", systemImage: "slider.horizontal.3", description: Text("Click a channel to see its settings."))
+                "No Track Selected", systemImage: "slider.horizontal.3", description: Text("Click a track to see its settings."))
         }
     }
 }
@@ -134,7 +134,7 @@ private struct NameField: View {
             draft = track.name
             return
         }
-        if n != app.song.track(track.id)?.name { app.editTrack(track.id, label: "Rename Channel") { $0.name = n } }
+        if n != app.song.track(track.id)?.name { app.editTrack(track.id, label: "Rename Track") { $0.name = n } }
         draft = n
     }
 }
@@ -198,7 +198,7 @@ struct PartSettings: View {
                     Slide(
                         name: "Delay", value: p.push + f.push, range: -40...40, reset: 0,
                         text: abs(p.push + f.push) < 0.5 ? "0 ms" : String(format: "%+.0f ms", p.push + f.push),
-                        help: "Plays the whole channel a little early or late."
+                        help: "Plays the whole track a little early or late."
                     ) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
                     Slide(
                         name: "Humanize", value: f.human, range: 0...25, reset: 0,
@@ -210,7 +210,7 @@ struct PartSettings: View {
                             $0.humanVelocity = v / 120
                         }
                     }
-                    Button("Apply to All Channels") { app.shareFeel() }
+                    Button("Apply to All Tracks") { app.shareFeel() }
                 }.id(Side.part)
             }
         }
@@ -396,7 +396,7 @@ struct EffectSettings: View {
                                 Text(p.about)
                             }
                         }
-                    }.fixedSize().help("A whole chain of effects to start from. It replaces the effects on this channel.")
+                    }.fixedSize().help("A whole chain of effects to start from. It replaces the effects on this track.")
                 }
             }
         }.id(Side.effects)
@@ -426,7 +426,7 @@ struct EffectSection: View {
                             k.id == "vocoder" ? "Carrier" : "Sidechain",
                             selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })
                         ) {
-                            Text(k.id == "vocoder" ? "Song\u{2019}s Chords" : "This Channel").tag("")
+                            Text(k.id == "vocoder" ? "Song\u{2019}s Chords" : "This Track").tag("")
                             ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master }) {
                                 Text($0.name).tag($0.id)
                             }
@@ -612,6 +612,6 @@ struct ChainMenu: View {
                 }
             }.disabled(track.effects.isEmpty)
             if !names.isEmpty { Menu("Delete") { ForEach(names, id: \.self) { n in Button(n) { Shelf.change { $0.chains[n] = nil } } } } }
-        }.fixedSize().help("Copy these effects to another channel, or keep them for other songs")
+        }.fixedSize().help("Copy these effects to another track, or keep them for other songs")
     }
 }

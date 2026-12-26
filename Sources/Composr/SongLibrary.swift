@@ -253,7 +253,7 @@ struct StartView: View {
             TableColumn("Takes", value: \.recordings) { s in
                 Text(s.recordings == 0 ? "–" : "\(s.recordings)").monospacedDigit().foregroundStyle(.secondary)
             }.width(min: 40, ideal: 48).customizationID("takes")
-            TableColumn("Channels", value: \.channels) { s in Text("\(s.channels)").monospacedDigit().foregroundStyle(.secondary) }.width(
+            TableColumn("Tracks", value: \.channels) { s in Text("\(s.channels)").monospacedDigit().foregroundStyle(.secondary) }.width(
                 min: 50, ideal: 62
             ).customizationID("channels").defaultVisibility(.hidden)
             TableColumn("Created", value: \.created) { s in Text(when(s.created)).foregroundStyle(.secondary) }.width(min: 90, ideal: 130)

@@ -491,7 +491,7 @@ final class ClipCanvas: TimeCanvas {
                     }
                 }
             }
-            m.add("Move \(t.name) to a Channel of Its Own") { [weak self] in self?.app?.separate(t.id, of: c.id) }
+            m.add("Move \(t.name) to a Track of Its Own") { [weak self] in self?.app?.separate(t.id, of: c.id) }
             edit("Delete \(t.name)") { $0.removeTake(t.id) }
             m.line()
         }

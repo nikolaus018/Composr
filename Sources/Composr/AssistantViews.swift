@@ -611,9 +611,9 @@ struct HelpView: View {
             (
                 "How It Works",
                 [
-                    ("Pattern", "What every channel plays: steps for drums and samples, notes for the rest"),
-                    ("Playlist", "Where patterns play in the song. They can overlap, repeat and be cut"),
-                    ("Pattern or Song", "The switch in the toolbar: repeat the open pattern, or play the playlist"),
+                    ("Track", "One voice, instrument or drum kit. Its lane shows what it plays, all through the song"),
+                    ("Region", "A recording, notes or a beat on a track. Move, copy, trim and repeat it; double-click to edit it below"),
+                    ("Parts", "Name intro, verse and hook above the tracks. Drag a part, and all its music moves along"),
                 ]
             ),
             (
@@ -622,11 +622,10 @@ struct HelpView: View {
                     ("Space", "Play or stop, also a sound you're trying in the browser. While you tap in the lyrics, it taps"),
                     ("Esc", "Silence a sound that rings on"), ("Return", "Go to the beginning, or to the start of the loop"),
                     ("← and →", "With nothing selected, move the playhead by a bar. ⌥ moves by a beat"),
-                    ("⌘L", "Switch between pattern and song"),
                     ("⇧⌘L", "Loop part of the song. Drag across the bar numbers to choose which"), ("⇧⌘M", "Metronome"),
-                    ("⌘R", "Record on the selected channel. In a loop, every time round is a take"),
+                    ("⌘R", "Record on the selected track. In a loop, every time round is a take"),
                     ("⇧⌘R", "Capture what you just played, even if you weren't recording"),
-                    ("Letters", "Play the selected channel. On drums, the middle row is the kit"),
+                    ("Letters", "Play the selected track. On drums, the middle row is the kit"),
                     ("\(Keys.octaveKeys.down) and \(Keys.octaveKeys.up)", "Octave down and up"),
                 ]
             ),
@@ -636,9 +635,9 @@ struct HelpView: View {
                     ("Click", "Add or remove a step. Drag to paint a row"),
                     ("Drag a step", "Up and down for velocity, sideways to move it"),
                     ("Two-finger click", "Velocity, roll and probability"), ("M and S", "Mute and solo, for each drum too"),
-                    ("⌘C and ⌘V", "Take the selected row to another pattern or drum"),
-                    ("Drop a sound file", "On a drum to replace it, or below to add a channel"),
-                    ("Drag a name", "Put the channel somewhere else"),
+                    ("⌘C and ⌘V", "Take the selected row to another region or drum"),
+                    ("Drop a sound file", "On a drum to replace it, or below to add a track"),
+                    ("Drag a name", "Put the track somewhere else"),
                 ]
             ),
             (
@@ -654,13 +653,17 @@ struct HelpView: View {
                 ]
             ),
             (
-                "Playlist",
+                "Tracks",
                 [
-                    ("Double-click", "Place the open pattern, or open a block"), ("Drag", "Move a block. ⌥ copies"),
-                    ("Pull the right edge", "Repeat a pattern, or cut it short"),
-                    ("Pull the left edge", "Cut off the front. The music stays in place"), ("⌘T", "Split at the playhead"),
-                    ("⌘D", "Duplicate"), ("⌘C and ⌘V", "Copy blocks. They land where you last clicked, or after the ones you copied"),
+                    ("Double-click", "In a lane, make a region. On one, edit it below"),
+                    ("Drag a region", "Move it, also to another track. ⌥ copies, ⌥⇧ makes a linked copy. ⌃ ignores the grid"),
+                    ("Pull an edge", "Trim. The upper right corner repeats the region instead"),
+                    ("Drag across empty space", "Choose time on those tracks. With ⌘ also right through regions"),
+                    ("⌘D and ⇧⌘D", "Repeat what's chosen, once or as often as you say"),
+                    ("⌘C and ⌘V", "Copy. It lands where you last clicked"), ("⌘T and ⌥⌘J", "Split at the playhead, join"),
+                    ("A part's name", "Click to choose everything in it, drag to move it, ⌥ to copy it"),
                     ("Bar numbers", "Click to move the playhead, drag to loop"),
+                    ("Two recordings that overlap", "They crossfade by themselves"),
                 ]
             ),
             (
@@ -672,8 +675,8 @@ struct HelpView: View {
                     ("Microphone", "Choose it and check its level under the voices"),
                     ("Click a take", "Use that take there. Drag across it to use only a part"),
                     ("The speaker on a take", "Play all of it together with the others, or silence it"),
-                    ("Noise Reduction", "In the channel settings, for hiss, hum and cheap microphones"),
-                    ("Save as Sample", "Two-finger click a block or a recording to have it in every song, like a producer tag"),
+                    ("Noise Reduction", "In the track settings, for hiss, hum and cheap microphones"),
+                    ("Save as Sample", "Two-finger click a region to have it in every song, like a producer tag"),
                 ]
             ),
             (
@@ -688,13 +691,13 @@ struct HelpView: View {
                 "Everything Else",
                 [
                     ("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘5", "Versions: hear, compare and bring back"),
-                    ("⌘6, ⌘7", "Automation, channel settings"), ("⌥⌘S, ⌥⌘I", "Show or hide the browser and the panel"),
-                    ("⌘P, ⇧⌘P", "New pattern, duplicate this pattern"),
+                    ("⌘6, ⌘7", "Automation, track settings"), ("⌥⌘S, ⌥⌘I", "Show or hide the browser and the panel"),
+                    ("⌘P", "New region at the playhead"),
                     (
                         "⌘B",
                         "Choose a sound: type what you're after, ↓ to hear the next one, Return to keep it. \(Keys.stepKeys) steps through all of them"
                     ), ("Double-click a slider", "Put it back to where it normally is"), ("⌘K", "Musical typing: a keyboard on screen"),
-                    ("⌘I", "Import audio or MIDI"), ("⌘E", "Export the song, a pattern, stems or MIDI"),
+                    ("⌘I", "Import audio or MIDI"), ("⌘E", "Export the song, stems or MIDI"),
                     ("⌘J, ⇧⌘J", "Ask Claude, start a new chat"), ("Two-finger click a slider", "Automate it, or assign a MIDI controller"),
                     ("⌘S", "Save a version you can come back to. The song itself is always saved"),
                 ]

@@ -786,7 +786,7 @@ import SwiftUI
         let f = focus
         var o = Describe.overview(s, f)
         if let t = f.track.flatMap({ s.track($0) }), let x = f.section, t.kind != .bus, t.kind != .master {
-            o += "\n\nOpen channel: " + Describe.part(t, Place(x, use: f.use), s)
+            o += "\n\nOpen track: " + Describe.part(t, Place(x, use: f.use), s)
         }
         o +=
             "\nOn screen: "

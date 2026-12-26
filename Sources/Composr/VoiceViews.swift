@@ -255,7 +255,7 @@ extension AppModel {
         }
         if ["balanced", "balanced voice"].contains(q) { return ("a balanced voice", VoiceTone.match(mine, to: VoiceTone.balanced)) }
         if let o = s.tracks.first(where: { $0.name.lowercased() == q || $0.id == to }) {
-            guard o.id != t else { throw AssistError("That's the same channel.") }
+            guard o.id != t else { throw AssistError("That's the same track.") }
             guard let theirs = await Task.detached(operation: { VoiceTone.of(o.id, in: s, store: st) }).value else {
                 throw AssistError("There isn't enough on \(o.name) to measure.")
             }

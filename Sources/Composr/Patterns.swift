@@ -151,7 +151,7 @@ extension AppModel {
     func separate(_ take: ID, of clip: ID) {
         guard let t = trackID, let x = sectionID else { return }
         var made: ID?
-        edit(label: "Move Take to Its Own Channel") { made = $0.layer(take: take, of: clip, on: t, in: x) }
+        edit(label: "Move Take to Its Own Track") { made = $0.layer(take: take, of: clip, on: t, in: x) }
         if let made, let n = song.track(made)?.name {
             pane = .steps
             notice = "That take is on \(n) now, with a level, pan and effects of its own."
@@ -302,7 +302,7 @@ extension AppModel {
             }
         case .part(let p, let k):
             guard t.kind == k else {
-                notice = k == .audio ? "A recording goes onto a voice or audio channel." : "Notes go onto an instrument. Choose one first."
+                notice = k == .audio ? "A recording goes onto a voice or audio track." : "Notes go onto an instrument. Choose one first."
                 return true
             }
             editPart(label: "Paste") { q, s in
@@ -451,7 +451,7 @@ extension AppModel {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.audio]
         p.allowsMultipleSelection = true
-        p.message = "Choose sounds to add as channels"
+        p.message = "Choose sounds to add as tracks"
         if p.runModal() == .OK { p.urls.forEach(addSample) }
     }
     /// Turns a row of steps into notes, so a sample can be played at any pitch. The note it sounds at is found by listening, so it's in tune with everything else.

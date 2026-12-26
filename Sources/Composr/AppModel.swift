@@ -1009,7 +1009,7 @@ enum PartTab: String, CaseIterable {
         guard var t = song.track(id), t.kind != .master else { return }
         t.id = newID()
         t.name = freeName(t.name)
-        edit(label: "Duplicate Channel") { s in
+        edit(label: "Duplicate Track") { s in
             s.tracks.insert(t, at: s.trackIndex(id)! + 1)
             if s.isTracked {
                 if regions {
@@ -1031,7 +1031,7 @@ enum PartTab: String, CaseIterable {
         moveTrack(id, by: b - a)
     }
     func moveTrack(_ id: ID, by d: Int) {
-        edit(label: "Move Channel") { s in
+        edit(label: "Move Track") { s in
             guard let i = s.trackIndex(id) else { return }
             let end = s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count
             let j = min(max(0, i + d), end - 1)

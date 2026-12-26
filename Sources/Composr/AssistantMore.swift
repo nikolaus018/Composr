@@ -110,16 +110,16 @@ extension Assistant {
             case "midi":
                 app.importMIDI(p)
                 said =
-                    "\(name) is a new pattern in the playlist, with a channel for each part: \(app.section.map { x in app.song.parts.filter { x.parts[$0.id] != nil }.map(\.name).joined(separator: ", ") } ?? "")."
+                    "\(name) is a new pattern in the playlist, with a track for each part: \(app.section.map { x in app.song.parts.filter { x.parts[$0.id] != nil }.map(\.name).joined(separator: ", ") } ?? "")."
             case "loop":
                 let t = SampleTags.read(p)
                 guard t.isLoop else {
                     throw AssistError(
-                        "\(name) isn't a loop: it doesn't say how many beats it has. Use it as a channel, an instrument or a recording.")
+                        "\(name) isn't a loop: it doesn't say how many beats it has. Use it as a track, an instrument or a recording.")
                 }
                 said =
                     app.addLoop(p, t, leads: a["song_follows"].bool ?? false).map {
-                        "\($0). It's on the channel \(app.track?.name ?? name)."
+                        "\($0). It's on the track \(app.track?.name ?? name)."
                     } ?? ""
             case "chops":
                 app.chop(p)
@@ -128,7 +128,7 @@ extension Assistant {
                     "\(app.track?.name ?? name) plays \(n) slices on the keys from C2 up, in the order they come in the recording. Write notes for them; eight are there to start with."
             case "channel":
                 app.addSample(p)
-                said = "\(name) is a new channel of steps, called \(app.track?.name ?? name). Write its steps with the hits op."
+                said = "\(name) is a new track of steps, called \(app.track?.name ?? name). Write its steps with the hits op."
             case "instrument":
                 app.addSample(p)
                 if let t = app.trackID { app.playOnKeys(t) }
@@ -151,7 +151,7 @@ extension Assistant {
             case "recording":
                 app.importAudio(p)
                 said = "\(name) is a recording in \(app.section?.name ?? "the pattern")."
-            default: throw AssistError("\"as\" is kit, loop, chops, channel, instrument, drum, playlist or recording.")
+            default: throw AssistError("\"as\" is kit, loop, chops, track, instrument, drum, playlist or recording.")
             }
             guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }
             app.markSteps(from: n, by: who, label: "Added \(name)")
@@ -233,7 +233,7 @@ extension Assistant {
             return "The loop is off."
         case "record":
             if a["track"].text != nil { app.trackID = try track(a).id }
-            guard let t = app.track, t.kind != .bus, t.kind != .master else { throw AssistError("Say which channel to record on.") }
+            guard let t = app.track, t.kind != .bus, t.kind != .master else { throw AssistError("Say which track to record on.") }
             app.screen = .song
             app.record()
             return "Recording on \(t.name)\(app.countIn ? " after a count-in" : ""). The musician stops it with Space, or you with stop."

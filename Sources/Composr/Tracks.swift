@@ -132,7 +132,7 @@ struct TrackHeaders: View {
             }
             Spacer(minLength: 0)
         }.padding(.top, TracksCanvas.top).frame(width: 232).frame(maxHeight: .infinity, alignment: .top).overlay(alignment: .trailing) {
-            Divider()
+            Rectangle().fill(Look.line).frame(width: 1)
         }
     }
 }
