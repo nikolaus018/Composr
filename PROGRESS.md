@@ -61,6 +61,31 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Songs sound as before | Eight real songs rendered with 2.2 and 3.0. Nothing in the sound has changed since |
 | New, earlier or both takes; settings that carry over; saved samples | `selftest.sh voice`; unit tests |
 
+## Full review for 3.2, started 2026-12-26
+Every area is used by hand in the real window (`COMPOSR_SELFTEST=drive`) as well as read. "Open" means it hasn't been gone through yet in this pass.
+
+| Area | Pass 1 | What was found and changed |
+|---|---|---|
+| First launch, blank song | Used by hand: all three ways to start | The app took 705 MB at the list of songs, now 98: the grand piano is only loaded when a song needs it |
+| Drum steps and patterns | Used by hand, code read | Open: long patterns, 1/32 and triplet steps |
+| Piano roll | Used by hand, code read | Zoom and place are kept over a look at the mixer, and notes stay in view |
+| Playlist | Used by hand, code read | Copied blocks survive the mixer, Paste lands where you clicked, also from the context menu |
+| Recording notes, tapping, MIDI | Code read | Open |
+| Mixer, effects, sends | Used by hand, code read, measured | Meters follow the scale printed beside them; −0.8 dB used to end beside +10. At rest 26% of a core, now under 1; playing ten channels 41%, now 8 |
+| Automation | Used by hand, code read | Nothing yet |
+| Sound browser, samples, kits | Code read | Open. Sound packs load in a third of a second or less, checked sample by sample against the old way |
+| Vocals | Code read | A mono take is held once instead of three times. Open: by hand |
+| Lyrics and Sing | Code read | Open |
+| Claude panel, ideas, MCP tools | Code read | Open |
+| Reference songs | Partly read | Open |
+| Saving, versions, undo, crash recovery | Code read | Open |
+| Export | Code read | Open |
+| Settings, menus, shortcuts, help | Menus listed with a German keyboard: every key is right | Open: help against the app |
+| Light and dark, small windows, VoiceOver | | Open. The display was asleep, so nothing was judged from glass or panels |
+| Audio engine | Read in part | Open: written against rendered, clicks |
+| Code | | Open |
+| README and help | | Open |
+
 ## Falls short
 - **Not everything is a recording.** Some solo instruments, choirs and synths are synthesised. `SOUNDS.md` lists which are recorded.
 - **Sounds were balanced by measurement.** Taste needs ears.

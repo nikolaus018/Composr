@@ -65,6 +65,12 @@ extension SelfTest {
             for _ in 0..<8 { pick.append(timed { a.picked = [] }); await wait(0.08); pick.append(timed { a.pickAll() }); await wait(0.08) }; for _ in 0..<4 { go.append(timed { a.pane = .steps }); await wait(0.12); go.append(timed { a.pane = .roll }); await wait(0.12); go.append(timed { a.screen = .mix }); await wait(0.12); go.append(timed { a.screen = .song }); await wait(0.12) }
             let p = pick.sorted(), g = go.sorted(); check(p[12] < 50, "selecting is instant, panel \(open ? "open" : "closed")", String(format: "%.0f ms", p[8])); check(g[12] < 180, "so is moving between screens", String(format: "%.0f ms", g[8]))
         }
+        // The mixer costs nothing while nothing sounds, and little while it does. Its meters once kept a quarter of a core busy at rest.
+        func cpu() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
+        func busy(_ s: Double) async -> Double { let a = cpu(); await wait(s); return (cpu() - a) / s * 100 }
+        for i in 0..<8 { a.addTrack(.instrument, preset: ["Grand Piano", "Warm Pad", "808 Sub"][i % 3]); a.addNote(at: Double(i % 4), 48 + i) }
+        a.panelOpen = false; a.screen = .mix; a.stop(); a.engine.silence(); await wait(4.5); let rest = await busy(4); check(rest < 6, "the mixer rests when nothing sounds", String(format: "%.1f%% of a core", rest)); a.play(from: 0); await wait(1); let on = await busy(4); a.stop(); check(on < 28, "and takes little while it plays", String(format: "%.1f%% of a core", on))
+        check(abs(MeterView.height(1) - CGFloat(Fader.pos(0))) < 0.001 && MeterView.height(0) == 0 && abs(MeterView.height(0.5012) - CGFloat(Fader.pos(-6))) < 0.002, "a level reaches as high as the numbers beside it say")
         a.leave(); print(failures == 0 ? "quick" : "\(failures) failed"); exit(failures == 0 ? 0 : 1)
     }
     static func organ(_ a: AppModel) async {

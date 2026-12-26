@@ -39,25 +39,51 @@ struct Field: View {
             .onChange(of: focus) { if !focus, draft != value, !ok(draft) { draft = value } }.onExitCommand { if draft == value, let done { done(); return }; draft = value; NSApp.keyWindow?.makeFirstResponder(nil) }
     }
 }
-struct Meter: View {
-    var strip: Strip?, height: CGFloat? = nil, horizontal = false
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 24)) { t in
-            Canvas { g, s in
-                let v = Peaks.shared.read(strip, t.date)
-                func y(_ p: Float) -> CGFloat { CGFloat(max(0, min(1, (20 * log10(max(p, 1e-5)) + 54) / 57))) }
-                for (i, p) in [v.0, v.1].enumerated() { let q = y(p), w = (s.width - 1) / 2, r = CGRect(x: CGFloat(i) * (w + 1), y: 0, width: w, height: s.height); g.fill(Path(roundedRect: r, cornerRadius: 1), with: .color(.primary.opacity(0.1))); g.fill(Path(roundedRect: CGRect(x: r.minX, y: s.height * (1 - q), width: w, height: s.height * q), cornerRadius: 1), with: .color(p > 0.98 ? .red : q > 0.86 ? .yellow : .green)) }
+/// Two bars beside a fader, on the scale printed between them. Made of plain layers: drawn as a picture 24 times a second, ten channels kept a third of a processor core busy.
+struct Meter: NSViewRepresentable {
+    @Environment(AppModel.self) private var app
+    var strip: Strip?
+    func makeNSView(context: Context) -> MeterView { MeterView() }
+    func updateNSView(_ v: MeterView, context: Context) { v.strip = strip; v.running = app.audible }
+}
+final class MeterView: NSView {
+    var strip: Strip?
+    var running = false { didSet { if running != oldValue { MeterView.wake() }; look() } }
+    private let tracks = [CALayer(), CALayer()], bars = [CALayer(), CALayer()]
+    init() { super.init(frame: .zero); wantsLayer = true; for l in tracks + bars { l.cornerRadius = 1; l.actions = ["position": NSNull(), "bounds": NSNull(), "backgroundColor": NSNull(), "hidden": NSNull()]; layer?.addSublayer(l) }; setAccessibilityElement(false) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() { super.layout(); look() }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); look() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { MeterView.all.add(self) } else { MeterView.all.remove(self) }; MeterView.wake() }
+    /// How high a level reaches, from 0 to 1: the same as the fader standing at that level.
+    static func height(_ peak: Float) -> CGFloat { peak < 0.001 ? 0 : CGFloat(min(1, Fader.pos(Double(20 * log10(peak))))) }
+    private func look() {
+        let v = Peaks.shared.read(strip, Date()), w = max(1, (bounds.width - 1) / 2), room = max(0, bounds.height - 24)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            for (i, p) in [v.0, v.1].enumerated() {
+                let x = CGFloat(i) * (w + 1), h = Self.height(p) * room; tracks[i].frame = CGRect(x: x, y: 12, width: w, height: room); tracks[i].backgroundColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+                bars[i].isHidden = h < 0.5; bars[i].frame = CGRect(x: x, y: 12, width: w, height: h); bars[i].backgroundColor = (p > 0.98 ? NSColor.systemRed : p > 0.56 ? .systemYellow : .systemGreen).cgColor
             }
-        }.accessibilityHidden(true)
+        }
+    }
+    // One clock for all of them, and only while there's something to hear.
+    private static let all = NSHashTable<MeterView>.weakObjects()
+    private static var clock: Timer?, ticks = 0
+    private static func wake() {
+        let on = all.allObjects.contains(where: \.running); if on, clock == nil { let t = Timer(timeInterval: 1.0 / 24, repeats: true) { _ in MainActor.assumeIsolated { for v in all.allObjects where v.running { v.look() }; ticks += 1; if ticks % 5 == 0 { Peaks.shared.show() } } }; RunLoop.main.add(t, forMode: .common); clock = t } else if !on { clock?.invalidate(); clock = nil }
     }
 }
 /// Turns the engine's raw peaks into falling meter readings, once per strip per moment.
-@MainActor final class Peaks {
+@MainActor @Observable final class Peaks {
     static let shared = Peaks()
-    private var v: [ObjectIdentifier: (Float, Float, Date)] = [:], tops: [ObjectIdentifier: Float] = [:]
-    /// The highest peak since the last reset.
-    func top(_ s: Strip?) -> Float { s.flatMap { tops[ObjectIdentifier($0)] } ?? 0 }
-    func reset() { tops = [:] }
+    @ObservationIgnored private var v: [ObjectIdentifier: (Float, Float, Date)] = [:]
+    @ObservationIgnored private var tops: [ObjectIdentifier: Float] = [:]
+    /// The peak readings as they're shown. They only change when a new peak is reached, so nothing is drawn again before that.
+    private(set) var shown: [ObjectIdentifier: Float] = [:]
+    func show() { let t = tops.mapValues { (200 * log10(max($0, 1e-6))).rounded() / 10 }; if t != shown { shown = t } }
+    /// The highest peak since the last reset, in dB.
+    func top(_ s: Strip?) -> Float { s.flatMap { shown[ObjectIdentifier($0)] } ?? -120 }
+    func reset() { tops = [:]; show() }
     func read(_ s: Strip?, _ now: Date) -> (Float, Float) {
         guard let s else { return (0, 0) }
         let k = ObjectIdentifier(s), o = v[k] ?? (0, 0, .distantPast), dt = now.timeIntervalSince(o.2)

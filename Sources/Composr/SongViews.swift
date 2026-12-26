@@ -56,10 +56,8 @@ struct FaderScale: View {
 struct PeakLabel: View {
     var strip: Strip?
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.2)) { t in
-            let _ = Peaks.shared.read(strip, t.date), p = Peaks.shared.top(strip), d = 20 * log10(max(p, 1e-6))
-            Button { Peaks.shared.reset() } label: { Text(d < -80 ? "–" : String(format: "%.1f", d)).font(.caption.monospacedDigit()).foregroundStyle(d > -0.05 ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(maxWidth: .infinity).padding(.vertical, 2).background(d > -0.05 ? AnyShapeStyle(.red) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 4)) }.buttonStyle(Plain()).help("Peak level. Click to reset.").accessibilityLabel("Peak level")
-        }
+        let d = Peaks.shared.top(strip)
+        Button { Peaks.shared.reset() } label: { Text(d < -80 ? "–" : String(format: "%.1f", d)).font(.caption.monospacedDigit()).foregroundStyle(d > -0.05 ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(maxWidth: .infinity).padding(.vertical, 2).background(d > -0.05 ? AnyShapeStyle(.red) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 4)) }.buttonStyle(Plain()).help("Peak level. Click to reset.").accessibilityLabel("Peak level").accessibilityValue(d < -80 ? "Silent" : String(format: "%.1f decibels", d))
     }
 }
 struct Fader: View {

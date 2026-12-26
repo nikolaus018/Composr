@@ -34,6 +34,8 @@ public final class Renderer: @unchecked Sendable {
     // Audio side → anyone.
     private let seq = Atomic<UInt64>(0), aHost = Atomic<UInt64>(0), aPos = Atomic<Int64>(0), aFlags = Atomic<UInt64>(0)
     public let peakL = RTFloat(), peakR = RTFloat(), load = RTFloat()
+    /// The loudest it has been since the window last asked, so its meters can rest when there's nothing to show.
+    public let heard = RTFloat()
     public let passes = Atomic<Int>(0), overloads = Atomic<Int>(0)
     /// Rolling mono tap for the spectrum display.
     public let scope = Ring<Float>(capacity: 8192)
@@ -293,7 +295,7 @@ public final class Renderer: @unchecked Sendable {
         if playing, metronome || pos < startAt { click(outL, outR, n, p) } else { clickEnv = 0 }
         var a: Float = 0, b: Float = 0
         for i in 0..<n { a = max(a, abs(outL[i])); b = max(b, abs(outR[i])) }
-        peakL.peak(a); peakR.peak(b)
+        peakL.peak(a); peakR.peak(b); heard.peak(max(a, b))
     }
     private func click(_ l: Buf, _ r: Buf, _ n: Int, _ p: Plan) {
         for i in 0..<n {

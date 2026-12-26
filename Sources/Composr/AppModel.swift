@@ -522,7 +522,12 @@ enum PartTab: String, CaseIterable { case notes, automation
         guard let p = all.first(where: { head >= $0.start && head < $0.end }) ?? all.first(where: { $0.use.id == useID }) ?? all.first else { loopSection = true; reload(jump: b); moves += 1; return }
         seek(min(p.end - 0.01, max(p.start, p.origin + b)))
     }
+    /// Something can be heard, or could be a moment ago. Meters only move while it's true: at rest they used a quarter of a processor core for nothing.
+    private(set) var audible = false
+    @ObservationIgnored private var quietSince = 0.0
     private func tick() {
+        // Three seconds are enough for every meter to fall all the way.
+        let now = ProcessInfo.processInfo.systemUptime; if playing || recording != nil || engine.renderer.heard.take() > 0.0005 { quietSince = now }; let on = now - quietSince < 3; if on != audible { audible = on }
         engine.renderer.collect(); engine.revive()
         let c = engine.renderer.clock.playing
         if playing, !c, recording == nil { playing = false } else if !playing, c { playing = true }
