@@ -65,6 +65,11 @@ public final class Strip: @unchecked Sendable {
     var gl: Float = 0, gr: Float = 0, open: Float = 0, clipGain: Float = 0
     var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, jumped = false
     var quiet = 0, fresh = true
+    /// Samples for which a recording that's gone still fades out.
+    var trail = 0
+    /// Its effects were added, removed or put in another order: how many samples the new ones need before anything comes out. −1 when nothing changed.
+    var swapped = -1
+    var turn = Turn()
     let sendGain: Buf
     public let peakL = RTFloat(), peakR = RTFloat()
     init(buses: [ID]) {
@@ -74,6 +79,17 @@ public final class Strip: @unchecked Sendable {
     deinit { for p in [l, r, inL, inR, clipL, clipR, keyL, keyR, sendGain] { p.deallocate() } }
 }
 
+/// Hands over from one sound to another without a click: the old one runs out from its last value while the new one rises.
+struct Turn {
+    static let over = 480
+    private var at = Turn.over, l: Float = 0, r: Float = 0, lastL: Float = 0, lastR: Float = 0
+    /// `wait` is how long the new sound stays empty at first, because of effects that look ahead.
+    mutating func begin(wait: Int) { l = lastL; r = lastR; at = -wait }
+    @inline(__always) mutating func run(_ a: Buf, _ b: Buf, _ n: Int) {
+        if at < Turn.over { for i in 0..<n { let g = at <= 0 ? 0 : at >= Turn.over ? 1 : Float(at) / Float(Turn.over); a[i] = a[i] * g + l; b[i] = b[i] * g + r; l *= 0.985; r *= 0.985; at += 1 } }
+        lastL = a[n - 1]; lastR = b[n - 1]
+    }
+}
 /// A short delay that lines parallel paths up when another path has a look-ahead effect.
 final class Align: @unchecked Sendable {
     var a: DelayLine, b: DelayLine, n: Int
@@ -95,6 +111,8 @@ final class PlanTrack: @unchecked Sendable {
     let edges: ContiguousArray<Edge>
     let audible: Bool
     let input: Int, stereoInput: Bool, monitor: Bool
+    /// How many samples its effects look ahead.
+    let lag: Int
     /// Keeps automation points and audio alive as long as the plan is.
     let keep: [AnyObject]
     var cursor = 0
@@ -102,7 +120,7 @@ final class PlanTrack: @unchecked Sendable {
          edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, keep: [AnyObject]) {
         self.id = id; key = trackKey(id); self.kind = kind; self.instrument = instrument; self.strip = strip; self.effects = ContiguousArray(effects)
         self.side = Block(side); self.notes = Block(notes); self.regions = Block(regions); self.autos = Block(autos); self.edges = ContiguousArray(edges); self.audible = audible
-        self.input = input; self.stereoInput = stereoInput; self.monitor = monitor; self.keep = keep
+        self.input = input; self.stereoInput = stereoInput; self.monitor = monitor; self.keep = keep; lag = effects.reduce(0) { $0 + $1.latency }
     }
     func seek(_ s: Int) {
         var lo = 0, hi = notes.count

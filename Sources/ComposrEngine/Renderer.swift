@@ -27,7 +27,7 @@ public final class Renderer: @unchecked Sendable {
     private var pos = 0, startAt = 0
     private var metronome = false, clickGain: Float = 0.35
     private var clickPhase: Float = 0, clickEnv: Float = 0, clickHz: Float = 1500
-    private var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, hard = false
+    private var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, hard = false, turn = Turn()
     private let monL = allocate(maxBlock * 8), monR = allocate(maxBlock)
     private let sine = Wavetable.sine
 
@@ -97,7 +97,7 @@ public final class Renderer: @unchecked Sendable {
     private func adopt() {
         guard let raw = pending.exchange(nil, ordering: .acquiringAndReleasing) else { return }
         let new = Unmanaged<Plan>.fromOpaque(raw).takeUnretainedValue()
-        let old = plan, beyond = old.map { $0.loopEnd > $0.loopStart && pos >= $0.loopEnd && $0.loop == new.loop } ?? false
+        let old = plan, was = pos, beyond = old.map { $0.loopEnd > $0.loopStart && pos >= $0.loopEnd && $0.loop == new.loop } ?? false
         if let o = old {
             if o.slot != new.slot { hard = true }
             if new.jump == nil, !sameTempo(o, new) {
@@ -109,9 +109,36 @@ public final class Renderer: @unchecked Sendable {
         // Playing on after the loop was a choice, and an edit doesn't undo it.
         if new.loopEnd > new.loopStart, pos >= new.loopEnd, playing, !beyond { pos = new.loopStart; markJump(new) }
         for t in new.tracks { t.seek(pos) }
+        if let o = old { if playing, pos >= startAt { glide(from: o, at: was, to: new) }; rewire(from: o, to: new) }
         if playing, new.jump != nil || old?.slot != new.slot { chase(new) }
         if let o = old { retired.push(UnsafeRawPointer(Unmanaged.passUnretained(o).toOpaque())) }
     }
+    /// A recording that's playing was changed: louder, tuned, another take. The new sound begins where the old one would have gone on and moves over within a few milliseconds.
+    /// Where nothing changed the difference is nothing, so everything else goes on untouched.
+    private func glide(from o: Plan, at was: Int, to n: Plan) {
+        for t in n.tracks where !t.strip.jumped {
+            for q in o.tracks where q.strip === t.strip && (q.regions.count > 0 || t.regions.count > 0) { let a = Renderer.sound(q, was), b = Renderer.sound(t, pos); t.strip.offL += a.0 - b.0; t.strip.offR += a.1 - b.1; if t.regions.count == 0 { t.strip.clipGain = 0; t.strip.trail = 480 } }
+        }
+    }
+    /// Effects that came, went or changed places are faded over. When that changes how long the channels wait for each other, everything is.
+    private func rewire(from o: Plan, to n: Plan) {
+        var all = o.latency != n.latency, most = n.latency
+        for t in n.tracks { for q in o.tracks where q.strip === t.strip {
+            var same = q.effects.count == t.effects.count; if same { for i in 0..<t.effects.count where q.effects[i] !== t.effects[i] { same = false } }; if !same { t.strip.swapped = t.lag }
+            if q.edges.count == t.edges.count { for i in 0..<t.edges.count { most = max(most, n.latency + (t.edges[i].align?.n ?? 0)); if q.edges[i].align !== t.edges[i].align { all = true } } }
+        } }
+        if all { turn.begin(wait: most) }
+    }
+    /// What the recordings of a channel sound like at one sample.
+    @inline(__always) private static func sound(_ t: PlanTrack, _ at: Int) -> (Float, Float) {
+        var l: Float = 0, r: Float = 0
+        for k in 0..<t.regions.count {
+            let g = t.regions.p[k]; if g.start > at { break }; let x = at - g.start, src = x + g.source; guard x < g.length, src >= 0, src < g.count else { continue }
+            let e = level(g, x); l += g.l[src] * e; r += g.r[src] * e
+        }
+        return (l, r)
+    }
+    @inline(__always) private static func level(_ g: Region, _ x: Int) -> Float { var e = g.gain; if x < g.fadeIn { e *= Float(x) / Float(g.fadeIn) }; let left = g.length - x; if left < g.fadeOut { e *= Float(left) / Float(g.fadeOut) }; return e }
     private func sameTempo(_ a: Plan, _ b: Plan) -> Bool {
         guard a.segs.count == b.segs.count else { return false }
         for i in 0..<a.segs.count where a.segs.p[i].bpm != b.segs.p[i].bpm || a.segs.p[i].beat != b.segs.p[i].beat { return false }
@@ -199,7 +226,7 @@ public final class Renderer: @unchecked Sendable {
                 }
             }
             t.instrument?.process(l, r, n)
-            if t.regions.count > 0 || st.clipGain > 0 { clips(t, n, sounding) }
+            if t.regions.count > 0 || st.clipGain > 0 || st.trail > 0 { clips(t, n, sounding) }
             if t.monitor, let f = input { f.add(t.input, t.stereoInput, l, r, n) }
 
             // Tracks with nothing sounding for ten seconds (longer than any echo) cost nothing.
@@ -213,6 +240,7 @@ public final class Renderer: @unchecked Sendable {
                 if k >= 0 { cx.sideL = p.tracks[k].strip.keyL; cx.sideR = p.tracks[k].strip.keyR } else { cx.sideL = nil; cx.sideR = nil }
                 fx.process(l, r, n, cx)
             }
+            if st.swapped >= 0 { st.turn.begin(wait: st.swapped); st.swapped = -1 }; st.turn.run(l, r, n)
             for i in 0..<n { st.keyL[i] = l[i]; st.keyR[i] = r[i] }
             // Fader, pan and mute, ramped across the block.
             let g = dbToGain(st.params[0]), pan = st.params[1]
@@ -266,10 +294,7 @@ public final class Renderer: @unchecked Sendable {
                 for i in a..<b {
                     let x = pos + i - g.start, src = x + g.source
                     if src < 0 || src >= g.count { continue }
-                    var e = g.gain
-                    if x < g.fadeIn { e *= Float(x) / Float(g.fadeIn) }
-                    let left = g.length - x
-                    if left < g.fadeOut { e *= Float(left) / Float(g.fadeOut) }
+                    let e = Renderer.level(g, x)
                     cl[i] += g.l[src] * e; cr[i] += g.r[src] * e
                 }
             }
@@ -278,18 +303,18 @@ public final class Renderer: @unchecked Sendable {
             // Cover a cut in the audio with a 3 ms slide from the old value.
             st.offL = st.lastL - cl[0]; st.offR = st.lastR - cr[0]; st.jumped = false
         }
-        let want: Float = sounding ? 1 : 0
+        let want: Float = sounding && t.regions.count > 0 ? 1 : 0
         if want == 0, st.clipGain > 0 { st.offL += st.lastL; st.offR += st.lastR }
         st.clipGain = want
         for i in 0..<n {
             cl[i] += st.offL; cr[i] += st.offR; st.offL *= 0.98; st.offR *= 0.98
             st.l[i] += cl[i]; st.r[i] += cr[i]
         }
-        st.lastL = cl[n - 1]; st.lastR = cr[n - 1]
+        st.lastL = cl[n - 1]; st.lastR = cr[n - 1]; st.trail = max(0, st.trail - n)
     }
 
     private func finish(_ l: Buf, _ r: Buf, _ outL: Buf, _ outR: Buf, _ n: Int, _ p: Plan) {
-        if hard { offL = lastL - l[0]; offR = lastR - r[0]; hard = false }
+        turn.run(l, r, n); if hard { offL = lastL - l[0]; offR = lastR - r[0]; hard = false }
         for i in 0..<n { outL[i] = l[i] + offL; outR[i] = r[i] + offR; offL *= 0.985; offR *= 0.985 }
         lastL = outL[n - 1]; lastR = outR[n - 1]
         if playing, metronome || pos < startAt { click(outL, outR, n, p) } else { clickEnv = 0 }
