@@ -48,11 +48,22 @@ public final class Compiler: @unchecked Sendable {
             return song.section(id).map { [Placement(section: $0, start: 0, transpose: 0)] } ?? []
         case .song:
             return song.placed.filter { $0.use.muted != true }.flatMap { p -> [Placement] in
-                guard let s = song.effective(p.use), p.natural > 0 else { return [] }
+                guard var s = song.effective(p.use), p.natural > 0 else { return [] }
+                if song.isTracked {
+                    // Chords and tempo belong to the song.
+                    if song.tempoTrack != nil { s.tempo = song.bpm(at: p.start) }
+                    if p.length <= p.natural + 0.001, s.chords.isEmpty, song.harmony != nil {
+                        s.chords = Compiler.shifted(song.chords(from: p.origin, to: p.end), -p.use.variation.transpose)
+                    }
+                }
                 // A stretched block plays its pattern again and again, and stops where it ends.
                 return stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural).map { k in
                     let at = p.origin + k
                     let left = p.end - at
+                    var s = s
+                    if song.isTracked, p.length > p.natural + 0.001, s.chords.isEmpty, song.harmony != nil {
+                        s.chords = Compiler.shifted(song.chords(from: at, to: at + p.natural), -p.use.variation.transpose)
+                    }
                     return Placement(
                         section: s, start: at, transpose: p.use.variation.transpose, limit: left < p.natural - 0.001 ? left : .infinity,
                         skip: max(0, p.start - at))
@@ -60,9 +71,29 @@ public final class Compiler: @unchecked Sendable {
             }
         }
     }
+    private static func shifted(_ c: [ChordEvent], _ n: Int) -> [ChordEvent] {
+        n == 0 ? c : c.map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n)) }
+    }
     public static func tempoMap(_ song: Song, _ scope: PlayScope) -> TempoMap { tempoMap(song, placements(song, scope)) }
     /// The song's tempo, except where a block has its own. When blocks overlap, the one that started first decides.
     static func tempoMap(_ song: Song, _ places: [Placement]) -> TempoMap {
+        if song.isTracked {
+            guard let t = song.tempoTrack, let first = t.first else { return TempoMap([(0, song.tempo)]) }
+            var m: [(Double, Double)] = first.beat > 1e-6 ? [(0, song.tempo)] : []
+            for (i, c) in t.enumerated() {
+                guard c.glide == true, i + 1 < t.count, t[i + 1].beat > c.beat else {
+                    m.append((c.beat, c.bpm))
+                    continue
+                }
+                // An even change, in steps too small to hear.
+                let long = t[i + 1].beat - c.beat
+                let n = max(1, min(512, Int((long * 8).rounded(.up))))
+                for k in 0..<n {
+                    m.append((c.beat + long * Double(k) / Double(n), song.bpm(at: c.beat + long * (Double(k) + 0.5) / Double(n))))
+                }
+            }
+            return TempoMap(m)
+        }
         guard places.contains(where: { $0.section.tempo != nil }) else { return TempoMap([(0, song.tempo)]) }
         func end(_ p: Placement) -> Double { p.start + min(p.limit, song.length(of: p.section)) }
         return TempoMap(
@@ -186,7 +217,24 @@ public final class Compiler: @unchecked Sendable {
                         if c.harmonies?.chords == true {
                             job.around = Compiler.chords(around: pl.section, in: song, at: o.scope == .song ? pl.start : nil, pl.transpose)
                         }
-                        if let to = c.align?.to, to != t.id {
+                        if song.isTracked {
+                            // A groove moves words to the beats of the song, wherever the region lies.
+                            let bar = song.barLength
+                            let on = pl.start + c.start
+                            let phase = on - ((on / bar) + 1e-9).rounded(.down) * bar
+                            job.startInSection = phase
+                            job.chords = job.chords.map { ChordEvent(beat: $0.beat + phase - c.start, chord: $0.chord) }
+                            if let to = c.align?.to, to != t.id {
+                                job.lead = places.filter { $0.start < on + c.length && $0.start + song.length(of: $0.section) > on }
+                                    .flatMap { q in
+                                        (q.section.parts[to]?.clips ?? []).map {
+                                            var l = $0
+                                            l.start = q.start + $0.start - on + phase
+                                            return l
+                                        }
+                                    }
+                            }
+                        } else if let to = c.align?.to, to != t.id {
                             job.lead = (pl.section.parts[to]?.clips ?? []).filter {
                                 $0.start < c.start + c.length && $0.start + $0.length > c.start
                             }
@@ -234,8 +282,24 @@ public final class Compiler: @unchecked Sendable {
                         + [pt(end - 0.0005, ps.last?.value ?? first, 0, true)]
                 }
             }
+            for a in song.isTracked && o.scope == .song ? t.automation ?? [] : [] where !a.points.isEmpty {
+                let q = a.points.sorted { $0.beat < $1.beat }
+                let still = Compiler.setting(a.target, t, preset)
+                for (n, p) in q.enumerated() {
+                    guard p.off == true else {
+                        points[a.target, default: []].append(
+                            AutoPoint(at: tempo.sample(p.beat), value: Float(p.value), curve: Float(p.curve), hold: p.hold))
+                        continue
+                    }
+                    guard let still else { continue }
+                    points[a.target, default: []].append(AutoPoint(at: tempo.sample(p.beat), value: still, curve: 0, hold: true))
+                    if n + 1 < q.count {
+                        points[a.target]!.append(AutoPoint(at: tempo.sample(q[n + 1].beat - 0.0005), value: still, curve: 0, hold: true))
+                    }
+                }
+            }
             // Where a control isn't automated, its own setting counts again. Otherwise an intro's fade would hold for the rest of the song.
-            for target in points.keys.sorted() {
+            for target in song.isTracked ? [] : points.keys.sorted() {
                 guard let still = Compiler.setting(target, t, preset) else { continue }
                 let busy = places.filter {
                     $0.section.parts[t.id]?.automation.contains { $0.target == target && !$0.points.isEmpty } == true
@@ -345,6 +409,9 @@ public final class Compiler: @unchecked Sendable {
     private static func bits(_ pcs: [Int], _ up: Int = 0) -> UInt16 { pcs.reduce(0) { $0 | 1 << UInt16(mod($1 + up, 12)) } }
     /// The chords as they come in the song. Where nobody wrote any, the key's own first chord.
     static func chords(_ song: Song, _ places: [Placement], _ tempo: TempoMap) -> [ChordMark] {
+        if song.isTracked, let h = song.harmony, !h.isEmpty {
+            return h.map { ChordMark(at: tempo.sample($0.beat), notes: bits($0.chord.pitchClasses)) }
+        }
         let home = ChordMark(
             at: 0,
             notes: bits(

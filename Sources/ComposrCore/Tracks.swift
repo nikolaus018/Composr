@@ -1,0 +1,229 @@
+import Foundation
+
+/// A named part of the song: an intro, a verse, a hook. It lies above the tracks, and what's under it goes with it.
+public struct Marker: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var name: String
+    public var at: Double, length: Double
+    public var color: Int
+    public var end: Double { at + length }
+    public init(id: ID = newID(), name: String, at: Double, length: Double, color: Int = 0) {
+        self.id = id
+        self.name = name
+        self.at = at
+        self.length = length
+        self.color = color
+    }
+}
+/// The tempo from a beat on. With `glide` it changes evenly until the next one.
+public struct TempoChange: Codable, Hashable, Sendable {
+    public var beat: Double, bpm: Double
+    public var glide: Bool?
+    public init(beat: Double, bpm: Double, glide: Bool = false) {
+        self.beat = beat
+        self.bpm = bpm
+        self.glide = glide ? true : nil
+    }
+}
+
+/// Songs made of tracks. Every region is one block (`SectionUse`) whose content (`Section`) belongs to a single track; linked copies share their content.
+/// Automation, chords, tempo and the parts of the song run through the whole song and belong to no region.
+extension Song {
+    public var isTracked: Bool { tracked == true }
+    /// The track a region lies on.
+    public func track(of u: SectionUse) -> ID? { section(u.section)?.track }
+    /// The regions of a track, in order.
+    public func regions(on t: ID) -> [Placed] {
+        let mine = Set(sections.filter { $0.track == t }.map(\.id))
+        return placed.filter { mine.contains($0.use.section) }.sorted { $0.start < $1.start }
+    }
+    public func isLinked(_ s: ID) -> Bool { arrangement.reduce(0) { $0 + ($1.section == s ? 1 : 0) } > 1 }
+
+    /// The tempo at a beat of a song made of tracks.
+    public func bpm(at beat: Double) -> Double {
+        guard let t = tempoTrack, !t.isEmpty else { return tempo }
+        guard let i = t.lastIndex(where: { $0.beat <= beat + 1e-6 }) else { return tempo }
+        guard t[i].glide == true, i + 1 < t.count, t[i + 1].beat > t[i].beat else { return t[i].bpm }
+        return t[i].bpm + (t[i + 1].bpm - t[i].bpm) * (beat - t[i].beat) / (t[i + 1].beat - t[i].beat)
+    }
+    /// The chords between two beats, counted from the first of them. What already sounds there counts from the start.
+    public func chords(from a: Double, to b: Double) -> [ChordEvent] {
+        guard let h = harmony, !h.isEmpty else { return [] }
+        var o = h.filter { $0.beat > a + 1e-6 && $0.beat < b - 1e-6 }.map { ChordEvent(beat: $0.beat - a, chord: $0.chord) }
+        if let c = h.last(where: { $0.beat <= a + 1e-6 }) { o.insert(ChordEvent(beat: 0, chord: c.chord), at: 0) }
+        return o
+    }
+
+    // MARK: From patterns to tracks
+
+    /// The same song as tracks. It sounds the same: patterns become regions on the tracks they play on, still linked where they were repeated.
+    public func toTracks() -> Song {
+        guard !isTracked else { return self }
+        var s = self
+        s.pin()
+        var o = s
+        o.tracked = true
+        o.sections = []
+        o.arrangement = []
+        var made: [String: ID] = [:]
+        var lanes: [ID: [String: [AutomationPoint]]] = [:]
+        var chords: [ChordEvent] = []
+        var speeds: [(from: Double, to: Double, bpm: Double)] = []
+        let own = Set(s.arrangement.map(\.section))
+        let total = s.totalBeats
+
+        /// Puts one track's part of a pattern on its track, and returns what it's called there. `key` is the same for linked copies.
+        func content(_ x: Section, _ t: ID, _ key: String, _ part: Part, beats: Double?) -> ID {
+            if let id = made[key] { return id }
+            let id = newID()
+            made[key] = id
+            var p = part
+            p.automation = []
+            // Lines that are made from the chords, or follow them, keep the ones they were written for.
+            let derived = p.lanes.contains { $0.source != .written || $0.follow != .off }
+            var n = Section(
+                id: id, name: x.name, bars: x.bars, chords: derived ? x.chords : [], parts: [t: p], color: s.track(t)?.color ?? x.color)
+            n.track = t
+            n.beats = beats
+            o.sections.append(n)
+            return id
+        }
+        func parts(_ x: Section) -> [(ID, Part)] {
+            s.tracks.compactMap { t in x.parts[t.id].map { (t.id, $0) } }.filter { t, p in !s.silent(p) }
+        }
+        for p in s.placed {
+            guard let x = s.effective(p.use), p.natural > 0 else { continue }
+            let v = p.use.variation
+            for (t, part) in parts(x) {
+                let changed = v.parts[t] != nil || v.chords != nil
+                let key = "\(x.id)|\(t)" + (changed ? "|\(p.use.id)" : "")
+                if !part.lanes.isEmpty {
+                    var notes = part
+                    notes.clips = []
+                    let id = content(x, t, key, notes, beats: nil)
+                    var u = SectionUse(section: id, at: p.start, span: abs(p.length - (p.natural - p.skip)) < 1e-6 ? nil : p.length)
+                    u.skip = p.skip > 1e-6 ? p.skip : nil
+                    u.variation.transpose = v.transpose
+                    u.muted = p.use.muted == true || part.muted ? true : nil
+                    if part.muted, let i = o.sectionIndex(id) { o.sections[i].parts[t]?.muted = false }
+                    o.arrangement.append(u)
+                }
+                for c in part.clips where !c.takes.isEmpty {
+                    var one = c
+                    one.start = 0
+                    // Without chords in its pattern, tuning to the chords went by the key.
+                    if one.tuning.target == .chords, x.chords.isEmpty { one.tuning.target = .key }
+                    let id = content(
+                        x, t, key + "|" + c.id, Part(feel: part.feel, push: part.push, clips: [one]), beats: c.length)
+                    for k in stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural) {
+                        let at = p.origin + k
+                        // A block that ends with its pattern lets a recording ring on over its end, a shorter one cuts it off.
+                        let limit = p.end - at < p.natural - 0.001 ? p.end : total
+                        let a = max(p.start, at + c.start)
+                        let b = min(limit, at + c.end)
+                        guard b > a + 0.001 else { continue }
+                        var u = SectionUse(section: id, at: a, span: abs(b - a - c.length) < 1e-6 ? nil : b - a)
+                        u.skip = a - at - c.start > 1e-6 ? a - at - c.start : nil
+                        u.variation.transpose = v.transpose
+                        u.muted = p.use.muted == true || part.muted ? true : nil
+                        o.arrangement.append(u)
+                    }
+                }
+            }
+            guard p.use.muted != true else { continue }
+            for k in stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural) {
+                let at = p.origin + k
+                let from = max(p.start, at)
+                let to = min(p.end, at + p.natural)
+                for c in x.chords.sorted(by: { $0.beat < $1.beat }) where at + c.beat < to - 0.001 {
+                    chords.append(ChordEvent(beat: max(from, at + c.beat), chord: c.chord.transposed(v.transpose)))
+                }
+                if let bpm = x.tempo { speeds.append((from, to, bpm)) }
+                for (t, part) in x.parts {
+                    for l in part.automation where !l.points.isEmpty {
+                        let q = l.points.sorted { $0.beat < $1.beat }
+                        let skip = from - at
+                        let first = skip > 0 ? AutomationLane(target: l.target, points: q).value(at: skip) ?? q[0].value : q[0].value
+                        let limit = to < at + p.natural - 0.001 ? to - at : Double.infinity
+                        var w =
+                            [AutomationPoint(from, first)]
+                            + q.filter { ($0.beat <= limit || $0.beat == q[0].beat) && $0.beat >= skip }.map {
+                                var r = $0
+                                r.beat = min(to - 0.001, at + $0.beat)
+                                return r
+                            }
+                        var last = w[w.count - 1]
+                        last.beat = to - 0.0005
+                        last.hold = true
+                        var off = last
+                        off.beat = to
+                        off.off = true
+                        lanes[t, default: [:]][l.target, default: []] += w + [last, off]
+                    }
+                }
+            }
+        }
+        // Patterns that aren't in the song are kept, one for each track, to be placed later.
+        for x in s.sections where !own.contains(x.id) {
+            for (t, part) in parts(x) {
+                var p = part
+                p.clips = []
+                if !p.lanes.isEmpty { _ = content(x, t, "\(x.id)|\(t)", p, beats: nil) }
+                for c in part.clips where !c.takes.isEmpty {
+                    var one = c
+                    one.start = 0
+                    _ = content(x, t, "\(x.id)|\(t)|\(c.id)", Part(feel: part.feel, push: part.push, clips: [one]), beats: c.length)
+                }
+            }
+        }
+        for i in o.tracks.indices {
+            guard let l = lanes[o.tracks[i].id] else { continue }
+            o.tracks[i].automation = l.keys.sorted().map { target in
+                var p = l[target]!.enumerated().sorted { ($0.element.beat, $0.offset) < ($1.element.beat, $1.offset) }.map(\.element)
+                // Where one stretch ends and the next begins, nothing is free in between.
+                p = p.indices.filter { j in !(p[j].off == true && j + 1 < p.count && p[j + 1].beat <= p[j].beat + 1e-6) }.map { p[$0] }
+                if p[0].beat > 1e-6 { p.insert(AutomationPoint(0, p[0].value, hold: true, off: true), at: 0) }
+                return AutomationLane(target: target, points: p)
+            }
+        }
+        var h: [ChordEvent] = []
+        for c in chords.enumerated().sorted(by: { ($0.element.beat, $0.offset) < ($1.element.beat, $1.offset) }).map(\.element) {
+            if let l = h.last, abs(l.beat - c.beat) < 1e-6 { h.removeLast() }
+            if h.last?.chord != c.chord { h.append(c) }
+        }
+        o.harmony = h.isEmpty ? nil : h
+        if !speeds.isEmpty {
+            var t: [TempoChange] = []
+            for b in Set([0] + speeds.map(\.from) + speeds.map(\.to)).sorted() {
+                let v = speeds.first { $0.from <= b + 1e-6 && $0.to > b + 1e-6 }?.bpm ?? tempo
+                if t.last?.bpm != v { t.append(TempoChange(beat: b, bpm: v)) }
+            }
+            o.tempoTrack = t.count > 1 || t.first.map({ $0.bpm != tempo }) == true ? t : nil
+        }
+        o.markers = s.partsFromPatterns()
+        if o.totalBeats < s.totalBeats - 0.01 { o.end = s.totalBeats }
+        o.prune()
+        return o
+    }
+    /// The parts of the song, read from the patterns: whichever has the most tracks in it names its stretch.
+    private func partsFromPatterns() -> [Marker]? {
+        let p = placed.filter { $0.use.muted != true }.compactMap { q -> (Placed, Section, Int)? in
+            guard let x = effective(q.use) else { return nil }
+            let n = x.parts.filter { !silent($0.value) && !$0.value.lanes.isEmpty }.count
+            return n > 0 ? (q, x, n) : nil
+        }
+        guard !p.isEmpty else { return nil }
+        var o: [Marker] = []
+        for b in Set(p.map { $0.0.start }).sorted() {
+            guard let (q, x, _) = p.filter({ $0.0.start <= b + 1e-6 && $0.0.end > b + 1e-6 }).max(by: { $0.2 < $1.2 }) else { continue }
+            let to = q.end
+            if let l = o.indices.last, o[l].name == x.name, o[l].end >= b - 1e-6 {
+                o[l].length = max(o[l].length, to - o[l].at)
+            } else if o.last.map({ $0.end > b + 1e-6 && $0.end >= to - 1e-6 }) != true || o.last?.name == x.name {
+                if let l = o.indices.last, o[l].end > b { o[l].length = b - o[l].at }
+                o.append(Marker(name: x.name, at: b, length: to - b, color: x.color))
+            }
+        }
+        return o.filter { $0.length > 0.01 }
+    }
+}

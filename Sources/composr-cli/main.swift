@@ -436,7 +436,8 @@ case "fingerprint":
             print("can't read \(p)")
             continue
         }
-        let y = Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio")), tail: 2)
+        let tracks = ProcessInfo.processInfo.environment["TRACKS"] != nil
+        let y = Exporter.render(tracks ? s.toTracks() : s, store: AudioStore(folder: at.appendingPathComponent("audio")), tail: 2)
         // The level of every 50 ms, in both channels.
         var o = "\(y[0].count)\n"
         for i in stride(from: 0, to: y[0].count - 2400, by: 2400) {

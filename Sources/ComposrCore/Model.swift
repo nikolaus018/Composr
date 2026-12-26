@@ -283,11 +283,14 @@ public struct AutomationPoint: Codable, Hashable, Sendable {
     /// −1…1 bends the segment that follows; 0 is a straight line.
     public var curve: Double
     public var hold: Bool
-    public init(_ beat: Double, _ value: Double, curve: Double = 0, hold: Bool = false) {
+    /// From here to the next point nothing is automated, and the control's own setting counts.
+    public var off: Bool?
+    public init(_ beat: Double, _ value: Double, curve: Double = 0, hold: Bool = false, off: Bool = false) {
         self.beat = beat
         self.value = value
         self.curve = curve
         self.hold = hold
+        self.off = off ? true : nil
     }
 }
 
@@ -712,6 +715,9 @@ public struct Section: Codable, Hashable, Identifiable, Sendable {
     public var chords: [ChordEvent]
     public var parts: [ID: Part]
     public var color: Int
+    /// In a song made of tracks: whose region this is, and how long it is when that's no whole number of bars.
+    public var track: ID?
+    public var beats: Double?
     public init(
         id: ID = newID(), name: String, bars: Int = 4, tempo: Double? = nil, chords: [ChordEvent] = [], parts: [ID: Part] = [:],
         color: Int = 0
@@ -824,6 +830,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var monitor: Bool
     /// How the next recording on this channel starts out, while there's none on it to follow.
     public var takes: TakeStyle?
+    /// In a song made of tracks: what changes over the song, in its beats.
+    public var automation: [AutomationLane]?
     public init(
         id: ID = newID(), name: String, kind: TrackKind, color: Int = 0, sound: Sound? = nil, effects: [EffectSlot] = [],
         volume: Double = 0, pan: Double = 0, sends: [ID: Double] = [:]
@@ -874,6 +882,16 @@ public struct Song: Codable, Hashable, Sendable {
     public var notes: String
     /// The words, one line per line.
     public var lyrics: String?
+    /// Made of tracks with regions. Songs from before are made of patterns that hold several tracks.
+    public var tracked: Bool?
+    /// Intro, verse, hook: the parts of the song, in order.
+    public var markers: [Marker]?
+    /// The chords of the whole song.
+    public var harmony: [ChordEvent]?
+    /// Where the tempo changes. Without any, `tempo` counts everywhere.
+    public var tempoTrack: [TempoChange]?
+    /// Where the song ends, if that's later than its last region.
+    public var end: Double?
 
     public init(name: String, tempo: Double = 100, key: Key = Key(0, .minor)) {
         self.name = name
@@ -896,7 +914,7 @@ public struct Song: Codable, Hashable, Sendable {
     public var beatUnit: Double { 4 / Double(meterBottom) }
     /// Beats that are felt together, in quarter notes: threes in 6/8, 9/8 and 12/8, single beats in 4/4.
     public var pulse: Double { meterBottom == 8 && meterTop % 3 == 0 ? 1.5 : meterBottom >= 8 ? 1 : beatUnit }
-    public func length(of s: Section) -> Double { Double(s.bars) * barLength }
+    public func length(of s: Section) -> Double { s.beats ?? Double(s.bars) * barLength }
     public func track(_ id: ID) -> Track? { tracks.first { $0.id == id } }
     public func trackIndex(_ id: ID) -> Int? { tracks.firstIndex { $0.id == id } }
     public func section(_ id: ID) -> Section? { sections.first { $0.id == id } }
@@ -936,7 +954,7 @@ public struct Song: Codable, Hashable, Sendable {
             return p
         }
     }
-    public var totalBeats: Double { placed.map(\.end).max() ?? 0 }
+    public var totalBeats: Double { max(placed.map(\.end).max() ?? 0, end ?? 0) }
     public func startBeat(of use: ID) -> Double? { placed.first { $0.use.id == use }?.start }
     /// Where the pattern in a block would begin if its front weren't cut off: beat 0 of the pattern, as a place in the song.
     public func origin(of use: ID) -> Double? { placed.first { $0.use.id == use }?.origin }
