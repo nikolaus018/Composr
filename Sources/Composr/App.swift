@@ -56,7 +56,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     static func all(_ a: AppModel) -> [Action] {
-        [new(a), save(a), file(a), transport(a), song(a), pattern(a), channel(a), view(a)].flatMap { $0.flatMap { $0 } }
+        [new(a), save(a), file(a), transport(a), song(a), a.isTracked ? region(a) : pattern(a), channel(a), view(a)].flatMap {
+            $0.flatMap { $0 }
+        }
     }
     static func new(_ a: AppModel) -> [[Action]] {
         [
@@ -115,7 +117,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Go to Beginning", ai: "play song") { a.rewind() },
             ],
             [
-                Action(a.loopSection ? "Switch to Song Mode" : "Switch to Pattern Mode", id: "Mode", "l", ai: "play song") {
+                Action(a.loopSection ? "Switch to Song Mode" : "Switch to Pattern Mode", id: "Mode", "l", ai: "play song", on: !a.isTracked)
+                {
                     a.toggleLoop()
                 },
                 Action(a.loopRange != nil ? "Turn Loop Off" : "Loop", id: "Loop", "l", [.command, .shift], ai: "play loop") {
@@ -148,6 +151,63 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.assistant.chat.startOver()
                 },
             ],
+        ]
+    }
+    /// What can be done with regions and with time, in songs made of tracks.
+    static func region(_ a: AppModel) -> [[Action]] {
+        let some = a.span != nil || !a.regionsPicked.isEmpty
+        let one = !a.chosenRegions.isEmpty
+        let t = a.track
+        return [
+            [
+                Action("New Region", "p", ai: "change notes", on: a.isPlayable) {
+                    let bar = a.song.barLength
+                    if let t { a.newRegion(on: t.id, at: (max(0, a.engine.beat()) / bar).rounded(.down) * bar) }
+                },
+                Action("Repeat", ai: "change region", on: some) { a.repeatSelection(1) },
+                Action("Repeat\u{2026}", id: "RepeatTimes", "d", [.command, .shift], ai: "change time", on: some) { a.repeating = true },
+                Action("Linked Copy After", ai: "change region", on: !a.regionsPicked.isEmpty) { a.repeatSelection(1, linked: true) },
+                Action("Unlink from Its Copies", ai: "change region", on: one) {
+                    let ids = a.chosenRegions
+                    a.edit(label: "Unlink") { s in for u in ids { s.unlink(u) } }
+                },
+            ],
+            [
+                Action("Join Regions", "j", [.command, .option], ai: "change region", on: a.regionsPicked.count > 1) { a.joinRegions() },
+                Action("Mute or Unmute Regions", ai: "change region", on: one) {
+                    let ids = Set(a.chosenRegions)
+                    let v = a.song.arrangement.contains { ids.contains($0.id) && $0.muted != true }
+                    a.edit(label: v ? "Mute Region" : "Unmute Region") { s in
+                        for i in s.arrangement.indices where ids.contains(s.arrangement[i].id) { s.arrangement[i].muted = v ? true : nil }
+                    }
+                },
+                Action("Move to Playhead", ai: "change region", on: !a.regionsPicked.isEmpty) {
+                    let ids = Array(a.regionsPicked)
+                    let to = max(0, a.engine.beat())
+                    a.edit(label: "Move to Playhead") { s in
+                        let first = s.placed.filter { ids.contains($0.use.id) }.map(\.start).min() ?? 0
+                        s.move(ids, by: to - first)
+                    }
+                },
+            ],
+            [
+                Action("Insert a Bar", ai: "change time") {
+                    let bar = a.song.barLength
+                    a.insertBars(1, at: (max(0, a.span?.a ?? a.engine.beat()) / bar).rounded(.down) * bar)
+                },
+                Action("Remove Selected Time", ai: "change time", on: a.span != nil) { a.removeTime() },
+                Action("Name This Part\u{2026}", ai: "change parts") {
+                    if let t = a.span {
+                        let m = Marker(name: a.freePartName, at: t.a, length: t.length, color: a.song.markers?.count ?? 0)
+                        a.edit(label: "Add Part") { $0.place([m]) }
+                        a.rename(marker: m.id)
+                    } else {
+                        let bar = a.song.barLength
+                        a.addPart(at: (max(0, a.engine.beat()) / bar).rounded(.down) * bar)
+                    }
+                },
+            ],
+            [Action("Delete Region", ai: "change region", on: some) { a.deleteSelection() }],
         ]
     }
     static func pattern(_ a: AppModel) -> [[Action]] {
@@ -193,8 +253,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 },
             ],
             [
-                Action("Duplicate Channel", ai: "change duplicate_track", on: plays) { if let t = a.trackID { a.duplicateTrack(t) } },
-                Action("Delete Channel", ai: "change delete_track", on: plays) { if let t = a.trackID { a.deleteTrack(t) } },
+                Action(
+                    a.isTracked ? "Duplicate Track" : "Duplicate Channel", id: "Duplicate Channel", ai: "change duplicate_track", on: plays
+                ) { if let t = a.trackID { a.duplicateTrack(t) } },
+                Action(a.isTracked ? "Delete Track" : "Delete Channel", id: "Delete Channel", ai: "change delete_track", on: plays) {
+                    if let t = a.trackID { a.deleteTrack(t) }
+                },
             ],
         ]
     }
@@ -288,18 +352,16 @@ struct Menus: Commands {
             Group {
                 Button("Duplicate") { if app.picked.isEmpty { _ = app.surface?.duplicateSelection() } else { app.duplicatePicked() } }
                     .keyboardShortcut("d")
-                Button("Repeat…") { app.repeating = true }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(
-                    !app.isTracked || app.span == nil && app.regionsPicked.isEmpty)
                 Button("Split at Playhead") { app.splitAtPlayhead() }.keyboardShortcut("t")
-                Button("Join Regions") { app.joinRegions() }.keyboardShortcut("j", modifiers: [.command, .option]).disabled(
-                    app.regionsPicked.count < 2)
                 Button("Quantize Notes") { app.quantize() }.keyboardShortcut("u")
             }.disabled(!live)
         }
         CommandMenu("Transport") { MenuItems(groups: Action.transport(app), live: live) }
         CommandMenu("Song") { MenuItems(groups: Action.song(app), live: live) }
-        CommandMenu("Pattern") { MenuItems(groups: Action.pattern(app), live: live) }
-        CommandMenu("Channel") { MenuItems(groups: Action.channel(app), live: live) }
+        CommandMenu(app.isTracked ? "Region" : "Pattern") {
+            MenuItems(groups: app.isTracked ? Action.region(app) : Action.pattern(app), live: live)
+        }
+        CommandMenu(app.isTracked ? "Track" : "Channel") { MenuItems(groups: Action.channel(app), live: live) }
         CommandGroup(before: .sidebar) {
             MenuItems(groups: Action.view(app), live: live)
             Divider()

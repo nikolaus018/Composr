@@ -695,7 +695,9 @@ import SwiftUI
         var s = app.song
         let st = app.engine.store
         let what = a["what"].text ?? "song"
-        guard ["song", "pattern", "tracks", "midi"].contains(what) else { throw AssistError("\"what\" is song, pattern, tracks or midi.") }
+        guard ["song", "pattern", "part", "tracks", "midi"].contains(what) else {
+            throw AssistError("\"what\" is song, part, tracks or midi.")
+        }
         var o = ExportOptions()
         let f = a["format"].text ?? "wav"
         guard let x = ["wav": AudioFiles.Format.wav24, "m4a": .m4a, "flac": .flac, "aiff": .aiff24][f] else {

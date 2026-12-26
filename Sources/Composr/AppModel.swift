@@ -1114,8 +1114,8 @@ enum PartTab: String, CaseIterable {
         updateMIDITarget()
     }
     /// Pattern mode repeats the open pattern. Song mode plays the playlist.
-    /// Songs open as tracks. Until everything works there, only where it's asked for.
-    static let tracksOn = ProcessInfo.processInfo.environment["COMPOSR_TRACKS"] != nil
+    /// Songs open as tracks. The way before, with patterns, is only there for the tests that still go through it.
+    static let tracksOn = ProcessInfo.processInfo.environment["COMPOSR_PATTERNS"] == nil
     func toggleLoop() {
         guard recording == nil, !song.isTracked else { return }
         let b = engine.beat()
