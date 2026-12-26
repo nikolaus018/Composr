@@ -14,8 +14,14 @@ If you do ask, Claude works in the song you have open, with the same features yo
 - **Made for the Mac:** SwiftUI and AppKit, light and dark, trackpad gestures, VoiceOver.
 - **An audio engine of its own,** in Swift: sample-accurate, with no locks and no memory allocated while it plays.
 
+## Get it
+Download it from [Releases](https://github.com/nikolaus018/Composr/releases/latest), unzip it and move it to Applications. You need a Mac with
+Apple silicon and macOS 26.
+
+The app isn't notarized by Apple, so macOS stops it the first time you open it. Go to System Settings › Privacy & Security and click **Open Anyway**.
+
 ## Build it
-There's no download yet, so you build your own copy. You need a Mac with Apple silicon, macOS 26 and Xcode 26.
+You need macOS 26.6 or later, and Xcode 27.
 
 ```bash
 git clone https://github.com/nikolaus018/Composr.git
@@ -30,7 +36,7 @@ open build/Composr.app
 The first build takes about two minutes. If you have an Apple Development certificate it's used for signing, and macOS remembers the
 permissions you give. Without one the app is signed ad hoc and asks for the microphone again after every build.
 
-Listening to reference songs needs [models that aren't in this repository](#models). Everything else works without them.
+Listening to reference songs needs [models that aren't in this repository](#models). The download has them. A copy you build works without them, except for that.
 
 ## Make a beat
 - **A pattern** holds what every channel plays. Drums and samples have steps, everything else has a piano roll.
@@ -146,6 +152,7 @@ that only your user can open.
 - `Scripts/check.sh` runs everything that needs no microphone, silently: the unit tests, and the real app driven through its features, its editing
   gestures, the AI helper and a few thousand random clicks. `check.sh fast` leaves out the random users and the timed parts.
 - `Scripts/selftest.sh mic` tests recording. Turn the speakers on.
+- `Scripts/release.sh` packs the app for others.
 - `Scripts/try.sh loud` opens a separate copy with its own songs, for trying things out.
 - `COMPOSR_SELFTEST=drive` is a remote control for a test copy: it clicks, drags and types in the window and answers with a picture.
 

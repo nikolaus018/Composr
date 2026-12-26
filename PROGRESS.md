@@ -61,7 +61,7 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 - No plug-ins (Audio Units). Everything comes with the app.
 - The time signature is the same for the whole song. Key changes work by transposing sections.
 - Audio is held in memory: about 11 MB per mono minute.
-- There's no download. The app isn't notarized, so everyone builds their own copy.
+- The download isn't notarized, so macOS asks people to confirm it the first time.
 
 ## Not checked
 - A physical MIDI keyboard, and an external audio interface.

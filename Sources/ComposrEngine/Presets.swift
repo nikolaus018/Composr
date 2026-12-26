@@ -166,11 +166,12 @@ enum Presets {
     ]
 
     // MARK: Winds
-    static let winds: [Preset] = [
+    private static let windList: [(name: String, center: Int, wave: Float, pos: Double, cut: Double, breath: Double, tags: [String])] = [
         ("Flute", 74, flute, 0.3, 7000, 0.35, ["orchestral", "jazz", "folk"]), ("Piccolo", 86, flute, 0.6, 12000, 0.25, ["orchestral"]), ("Pan Flute", 72, flute, 0.1, 5000, 0.8, ["world", "andean", "trap"]), ("Clarinet", 62, clar, 0.35, 3800, 0.08, ["orchestral", "jazz"]),
         ("Oboe", 70, oboe, 0.4, 5500, 0.05, ["orchestral"]), ("Bassoon", 46, oboe, 0.2, 2200, 0.05, ["orchestral", "playful"]), ("Alto Sax", 64, sax, 0.6, 5200, 0.14, ["jazz", "soul", "pop"]), ("Tenor Sax", 56, sax, 0.5, 4000, 0.18, ["jazz", "soul", "rnb"]),
         ("Baritone Sax", 44, sax, 0.65, 3000, 0.16, ["funk", "soul"]), ("Tin Whistle", 79, flute, 0.4, 12000, 0.2, ["folk", "celtic"]), ("Shakuhachi", 67, flute, 0.25, 5000, 0.7, ["world", "japanese", "cinematic"]), ("Ocarina", 74, sine, 0.05, 4000, 0.2, ["game", "folk"]),
-    ].map { n, c, w, pos, cut, br, t in
+    ]
+    static let winds: [Preset] = windList.map { n, c, w, pos, cut, br, t in
         S(n, "Winds", ["wind", "solo"] + t, c, windM, ["aWave": w, "aPos": Float(pos), "posEnv": 0.2, "ampA": 0.045, "ampS": 0.95, "ampR": 0.09, "cutoff": Float(cut), "breath": Float(br), "noiseColor": 0.7, "lfoPitch": 0.12, "lfoRate": 5.3, "lfoDelay": 0.4, "lfoAmp": n.contains("lute") ? 0.12 : 0.04, "mono": 1, "glide": 0.025, "fVel": 0.4, "pEnv": n.contains("Shaku") ? -1.5 : -0.35, "pDecay": 0.06], [fx("reverb", ["type": 2, "decay": 1.6, "mix": 0.18])])
     } + [S("Sax Section", "Winds", ["jazz", "funk", "bigband"], 58, windM, ["aWave": sax, "aPos": 0.6, "unison": 5, "detune": 0.22, "ampA": 0.035, "ampS": 0.95, "ampR": 0.1, "cutoff": 4800, "breath": 0.08, "lfoPitch": 0.06, "lfoDelay": 0.4])]
 

@@ -241,7 +241,7 @@ enum PartTab: String, CaseIterable { case notes, automation
     }
     /// Works out which part of every take has singing in it, for songs recorded before that was written down. What you hear stays the same.
     private func findSinging() {
-        let st = engine.store, url = store?.url, todo = song.sections.flatMap { x in x.parts.values.flatMap { $0.clips }.filter(\.recorded).flatMap(\.takes) }.filter { $0.sung == nil }; guard !todo.isEmpty else { return }; let shared = Dictionary(grouping: todo, by: \.file)
+        let st = engine.store, url = store?.url, clips: [AudioClip] = song.sections.flatMap { x in x.parts.values.flatMap(\.clips) }, todo: [Take] = clips.filter(\.recorded).flatMap(\.takes).filter { $0.sung == nil }; guard !todo.isEmpty else { return }; let shared = Dictionary(grouping: todo, by: \.file)
         Task {
             let found = await Task.detached(priority: .utility) { () -> [ID: Take.Stretch] in
                 var o: [ID: Take.Stretch] = [:]; for (f, l) in shared { guard let x = st.channels(f)?.first else { continue }; let starts = l.map(\.offset).sorted(); for t in l { let from = max(0, t.offset), to = starts.first { $0 > t.offset + 0.5 }; if let r = VoiceAnalysis.voiced(x, from: from, to: to) { o[t.id] = Take.Stretch(r.lowerBound, r.upperBound) } } }; return o }.value

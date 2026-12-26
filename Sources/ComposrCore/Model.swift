@@ -582,7 +582,12 @@ public struct Song: Codable, Hashable, Sendable {
     /// Every recording something in the song plays.
     public var audioInUse: Set<ID> {
         func of(_ c: [AudioClip]) -> [ID] { c.flatMap { $0.takes.map(\.file) } }
-        return Set(sections.flatMap { $0.parts.values.flatMap { of($0.clips) } } + arrangement.flatMap { $0.variation.parts.values.flatMap { of($0.clips ?? []) } } + tracks.flatMap { t in (t.sound?.sampler.map { [$0.file] } ?? []) + Array((t.sound?.pads ?? [:]).values) })
+        // Step by step: as one expression it's too much for the compiler on a slower Mac.
+        var used = Set<ID>()
+        for x in sections { for p in x.parts.values { used.formUnion(of(p.clips)) } }
+        for u in arrangement { for p in u.variation.parts.values { used.formUnion(of(p.clips)) } }
+        for t in tracks { if let f = t.sound?.sampler?.file { used.insert(f) }; if let p = t.sound?.pads { used.formUnion(p.values) } }
+        return used
     }
     /// How many lanes, across sections and their variations, play this rhythm.
     public func usage(ofRhythm id: ID) -> Int {

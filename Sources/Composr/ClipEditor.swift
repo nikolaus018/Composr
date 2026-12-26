@@ -121,7 +121,8 @@ final class ClipCanvas: TimeCanvas {
     }
     /// Cuts the recording at a beat of the pattern. False when it isn't there.
     func split(at beat: Double) -> Bool {
-        guard let c = [main].compactMap({ $0 }).first(where: { beat > $0.start + 0.05 && beat < $0.start + $0.length - 0.05 }) ?? s.clips.first(where: { beat > $0.start + 0.05 && beat < $0.start + $0.length - 0.05 }) else { return false }
+        func inside(_ c: AudioClip) -> Bool { let end = c.start + c.length; return beat > c.start + 0.05 && beat < end - 0.05 }
+        guard let c = main.flatMap({ inside($0) ? $0 : nil }) ?? s.clips.first(where: inside) else { return false }
         serial += 1; var q = c.cutting(beat - c.start, beat - c.start); guard q.count == 2 else { return false }; q[0].fadeOut = 0.002; q[1].fadeIn = 0.002; commit(s.clips.flatMap { $0.id == c.id ? q : [$0] }); needsDisplay = true; return true
     }
     override func beginErase() -> Bool { false }
