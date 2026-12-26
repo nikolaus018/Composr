@@ -323,6 +323,21 @@ extension AppModel {
         isTracked ? max(16 * song.barLength, ((song.totalBeats / song.barLength).rounded(.up) + 4) * song.barLength) : sectionLength
     }
 
+    /// Ideas on a track that aren't in the song. Songs from before could have patterns that were never placed.
+    func unused(_ t: ID) -> [SongSection] {
+        let there = Set(song.arrangement.map(\.section))
+        return song.sections.filter { $0.track == t && !there.contains($0.id) }
+    }
+    func place(unused id: ID, at b: Double) {
+        let u = SectionUse(section: id, at: b)
+        edit(label: "Place Region") {
+            $0.arrangement.append(u)
+            $0.makeRoom(for: [u.id])
+        }
+        regionsPicked = [u.id]
+        open(region: u.id)
+    }
+
     // MARK: Making and removing regions
     func newRegion(on t: ID, at b: Double) {
         guard let k = song.track(t), recording == nil else { return }
@@ -620,6 +635,10 @@ extension AppModel {
             m.add("Copy") { [weak self] in self?.copySelection() }
         }
         m.add("Paste", on: canPasteRegions) { [weak self] in self?.paste(at: b, on: t) }
+        let rest = t.map(unused) ?? []
+        if region == nil, span == nil, !rest.isEmpty {
+            m.sub("Place Unused Region") { n in for x in rest { n.add(x.name) { [weak self] in self?.place(unused: x.id, at: b) } } }
+        }
         if some {
             m.add("Repeat") { [weak self] in self?.repeatSelection(1) }
             m.add("Repeat…") { [weak self] in self?.repeating = true }

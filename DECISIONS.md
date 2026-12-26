@@ -24,8 +24,18 @@ Each line: the choice, then why.
 - **The song as it was when you came back is kept as a version.** Undo ends when a song closes, and nobody remembers to save versions.
 - **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
 
-## The workflow (rebuilt 2026-12-23)
-- **Patterns, a step rack, a piano roll and a free playlist.** FL Studio's way of working, made easier. The song view with fixed sections and ready-made parts is gone.
+## The workflow (tracks since 2026-12-26)
+- **Tracks with regions, as in every big music program.** Patterns that held several instruments hid what a track plays, made a vocal of a whole song one block, and there was no way to take eight bars of everything and repeat them. The step grid, the piano roll and the audio editor open below.
+- **Songs from before are converted when they're opened, and sound the same.** Checked with 36 real songs, every 50 milliseconds. The old file stays beside the new one as `song-patterns.json`, and as a version.
+- **A region is a `SectionUse`, its content a `Section` with one track.** The engine and every editor went on working unchanged.
+- **Copies are free, linked ones on request (⌥⇧).** Changing one hook and finding all of them changed is a bad surprise. Linked regions say so with a chain.
+- **Dropping a region on another makes room.** What's underneath is cut back, and recordings that meet at an edge crossfade. What you see is what plays.
+- **A drag over empty space chooses time, not regions.** Time can be cut, copied, repeated and removed through the middle of regions, with automation, chords and the places of the lyrics.
+- **Repeating a whole part pushes the rest along.** On single tracks it goes over what's there.
+- **Automation, chords and tempo belong to the song, not to regions.**
+- **A song of up to eight bars goes round by itself.** That's how a beat gets made.
+- **Notes ring on through a split.** Cutting a region in two is never heard.
+- **Assistants count in bars of the song.** They write a new beat as patterns, because that's short, and it arrives as tracks.
 - **Nothing premade in the interface.** No styles, patterns, progressions or auto-arranging. A song starts with four empty drum rows. The old starters remain only as test material.
 - **One window.** Browser, playlist and editor sit together instead of floating, so there's nothing to arrange.
 - **Standard names, standard places.** Velocity, quantize, swing, humanize, sends, automation, mute and solo as M and S, metronome, count-in and loop in the toolbar. The first version avoided such words as jargon, but anyone who has seen another DAW, or a tutorial, then had to translate. A short help tag says what each one does.

@@ -59,6 +59,17 @@ struct NoRegion: View {
                     Button("Record") { app.record(on: track.id) }
                 }.disabled(app.recording != nil)
                 Text("Or double-click in its lane where it should start.").foregroundStyle(.secondary)
+                let rest = app.unused(track.id)
+                if !rest.isEmpty {
+                    Menu("Place an Unused Region") {
+                        ForEach(rest) { x in
+                            Button(x.name) {
+                                let bar = app.song.barLength
+                                app.place(unused: x.id, at: (max(0, app.engine.beat()) / bar).rounded(.down) * bar)
+                            }
+                        }
+                    }.fixedSize().help("Written before, but not in the song yet")
+                }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }

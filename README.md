@@ -2,9 +2,7 @@
 <h1 align="center">Composr</h1>
 <p align="center">A native Mac app for making beats and songs, with Claude as an optional bandmate.</p>
 
-![A song in Composr: the playlist on top, drum steps below, and three ideas from Claude waiting on the right](docs/images/claude.png)
-
-Composr has what you'd expect from a music program: drum steps, a piano roll, a playlist, a mixer, automation and vocal takes with pitch
+Composr has what you'd expect from a music program: tracks with regions, drum steps, a piano roll, a mixer, automation and vocal takes with pitch
 correction. It starts empty, and nothing is written for you unless you ask.
 
 If you do ask, Claude works in the song you have open, with the same features you have. Every change is one step you can undo.
@@ -39,20 +37,21 @@ permissions you give. Without one the app is signed ad hoc and asks for the micr
 Listening to reference songs needs [models that aren't in this repository](#models). The download has them. A copy you build works without them, except for that.
 
 ## Make a beat
-- **A pattern** holds what every channel plays. Drums and samples have steps, everything else has a piano roll.
-- **The playlist** places patterns in the song. They can overlap, repeat, and be cut short.
-- **Pattern / Song** in the toolbar decides what Play plays.
+- **A track** is one voice, instrument or drum kit. Its lane shows what it plays, all through the song.
+- **A region** is a recording, notes or a beat on a track. Move it, copy it, trim it, repeat it. Double-click it to edit it below.
+- **Parts** name intro, verse and hook above the tracks. Drag one, and all its music moves along.
 
-1. **New Beat** gives you four empty drum rows. Click steps. Drag a step up or down for velocity. Every drum has its own mute and solo.
+1. **New Song** gives you four empty drum rows. Click steps. Drag a step up or down for velocity. Every drum has its own mute and solo.
 2. **Add sounds** from the browser on the left: click to hear, double-click or drag to use. Under Samples, add your own folders. A folder
-   of drum hits works as a kit, loops take the song's tempo and key, and MIDI files come in as a pattern. If Logic Pro or GarageBand is on
+   of drum hits works as a kit, loops take the song's tempo and key, and MIDI files come in as tracks. If Logic Pro or GarageBand is on
    your Mac, its drum kits and loops are there already.
 3. **Write or record notes** in the piano roll. The first recording in an empty song sets its length, then it loops.
-4. **New pattern** (⌘P) for the next idea. Double-click in the playlist to place it, pull its right edge to repeat it, its left edge to cut
-   the front, and split it at the playhead (⌘T). Copied blocks land where you click. Drag across the bar numbers to loop part of the song.
+4. **Arrange:** drag across empty space to choose bars on any tracks, or click a part's name to choose all of it. ⌘D repeats it, ⇧⌘D as often
+   as you say, and what follows moves along. Pull a region's edge to trim it, its upper right corner to repeat it, and split it at the
+   playhead with ⌘T. ⌥ copies while you drag, with ⇧ the copies stay linked. Drag across the bar numbers to loop part of the song.
 5. **Mix** (⌘3), then **export** (⌘E): WAV, AIFF, FLAC, AAC, stems or MIDI, with loudness targets if you want them.
 
-![The mixer, with effects, sends, faders and meters for every channel](docs/images/mixer.png)
+![The mixer, with effects, sends, faders and meters for every track](docs/images/mixer.png)
 
 Any slider can change over time. Two-finger click it and choose Automate.
 
@@ -62,13 +61,13 @@ Songs are saved by themselves in `~/Music/Composr`. ⌘S marks a version you can
 All gestures and keys are in the app under Help (⌘?).
 
 ## Sing
-Make a vocal pattern and press the red button beside a voice: the song plays underneath. Singing again adds a take. You pick which you
+Add a voice and press the red button beside it: the song plays underneath. Singing again adds a take. You pick which you
 hear: the new one, the earlier one, or both at once. Level, pitch correction, noise reduction and effects belong to the voice, so every
 later take has them.
 
 - **Pitch editor:** drag a sung note up or down, sideways to move it, or pull its end to hold it longer. Notes beside it stay where they are.
 - **Edit the recording:** make a stretch louder, quieter or silent, split it into phrases, reverse or normalize it. Two recordings that overlap crossfade by themselves.
-- **Repair** (in the Channel panel): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
+- **Repair** (in the Track panel): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
 - **Harmonies** out of your own take, in the scale or in the chords, everywhere or only in some bars. **Vocal Alignment** moves a double to the timing of the lead.
 - **Voice effects:** Resonance control for nasal and boxy tones, Vocal leveler, Exciter, Doubler, Vocal transformer, Vocoder, and a Match EQ that takes on
   the tone of another voice or of a song you listened to. **Vocal Presets** set a whole chain at once.
@@ -100,7 +99,7 @@ Ask in your own words: "drums that answer my piano", "three darker basslines", "
 
 | Tool | |
 |---|---|
-| `look`, `find`, `listen` | Read the song, search sounds and patterns, measure the mix |
+| `look`, `find`, `listen` | Read the song, search sounds and grooves, measure the mix |
 | `reference` | Hear a real song and write down what it's made of |
 | `change`, `suggest`, `undo` | Edit, offer ideas to try, take its own changes back |
 | `lyrics` | Read your words, offer rhymes and lines beside them |
@@ -138,7 +137,7 @@ that only your user can open.
 
 ## Limits
 - No Audio Units or other plug-ins.
-- One time signature for a whole song, but any you like, from 2/4 to 7/8 and 12/8.
+- One time signature and one key for a whole song, but any you like, from 2/4 to 7/8 and 12/8.
 - Audio is held in memory, about 11 MB per mono minute.
 - Not checked with a physical MIDI keyboard yet, only with a virtual one.
 - Listening to reference songs takes up to a minute the first time. Drums, bass and chords are reliable; single notes in dense parts can be wrong.

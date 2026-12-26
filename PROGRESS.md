@@ -4,12 +4,14 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 4.0, 2026-12-26: tracks with regions instead of patterns in a playlist.
 Version 3.3, 2026-12-26: sung notes can be held and moved, crossfades, levels for stretches, saved effects and chains.
 Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
 ## Done and checked
 | Area | How it was checked |
 |---|---|
+| Songs as tracks | 36 real songs rendered before and after converting: identical. Unit tests for every operation; `selftest.sh tracks` with real mouse events |
 | Patterns that overlap, repeat and are cut short | Unit tests on what the engine plays; self-test with real mouse events |
 | Wrong notes are sent back, plain loops aren't | Unit tests, with the bass line the old bug made |
 | Notes play exactly as written, whatever the chords are called | Unit tests; checked against the song that sounded wrong |
