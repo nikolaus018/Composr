@@ -10,22 +10,22 @@ struct Stereo { var left: [Float], right: [Float]; var count: Int { left.count }
 }
 let listenRate = 44_100.0
 
-/// The trained models, shared with Passable, which made them. Composr keeps a copy of its own when `Scripts/app.sh` finds them there.
+/// The trained models. They're inside the app, so nothing else has to be installed for them.
 public enum Models {
     static let names = ["StemRoformer", "BeatThis", "Structure"]
     static var places: [URL] {
-        let fm = FileManager.default, own = Folders.support.appendingPathComponent("Models")
-        return (ProcessInfo.processInfo.environment["COMPOSR_MODELS"].map { [URL(fileURLWithPath: $0)] } ?? []) + [own, URL(fileURLWithPath: "/Applications/Passable.app/Contents/Resources")]
+        // The command-line tool has no app around it. It takes them from the project folder it's run in.
+        (ProcessInfo.processInfo.environment["COMPOSR_MODELS"].map { [URL(fileURLWithPath: $0)] } ?? []) + [Bundle.main.resourceURL?.appendingPathComponent("Models"), URL(fileURLWithPath: "Models")].compactMap { $0 }
     }
     static func find(_ n: String) -> URL? { places.map { $0.appendingPathComponent(n + ".mlmodelc") }.first { FileManager.default.fileExists(atPath: $0.path) } }
     public static var ready: Bool { names.allSatisfy { find($0) != nil } }
     static func load(_ n: String) throws -> MLModel {
-        guard let u = find(n) else { throw AssistError("The listening models aren't on this Mac. They come with Passable: install it in Applications, then try again.") }
+        guard let u = find(n) else { throw AssistError("The part of Composr that listens to songs is missing. Install Composr again.") }
         let c = MLModelConfiguration(); c.computeUnits = .cpuAndGPU; return try MLModel(contentsOf: u, configuration: c)
     }
 }
 
-/// Splits a song into drums, bass, guitar, piano, voice and the rest: BS-RoFormer SW, as Passable runs it.
+/// Splits a song into drums, bass, guitar, piano, voice and the rest: BS-RoFormer SW.
 /// Chunks of the model's own length, half overlapping, faded over a tenth of a chunk, the song reflected past both ends.
 final class StemSplitter {
     private let model: MLModel, stft: RoformerSTFT, chunk: Int
@@ -33,7 +33,7 @@ final class StemSplitter {
     init() throws {
         model = try Models.load("StemRoformer"); let m = model.modelDescription.metadata[.creatorDefinedKey] as? [String: String] ?? [:]
         instruments = (m["instruments"] ?? "").split(separator: ",").map(String.init); chunk = Int(m["chunk"] ?? "") ?? 588_800
-        guard !instruments.isEmpty else { throw AssistError("The model that separates instruments is damaged. Reinstall Passable.") }
+        guard !instruments.isEmpty else { throw AssistError("The model that separates instruments is damaged. Install Composr again.") }
         stft = RoformerSTFT(chunk: chunk, hop: Int(m["hop"] ?? "") ?? 512)
     }
     func split(_ mix: Stereo, progress: (Double) -> Void) throws -> [String: Stereo] {

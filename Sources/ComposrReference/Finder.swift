@@ -16,7 +16,7 @@ public struct Refused: LocalizedError { public var site: String, locked = false,
     public var wantsLogin: Bool { !locked && site == "YouTube" }
     public var errorDescription: String? { locked ? "This upload is copy-protected, so it can't be listened to here. Try another upload of the song, or a sound file: the musician can drop one into the chat." : site == "YouTube" ? (expired ? "Your YouTube sign-in has run out. Sign in again to fetch this song." : "YouTube only hands this song out to someone who is signed in.") : "\(site) wants a sign-in before it hands this song out. Try another upload, or a sound file: the musician can drop one into the chat." }
 }
-/// Finds and fetches songs with yt-dlp and ffmpeg from Homebrew, the way Passable does. They run directly, never through a shell, and with no settings of their own.
+/// Finds and fetches songs with yt-dlp and ffmpeg from Homebrew. They run directly, never through a shell, and with no settings of their own.
 public enum Finder {
     static let sites = ["youtube.com", "youtu.be", "soundcloud.com", "bandcamp.com"]
     static func tool(_ n: String) throws -> String { guard let p = ["/opt/homebrew/bin/", "/usr/local/bin/"].map({ $0 + n }).first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { throw AssistError("\(n) isn't on this Mac. It fetches songs. Install it in Terminal with: brew install yt-dlp ffmpeg") }; return p }

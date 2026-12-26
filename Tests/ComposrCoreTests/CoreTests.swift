@@ -12,13 +12,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
 
 /// The app was renamed. Everything kept under the old name has to come along, and nothing may be lost on the way.
 @Suite struct FolderTests {
-    @Test func movesToTheNewName() throws {
-        let fm = FileManager.default, d = fm.temporaryDirectory.appendingPathComponent("move-\(newID())"), old = d.appendingPathComponent("Old"), new = d.appendingPathComponent("New"); defer { try? fm.removeItem(at: d) }
-        func put(_ u: URL, _ t: String) throws { try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try Data(t.utf8).write(to: u) }; func read(_ p: String) -> String? { try? String(contentsOf: d.appendingPathComponent(p), encoding: .utf8) }
-        try put(old.appendingPathComponent("A.composr/song.json"), "a"); Folders.move(from: old, to: new); Folders.rename(in: new); #expect(read("New/A.composr/song.json") == "a" && !fm.fileExists(atPath: old.path)); #expect(Folders.isSong(URL(fileURLWithPath: "/x/A.composr")) && Folders.isSong(URL(fileURLWithPath: "/x/A.composr")) && !Folders.isSong(URL(fileURLWithPath: "/x/A.wav")))
-        // Twice, with something in the way: the rest comes along, and what's already there wins without the other being lost.
-        try put(old.appendingPathComponent("A.composr/song.json"), "other"); try put(old.appendingPathComponent("B.composr/song.json"), "b"); Folders.move(from: old, to: new); Folders.rename(in: new); #expect(read("New/A.composr/song.json") == "a" && read("Old/A.composr/song.json") == "other" && read("New/B.composr/song.json") == "b"); Folders.move(from: old, to: new); #expect(read("Old/A.composr/song.json") == "other")
-    }
+    @Test func songsAreKnownByTheirExtension() { #expect(Folders.isSong(URL(fileURLWithPath: "/x/A.composr")) && !Folders.isSong(URL(fileURLWithPath: "/x/A.wav"))) }
 }
 @Suite struct TheoryTests {
     @Test func chordNamesRoundTrip() {

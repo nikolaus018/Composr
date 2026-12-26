@@ -9,7 +9,8 @@ Each line: the choice, then why.
 - **The result must not be AI slop.** That's what the strict guidelines are for: the critic, style notes from how records are really made, real recordings, listening to references, no stock patterns. A new AI feature has to make beats more particular and human, or it doesn't go in.
 
 ## Product
-- **Name: Composr**, chosen by the user on 2026-12-25. It was Composr before, and the code, the bundle ID and the repository keep that name, so permissions and settings carry over.
+- **Name: Composr**, chosen by the user on 2026-12-25 and used everywhere since 2026-12-26: the code, the bundle ID, the folder and the repository. The user didn't want a trace of the old one.
+- **Everything the app needs is inside it.** The listening models used to be found only on this Mac, so a downloaded copy couldn't have heard a reference song.
 - **Kept the Notes / Rhythm / Articulation / Feel split.** It removes note-edge dragging. Extended with *lanes* so one part can hold independent voices.
 - **Drums use the same model as everything else.** A drum pad is a lane with one pitch and a rhythm, so rhythms can move freely between drums, bass and chords.
 - **Playing normally still works.** A recorded performance is decomposed into notes + rhythm, keeping raw timing and lengths, because the user plays piano.

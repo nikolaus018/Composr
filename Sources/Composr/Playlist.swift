@@ -174,8 +174,8 @@ final class PlaylistCanvas: TimeCanvas {
     override func draggingEntered(_ d: NSDraggingInfo) -> NSDragOperation { .copy }
     override func performDragOperation(_ d: NSDraggingInfo) -> Bool {
         guard let app else { return false }; let p = convert(d.draggingLocation, from: nil)
-        if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-pattern:") { if let u = app.place(pattern: String(t.dropFirst(15)), at: cell(p.x), row: rowAt(p.y)) { picked = [u]; haptic() }; return true }
-        if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-sound:") { app.addSound(Library.preset(String(t.dropFirst(13)))); return true }
+        if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-pattern:") { if let u = app.place(pattern: String(t.dropFirst(16)), at: cell(p.x), row: rowAt(p.y)) { picked = [u]; haptic() }; return true }
+        if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-sound:") { app.addSound(Library.preset(String(t.dropFirst(14)))); return true }
         if let u = d.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL], !u.isEmpty { for (i, x) in u.enumerated() { Folders.isSong(x) ? app.open(x) : app.placeAudio(x, at: cell(p.x), row: rowAt(p.y) + i) }; return true }
         return false
     }

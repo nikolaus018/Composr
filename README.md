@@ -78,15 +78,20 @@ separates drums, bass, guitar, piano, voice and the rest on this Mac, and writes
 the layout and how each instrument sounds. A name, a YouTube, SoundCloud or Bandcamp link, or a file on your Mac all work. It takes up to a minute
 the first time. Only the notes are kept, in `~/Library/Application Support/Composr/References`, never the recording.
 
-- Needs `brew install yt-dlp ffmpeg` for fetching, and the models from Passable (in Applications when Composr is built).
+- Needs `brew install yt-dlp ffmpeg` to fetch songs from the internet. A file on your Mac works without. The models that take a song apart are inside the app.
 - If YouTube wants a sign-in, you can sign in yourself (Settings › AI). Only YouTube's cookies are kept, in your keychain, and only to fetch songs you ask for. Copy protection is left alone.
 - Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong; Composr says how well the repeats of a loop agree.
+
+## Models
+Three trained models listen to reference songs: BS-RoFormer SW (jarredou; free, non-commercial use), Beat This! (MIT) and All-In-One (MIT). `Scripts/app.sh` puts them inside the app,
+so whoever has the app has them. At 380 MB they're too big for this repository. To build from a fresh clone, copy `StemRoformer.mlmodelc`, `BeatThis.mlmodelc` and `Structure.mlmodelc`
+into `Models/`, for example from `Composr.app/Contents/Resources/Models`.
 
 ## Layout
 - `Sources/ComposrReference`: fetching a song, taking it apart, writing it down.
 - `Sources/ComposrCore`: the music model. No audio, no interface.
 - `Sources/ComposrEngine`: instruments, effects, sample-accurate renderer, devices, recording, export.
-- `Sources/Composr`: the app. The code keeps the name Composr started with.
+- `Sources/Composr`: the app.
 - `Sources/ComposrAssist`: what an assistant can see and do, in words. No interface.
 - `Sources/composr-mcp`: the helper assistants start. It lives in `Composr.app/Contents/Helpers`.
 - `Sources/composr-cli`: measures sounds, builds the recorded instruments, renders songs from the command line.

@@ -1,7 +1,6 @@
 # Progress
 
 Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, with nothing premade.
-Renamed from Composr to Composr on 2026-12-25. Songs, chats and settings moved along.
 Finished on 2026-12-26 as version 3.0: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
@@ -18,7 +17,6 @@ Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, 
 | Builds, drops and fills pass, horror notes and copied loops don't | Unit tests, with the grooves and the hook from the chats where it went wrong |
 | Signing in to YouTube and fetching a song with it | Done once for real, by the user |
 | A chat for each song, also when Claude opens another one | `selftest.sh window` with a stand-in for Claude |
-| Moving from Composr to Composr | Unit test; done for real, all songs are there |
 | Playing, recording, pass choosing, quantize, loop range, split, drum pads, grid editing, undo | Self-test in the real app with timed key presses |
 | Grid gestures: select, add, delete, move, resize, copy, paste, zoom, edge scrolling | Self-test with real mouse events, and by hand. Pinch itself and haptics need fingers |
 | Beat, takes, tuning and automation: every gesture | Self-test with real mouse events, and by hand |

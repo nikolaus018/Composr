@@ -163,8 +163,6 @@ enum PartTab: String, CaseIterable { case notes, automation
     let assistant = Assistant()
 
     init() {
-        // Before anything is read. Tests have folders of their own.
-        if ProcessInfo.processInfo.environment["COMPOSR_HOME"] == nil { Folders.move() }
         if let d = UserDefaults.standard.data(forKey: "audio"), let a = try? JSONDecoder().decode(AudioSettings.self, from: d) { audio = a }
         engine.onError = { m in Task { @MainActor in AppModel.shared?.notice = m } }
         engine.midi.onDevices = { n in Task { @MainActor in guard let a = AppModel.shared else { return }; if n.count < a.midiDevices.count { a.releaseAll(); if let t = a.trackID { a.engine.pedal(t, 0) } }; a.midiDevices = n } }   // a keyboard pulled out mid-note can't send its key-up
@@ -290,7 +288,7 @@ enum PartTab: String, CaseIterable { case notes, automation
         return swallowing
     }
     func openPanel() {
-        let p = NSOpenPanel(); p.allowedContentTypes = Folders.songTypes.compactMap { UTType(filenameExtension: $0, conformingTo: .package) }; p.canChooseDirectories = true; p.directoryURL = AppModel.home
+        let p = NSOpenPanel(); p.allowedContentTypes = [UTType(filenameExtension: Folders.songType, conformingTo: .package)].compactMap { $0 }; p.canChooseDirectories = true; p.directoryURL = AppModel.home
         if p.runModal() == .OK, let u = p.url { open(u) }
     }
     private var saveTask: Task<Void, Never>?

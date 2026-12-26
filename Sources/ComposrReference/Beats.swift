@@ -3,7 +3,7 @@ import CoreML
 import Foundation
 import ComposrAssist
 
-/// Where a trained model hears beats and first beats: Beat This! (Foscarin, Schlüter and Widmer, 2024), as Passable runs it.
+/// Where a trained model hears beats and first beats: Beat This! (Foscarin, Schlüter and Widmer, 2024).
 enum BeatListener {
     private static let hop = 441, bins = 513, chunk = 1500, border = 6
     static func listen(_ mono: [Float]) throws -> (beats: [Double], firsts: [Double]) {
@@ -93,7 +93,7 @@ public struct BeatGrid: Codable, Sendable {
     private init(beats: [Double], period: Double, meter: Int, steady: Bool) { self.beats = beats; self.period = period; self.meter = meter; self.steady = steady }
 }
 
-/// Which stretch is the verse and which the hook: All-In-One (Kim and Nam, 2023), as Passable runs it on the separated instruments.
+/// Which stretch is the verse and which the hook: All-In-One (Kim and Nam, 2023), on the separated instruments.
 enum LayoutListener {
     static let labels = ["start", "end", "intro", "outro", "break", "bridge", "instrumental", "solo", "verse", "hook"]
     private static let bands: [(from: Int, w: [Float])] = {

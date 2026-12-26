@@ -171,7 +171,7 @@ private struct Suggestions: View {
     /// Only reads the one entry that's ours.
     func refresh() {
         for k in Self.kinds { guard let f = Self.file(k.id) else { continue }; let there = k.id == "code" ? Chat.claude != nil : FileManager.default.fileExists(atPath: f.deletingLastPathComponent().path)
-            let p = (try? Data(contentsOf: f)).flatMap { JSON.parse($0) }?["mcpServers"]; let q = p?["composr"]["command"].text ?? p?["composr"]["command"].text; state[k.id] = !there ? .missing : q == nil ? .off : p?["composr"]["command"].text == Chat.helper.path ? .on : .stale }
+            let p = (try? Data(contentsOf: f)).flatMap { JSON.parse($0) }?["mcpServers"]; let q = p?["composr"]["command"].text; state[k.id] = !there ? .missing : q == nil ? .off : p?["composr"]["command"].text == Chat.helper.path ? .on : .stale }
     }
     func connect(_ k: String, _ on: Bool) {
         problem = nil; state[k] = .busy; let helper = Chat.helper.path
@@ -180,7 +180,7 @@ private struct Suggestions: View {
             // Claude Code keeps its own settings, so it makes the change itself.
             Task { let e = await Task.detached { () -> String? in
                 func run(_ a: [String]) -> (Int32, String) { let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = a; p.standardOutput = o; p.standardError = o; p.standardInput = FileHandle.nullDevice; p.currentDirectoryURL = Self.home; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") }; do { try p.run() } catch { return (1, error.localizedDescription) }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return (p.terminationStatus, String(decoding: d, as: UTF8.self)) }
-                for n in ["composr", "composr"] { _ = run(["mcp", "remove", "--scope", "user", n]) }; guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
+                _ = run(["mcp", "remove", "--scope", "user", "composr"]); guard on else { return nil }; let r = run(["mcp", "add", "--scope", "user", "composr", "--", helper]); return r.0 == 0 ? nil : r.1.trimmingCharacters(in: .whitespacesAndNewlines)
             }.value; problem = e; refresh() }
             return
         }
@@ -188,7 +188,7 @@ private struct Suggestions: View {
         do {
             var j: [String: JSON] = [:]
             if let d = try? Data(contentsOf: f), !d.isEmpty { guard let o = JSON.parse(d)?.object else { throw AssistError("\(f.lastPathComponent) has a mistake in it, so it was left alone. Fix it, or add Composr by hand with Copy Setup.") }; j = o; try d.write(to: f.appendingPathExtension("before-composr"), options: .atomic) }
-            var s = j["mcpServers"]?.object ?? [:]; s["composr"] = nil; s["composr"] = on ? .object(["command": .string(helper)]) : nil; j["mcpServers"] = .object(s)
+            var s = j["mcpServers"]?.object ?? [:]; s["composr"] = on ? .object(["command": .string(helper)]) : nil; j["mcpServers"] = .object(s)
             let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; try e.encode(JSON.object(j)).write(to: f, options: .atomic)
         } catch { problem = error.localizedDescription }
         refresh()
