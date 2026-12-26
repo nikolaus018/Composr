@@ -138,8 +138,10 @@ struct MenuItems: View {
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if (n.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { if writing { writing = false; pickUp() } else { letGo() } } } }
         // Coming back from another app, a popover or a sheet, the cursor is where it was. It was cleared once, and the next words played the drums.
-        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if let w = n.object as? NSWindow, w.identifier?.rawValue.hasPrefix("main") == true { writing = w.firstResponder is NSTextView; pen = (w.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : $0 } } } }
-        NotificationCenter.default.addObserver(forName: NSPopover.willCloseNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { app.popoverClosed = ProcessInfo.processInfo.systemUptime } }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { n in MainActor.assumeIsolated { if let w = n.object as? NSWindow, w.identifier?.rawValue.hasPrefix("main") == true { writing = wrote && w.firstResponder is NSTextView; pen = (w.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : $0 } } } }
+        NotificationCenter.default.addObserver(forName: NSPopover.willCloseNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { app.popoverClosed = ProcessInfo.processInfo.systemUptime; if !wrote { writing = false; takeBack(app) }; wrote = true } }
+        // SwiftUI moves the cursor of the window below into a text field as soon as a popover opens, so what counts is where it was before.
+        NotificationCenter.default.addObserver(forName: NSPopover.willShowNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { wrote = window?.firstResponder is NSTextView } }
         DistributedNotificationCenter.default().addObserver(forName: Keyboard.changed, object: nil, queue: .main) { _ in MainActor.assumeIsolated { printed = nil; app.liveCount += 1 } }
         letGo()
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { pressed = [:]; app.releaseAll() } }
@@ -147,6 +149,13 @@ struct MenuItems: View {
     /// The text you were in. SwiftUI sometimes lets go of it while the window isn't in front.
     private static weak var pen: NSView?
     private static func pickUp() { for d in [0.0, 0.1, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard let v = pen, let w = v.window, !(w.firstResponder is NSTextView), !(NSApp.currentEvent.map { $0.type == .leftMouseDown && ProcessInfo.processInfo.systemUptime - $0.timestamp < 1 } ?? false) else { return }; w.makeFirstResponder(v) } } }
+    /// Whether you were in a text when the open popover appeared. Without a popover it says nothing against it.
+    private static var wrote = true
+    private static var window: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
+    /// When something with a text field closes, SwiftUI hands the cursor to the next one it finds, like the message to Claude. The notes you played then were typed there. A field you click or ask for keeps it.
+    static func takeBack(_ a: AppModel) {
+        let asked = a.assistant.chat.focus; for d in [0.02, 0.1, 0.3, 0.6] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard a.assistant.chat.focus == asked, NSApp.currentEvent?.type != .leftMouseDown, let w = window, w.firstResponder is NSTextView else { return }; w.makeFirstResponder(nil) } }
+    }
     /// Clears the focus SwiftUI gives the first text field by itself.
     static func letGo() { for d in [0.0, 0.15, 0.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), !clicked(w) else { return }; w.makeFirstResponder(nil) } } }
     private static func clicked(_ w: NSWindow) -> Bool { NSApp.currentEvent.map { ($0.type == .leftMouseDown || $0.type == .keyDown) && w.firstResponder is NSTextView } ?? false }
@@ -156,6 +165,7 @@ struct MenuItems: View {
         let typing = e.window?.firstResponder is NSTextView
         // From the search field on into what was found.
         if typing, k == 125, a.browsing, ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField { a.browser.cursor = .list; return true }
+        if typing, k == 125 || k == 126, a.choosing, let f = a.stepFound, e.window?.identifier?.rawValue.hasPrefix("main") != true { f(k == 125 ? 1 : -1); return true }
         if typing || a.exporting || a.referencing || a.versions || a.showStart || !a.isOpen || !e.modifierFlags.intersection([.command, .control]).isEmpty || e.window?.identifier?.rawValue.hasPrefix("main") != true { return false }
         let shift = e.modifierFlags.contains(.shift), opt = e.modifierFlags.contains(.option)
         // In a list, arrows and Return are the list's, and Delete is nobody's. They used to move and delete what was selected in the song.

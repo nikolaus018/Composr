@@ -299,7 +299,7 @@ public enum Changes {
     }
     static func sound(_ q: String) throws -> Preset {
         if let p = Library.presets.first(where: { $0.name.lowercased() == q.lowercased() }) { return p }
-        let hit = Library.search(q); if hit.count == 1 { return hit[0] }
+        let hit = SoundNotes.named(q); if hit.count == 1 { return hit[0] }
         throw AssistError(hit.isEmpty ? "There's no sound called \"\(q)\". Search with the find tool." : "\"\(q)\" could be: \(hit.prefix(12).map(\.name).joined(separator: ", ")). Use the exact name.")
     }
     static func effect(_ q: String) throws -> EffectKind { let h = EffectKind.all.first { $0.id == q.lowercased() }.map { [$0] } ?? match(q, EffectKind.all) { $0.name }; guard let k = h.first, h.count == 1 else { throw AssistError("There's no effect called \"\(q)\". Effects: \(EffectKind.all.map(\.name).joined(separator: ", ")).") }; return k }

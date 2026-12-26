@@ -1,4 +1,5 @@
 import SwiftUI
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
 
@@ -7,15 +8,18 @@ struct SoundList: View {
     @Environment(AppModel.self) private var app
     @State private var query = ""
     @State private var open: Set<String> = []
+    private var found: [Preset] { query.isEmpty ? [] : SoundNotes.named(query).filter { $0.isDrums == app.isDrums } }
+    /// The arrows go through what was found without leaving the search field.
+    private func step(_ d: Int) { let l = found; guard !l.isEmpty else { return }; let now = l.firstIndex { $0.name == app.track?.sound?.preset }; app.choose(l[now.map { min(l.count - 1, max(0, $0 + d)) } ?? 0]) }
     var body: some View {
-        let drums = app.isDrums, now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil, found = query.isEmpty ? [] : Library.search(query).filter { $0.isDrums == drums }
+        let drums = app.isDrums, now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil, found = self.found
         List(selection: Binding(get: { now }, set: { x in DispatchQueue.main.async { if let n = x, n != now { app.choose(Library.preset(n)) } } })) {
             if app.isPlayable {
                 if !query.isEmpty { ForEach(found) { Text($0.name).tag($0.name) } } else if drums { ForEach(Library.presets.filter(\.isDrums)) { Text($0.name).tag($0.name) } } else {
                     ForEach(Library.categories.filter { $0 != "Drums" }, id: \.self) { g in DisclosureGroup(isExpanded: Binding(get: { open.contains(g) }, set: { if $0 { open.insert(g) } else { open.remove(g) } })) { ForEach(Library.presets.filter { $0.category == g }) { Text($0.name).tag($0.name) } } label: { Label(g, systemImage: Self.icon(g)) } }
                 }
             }
-        }.listStyle(.inset).safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { TextField("Search Sounds", text: $query).textFieldStyle(.roundedBorder).controlSize(.large).padding(10); Divider() }.background(.bar) }.onAppear(perform: reveal).onChange(of: app.trackID, reveal)
+        }.listStyle(.inset).safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { TextField("Search Sounds", text: $query).textFieldStyle(.roundedBorder).controlSize(.large).padding(10).onSubmit { guard let p = found.first(where: { $0.name == app.track?.sound?.preset }) ?? found.first else { NSSound.beep(); return }; if p.name != app.track?.sound?.preset { app.choose(p) }; app.choosing = false }; Divider() }.background(.bar) }.onAppear { reveal(); app.stepFound = step }.onDisappear { app.stepFound = nil }.onChange(of: app.trackID, reveal)
             .overlay { if !app.isPlayable { ContentUnavailableView("No Sounds", systemImage: "music.note", description: Text("Select an instrument or drum channel to choose its sound.")) } else if !query.isEmpty, found.isEmpty { ContentUnavailableView.search(text: query) } }
     }
     private func reveal() { if let p = app.track?.sound?.preset, !app.isDrums { open = [Library.preset(p).category] } }

@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
 
@@ -52,14 +53,14 @@ struct BrowserView: View {
         }.task(id: "\(b.kind)\(b.query)\(b.folders)\(b.hidesMac)") { guard b.kind == .samples, !b.query.isEmpty else { found = []; return }; try? await Task.sleep(for: .milliseconds(200)); if Task.isCancelled { return }; let q = b.query, r = app.sampleRoots; found = await Task.detached { SampleFile.search(q, r) }.value }.onDisappear { Preview.shared.close() }
     }
     @ViewBuilder private func sounds(_ b: Browser) -> some View {
-        if !b.query.isEmpty { let l = Library.search(b.query); if l.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }; ForEach(l) { sound($0) } } else {
+        if !b.query.isEmpty { let l = SoundNotes.named(b.query); if l.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }; ForEach(l) { sound($0) } } else {
             if !b.stars.isEmpty { SwiftUI.Section("Favorites") { ForEach(Library.presets.filter { b.stars.contains($0.name) }) { sound($0) } } }
             SwiftUI.Section("All Sounds") { ForEach(["Drums"] + Library.categories.filter { $0 != "Drums" }, id: \.self) { c in DisclosureGroup(isExpanded: Binding(get: { b.open.contains(c) }, set: { if $0 { b.open.insert(c) } else { b.open.remove(c) } })) { ForEach(Library.presets.filter { $0.category == c }) { sound($0) } } label: { Label(c == "Drums" ? "Drum Kits" : c, systemImage: SoundList.icon(c)) } } }
         }
     }
     /// What the keyboard comes to first.
     private func first(_ b: Browser) -> String? {
-        if b.kind == .samples { return b.query.isEmpty ? pick : found.first?.url.path }; if !b.query.isEmpty { return Library.search(b.query).first?.name }
+        if b.kind == .samples { return b.query.isEmpty ? pick : found.first?.url.path }; if !b.query.isEmpty { return SoundNotes.named(b.query).first?.name }
         let now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil; return now.flatMap { n in b.open.contains(Library.preset(n).category) ? n : nil } ?? Library.presets.first { b.stars.contains($0.name) || b.open.contains($0.category) }?.name
     }
     private func sound(_ p: Preset) -> some View { HStack { Text(p.name).lineLimit(1); if app.isPlayable, app.track?.sound?.sampler == nil, app.track?.sound?.preset == p.name { Spacer(minLength: 4); Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("On this channel") } }.tag(p.name).onDrag { NSItemProvider(object: "composr-sound:\(p.name)" as NSString) } }

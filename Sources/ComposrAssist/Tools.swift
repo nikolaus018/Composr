@@ -15,7 +15,7 @@ public enum Tools {
 
     Writing music:
     - Drum patterns: one character per step, 16 to a bar of 4/4. X accent, x hit, o soft (ghost notes), . rest, 2–9 quick roll, ? plays half the time. Spaces are ignored: "X... x... X..o x...". A pattern shorter than the section repeats.
-    - Notes: "bar:beat pitch length", separated by commas. "1:1 C2 1.5, 1:2.5 Eb2 0.5 v60, 2:1 [C4 Eb4 G4] 2". Beats count from 1 and are quarter notes in every time signature; length is in beats; v is velocity from 1 to 100, normally 80. C4 is middle C.
+    - Notes: "bar:beat pitch length", separated by commas. "1:1 C2 1.5, 1:2.5 Eb2 0.5 v60, 2:1 [C4 Eb4 G4] 2". Beats count from 1 and are quarter notes in every time signature; length is in beats; v is velocity from 1 to 100, normally 80; the musician sees it from 1 to 127, so what they call 100 is v79 here, and v80 is 102 to them. C4 is middle C.
     - Composr works like FL Studio. A pattern holds what every channel plays (steps and notes). The playlist places patterns at bars, on rows; blocks may overlap and layer, and a block longer than its pattern repeats it. Leave pattern or track out to use what they have open.
     - Songs grow by layering: put drums, bass and melody that come and go separately into patterns of their own, then place them.
     - Set `chords` too: the app shows them and checks your notes against them. They're a label, they never move a note.

@@ -255,4 +255,9 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) { var x = s;
         var st = stat(); #expect(stat(p, &st) == 0 && st.st_mode & 0o777 == 0o600); let big = String(repeating: "é\n", count: 100_000)
         #expect(Wire.ask("change", ["n": .string(big)], client: "me", path: p)?.text == "change:\(big):me"); s.stop(); #expect(!FileManager.default.fileExists(atPath: p))
     }
+    /// Whoever searches, by hand or through an assistant, finds a sound by what musicians call it.
+    @Test func soundsAreFoundByTheirNicknames() throws {
+        for (q, n) in [("rhodes", "Suitcase EP"), ("wurli", "Reed EP"), ("e-piano", "Electric Piano"), ("hammond", "Jazz Organ"), ("vibes", "Vibraphone"), ("supersaw", "Super Saw"), ("tr-808", "808 Sub")] { #expect(SoundNotes.named(q).contains { $0.name == n }, "\(q)"); #expect(try Catalog.find("sounds", q, track: nil, nil).contains(n), "\(q) for an assistant") }
+        #expect(SoundNotes.named("zzz").isEmpty); #expect(SoundNotes.named("grand").first?.name == "Grand Piano"); #expect(SoundNotes.named("gr").allSatisfy { ($0.name + $0.category + $0.tags.joined()).lowercased().contains("gr") })
+    }
 }

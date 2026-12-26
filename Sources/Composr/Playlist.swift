@@ -87,6 +87,8 @@ final class PlaylistCanvas: TimeCanvas {
     /// Where the next paste lands: the last empty spot you clicked, as in the piano roll.
     private(set) var mark: (beat: Double, row: Int)?
     override var home: String? { "playlist" }
+    /// Something is selected here, or a place to paste was chosen.
+    var busy: Bool { !picked.isEmpty || mark != nil }
     private var clipboard: [Song.Placed] { get { app?.blockClip ?? [] } set { app?.blockClip = newValue } }
     override init(app: AppModel) { super.init(app: app); app.playlist = self; registerForDraggedTypes([.string, .fileURL]) }
     required init?(coder: NSCoder) { fatalError() }

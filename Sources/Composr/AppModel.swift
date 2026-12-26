@@ -44,12 +44,12 @@ enum PartTab: String, CaseIterable { case notes, automation
     @ObservationIgnored private var fresh: Song?
     // Selection
     var screen = Screen.song { didSet { if screen == .song, track?.kind == .bus || track?.kind == .master { trackID = song.tracks.first { $0.kind != .bus && $0.kind != .master }?.id } } }
-    var tab = PartTab.notes
+    var tab = PartTab.notes { didSet { toEditor() } }
     /// What the automation editor shows.
     var automating = "volume"
     func automate(_ target: String, _ track: ID) { if trackID != track { trackID = track }; screen = .song; automating = target; tab = .automation }
     /// Steps or piano roll.
-    var pane = Pane.steps { didSet { if pane == .roll, isDrums, let t = lastTune.flatMap({ song.track($0) }) ?? song.parts.first(where: { $0.kind != .drums }) { trackID = t.id }; if pane != oldValue { tab = .notes } } }
+    var pane = Pane.steps { didSet { if pane == .roll, isDrums, let t = lastTune.flatMap({ song.track($0) }) ?? song.parts.first(where: { $0.kind != .drums }) { trackID = t.id }; if pane != oldValue { tab = .notes }; toEditor() } }
     @ObservationIgnored var lastTune: ID?
     var browsing = UserDefaults.standard.object(forKey: "browsing") as? Bool ?? true { willSet { if newValue != browsing { WindowHold.shared.hold() } } didSet { UserDefaults.standard.set(browsing, forKey: "browsing"); if browsing, !oldValue, room < 1080, panelOpen { panelOpen = false } } }
     /// How wide the window is. In a small one the browser and the panel take turns, so there's always room to work.
@@ -84,6 +84,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     var effectOpen: ID?
     @ObservationIgnored var keysForRecording = false
     var choosing = false
+    /// Goes to the next or the previous sound that was found, while the list of sounds is open.
+    @ObservationIgnored var stepFound: ((Int) -> Void)?
     var useID: ID?
     private var looseSection: ID?
     var trackID: ID? { didSet { if trackID != oldValue { laneID = nil; clipID = nil; picked = []; pasteAt = nil; review = nil; releaseAll(); if let o = oldValue { engine.bend(o, 0); engine.pedal(o, 0) }; updateMIDITarget(); octave = homeOctave; if let k = track?.kind, k == .instrument || k == .audio { lastTune = trackID } } } }
@@ -99,9 +101,17 @@ enum PartTab: String, CaseIterable { case notes, automation
     /// A copied row of the steps view, with the rhythms it needs in case they're gone from the song by the time it's pasted.
     var rowClip: RowClip? { didSet { if case .part(let p, _) = rowClip { rowRhythms = Dictionary(p.lanes.compactMap { l in song.rhythm(l.rhythm).map { (l.rhythm, $0) } }) { a, _ in a } } } }
     @ObservationIgnored var rowRhythms: [ID: Rhythm] = [:]
-    @ObservationIgnored weak var grid: NoteCanvas? { didSet { surface = grid } }
-    /// The editor that keys and menus act on.
+    @ObservationIgnored weak var grid: NoteCanvas? { didSet { if let grid, grid !== oldValue || surface == nil { appeared(grid) } } }
+    /// The editor that keys and menus act on: where you clicked last.
     @ObservationIgnored weak var surface: EditSurface?
+    /// The one below the playlist.
+    @ObservationIgnored private weak var editor: EditSurface?
+    /// An editor came on screen. With a block selected, Delete, ⌘C and ⌘D go on meaning the block: clicking it opens its pattern below, which used to take the keys away, and so did pressing Play.
+    func appeared(_ s: EditSurface) {
+        if !(s is PlaylistCanvas) { editor = s }; if let p = surface as? PlaylistCanvas, p !== s, p.window != nil, p.busy { return }; surface = s
+    }
+    /// You chose an editor yourself, so the keys go there.
+    private func toEditor() { if surface is PlaylistCanvas, let editor { surface = editor } }
     @ObservationIgnored weak var playlist: PlaylistCanvas?
     /// How far each editor was zoomed in and what it showed, so a look at the mixer doesn't lose your place.
     struct Place { var zoomX: CGFloat?, zoomY: CGFloat? = nil, at: CGPoint, notesInView = false }
@@ -450,12 +460,12 @@ enum PartTab: String, CaseIterable { case notes, automation
         editTrack(nil, "sound", label: "Change Sound") { $0.take(p) }; octave = homeOctave
         if audition, !playing { let id = trackID!; let notes = p.isDrums ? [36] : [p.center, p.center + 4, p.center + 7]; Task { engine.flush(); for (i, n) in notes.enumerated() { engine.audition(id, n, seconds: p.isDrums ? 0.4 : 1.1 - Double(i) * 0.1); if p.isDrums { try? await Task.sleep(for: .milliseconds(180)); engine.audition(id, 38) } } } }
     }
-    /// An instrument's sounds open beside its name in the piano roll. A kit has no piano roll, so its kits open in the browser.
     /// Closed, the browser gives the keyboard back to the song. SwiftUI would hand it to the next text it finds, and Space and the notes you play went into the lyrics.
     func toggleBrowser() {
         browsing.toggle(); guard !browsing else { return }
-        for d in [0.05, 0.3, 0.6] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in guard let self, !self.browsing, NSApp.currentEvent?.type != .leftMouseDown, let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), w.firstResponder is NSTextView else { return }; w.makeFirstResponder(nil) } }
+        Keys.takeBack(self)
     }
+    /// An instrument's sounds open beside its name in the piano roll. A kit has no piano roll, so its kits open in the browser.
     func chooseSound() {
         screen = .song; tab = .notes; if isDrums { pane = .steps; browser.kind = .sounds; browser.query = ""; browser.open.insert("Drums"); browsing = true; browser.cursor = .search } else { pane = .roll; choosing.toggle() }
     }

@@ -156,9 +156,14 @@ public enum SoundNotes {
         let kind = p.isDrums ? "synthesised drums" : p.tags.contains("recorded") ? "real recording" : p.engineName == "Wavetable" || p.engineName == "FM" ? "synthesised" : "imitation"
         return kind + (p.tags.isEmpty ? "" : "; " + p.tags.filter { $0 != "recorded" && $0 != "drums" }.joined(separator: ", "))
     }
+    /// What musicians call these sounds, mostly after the instruments that made them famous.
+    static let nicknames = ["wurli": "reed ep", "wurlitzer": "reed ep", "e piano": "electric piano", "e-piano": "electric piano", "epiano": "electric piano", "hammond": "organ", "b3": "organ", "moog": "analog", "prophet": "analog", "vibes": "vibraphone", "supersaw": "super saw", "supersaws": "super saw", "tr-808": "808", "tr808": "808", "tr-909": "909", "tr909": "909", "double bass": "upright bass", "contrabass": "upright bass"]
+    static func meant(_ q: String) -> String { var s = " " + q.lowercased().split(separator: " ").joined(separator: " ") + " "; for (a, b) in nicknames { s = s.replacingOccurrences(of: " \(a) ", with: " \(b) ") }; return s.trimmingCharacters(in: .whitespaces) }
+    /// For a list that narrows while you type: what's called that, and only when nothing is, what's described that way. "Rhodes" is in no name, and found nothing.
+    public static func named(_ q: String) -> [Preset] { for x in [q, meant(q)] { let l = Library.search(x); if !l.isEmpty { return l } }; return q.count < 3 ? [] : search(q) }
     /// Sounds matching any of the words, best first, so a search for several things finds something.
     public static func search(_ q: String) -> [Preset] {
-        let words = q.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "-" }.map { w -> String in let s = String(w); return s.count > 4 && s.hasSuffix("s") ? String(s.dropLast()) : s }; guard !words.isEmpty else { return Library.presets }
+        let words = meant(q).split { !$0.isLetter && !$0.isNumber && $0 != "-" }.map { w -> String in let s = String(w); return s.count > 4 && s.hasSuffix("s") ? String(s.dropLast()) : s }; guard !words.isEmpty else { return Library.presets }
         return Library.presets.enumerated().map { i, p -> (Preset, Int, Int) in
             let n = p.name.lowercased(), c = p.category.lowercased(), t = p.tags.joined(separator: " "), a = about(p).lowercased()
             return (p, i, words.reduce(0) { $0 + (n.contains($1) ? 5 : 0) + (c.contains($1) || t.contains($1) ? 3 : 0) + (a.contains($1) ? 2 : 0) })

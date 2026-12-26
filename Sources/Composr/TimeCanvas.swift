@@ -166,7 +166,7 @@ class TimeCanvas: NSView, EditSurface {
 
     // MARK: Playhead
     func runHead() { if playing { if link == nil { let l = displayLink(target: self, selector: #selector(tick)); l.add(to: .main, forMode: .common); link = l } } else { link?.invalidate(); link = nil; tick() } }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { link?.invalidate(); link = nil; timer?.invalidate(); timer = nil; if app?.surface === self { app?.surface = nil } } else { app?.surface = self; runHead() } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { link?.invalidate(); link = nil; timer?.invalidate(); timer = nil; if app?.surface === self { app?.surface = nil } } else { app?.appeared(self); runHead() } }
     /// Called whenever the playhead moved, for what else moves with it.
     func headMoved(_ b: Double?) {}
     @objc private func tick() {
