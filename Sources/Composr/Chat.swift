@@ -21,6 +21,8 @@ import ComposrReference
     /// Something you pointed at with Ask Claude, until the next message.
     var about: String?
     /// Counts requests to put the cursor in the box.
+    /// The cursor belongs in the message field, and isn't there yet.
+    @ObservationIgnored var wanted = false
     var focus = 0
     private(set) var signedIn: Bool?
     @ObservationIgnored private var process: Process?

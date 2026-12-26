@@ -245,8 +245,8 @@ import ComposrReference
     }
     /// Points Claude at something and puts the cursor in the box.
     /// Opens the chat with the cursor in the box, or closes it when you're already typing in it.
-    func ask() { if open, Keys.typing { open = false } else { open = true; chat.focus += 1 } }
-    func point(at what: String?) { open = true; chat.about = what; chat.focus += 1 }
+    func ask() { if open, Keys.typing { open = false } else { open = true; chat.wanted = true; chat.focus += 1 } }
+    func point(at what: String?) { open = true; chat.about = what; chat.wanted = true; chat.focus += 1 }
     func show(_ e: Entry) { app.screen = .song; if let p = e.place, app.sectionID != p.section { app.open(pattern: p.section) }; if let t = e.track, app.song.track(t) != nil { app.trackID = t } }
 
     // MARK: Trying ideas

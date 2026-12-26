@@ -69,8 +69,10 @@ struct AssistantPanel: View {
     private func toEnd() {
         focus = true
         Task {
-            for d in [0.02, 0.08] {
+            for d in [0.02, 0.08, 0.2, 0.3] {
                 try? await Task.sleep(for: .seconds(d))
+                // Asked for while the panel was closed, the field isn't in the window yet, and the wish was lost with it.
+                if app.assistant.chat.wanted { if app.assistant.open, !focus || !Keys.typing { focus = false; try? await Task.sleep(for: .seconds(0.02)); focus = true } else if d > 0.1 { app.assistant.chat.wanted = false } }
                 if let v = (NSApp.keyWindow ?? NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true })?.firstResponder as? NSTextView, v.isFieldEditor {
                     let n = (v.string as NSString).length
                     if n > 0, v.selectedRange() == NSRange(location: 0, length: n) { v.setSelectedRange(NSRange(location: n, length: 0)) }
