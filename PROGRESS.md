@@ -1,7 +1,7 @@
 # Progress
 
 Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, with nothing premade.
-Finished on 2026-12-26 as version 3.0: a list of all songs, takes you can hear or silence one by one, noise reduction.
+Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Brought in line with standard DAWs on 2026-12-24: names, transport, loop range, trimming and splitting, M and S everywhere, a real keyboard in the piano roll, MIDI import.
 
 ## Done and checked
