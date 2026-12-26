@@ -169,6 +169,22 @@ extension SelfTest {
         a.keepVoice(sing(8, from: 40), play: false)
         await wait(0.3)
         check(a.song.regions(on: v).count == 2, "somewhere else it's a region of its own")
+        // Over a beat of one bar: it goes on under the voice, and stays there.
+        let kept = a.song
+        a.edit { s in
+            s.arrangement = s.arrangement.filter { s.region($0.id)?.start == 0 }
+            s.markers = nil
+        }
+        a.trackID = v
+        a.voiceUnder(sing(12, from: 0))
+        await wait(0.3)
+        check(
+            a.song.regions(on: a.song.parts[0].id).map(\.start) == [0, 4, 8] && a.song.regions(on: v).count == 1,
+            "singing over a short beat repeats it", "\(on(0))")
+        a.undo()
+        await wait(0.1)
+        check(on(0).count == 1 && a.song.regions(on: v).isEmpty, "as one step")
+        a.edit { $0 = kept }
         // Notes, played while the song runs.
         a.trackID = a.song.parts[1].id
         a.countIn = false

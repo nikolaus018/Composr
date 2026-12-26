@@ -1353,6 +1353,16 @@ enum PartTab: String, CaseIterable {
         }
         let from = readyVoice()
         if openEnded { openUp() }
+        // Over a beat of a few bars nobody wants to sing into silence: it goes on under the voice for as long as that takes.
+        let bar = song.barLength
+        let end = (song.totalBeats / bar - 0.01).rounded(.up) * bar
+        under = isTracked && !cycling && song.totalBeats > 0.1 && end <= 8 * bar + 0.01 && !isBlank ? end : nil
+        if let under {
+            var s = song
+            s.repeatTime(0, under, tracks: s.everything, times: Int(1600 / under), moving: false, linked: true)
+            engine.load(s, CompileOptions(scope: .song, loop: nil, slot: 0, jump: from))
+            engine.flush()
+        }
         engine.metronome(metronome || countIn && song.tracks.allSatisfy { $0.kind == .audio })
         let round = openEnded ? 0 : loopSection ? sectionLength : loopRange.map { $0.upperBound - $0.lowerBound } ?? 0
         let input = track?.input ?? 0
@@ -1374,6 +1384,8 @@ enum PartTab: String, CaseIterable {
     private func unfinished(_ ext: String) -> URL? { store?.url.appendingPathComponent("unfinished." + ext) }
     @ObservationIgnored private var placed = false
     @ObservationIgnored var recordingFrom = 0.0
+    /// How long the beat is that goes round while somebody sings over it.
+    @ObservationIgnored private var under: Double?
     private func note(lead: Double?) {
         guard let t = recordingTo, let u = unfinished("json") else { return }
         try? JSONEncoder().encode(
@@ -1475,6 +1487,12 @@ enum PartTab: String, CaseIterable {
             audio.input.flatMap { u in all.first { $0.uid == u && $0.inputs > 0 } }
             ?? Devices.defaultID(input: true).flatMap { d in all.first { $0.id == d } }
         return id?.name ?? "No Microphone"
+    }
+    /// For tests: a recording made over a short beat, without a microphone.
+    func voiceUnder(_ r: Recording) {
+        let bar = song.barLength
+        under = (song.totalBeats / bar - 0.01).rounded(.up) * bar
+        keepVoice(r, play: false)
     }
     /// Puts a finished recording where it belongs.
     /// - Returns: false when it couldn't be written to disk, so the copy made while recording has to stay.
@@ -1582,6 +1600,18 @@ enum PartTab: String, CaseIterable {
                 }
             }
             guard let kept else { return false }
+            if let under, let p = song.region(kept.use), p.end > under + 0.5 {
+                // The song now has what was heard while singing.
+                let n = stepMark
+                let v = t.id
+                edit("record") { s in
+                    let all = s.everything.subtracting([v])
+                    s.repeatTime(0, under, tracks: all, times: Int((p.end / under - 0.02).rounded(.up)) - 1, moving: false, linked: true)
+                }
+                joinSteps(from: n)
+                notice = "The beat goes on under your voice now, as you heard it."
+            }
+            under = nil
             useID = kept.use
             looseSection = kept.section
             clipID = kept.clip
