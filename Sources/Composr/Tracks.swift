@@ -297,7 +297,10 @@ extension AppModel {
     func fitEditor() {
         guard isTracked else { return }
         let p: Pane = isDrums ? .steps : .roll
+        // Only what's shown below changes. The keys stay with the tracks when that's where the click was.
+        let keys = surface
         if pane != p { pane = p }
+        if keys is TracksCanvas { surface = keys }
         if track?.kind == .audio, let c = part?.clips.first { clipID = c.id }
     }
     /// The region of a track to show when only the track was chosen: under the playhead, or the closest.

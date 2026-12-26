@@ -15,6 +15,7 @@ extension SelfTest {
         case "shots": await shots(a)
         case "look": await look(a)
         case "hands": await hands(a)
+        case "tracks": await tracks(a)
         case "assist": await assist(a)
         case "window": await window(a)
         case "chat": await chat(a)

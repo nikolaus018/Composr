@@ -539,6 +539,7 @@ enum PartTab: String, CaseIterable {
         loopSection = !s.isTracked && s.arrangement.count <= 1
         regionsPicked = []
         span = nil
+        around = true
         cycle = nil
         cycling = false
         review = nil
@@ -1129,12 +1130,26 @@ enum PartTab: String, CaseIterable {
         }
     }
     /// The part of the song that's repeating right now.
-    var loopRange: ClosedRange<Double>? { !loopSection && cycling ? cycle : nil }
+    var loopRange: ClosedRange<Double>? {
+        if !loopSection, cycling { return cycle }
+        guard song.isTracked, around, recording != .audio else { return nil }
+        // While a song is only a few bars long it goes round by itself: that's how a beat gets made.
+        let bar = song.barLength
+        let end = song.totalBeats
+        return end > 0.1 && end <= 8 * bar + 0.01 ? 0...max(bar, (end / bar - 0.01).rounded(.up) * bar) : nil
+    }
+    /// Turned off by hand, a short song plays to its end like any other.
+    private var around = true
     /// Repeats a stretch of the song, or with nil plays on to the end again.
     func loop(_ r: ClosedRange<Double>?) {
         guard recording == nil else { return }
         guard let r, r.upperBound - r.lowerBound > 0.24 else {
+            if !cycling, loopRange != nil {
+                around = false
+                reload()
+            }
             if cycling {
+                around = false
                 cycling = false
                 reload()
             }
@@ -1320,6 +1335,7 @@ enum PartTab: String, CaseIterable {
         let from = voiceStart
         recordingInto = (sectionID, useID)
         openEnded = isBlank && !isTracked
+        if isTracked, !cycling { around = false }  // a song is sung through, unless a loop was chosen
         stopQuietly()
         if !loopSection, isTracked || !isBlank {
             reload(jump: from)

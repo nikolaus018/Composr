@@ -1,0 +1,219 @@
+import AppKit
+import ComposrAssist
+import ComposrCore
+import ComposrEngine
+import SwiftUI
+
+/// The window people have: tracks with regions, worked on with real mouse events.
+extension SelfTest {
+    static func tracks(_ a: AppModel) async {
+        if let w = main, let v = NSScreen.main?.visibleFrame {
+            w.setFrame(NSRect(x: v.minX, y: v.minY, width: min(1400, v.width), height: min(860, v.height)), display: true)
+        }
+        print("tracks")
+        a.newSong(named: "Tracks Test")
+        await wait(0.6)
+        func find(_ v: NSView?) -> TracksCanvas? {
+            guard let v else { return nil }
+            if let t = v as? TracksCanvas { return t }
+            for x in v.subviews { if let t = find(x) { return t } }
+            return nil
+        }
+        guard let c = find(main?.contentView), let w = c.window else { return check(false, "the tracks are on screen") }
+        check(a.isTracked && a.song.arrangement.count == 1 && a.section != nil && a.isDrums, "a new song is a track with an empty region")
+        var n = 0
+        func ev(_ t: NSEvent.EventType, _ p: CGPoint, _ clicks: Int, _ m: NSEvent.ModifierFlags) -> NSEvent {
+            n += 1
+            return NSEvent.mouseEvent(
+                with: t, location: c.convert(p, to: nil), modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: w.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: 1)!
+        }
+        /// A place on a track, `low` near its lower edge and `high` in the title of a region.
+        func at(_ beat: Double, _ row: Int, _ y: CGFloat = 0.7) -> CGPoint {
+            CGPoint(x: beat * c.beatW, y: TracksCanvas.top + (CGFloat(row) + y) * a.trackHeight)
+        }
+        func click(_ p: CGPoint, _ m: NSEvent.ModifierFlags = [], clicks: Int = 1) async {
+            for k in 1...clicks {
+                c.mouseDown(with: ev(.leftMouseDown, p, k, m))
+                c.mouseUp(with: ev(.leftMouseUp, p, k, m))
+            }
+            await wait(0.08)
+        }
+        func drag(_ p: CGPoint, _ q: CGPoint, _ m: NSEvent.ModifierFlags = []) async {
+            c.mouseDown(with: ev(.leftMouseDown, p, 1, m))
+            for i in 1...10 {
+                let k = CGFloat(i) / 10
+                c.mouseDragged(with: ev(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k), 1, m))
+            }
+            c.mouseUp(with: ev(.leftMouseUp, q, 1, m))
+            await wait(0.12)
+        }
+        func on(_ t: Int) -> [[Double]] { a.song.regions(on: a.song.parts[t].id).map { [$0.start, $0.end] } }
+        a.regionSnap = a.song.barLength
+        a.editDrum(a.lane!.id) { $0.toggle(step: 0, velocity: 1) }
+        a.addTrack(sound: Library.preset("Grand Piano"))
+        await wait(0.3)
+        check(a.song.parts.count == 2 && a.section == nil, "a new track is empty")
+        await click(at(4.5, 1), clicks: 2)
+        check(on(1).count == 1 && on(1)[0][0] == 4 && a.useID != nil && a.pane == .roll, "a double-click makes a region there", "\(on(1))")
+        a.addNote(at: 0, 60)
+        a.addNote(at: 2, 64)
+        let long = on(1)[0][1]
+        await drag(at(6, 1), at(14, 1))
+        check(on(1)[0][0] == 12, "dragging moves it by bars", "\(on(1))")
+        a.undo()
+        await wait(0.1)
+        check(on(1)[0] == [4, long], "undo is one step", "\(on(1))")
+        await drag(at(6, 1), at(6 + long - 4, 1), .option)
+        check(on(1).count == 2 && on(1)[1][0] == long, "with Option it's copied", "\(on(1))")
+        let two = a.song.regions(on: a.song.parts[1].id)
+        check(two[0].use.section != two[1].use.section, "a copy is free")
+        await drag(at(6, 1), at(6 + 2 * (long - 4), 1), [.option, .shift])
+        check(a.song.isLinked(a.song.regions(on: a.song.parts[1].id)[0].use.section), "with Shift as well it's linked")
+        a.undo()
+        a.undo()
+        await wait(0.1)
+        let e = on(1)[0][1]
+        await drag(CGPoint(x: e * c.beatW - 3, y: at(0, 1, 0.85).y), CGPoint(x: (e - 4) * c.beatW, y: at(0, 1, 0.85).y))
+        check(on(1)[0][1] == e - 4, "the lower right corner trims", "\(on(1))")
+        a.undo()
+        await wait(0.1)
+        await drag(CGPoint(x: e * c.beatW - 3, y: at(0, 1, 0.2).y), CGPoint(x: (2 * e - 4) * c.beatW, y: at(0, 1, 0.2).y))
+        check(on(1)[0][1] == 2 * e - 4 && a.song.regions(on: a.song.parts[1].id)[0].length > e - 4, "the upper one repeats it", "\(on(1))")
+        a.undo()
+        await wait(0.1)
+        // Time across tracks, also through the middle of a region.
+        await drag(at(8.2, 0, 0.5), at(15.8, 1, 0.5), .command)
+        check(
+            a.span == TimeSpan(a: 8, b: 16, tracks: Set(a.song.parts.map(\.id))) && a.regionsPicked.isEmpty,
+            "a drag with Command chooses time on both tracks", "\(a.span.map { "\($0.a) \($0.b) \($0.tracks.count)" } ?? "nothing")")
+        a.surface?.duplicateSelection()
+        await wait(0.1)
+        check(
+            a.span?.a == 16, "repeating it chooses the repeat",
+            "\(a.surface.map { "\(type(of: $0))" } ?? "no surface"), \(a.span.map { "\($0.a)" } ?? "nothing")")
+        a.undo()
+        await wait(0.1)
+        a.span = TimeSpan(a: 0, b: 8, tracks: Set(a.song.parts.map(\.id)))
+        let was = on(1)
+        let bars = a.song.totalBeats
+        _ = a.surface?.duplicateSelection()
+        await wait(0.1)
+        check(
+            a.song.totalBeats == bars + 8 && on(0).contains { $0[0] == 8 }, "all tracks together push the rest along", "\(on(0)) \(on(1))")
+        a.undo()
+        await wait(0.1)
+        check(on(1) == was, "and undo brings it back")
+        _ = c.letGo()
+        // Copy and paste where the last click was.
+        await click(at(6, 1))
+        check(a.regionsPicked.count == 1, "a click chooses a region")
+        _ = c.copyOut()
+        await click(at(33, 1))
+        check(a.regionsPicked.isEmpty, "a click beside it lets go")
+        _ = c.pasteIn()
+        await wait(0.1)
+        check(on(1).contains { $0[0] == 32 }, "it's pasted where you clicked", "\(on(1))")
+        _ = c.dropSelection()
+        await wait(0.1)
+        check(on(1).count == 1, "Delete takes the new one away again")
+        // Split, join.
+        await click(at(6, 1))
+        a.seek(8)
+        await wait(0.15)
+        a.splitAtPlayhead()
+        await wait(0.1)
+        check(on(1).prefix(2).map { $0[0] } == [4, 8], "it splits at the playhead", "\(on(1))")
+        a.regionsPicked = Set(a.song.regions(on: a.song.parts[1].id).map(\.use.id))
+        a.joinRegions()
+        await wait(0.1)
+        check(
+            on(1).count == 1 && a.gridNotes.map(\.pitch) == [60, 64], "and joins again",
+            "\(on(1)) \(a.gridNotes.map(\.pitch)) \(a.track?.name ?? "") \(a.useID == a.song.regions(on: a.song.parts[1].id)[0].use.id) \(a.part?.lanes.map { "\($0.steps.count)" } ?? [])"
+        )
+        // Names for parts.
+        let y = c.visibleRect.minY + TracksCanvas.ruler + 8
+        await drag(CGPoint(x: 1, y: y), CGPoint(x: 15.5 * c.beatW, y: y))
+        check(a.song.markers?.count == 1 && a.song.markers![0].length == 16 && a.naming != nil, "dragging above the tracks names a part")
+        a.naming = nil
+        await wait(0.4)
+        await click(CGPoint(x: 6 * c.beatW, y: y))
+        check(a.span?.a == 0 && a.span?.b == 16 && a.span?.tracks.count == 2, "a click on it chooses all of it")
+        _ = c.letGo()
+        // Singing.
+        a.addVoice()
+        await wait(0.2)
+        let v = a.trackID!
+        func sing(_ b: Double, from: Double) -> Recording {
+            let k = Int(b * 60 / a.song.tempo * engineRate)
+            var ph = 0.0
+            let x = (0..<k).map { i -> Float in
+                ph += 2 * .pi * 220 / engineRate
+                let q = (Double(i) * a.song.tempo / 60 / engineRate).truncatingRemainder(dividingBy: 1)
+                return Float((sin(ph) + 0.5 * sin(2 * ph) + 0.3 * sin(3 * ph)) * 0.2 * min(1, q * 25) * min(1, max(0, (0.86 - q) * 25)))
+            }
+            return Recording(channels: [x], passes: [0], passLength: b * 60 / a.song.tempo, startBeat: from, dropped: 0)
+        }
+        a.keepVoice(sing(16, from: 8), play: false)
+        await wait(0.3)
+        let first = a.song.regions(on: v)
+        check(
+            first.count == 1 && abs(first[0].start - 8) < 0.5 && a.useID == first[0].use.id, "what's sung is a region where it was sung",
+            "\(first.map { ($0.start, $0.end) })")
+        a.keepVoice(sing(8, from: 12), play: false)
+        await wait(0.3)
+        check(
+            a.song.regions(on: v).count == 1 && a.part?.clips.first?.takes.count == 2 && a.overlap != nil,
+            "again over it is a take, and it asks which to hear")
+        a.overlap = nil
+        a.keepVoice(sing(8, from: 40), play: false)
+        await wait(0.3)
+        check(a.song.regions(on: v).count == 2, "somewhere else it's a region of its own")
+        // Notes, played while the song runs.
+        a.trackID = a.song.parts[1].id
+        a.countIn = false
+        a.seek(48)
+        await wait(0.2)
+        a.record()
+        await press(a, 67, at: 49)
+        await press(a, 69, at: 50)
+        a.finishNotes(stop: true)
+        await wait(0.3)
+        let got = a.song.regions(on: a.song.parts[1].id).last!
+        check(
+            got.start == 48 && a.gridNotes.map(\.pitch) == [67, 69], "notes played along land in a region where they were played",
+            "\(got.start) \(a.gridNotes.map(\.pitch)) \(a.gridNotes.map(\.time))")
+        // What a cut in the editor below does above.
+        a.trackID = v
+        await wait(0.3)
+        if let u = a.song.regions(on: v).first {
+            a.open(region: u.use.id)
+            await wait(0.4)
+            let k = a.song.regions(on: v).count
+            a.editPart(label: "Cut") { p, _ in p.clips = p.clips[0].cutting(4, 6) }
+            await wait(0.1)
+            check(a.song.regions(on: v).count == k + 1, "a piece cut out leaves two regions")
+        }
+        // Everything is saved and comes back.
+        let all = a.song
+        a.saveNow()
+        let u = a.store!.url
+        a.showLibrary()
+        a.leave()
+        a.open(u)
+        await wait(0.3)
+        check(
+            a.song.arrangement == all.arrangement && a.song.sections == all.sections && a.song.markers == all.markers,
+            "all of it is there after opening the song again")
+        // Zoom and scroll never lose the headers.
+        for h in [CGFloat(38), 104, 60] {
+            a.trackHeight = h
+            await wait(0.1)
+        }
+        check(c.sideHost.map { $0.frame.width == 232 && $0.frame.height >= c.frame.height - 1 } ?? false, "the headers go along")
+        a.regionSnap = 0
+        try? FileManager.default.removeItem(at: u)
+        print(failures == 0 ? "all fine" : "\(failures) FAILED")
+        exit(failures == 0 ? 0 : 1)
+    }
+}
