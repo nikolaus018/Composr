@@ -12,6 +12,8 @@ public struct StepNote: Codable, Hashable, Sendable {
     public var velocity: Double
     /// Beats; set only when this note's length was chosen by hand.
     public var length: Double?
+    /// Written but silent.
+    public var muted: Bool?
     public init(_ pitch: Int, offset: Double = 0, velocity: Double = 1, length: Double? = nil) {
         self.pitch = pitch
         self.offset = offset

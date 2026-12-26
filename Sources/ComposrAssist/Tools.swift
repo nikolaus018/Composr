@@ -80,6 +80,7 @@ public enum Tools {
         - hits {track, bar, drum, hits: "9:1 v100, 9:2.5 v40, 9:4 r3 c50", mode?} single hits: v velocity, r roll, c probability in percent
         - drum_row {track, bar, drum, name?, change_to?, muted?, solo?, remove?} · note_length {track, bar, length: legato | staccato | sustain | played, amount?}
         - groove {track, bar, preset?, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25} · quantize {track, bar, grid?: "1/16"} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
+        - edit_notes {track, bar, do: legato | remove_overlaps | join | fit_to_key | reverse | flip | half_speed | double_speed | strum_up | strum_down | mute | unmute, from?: "9:1", to?: "10:1"}
         - controllers {track, bar, pitch_bend?: "9:1 0, 9:2 -2" semitones, mod_wheel?: "9:1 0, 11:1 60", sustain?: "9:1 down, 9:4 up"} "" removes one
         - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony of the song from there. It plays nothing by itself
         SONG
@@ -293,7 +294,10 @@ public enum Tools {
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Select this track")),
-                ("control", t("For automation: which control")), ("notes", t("Select these notes, written like in the notes op")),
+                (
+                    "control",
+                    t("For automation: which control. For piano roll: velocity, pitch bend, modulation or sustain below the notes")
+                ), ("notes", t("Select these notes, written like in the notes op")),
             ]), reads: false),
         Tool(
             name: "settings", title: "App Settings",
@@ -388,6 +392,7 @@ public enum Tools {
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
+        ("Legato, strum, reverse, half and double speed, mute notes", "change edit_notes"),
         ("Pitch bend, modulation and sustain in a region", "change controllers"),
         ("Audio devices and timing", "settings output"), ("Sound, division and volume of the metronome, count-in", "settings click_sound"),
         ("Compare versions and bring parts back", "versions bring"),

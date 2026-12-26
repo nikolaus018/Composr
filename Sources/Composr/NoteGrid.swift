@@ -332,12 +332,14 @@ final class VelocityLane: NSView {
         let name = NSMutableAttributedString(
             string: s.under == .mod ? "Mod" : s.under == .bend ? "Bend" : s.under == .sustain ? "Sustain" : "Velocity",
             attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor])
-        name.draw(at: NSPoint(x: 5, y: 6))
+        name.draw(at: NSPoint(x: 4, y: 6))
         if let i = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(
             .init(pointSize: 7, weight: .semibold).applying(.init(paletteColors: [.secondaryLabelColor])))
         {
             i.draw(
-                in: NSRect(x: 5, y: 21, width: i.size.width, height: i.size.height), from: .zero, operation: .sourceOver, fraction: 1,
+                in: NSRect(
+                    x: 5 + name.size().width, y: 6 + (name.size().height - i.size.height) / 2, width: i.size.width, height: i.size.height),
+                from: .zero, operation: .sourceOver, fraction: 1,
                 respectFlipped: true, hints: nil)
         }
     }
@@ -1020,6 +1022,16 @@ final class NoteCanvas: NSView {
             let si = NSMenuItem(title: "Velocity", action: nil, keyEquivalent: "")
             si.submenu = s
             m.addItem(si)
+            let c = NSMenu()
+            c.autoenablesItems = false
+            for (i, g) in Action.notes(app).dropFirst().enumerated() {
+                if i > 0 { c.addItem(.separator()) }
+                for a in g { add(a.title, to: c, on: a.on, a.run) }
+            }
+            let ci = NSMenuItem(title: "Change Notes", action: nil, keyEquivalent: "")
+            ci.submenu = c
+            m.addItem(ci)
+            add(app.pickedNotes.contains { !$0.muted } ? "Mute" : "Unmute", "m", .control) { app.muteNotes() }
         } else {
             let i = Int(p.y / rowH)
             let t = beat(p.x)
@@ -1130,9 +1142,14 @@ final class NoteCanvas: NSView {
             let quiet = s.lane != nil && n.lane != s.lane
             let a = on ? 1 : quiet ? 0.25 : 0.35 + 0.65 * n.velocity
             let path = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
-            tint.withAlphaComponent(a).setFill()
+            // Muted notes are an outline.
+            (n.muted ? ink.withAlphaComponent(0.08) : tint.withAlphaComponent(a)).setFill()
             path.fill()
-            if r.width > 8 {
+            if n.muted {
+                let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+                ink.withAlphaComponent(0.35).setStroke()
+                o.stroke()
+            } else if r.width > 8 {
                 NSColor.white.withAlphaComponent(quiet ? 0.2 : 0.75).setFill()
                 NSBezierPath(roundedRect: NSRect(x: r.minX, y: r.minY, width: 3, height: r.height), xRadius: 1.5, yRadius: 1.5).fill()
             }
@@ -1141,7 +1158,7 @@ final class NoteCanvas: NSView {
                     string: Pitch.name(n.pitch, flats: s.key.prefersFlats),
                     attributes: [
                         .font: NSFont.systemFont(ofSize: min(12, rowH * 0.5), weight: .semibold),
-                        .foregroundColor: a > 0.55 ? NSColor.white : ink.withAlphaComponent(0.75),
+                        .foregroundColor: a > 0.55 && !n.muted ? NSColor.white : ink.withAlphaComponent(n.muted ? 0.45 : 0.75),
                     ]
                 ).draw(at: NSPoint(x: r.minX + 7, y: r.midY - min(12, rowH * 0.5) * 0.62))
             }
@@ -1255,7 +1272,7 @@ final class NoteCanvas: NSView {
             e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height))
             e.setAccessibilitySelected(state.picked.contains(NoteKey(n)))
             e.setAccessibilityLabel(
-                "\(Pitch.name(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) / state.unit * 100).rounded() / 100 + 1))"
+                "\(Pitch.name(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) / state.unit * 100).rounded() / 100 + 1))\(n.muted ? ", muted" : "")"
             )
             e.press = { [weak self] in self?.app?.picked = [NoteKey(n)] }
             return e

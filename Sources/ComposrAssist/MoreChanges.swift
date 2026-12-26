@@ -117,6 +117,64 @@ extension Changes {
             guard !did.isEmpty else { throw AssistError("Say what to change: name, change_to, muted, solo or remove.") }
             c.said = "\(d.name): " + did.joined(separator: ", ")
         },
+        "edit_notes": Op(keys: ["track", "pattern", "do", "from", "to"]) { c in
+            let t = try c.track()
+            let at = try c.place()
+            let w = try c.need("do").lowercased()
+            guard let tool = NoteTool.allCases.first(where: { $0.word == w }) else {
+                throw AssistError("\"do\" is \(NoteTool.allCases.map(\.word).joined(separator: ", ")).")
+            }
+            guard let cx = c.song.context(at), c.song.part(t.id, at)?.lanes.isEmpty == false else {
+                throw AssistError("\(t.name) has no notes in \(c.song.title(at)).")
+            }
+            let bar = c.song.barLength
+            func spot(_ k: String) throws -> Double? {
+                try c.text(k).map { v in
+                    guard let b = Notation.beat(v, bar: bar) else { throw AssistError("\"\(k)\" is a position like \"3:1\".") }
+                    return b
+                }
+            }
+            let lo = try spot("from") ?? 0
+            let hi = try spot("to") ?? cx.length
+            if t.kind == .drums {
+                guard tool.forDrums else { throw AssistError("On drums that isn't possible. reverse, half_speed and double_speed are.") }
+                guard lo <= 0.001, hi >= cx.length - 0.001 else {
+                    throw AssistError("On drums it's always the whole region. Leave from and to out.")
+                }
+                c.song.editPart(t.id, at) { p, s in
+                    for i in p.lanes.indices {
+                        guard let r = s.rhythm(p.lanes[i].rhythm) else { continue }
+                        let q = tool.apply(NoteEdit.repeated(r, to: cx.length))
+                        s.rhythms.append(q)
+                        p.lanes[i].rhythm = q.id
+                    }
+                }
+                c.said = "\(t.name) in \(c.song.title(at)): \(tool.title.lowercased())"
+                return
+            }
+            guard t.kind == .instrument else { throw AssistError("\(t.name) doesn't play notes.") }
+            var n = 0
+            var lost = 0
+            try c.song.editPart(t.id, at) { p, s in
+                let all = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels)
+                let mine = all.filter { $0.time >= lo - 0.02 && $0.time < hi - 0.02 }
+                guard !mine.isEmpty else { throw AssistError("\(t.name) has no notes there.") }
+                let new = tool.apply(mine, key: s.key, tempo: cx.tempo, length: cx.length)
+                n = mine.count
+                lost = tool == .half ? mine.count - new.count : 0
+                let g = s.feel(p.feel)?.grid ?? 0.25
+                let rest = all.filter { $0.time < lo - 0.02 || $0.time >= hi - 0.02 }
+                for i in p.lanes.indices {
+                    let (l, r) = NoteEdit.write(rest + new, to: p.lanes[i], in: cx, grid: g)
+                    p.lanes[i] = l
+                    s.rhythms.append(r)
+                }
+            }
+            if lost > 0 {
+                c.notes.append("\(lost) note\(lost == 1 ? "" : "s") went past the end and disappeared; make the region longer first")
+            }
+            c.said = "\(t.name) in \(c.song.title(at)): \(tool.title.lowercased()), \(n) note\(n == 1 ? "" : "s")"
+        },
         "controllers": Op(keys: ["track", "pattern", "pitch_bend", "mod_wheel", "sustain"]) { c in
             let t = try c.track()
             guard t.kind == .instrument else { throw AssistError("\(t.name) isn't an instrument, so it has no wheels and no pedal.") }

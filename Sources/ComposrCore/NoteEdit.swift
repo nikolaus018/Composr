@@ -14,6 +14,8 @@ public struct GridNote: Hashable, Sendable {
     public var held: Double?
     /// Put exactly here on purpose, so tightening leaves it alone.
     public var exact: Bool
+    /// Written but silent.
+    public var muted = false
     public init(lane: ID, time: Double, pitch: Int, velocity: Double = 0.8, length: Double? = nil, held: Double? = nil, exact: Bool = false)
     {
         self.lane = lane
@@ -49,11 +51,12 @@ public enum NoteEdit {
                 let chosen =
                     lane.source == .written && !lane.steps.isEmpty
                     ? lane.steps[n.step % lane.steps.count].notes.first { $0.length != nil }?.length : nil
-                out.append(
-                    GridNote(
-                        lane: lane.id, time: n.start, pitch: n.pitch, velocity: min(1, n.velocity / max(0.05, lane.velocity)),
-                        length: lane.tweaks[n.ordinal]?.length ?? (chosen != nil ? n.length : nil), held: occ[n.ordinal]?.length,
-                        exact: occ[n.ordinal]?.exact == true))
+                var g = GridNote(
+                    lane: lane.id, time: n.start, pitch: n.pitch, velocity: min(1, n.velocity / max(0.05, lane.velocity)),
+                    length: lane.tweaks[n.ordinal]?.length ?? (chosen != nil ? n.length : nil), held: occ[n.ordinal]?.length,
+                    exact: occ[n.ordinal]?.exact == true)
+                g.muted = n.muted
+                out.append(g)
             }
         }
         return out.sorted { ($0.time, $0.pitch) < ($1.time, $1.pitch) }
@@ -76,7 +79,7 @@ public enum NoteEdit {
         f.groove = []
         f.accents = []
         p.feel = f.id
-        var left = Dictionary(grouping: Resolver.resolve(p, in: c, rhythms: rhythms, feels: [f])) { "\($0.lane)|\($0.pitch)" }
+        var left = Dictionary(grouping: Resolver.resolve(p, in: c, rhythms: rhythms, feels: [f], silent: true)) { "\($0.lane)|\($0.pitch)" }
         var o: [NoteKey: (start: Double, length: Double)] = [:]
         for n in notes {
             let k = "\(n.lane)|\(n.pitch)"
@@ -118,7 +121,9 @@ public enum NoteEdit {
             let nominal = (t / 0.25).rounded() * 0.25
             var s = NoteStep([], over: cx.chord(at: min(nominal, cx.length - 0.01)))
             s.notes = g.sorted { $0.pitch < $1.pitch }.map {
-                StepNote($0.pitch, offset: max(0, $0.time - t), velocity: $0.velocity / top, length: $0.length)
+                var n = StepNote($0.pitch, offset: max(0, $0.time - t), velocity: $0.velocity / top, length: $0.length)
+                n.muted = $0.muted ? true : nil
+                return n
             }
             steps.append(s)
             hits.append(Hit(t, velocity: top, length: g.compactMap(\.held).max(), exact: g[0].exact ? true : nil))

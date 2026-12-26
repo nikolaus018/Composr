@@ -287,6 +287,13 @@ extension Assistant {
         case "piano roll":
             song()
             app.pane = .roll
+            if let q = a["control"].text?.lowercased() {
+                let k = ControlLane.Kind.allCases.first { $0.title.lowercased() == q || $0.rawValue == q }
+                guard k != nil || q == "velocity" else {
+                    throw AssistError("Below the notes there's velocity, pitch bend, modulation or sustain.")
+                }
+                app.underNotes = k
+            }
         case "mixer": app.screen = .mix
         case "tuner": app.tuner()
         case "lyrics":

@@ -16,6 +16,8 @@ public struct ResolvedNote: Hashable, Sendable {
     public var tied: Bool
     /// Stops when its length ends, even on one-shot drum sounds.
     public var gated: Bool
+    /// Only there to be seen.
+    public var muted = false
     public var end: Double { start + length }
 }
 
@@ -126,7 +128,10 @@ public enum Resolver {
         return out
     }
 
-    public static func resolve(_ part: Part, in cx: SectionContext, rhythms: [Rhythm], feels: [Feel]) -> [ResolvedNote] {
+    /// - Parameter silent: also the notes that are muted, for showing them.
+    public static func resolve(_ part: Part, in cx: SectionContext, rhythms: [Rhythm], feels: [Feel], silent: Bool = false)
+        -> [ResolvedNote]
+    {
         if part.muted { return [] }
         var feel = feels.first { $0.id == part.feel } ?? Feel(name: "As played", tighten: 0)
         feel.push += part.push
@@ -135,6 +140,7 @@ public enum Resolver {
             guard let r = rhythms.first(where: { $0.id == lane.rhythm }) else { continue }
             all += resolve(lane, rhythm: r, feel: feel, in: cx)
         }
+        if !silent { all.removeAll { $0.muted } }
         all.sort { ($0.start, $0.pitch) < ($1.start, $1.pitch) }
         // The same key can't be held twice: a repeat ends the earlier note.
         var last: [Int: Int] = [:]
@@ -274,7 +280,7 @@ public enum Resolver {
                             start: start, length: max(0.02, n.length ?? (len - n.offset)),
                             velocity: min(
                                 1, max(0.02, p.velocity * n.velocity * (rolls > 1 ? 0.75 + 0.25 * Double(k + 1) / Double(rolls) : 1))),
-                            raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated))
+                            raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated, muted: n.muted == true))
                 }
             }
         }

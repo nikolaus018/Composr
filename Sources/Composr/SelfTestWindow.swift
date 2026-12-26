@@ -7,6 +7,8 @@ import SwiftUI
 /// The window itself: nothing may ever be pushed out of sight, whatever is opened, closed or resized, and however quickly.
 extension SelfTest {
     static func start(_ t: String, _ a: AppModel) async {
+        // What an earlier run of the test copy left behind isn't where a test starts.
+        a.underNotes = nil
         switch t {
         case "mic": await microphone(a)
         case "clock": await clock(a)

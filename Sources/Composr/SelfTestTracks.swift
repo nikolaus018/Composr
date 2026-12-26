@@ -283,6 +283,25 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        // Tools for the selected notes.
+        a.picked = Set(a.gridNotes.prefix(1).map(NoteKey.init))
+        let before = a.solidNotes
+        a.muteNotes()
+        await wait(0.1)
+        check(a.gridNotes.filter(\.muted).count == 1 && a.pickedNotes.first?.muted == true, "a note is muted and stays selected")
+        a.muteNotes()
+        await wait(0.1)
+        check(a.gridNotes.filter(\.muted).isEmpty && a.solidNotes.map(\.pitch) == before.map(\.pitch), "and sounds again")
+        a.pickAll()
+        let steps = a.stepMark
+        a.use(.legato)
+        await wait(0.1)
+        let l = a.solidNotes
+        check(
+            zip(l, l.dropFirst()).allSatisfy { abs($0.time + ($0.length ?? 0) - $1.time) < 0.03 } && a.stepMark == steps + 1,
+            "legato joins them up in one step", "\(l.map { "\($0.time) \($0.length ?? 0)" })")
+        a.undo()
+        a.picked = []
         // What a cut in the editor below does above.
         a.trackID = v
         await wait(0.3)

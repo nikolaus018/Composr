@@ -7,7 +7,7 @@ extension Changes {
     /// Ops about what a region holds. In a song made of tracks they say which with bar or part.
     static let inRegions: Set<String> = [
         "drums", "notes", "hits", "drum_row", "note_length", "groove", "quantize", "velocity", "move_notes", "clear", "recording",
-        "controllers",
+        "controllers", "edit_notes",
     ]
     private static let making: Set<String> = ["drums", "notes", "hits", "drum_row"]
     static let addressing = ["bar", "bars", "part"]

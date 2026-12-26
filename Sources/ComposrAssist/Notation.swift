@@ -94,7 +94,12 @@ public enum Notation {
             guard at < length - 1e-6 else { throw bad("it starts after the pattern ends (\(short(length / bar)) bars)") }
             var len: Double?
             var vel = 0.8
+            var muted = false
             for r in rest.dropFirst() {
+                if r.lowercased() == "muted" {
+                    muted = true
+                    continue
+                }
                 if r.lowercased().hasPrefix("v") {
                     guard let v = Double(r.dropFirst()), v > 0, v <= 127 else { throw bad("velocity goes from v1 to v100") }
                     vel = min(1, v / 100)
@@ -108,26 +113,28 @@ public enum Notation {
             for n in names {
                 guard let p = pitch(n) else { throw bad("\"\(n)\" isn't a pitch with an octave, like F#3") }
                 out.append(GridNote(lane: lane, time: at, pitch: p, velocity: vel, length: min(len, length - at), exact: true))
+                out[out.count - 1].muted = muted
             }
         }
         return out
     }
     public static func text(_ notes: [GridNote], bar: Double, flats: Bool) -> String {
-        var groups: [(at: Double, len: Double, vel: Double, pitches: [Int])] = []
+        var groups: [(at: Double, len: Double, vel: Double, pitches: [Int], muted: Bool)] = []
         for n in notes.sorted(by: { ($0.time, $0.pitch) < ($1.time, $1.pitch) }) {
             let l = n.length ?? 0.25
-            if let k = groups.lastIndex(where: { abs($0.at - n.time) < 0.02 && abs($0.len - l) < 0.03 && abs($0.vel - n.velocity) < 0.03 })
-            {
+            if let k = groups.lastIndex(where: {
+                abs($0.at - n.time) < 0.02 && abs($0.len - l) < 0.03 && abs($0.vel - n.velocity) < 0.03 && $0.muted == n.muted
+            }) {
                 groups[k].pitches.append(n.pitch)
             } else {
-                groups.append((n.time, l, n.velocity, [n.pitch]))
+                groups.append((n.time, l, n.velocity, [n.pitch], n.muted))
             }
         }
         return groups.map { g in
             let p = g.pitches.map { Pitch.name($0, flats: flats) }
             let v = Int((g.vel * 100).rounded())
             return
-                "\(position(g.at, bar: bar)) \(p.count == 1 ? p[0] : "[\(p.joined(separator: " "))]") \(short(g.len))\(v == 80 ? "" : " v\(v)")"
+                "\(position(g.at, bar: bar)) \(p.count == 1 ? p[0] : "[\(p.joined(separator: " "))]") \(short(g.len))\(v == 80 ? "" : " v\(v)")\(g.muted ? " muted" : "")"
         }.joined(separator: ", ")
     }
 

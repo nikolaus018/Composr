@@ -47,6 +47,59 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(s.rhythms.allSatisfy { s.usage(ofRhythm: $0.id) > 0 })
         #expect(Exporter.measure(Exporter.render(s, store: AudioStore(), tail: 0)).integrated > -40)
     }
+    @Test func notesAreChangedTogether() throws {
+        var s = beat().toTracks()
+        let k = try s.find(track: "keys", Focus())
+        func now() -> String {
+            let u = s.regions(on: k.id)[0].use
+            let x = s.effective(u)!
+            return Notation.text(
+                NoteEdit.solid(x.parts[k.id]!, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels), bar: 4,
+                flats: true)
+        }
+        func run(_ w: String, _ more: [String: JSON] = [:]) throws {
+            _ = try Changes.apply(
+                [.object(["op": "edit_notes", "track": "Keys", "bar": 1, "do": .string(w)].merging(more) { $1 })], to: &s, Focus())
+        }
+        _ = try Changes.apply([["op": "notes", "track": "Keys", "bar": 1, "notes": "1:1 C4 0.5, 1:2 Eb4 2, 1:3 G4 0.5"]], to: &s, Focus())
+        try run("remove_overlaps")
+        #expect(now() == "1:1 C4 0.5, 1:2 Eb4 1, 1:3 G4 0.5")
+        try run("legato")
+        #expect(now() == "1:1 C4 1, 1:2 Eb4 1, 1:3 G4 0.5")
+        try run("half_speed")
+        #expect(now() == "1:1 C4 2, 1:3 Eb4 2, 2:1 G4 1")
+        try run("double_speed")
+        try run("reverse")
+        #expect(now() == "1:1 G4 0.5, 1:1.5 Eb4 1, 1:2.5 C4 1")
+        try run("flip")
+        #expect(now() == "1:1 C4 0.5, 1:1.5 Eb4 1, 1:2.5 G4 1")
+        try run("mute", ["from": "1:1.5", "to": "1:2.5"])
+        #expect(now() == "1:1 C4 0.5, 1:1.5 Eb4 1 muted, 1:2.5 G4 1")
+        // What's muted is seen but not played, and comes back as it was.
+        let u = s.regions(on: k.id)[0].use
+        let x = s.effective(u)!
+        #expect(
+            Resolver.resolve(x.parts[k.id]!, in: SectionContext(song: s, section: x), rhythms: s.rhythms, feels: s.feels).map(\.pitch) == [
+                60, 67,
+            ])
+        try run("unmute")
+        #expect(now() == "1:1 C4 0.5, 1:1.5 Eb4 1, 1:2.5 G4 1")
+        _ = try Changes.apply(
+            [["op": "notes", "track": "Keys", "bar": 1, "notes": "1:1 [C4 E4 G4] 2, 2:1 C4 1, 2:2 C4 1"]], to: &s, Focus())
+        try run("fit_to_key")
+        #expect(now().hasPrefix("1:1 [C4 Eb4 G4] 2"))
+        try run("strum_down", ["to": "2:1"])
+        let n = NoteEdit.solid(
+            s.effective(s.regions(on: k.id)[0].use)!.parts[k.id]!,
+            in: SectionContext(song: s, section: s.effective(s.regions(on: k.id)[0].use)!),
+            rhythms: s.rhythms, feels: s.feels)
+        #expect(n.prefix(3).map(\.pitch) == [67, 63, 60] && n[2].time > n[1].time && n[1].time > n[0].time && n[2].time < 0.2)
+        try run("join", ["from": "2:1"])
+        #expect(now().hasSuffix("2:1 C4 2"))
+        _ = try Changes.apply([["op": "edit_notes", "track": "Drums", "bar": 1, "do": "half_speed"]], to: &s, Focus())
+        fails(["op": "edit_notes", "track": "Drums", "bar": 1, "do": "legato"], "On drums", in: s)
+        fails(["op": "edit_notes", "track": "Keys", "bar": 1, "do": "shuffle"], "strum_up", in: s)
+    }
     @Test func wheelsAndPedal() throws {
         var s = beat().toTracks()
         _ = try Changes.apply(

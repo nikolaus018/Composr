@@ -56,7 +56,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     static func all(_ a: AppModel) -> [Action] {
-        [new(a), save(a), file(a), transport(a), song(a), a.isTracked ? region(a) : pattern(a), channel(a), view(a)].flatMap {
+        [new(a), save(a), file(a), transport(a), song(a), a.isTracked ? region(a) : pattern(a), channel(a), notes(a), view(a)].flatMap {
             $0.flatMap { $0 }
         }
     }
@@ -150,6 +150,23 @@ final class Delegate: NSObject, NSApplicationDelegate {
         ]
     }
     /// What can be done with regions and with time, in songs made of tracks.
+    /// What can be done to the selected notes, or to all of them.
+    static func notes(_ a: AppModel) -> [[Action]] {
+        let some = a.track?.kind == .instrument && !a.gridNotes.isEmpty
+        func act(_ t: NoteTool) -> Action {
+            Action(t.title, ai: "change edit_notes", on: some || t.forDrums && a.isDrums && a.part?.lanes.isEmpty == false) { a.use(t) }
+        }
+        return [
+            [
+                Action(
+                    a.pickedNotes.isEmpty || a.pickedNotes.contains { !$0.muted } ? "Mute Notes" : "Unmute Notes", id: "Mute Notes", "m",
+                    .control,
+                    ai: "change edit_notes", on: some && !a.picked.isEmpty
+                ) { a.muteNotes() }
+            ], [act(.legato), act(.overlaps), act(.join)], [act(.half), act(.double), act(.reverse)],
+            [act(.strumUp), act(.strumDown)], [act(.fit), act(.invert)],
+        ]
+    }
     static func region(_ a: AppModel) -> [[Action]] {
         let some = a.span != nil || !a.regionsPicked.isEmpty
         let one = !a.chosenRegions.isEmpty
@@ -286,6 +303,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 }, Action("Track Settings", "7", ai: "show sound") { a.inspecting.toggle() },
             ],
             [
+                Action("Velocity Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(nil) },
+                Action("Pitch Bend Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.bend) },
+                Action("Modulation Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.mod) },
+                Action("Sustain Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.sustain) },
+            ],
+            [
                 Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) },
                 Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) },
                 Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
@@ -351,6 +374,7 @@ struct Menus: Commands {
                     .keyboardShortcut("d")
                 Button("Split at Playhead") { app.splitAtPlayhead() }.keyboardShortcut("t")
                 Button("Quantize Notes") { app.quantize() }.keyboardShortcut("u")
+                Menu("Change Notes") { MenuItems(groups: Action.notes(app), live: live) }
             }.disabled(!live)
         }
         CommandMenu("Transport") { MenuItems(groups: Action.transport(app), live: live) }

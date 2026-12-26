@@ -97,6 +97,13 @@ extension AppModel {
             setControl(l, label: "Record")
         }
     }
+    /// Shows the piano roll with this below the notes; nil is velocity.
+    func showLane(_ k: ControlLane.Kind?) {
+        screen = .song
+        tab = .notes
+        pane = .roll
+        underNotes = k
+    }
     /// Pitch bend, modulation or pedal of the open region.
     func setControl(_ l: ControlLane, key: String? = nil, label: String? = nil) {
         editPart(nil, key, label: label ?? "Draw \(l.kind.title)") { p, _ in p.setControl(l) }
@@ -631,6 +638,37 @@ extension AppModel {
         } else {
             NSSound.beep()
         }
+    }
+    /// Works on the selected notes, or on all of them when none are.
+    func use(_ tool: NoteTool) {
+        if isDrums, tool.forDrums, let p = part, !p.lanes.isEmpty {
+            let n = sectionLength
+            editPart(label: tool.title) { p, s in
+                for i in p.lanes.indices {
+                    guard let r = s.rhythm(p.lanes[i].rhythm) else { continue }
+                    let q = tool.apply(NoteEdit.repeated(r, to: n))
+                    s.rhythms.append(q)
+                    p.lanes[i].rhythm = q.id
+                }
+            }
+            return
+        }
+        guard track?.kind == .instrument, !gridNotes.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let k = picked
+        let all = solidNotes
+        let mine = all.filter { k.isEmpty || k.contains(NoteKey($0)) }
+        let new = tool.apply(mine, key: song.key, tempo: section?.tempo ?? song.tempo, length: sectionLength)
+        asOne(tool.title) { setNotes(k.isEmpty ? new : all.filter { !k.contains(NoteKey($0)) } + new, select: k.isEmpty ? [] : new) }
+        if tool == .half { left(mine.count - new.count) }
+    }
+    /// Muted when any of the selected notes still sounds, otherwise they all come back.
+    func muteNotes() {
+        let n = pickedNotes
+        guard !n.isEmpty else { return }
+        use(n.contains { !$0.muted } ? .mute : .unmute)
     }
     func deletePicked() {
         let k = picked
