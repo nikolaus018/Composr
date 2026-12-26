@@ -101,9 +101,9 @@ struct AssistantPanel: View {
     /// One change, where it happened in the conversation. Click it to see the part.
     private func done(_ e: Assistant.Entry, last: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Button { app.assistant.show(e) } label: { Label { Text(e.here ? e.what : "\(e.what), from \(e.by)").multilineTextAlignment(.leading) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Show where")
+            Button { app.assistant.show(e) } label: { Label { Text((e.undone ? "Undone: " : "") + (e.here ? e.what : "\(e.what), from \(e.by)")).multilineTextAlignment(.leading) } icon: { Image(systemName: e.undone || e.back ? "arrow.uturn.backward.circle" : "checkmark.circle.fill").foregroundStyle(e.undone || e.back ? AnyShapeStyle(.secondary) : AnyShapeStyle(.green)) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Show where")
             Spacer(minLength: 0)
-            if last, app.undoingBy != nil { Button("Undo") { app.undo() }.buttonStyle(.borderless).help("Take this back") }
+            if last, !e.undone, app.undoingBy != nil { Button("Undo") { app.undo() }.buttonStyle(.borderless).help("Take this back") }
         }.font(.callout).foregroundStyle(.secondary)
     }
     /// The ideas on offer, to try without leaving the conversation.

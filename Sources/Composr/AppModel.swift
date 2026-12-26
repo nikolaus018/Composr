@@ -325,8 +325,8 @@ enum PartTab: String, CaseIterable { case notes, automation
     }
     /// Taking the song back while something is being recorded into it would pull the floor away.
     private var busyRecording: Bool { recording != nil }
-    func undo() { guard !busyRecording, let s = undoStack.popLast() else { return }; redoStack.append(Step(song: song, label: s.label, by: s.by)); restore(s.song) }
-    func redo() { guard !busyRecording, let s = redoStack.popLast() else { return }; undoStack.append(Step(song: song, label: s.label, by: s.by)); restore(s.song) }
+    func undo() { guard !busyRecording, let s = undoStack.popLast() else { return }; redoStack.append(Step(song: song, label: s.label, by: s.by)); if s.by != nil, assistant.offer?.choice == nil { assistant.mark(undone: true) }; restore(s.song) }
+    func redo() { guard !busyRecording, let s = redoStack.popLast() else { return }; undoStack.append(Step(song: song, label: s.label, by: s.by)); if s.by != nil { assistant.mark(undone: false) }; restore(s.song) }
     /// Forgets the newest undo step after its change was taken back another way. Only if it's really that one.
     func dropStep(_ label: String, by: String) { lastKey = nil; if let s = undoStack.last, s.label == label, s.by == by { undoStack.removeLast() } }
     /// How many steps there have been, counting the oldest ones that were let go.

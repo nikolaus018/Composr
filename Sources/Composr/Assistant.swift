@@ -8,7 +8,9 @@ import ComposrReference
 
 /// AI assistants working in the open song. They never touch the screen: requests arrive over a private socket, become ordinary undoable edits, and wait while hands are busy.
 @MainActor @Observable final class Assistant {
-    struct Entry: Identifiable { let id = UUID(); var by: String, what: String, at = Date(), place: Place? = nil, track: ID? = nil, here = false }
+    struct Entry: Identifiable { let id = UUID(); var by: String, what: String, at = Date(), place: Place? = nil, track: ID? = nil, here = false
+        /// Whether the change was undone, and whether this only says that something was.
+        var undone = false, back = false }
     /// Ideas on offer. The song keeps playing while you flip between them.
     struct Offer: Identifiable { let id = UUID(); var title: String, by: String, options: [(name: String, what: [JSON])], choice: Int?, base: Song, levels: [ID: Double]? }
     var on = UserDefaults.standard.object(forKey: "assistant") as? Bool ?? true { didSet { UserDefaults.standard.set(on, forKey: "assistant"); on ? start() : stop() } }
@@ -179,7 +181,7 @@ import ComposrReference
             if a["redo"].bool == true { while back.count < n, app.canRedo { back.append(app.redoName.replacingOccurrences(of: "Redo ", with: "")); app.redo() }; guard !back.isEmpty else { throw AssistError("There's nothing to redo.") }; return "Did again: \(back.joined(separator: ", "))." }
             let any = a["anyones"].bool == true; while back.count < n, let s = app.undoStack.last, any || s.by == who { back.append(s.label ?? "a change"); app.undo() }
             guard !back.isEmpty else { throw AssistError(app.undoStack.contains { $0.by == who } ? "The musician changed something after your last change, so undoing would take that back too. They can undo it themselves, or you can change it back." : "You haven't changed anything in this song yet.") }
-            log.append(Entry(by: who, what: "Took back: \(back.joined(separator: ", "))")); return "Took back: \(back.joined(separator: ", "))."
+            log.append(Entry(by: who, what: "Took back: \(back.joined(separator: ", "))", back: true)); return "Took back: \(back.joined(separator: ", "))."
         case "songs": return try await songs(a)
         case "versions": try need(); return try await versions(a, who)
         case "lyrics": try need(); let all = (app.song.lyrics ?? "").components(separatedBy: "\n")
@@ -260,6 +262,11 @@ import ComposrReference
         // Show it and play it: an idea nobody hears isn't worth much.
         if let h = hit.first, !hit.contains(where: { $0.section == app.sectionID }) { app.open(pattern: h.section) }; if let h = hit.first(where: { $0.section == app.sectionID }), !hit.contains(where: { $0.section == app.sectionID && $0.track == app.trackID }) { app.trackID = h.track }
         if hear, !app.playing { app.play(from: app.loopSection ? 0 : nil) }
+    }
+    /// One of an assistant's changes was undone, or done again. The chat once kept its green tick either way.
+    func mark(undone: Bool) {
+        if undone { if let i = log.lastIndex(where: { !$0.undone && !$0.back }) { log[i].undone = true } }
+        else { var i = log.count; while i > 0, log[i - 1].undone || log[i - 1].back { i -= 1 }; if let k = log.indices.dropFirst(i).first(where: { log[$0].undone }) { log[k].undone = false } }
     }
     func keep() { guard let q = offer, let i = q.choice else { return }; let n = q.options[i].name; offer = nil; outcome = "Last ideas (\(q.title)): the musician kept \"\(n)\"."; log.append(Entry(by: q.by, what: "\(q.title): \(n)", place: app.sectionID.map { Place($0) }, track: app.trackID)); app.endStep() }
     func dismiss() { guard let q = offer, app.recording == nil else { return }; if q.choice != nil { tryOut(nil); app.dropStep(q.title, by: q.by) }; offer = nil; outcome = "Last ideas (\(q.title)): the musician didn't keep any." }
