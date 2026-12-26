@@ -48,9 +48,12 @@ import ComposrReference
 
     /// Whose account it is, for the settings.
     private(set) var account: String?
+    /// Two checks can overlap, and the older one mustn't have the last word.
+    @ObservationIgnored private var checks = 0
     func checkSignIn(again: Bool = false) {
         guard let exe = Chat.claude, signedIn != true || again else { return }
-        Task { let r = await Task.detached { Chat.auth(exe, "status") }.value, j = JSON.parse(r.out); signedIn = j?["loggedIn"].bool ?? r.ok; account = signedIn == true ? j?["email"].text : nil }
+        checks += 1; let mine = checks
+        Task { let r = await Task.detached { Chat.auth(exe, "status") }.value, j = JSON.parse(r.out); guard mine == checks else { return }; signedIn = j?["loggedIn"].bool ?? r.ok; account = signedIn == true ? j?["email"].text : nil }
     }
     nonisolated private static func auth(_ exe: URL, _ what: String) -> (ok: Bool, out: Data) {
         let p = Process(), o = Pipe(); p.executableURL = exe; p.arguments = ["auth", what]; p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }; p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice

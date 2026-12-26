@@ -30,6 +30,8 @@ extension SelfTest {
             let it: @convention(block) (AnyObject) -> NSWindow? = { me in MainActor.assumeIsolated { typing ? typedIn ?? main : nil } ?? was(me, s) }; class_replaceMethod(type(of: NSApp!), s, imp_implementationWithBlock(it), method_getTypeEncoding(m)) } }
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w); NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: w)
     }
+    /// Lets AppKit finish with what was just done, as the next real key or click would. Undo steps end there, for one.
+    static func turn() { if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) } }
     /// A shortcut with every field filled in the way the keyboard does it. Events put together by hand differ in small things that menus look at.
     static func shortcut(_ c: String, _ m: NSEvent.ModifierFlags) async {
         var f: CGEventFlags = []; if m.contains(.command) { f.insert(.maskCommand) }; if m.contains(.shift) { f.insert(.maskShift) }; if m.contains(.option) { f.insert(.maskAlternate) }
@@ -90,7 +92,7 @@ extension SelfTest {
         case "menus": var o: [String] = []; for i in NSApp.mainMenu?.items ?? [] { guard let m = i.submenu else { continue }; m.delegate?.menuNeedsUpdate?(m); m.update(); o.append("\(i.title): " + m.items.filter { !$0.isSeparatorItem }.map { "\($0.title)\($0.isEnabled ? "" : " (off)") \($0.keyEquivalent.isEmpty ? "" : "<\($0.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "")\($0.keyEquivalentModifierMask.contains(.option) ? "⌥" : "")⌘\($0.keyEquivalent)>")" }.joined(separator: ", ")) }; return o.joined(separator: "\n")
         default: return "unknown: \(l)"
         }
-        await wait(0.3); let s = front ?? w; if c == "say" || p.last == "shot" { }
+        turn(); await wait(0.3); let s = front ?? w; if c == "say" || p.last == "shot" { }
         if let v = s.contentView?.superview ?? s.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("now.png")) }
         return "\(l) -> \(s === main ? "main" : s.className.prefix(30)) \(Int(s.frame.width))x\(Int(s.frame.height)) | \(a.section?.name ?? "-") / \(a.track?.name ?? "-") | \(a.screen) \(a.tab) \(a.pane) | \(a.playing ? "playing" : "stopped") \(a.loopSection ? "pattern" : "song") \(String(format: "%.2f", a.engine.beat())) | steps \(a.undoStack.count) | panel \(a.panelOpen ? a.panel.rawValue : "closed")\(a.browsing ? ", browser" : "") | \(a.notice ?? "")" + (a.showStart ? " | songs \(a.recents.count), picked \(a.songsPicked.map { $0.deletingPathExtension().lastPathComponent })" : "")
     }

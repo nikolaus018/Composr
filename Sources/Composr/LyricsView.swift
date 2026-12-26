@@ -65,6 +65,8 @@ struct LyricsText: NSViewRepresentable {
         /// The words have an undo of their own. Shared with the window, steps from an earlier text could be applied to this one and eat it.
         let undo = UndoManager()
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
+        /// Undo goes line by line. macOS takes everything typed in one go back at once, which could be the whole verse.
+        func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool { if s == #selector(NSResponder.insertNewline(_:)) { v.breakUndoCoalescing() }; return false }
         func textDidChange(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; parent.set(v.string); LyricsText.quieten(v); margin?.needsDisplay = true }
         func textViewDidChangeSelection(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; let at = v.selectedRange().location, s = v.string as NSString, l = s.substring(to: min(at, s.length)).components(separatedBy: "\n").count - 1; if l != parent.line.wrappedValue { DispatchQueue.main.async { self.parent.line.wrappedValue = l } }; margin?.current = l; margin?.needsDisplay = true }
     }
