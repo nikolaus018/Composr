@@ -15,6 +15,11 @@ public enum Critic {
     /// Compares a song before and after some requests and judges the parts they wrote.
     public static func review(_ ops: [JSON], from old: Song, to new: Song, habits: Habits = Habits()) -> Verdict {
         var v = Verdict()
+        if new.isTracked {
+            // Judged as it sounds together: the patterns that were just written, or the parts of the song.
+            let loose = new.sections.contains { $0.track == nil }
+            return review(ops, from: old.isTracked ? old.asPatterns(loose: loose) : old, to: new.asPatterns(loose: loose), habits: habits)
+        }
         if ops.contains(where: { $0["op"].text == "playlist" }), let x = stuck(new) { v.serious.append(x) }
         guard ops.contains(where: { creative.contains($0["op"].text ?? "") }) else { return v }
         for sec in new.sections {

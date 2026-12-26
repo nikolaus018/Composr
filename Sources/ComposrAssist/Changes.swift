@@ -16,12 +16,13 @@ public enum Changes {
             guard let f = all[op] else {
                 return (i, "Change \(i + 1): there's no op called \"\(op)\". Ops: \(all.keys.sorted().joined(separator: ", ")).")
             }
-            let extra = o.keys.filter { $0 != "op" && !f.keys.contains($0) }.sorted()
+            let more = song.isTracked && (inRegions.contains(op) || op == "chords") ? addressing + ["pattern"] : []
+            let extra = o.keys.filter { $0 != "op" && !f.keys.contains($0) && !more.contains($0) }.sorted()
             return extra.isEmpty
                 ? nil
                 : (
                     i,
-                    "Change \(i + 1) (\(op)) doesn't take \(extra.map { "\"\($0)\"" }.joined(separator: " or ")). It takes: \(f.keys.joined(separator: ", "))."
+                    "Change \(i + 1) (\(op)) doesn't take \(extra.map { "\"\($0)\"" }.joined(separator: " or ")). It takes: \((f.keys + more.filter { !f.keys.contains($0) }).joined(separator: ", "))."
                 )
         }
         if let first = slips.first {
@@ -38,7 +39,12 @@ public enum Changes {
             guard let f = all[op] else { continue }
             do {
                 var c = Call(o: .object(o), song: s, focus: focus, volumes: volumes, store: store)
-                try f.run(&c)
+                if s.isTracked, inRegions.contains(op), let r = try region(&c, op) {
+                    c.at = r.place
+                    try Notation.$before.withValue(r.from) { try f.run(&c) }
+                } else if try !overSong(op, &c) {
+                    try f.run(&c)
+                }
                 s = c.song
                 said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
             } catch let e as AssistError {
@@ -75,7 +81,9 @@ public enum Changes {
             if t.sound?.sampler != nil { return (60, t.name) }
             return try Notation.drum(q, in: song.part(t.id, at))
         }
-        func place() throws -> Place { try song.find(section: text("pattern"), focus) }
+        /// The region it's about, when the song is made of tracks.
+        var at: Place?
+        func place() throws -> Place { try at ?? song.find(section: text("pattern"), focus) }
         mutating func edit(_ t: ID, _ f: (inout Track) throws -> Void) throws {
             guard let i = song.trackIndex(t) else { return }
             try f(&song.tracks[i])
@@ -87,7 +95,7 @@ public enum Changes {
     }
 
     public static var names: [String] { all.keys.sorted() }
-    static let all = basic.merging(more) { a, _ in a }
+    static let all = basic.merging(more) { a, _ in a }.merging(onTracks) { a, _ in a }
     private static let basic: [String: Op] = [
         "song": Op(keys: ["tempo", "key", "meter", "transpose"]) { c in
             var did: [String] = []
@@ -326,7 +334,9 @@ public enum Changes {
                 c.song.pin()
                 c.song.arrangement += out
             } else {
-                c.song.arrangement = out
+                // Regions that lie on tracks already stay, except where the new blocks go over them.
+                let there = c.song.isTracked ? c.song.arrangement.filter { c.song.track(of: $0) != nil && !c.song.isEmptyRegion($0) } : []
+                c.song.arrangement = there + out
             }
             c.said =
                 "Playlist: "
@@ -918,8 +928,13 @@ public enum Changes {
                 c.o = .object(o)
             }  // `show` calls it control
             var t = try c.track(any: true)
-            let at = try c.place()
             let bar = c.song.barLength
+            let named =
+                c.text("pattern").map { n in c.song.sections.contains { $0.track == nil && $0.name.lowercased() == n.lowercased() } }
+                ?? false
+            // In a song made of tracks a curve runs through the song, and its places are bars of the song.
+            let whole = c.song.isTracked && !named
+            let at = whole ? Place("") : try c.place()
             // The one everybody asks for. It's added wide open, so nothing changes where the curve doesn't reach.
             if ["filter cutoff", "cutoff", "filter"].contains(c.text("target")?.lowercased() ?? ""),
                 !t.effects.contains(where: { $0.type == "filter" })
@@ -931,7 +946,7 @@ public enum Changes {
             let tg = try Controls.target(
                 ["cutoff", "filter"].contains(c.text("target")?.lowercased() ?? "") ? "Filter Cutoff" : c.need("target"), t, c.song)
             let text = c.o["points"].list?.compactMap(\.text).joined(separator: ",") ?? ""
-            let len = c.song.context(at)?.length ?? 0
+            let len = whole ? max(c.song.totalBeats, bar) : c.song.context(at)?.length ?? 0
             var pts: [AutomationPoint] = []
             for item in text.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }).map({
                 $0.trimmingCharacters(in: .whitespaces)
@@ -942,6 +957,29 @@ public enum Changes {
                         "Can't read the point \"\(item)\". Write position and value, like \"1:1 -20, 3:1 0, end 0\", inside the pattern.")
                 }
                 pts.append(AutomationPoint(b, try tg.read(.string(w[1])), hold: c.o["hold"].bool == true))
+            }
+            if whole {
+                let p = pts.sorted { $0.beat < $1.beat }
+                try c.edit(t.id) { x in
+                    var l = x.automation ?? []
+                    if let i = l.firstIndex(where: { $0.target == tg.id }) {
+                        if let a = p.first?.beat, let b = p.last?.beat {
+                            // Between its first and last point the new curve counts, elsewhere what was there.
+                            l[i].points = (l[i].points.filter { $0.beat < a - 1e-6 || $0.beat > b + 1e-6 } + p).sorted { $0.beat < $1.beat }
+                        } else {
+                            l.remove(at: i)
+                        }
+                    } else if !p.isEmpty {
+                        l.append(AutomationLane(target: tg.id, points: p))
+                    }
+                    x.automation = l.isEmpty ? nil : l
+                }
+                c.said =
+                    "\(t.name) \(tg.name): "
+                    + (pts.isEmpty
+                        ? "no longer changes over time"
+                        : "changes between \(Notation.position(p[0].beat, bar: bar)) and \(Notation.position(p[p.count - 1].beat, bar: bar))")
+                return
             }
             c.song.editPart(t.id, at) { p, _ in
                 p.automation.removeAll { $0.target == tg.id }

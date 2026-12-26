@@ -94,7 +94,7 @@ extension Assistant {
             let how = midi ? "midi" : a["as"].text ?? (kit != nil ? "kit" : SampleTags.read(p).isLoop ? "loop" : "channel")
             app.notice = nil
             var said = ""
-            if let q = a["pattern"].text { app.loose(try app.song.find(section: q, focus).section) }
+            if !app.isTracked, let q = a["pattern"].text { app.loose(try app.song.find(section: q, focus).section) }
             switch how {
             case "kit":
                 guard let kit else { throw AssistError("\(name) isn't a folder of drums. Look for one with find and kind kit.") }
@@ -207,7 +207,15 @@ extension Assistant {
             app.reload(jump: at ?? 0)
             app.play(from: at ?? 0)
             return "Playing the song\(at == nil ? "" : " from bar \(Int(a["bar"].number!))")."
-        case "pattern":
+        case "pattern", "part":
+            if app.isTracked {
+                guard let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, app.song) else {
+                    throw AssistError("Say which part, or which bars.")
+                }
+                app.loop(r.from...r.to)
+                app.play(from: r.from)
+                return "Playing \(r.title) on repeat."
+            }
             if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }
             app.loopSection = true
             app.reload(jump: at ?? 0)
@@ -239,7 +247,23 @@ extension Assistant {
     }
 
     func show(_ a: JSON) throws -> String {
-        if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }
+        if app.isTracked {
+            if a["track"].text != nil { app.trackID = try track(a).id }
+            if let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, app.song) {
+                if a["track"].text != nil, let t = app.trackID,
+                    let p = app.song.regions(on: t).first(where: { $0.start < r.to - 0.01 && $0.end > r.from + 0.01 })
+                {
+                    app.open(region: p.use.id)
+                    app.regionsPicked = [p.use.id]
+                    app.span = nil
+                } else {
+                    app.regionsPicked = []
+                    app.span = TimeSpan(a: r.from, b: r.to, tracks: Set(app.song.parts.map(\.id)))
+                }
+            }
+        } else if a["pattern"].text != nil {
+            app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section)
+        }
         if a["track"].text != nil { app.trackID = try track(a).id }
         if app.showStart, !["start", "songs"].contains(a["view"].text) { app.showStart = false }
         func song() {

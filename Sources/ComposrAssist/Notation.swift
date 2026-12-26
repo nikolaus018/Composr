@@ -9,8 +9,10 @@ import Foundation
 public enum Notation {
     // MARK: Positions
 
+    /// Beats of the song before the region that's being talked about, so its places are the ones on the ruler. 0 in a pattern, which counts from its own start.
+    @TaskLocal public static var before = 0.0
     public static func position(_ beat: Double, bar: Double) -> String {
-        let b = (beat * 1000).rounded() / 1000
+        let b = ((beat + before) * 1000).rounded() / 1000
         let k = Int((b / bar + 1e-6).rounded(.down))
         return "\(k + 1):\(short(b - Double(k) * bar + 1))"
     }
@@ -27,9 +29,9 @@ public enum Notation {
     public static func beat(_ t: String, bar: Double) -> Double? {
         let p = t.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard p.count <= 2, let b = Int(p[0]), b >= 1 else { return nil }
-        guard p.count == 2 else { return Double(b - 1) * bar }
+        guard p.count == 2 else { return Double(b - 1) * bar - before }
         guard let q = Double(p[1]), q >= 1, q < bar + 1 - 1e-9 else { return nil }
-        return Double(b - 1) * bar + tidy(q - 1)
+        return Double(b - 1) * bar + tidy(q - 1) - before
     }
     /// Rounded decimals for thirds and sixths become exact.
     public static func tidy(_ v: Double) -> Double {

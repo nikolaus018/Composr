@@ -184,6 +184,19 @@ extension AppModel {
     /// Puts a loop into the open pattern. It takes the song's tempo and key; in a song with nothing in it yet, the song takes the loop's.
     /// - Returns: what happened, in words.
     @discardableResult func addLoop(_ u: URL, _ tags: SampleTags, leads: Bool? = nil) -> String? {
+        if isTracked {
+            let bar = song.barLength
+            if leads == true, let b = tags.beats, let r = try? AudioFiles.read(u), r.seconds > 0 {
+                let bpm = (b * 60 / r.seconds * 10).rounded() / 10
+                edit(label: "Follow the Loop") {
+                    $0.tempo = min(300, max(20, bpm))
+                    if let k = tags.key { $0.key = k }
+                }
+            }
+            drop(u, at: (max(0, engine.beat()) / bar).rounded(.down) * bar, on: track?.kind == .audio && section == nil ? trackID : nil)
+            return
+                "\(u.deletingPathExtension().lastPathComponent) is on \(track?.name ?? "a track of its own"), in the song's tempo and key"
+        }
         guard let sid = sectionID, let (file, sound) = bring(u) else { return nil }
         let leads = leads ?? isBlank
         let tempo = leads ? (tags.bpm ?? song.tempo).rounded() : section?.tempo ?? song.tempo

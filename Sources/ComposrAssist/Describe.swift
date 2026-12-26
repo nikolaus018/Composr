@@ -24,6 +24,7 @@ public enum Describe {
         return b.prefix(8).joined(separator: " | ") + " … (\(b.count) bars, look at the pattern for all of them)"
     }
     public static func overview(_ s: Song, _ f: Focus) -> String {
+        if s.isTracked { return tracks(s, f) }
         var o: [String] = []
         let bar = s.barLength
         let order = s.placed.sorted { ($0.start, $0.use.row ?? 0) < ($1.start, $1.use.row ?? 0) }.map { p in
@@ -92,7 +93,7 @@ public enum Describe {
             }
         }
         if !fx.isEmpty { d.append("effects: " + fx.joined(separator: " → ")) }
-        if t.kind != .bus, t.kind != .master {
+        if t.kind != .bus, t.kind != .master, !s.isTracked {
             let on = s.sections.filter { x in
                 x.parts[t.id].map { p in
                     !p.clips.isEmpty

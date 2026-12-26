@@ -905,3 +905,109 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(m.effects.map(\.type) == ["eq", "comp", "limiter"])
     }
 }
+
+/// Working in a song made of tracks: every place is a bar of the song.
+@Suite struct TrackAssistTests {
+    static func song() -> Song {
+        var s = beat()
+        let id = s.sections[0].id
+        s.arrangement = [SectionUse(section: id, at: 0), SectionUse(section: id, at: 32)]
+        s.sections = s.sections.filter { $0.id == id }
+        return s.toTracks()
+    }
+    private func run(_ o: JSON, _ s: inout Song, _ f: Focus = Focus()) throws -> String {
+        let t = try Changes.apply([o], to: &s, f)[0]
+        s.absorb()
+        s.prune()
+        return t
+    }
+    @Test func placesAreBarsOfTheSong() throws {
+        var s = Self.song()
+        let bass = try s.find(track: "Bass", Focus())
+        #expect(s.regions(on: bass.id).count == 2 && s.isLinked(s.regions(on: bass.id)[0].use.section))
+        _ = try run(["op": "region", "track": "Bass", "bar": 9, "unlink": true], &s)
+        _ = try run(["op": "notes", "track": "Bass", "bar": 9, "notes": "9:1 F2 2, 10:3 G2 1"], &s)
+        let r = s.regions(on: bass.id)
+        func notes(_ p: Song.Placed) -> [Int] {
+            NoteEdit.solid(s.section(p.use.section)!.parts[bass.id]!, in: s.regionContext(p.use.id)!, rhythms: s.rhythms, feels: s.feels)
+                .map(\.pitch)
+        }
+        #expect(notes(r[1]) == [41, 43] && notes(r[0]).count > 2)
+        let d = Describe.regions(s, track: bass, from: 32, to: 48)
+        #expect(d.contains("9:1 F2 2") && d.contains("10:3 G2 1"), "\(d)")
+        // Where there's nothing yet, a region is made for it, and it says so when it can't know where.
+        _ = try run(["op": "notes", "track": "Keys", "bar": 17, "bars": 4, "notes": "17:1 C4 4, 20:4 E4 1"], &s)
+        let k = try s.find(track: "Keys", Focus())
+        #expect(s.regions(on: k.id).last!.start == 64 && s.regions(on: k.id).last!.length == 16)
+        #expect(throws: AssistError.self) { try run(["op": "notes", "track": "Keys", "notes": "1:1 C4 1"], &s) }
+        #expect(throws: AssistError.self) { try run(["op": "velocity", "track": "Keys", "bar": 40, "amount": 50], &s) }
+        // Curves and chords run through the song.
+        _ = try run(["op": "automate", "track": "Keys", "target": "volume", "points": "17:1 -20, 20:1 0"], &s)
+        #expect(s.track(k.id)!.automation?.first?.points.map(\.beat) == [64, 76])
+        _ = try run(["op": "chords", "bar": 17, "chords": "Am | F"], &s)
+        #expect(s.chords(from: 64, to: 72).map(\.beat) == [0, 4])
+        #expect(Describe.overview(s, Focus()).contains("17–21"), "\(Describe.overview(s, Focus()))")
+    }
+    @Test func regionsTimeAndParts() throws {
+        var s = Self.song()
+        let d = try s.find(track: "Drums", Focus())
+        _ = try run(["op": "parts", "set": [["name": "Verse", "bar": 1, "bars": 4], ["name": "Hook", "bar": 9, "bars": 4]]], &s)
+        _ = try run(["op": "time", "part": "Hook", "do": "copy", "at": [13, 17]], &s)
+        #expect(s.regions(on: d.id).map(\.start) == [0, 32, 48, 64] && s.markers!.filter { $0.name == "Hook" }.count == 3)
+        _ = try run(["op": "time", "from": 1, "to": 5, "do": "repeat", "times": 1], &s)
+        #expect(s.regions(on: d.id).map(\.start) == [0, 16, 48, 64, 80])
+        _ = try run(["op": "time", "from": 5, "to": 13, "do": "delete"], &s)
+        #expect(s.regions(on: d.id).map(\.start) == [0, 16, 32, 48])
+        _ = try run(["op": "region", "track": "Drums", "part": "Verse", "to_bar": 41, "copy": true], &s)
+        _ = try run(["op": "region", "track": "Drums", "bar": 41, "loop_to": 49], &s)
+        #expect(s.regions(on: d.id).last!.start == 160 && s.regions(on: d.id).last!.length == 32)
+        _ = try run(["op": "region", "track": "Drums", "bar": 41, "split_at": 43], &s)
+        _ = try run(["op": "region", "track": "Drums", "bar": 43, "mute": true], &s)
+        #expect(s.regions(on: d.id).last!.use.muted == true)
+        _ = try run(["op": "tempo_track", "changes": [["bar": 1, "tempo": 100, "glide": true], ["bar": 9, "tempo": 120]]], &s)
+        #expect(s.bpm(at: 16) == 110)
+        _ = try run(["op": "parts", "move": "Hook", "to_bar": 1], &s)
+        #expect(s.markers![0].name == "Hook" && s.markers![0].at == 0)
+        for bad in [
+            ["op": "region", "track": "Drums", "bar": 300, "mute": true], ["op": "time", "from": 4, "to": 2, "do": "copy"],
+            ["op": "parts", "move": "Bridge", "to_bar": 2],
+        ] as [JSON] {
+            #expect(throws: AssistError.self) { try run(bad, &s) }
+        }
+    }
+    /// A whole beat is still written as patterns and laid out, and arrives as tracks with its parts named.
+    @Test func aBeatWrittenAsPatternsBecomesTracks() throws {
+        var s = Song(name: "t", tempo: 140)
+        s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.tracked = true
+        let said = try Changes.apply(
+            [
+                ["op": "add_track", "name": "Drums", "sound": "Trap Kit"], ["op": "add_track", "name": "Bass", "sound": "808 Sub"],
+                ["op": "add_pattern", "name": "Verse", "bars": 4, "chords": "Cm | Ab | Eb | Bb"],
+                ["op": "add_pattern", "name": "Hook", "bars": 4, "chords": "Cm | Ab | Eb | Bb"],
+                [
+                    "op": "drums", "track": "Drums", "pattern": "Verse",
+                    "lines": ["Kick": "X..x..X.|..x.....", "Snare": "....X.......X..."],
+                ],
+                ["op": "drums", "track": "Drums", "pattern": "Hook", "lines": ["Kick": "X..x..X.|x.x.....", "Snare": "....X.......X..."]],
+                ["op": "notes", "track": "Bass", "pattern": "Hook", "notes": "1:1 C2 1.5, 2:1 Ab1 3"],
+                [
+                    "op": "playlist",
+                    "blocks": [
+                        ["pattern": "Verse", "bar": 1], ["pattern": "Hook", "bar": 5], ["pattern": "Verse", "bar": 9],
+                        ["pattern": "Hook", "bar": 13],
+                    ],
+                ],
+            ], to: &s, Focus())
+        #expect(said.count == 8)
+        s.absorb()
+        s.prune()
+        #expect(s.sections.allSatisfy { $0.track != nil } && s.markers?.map(\.name) == ["Verse", "Hook", "Verse", "Hook"])
+        let b = try s.find(track: "Bass", Focus())
+        #expect(s.regions(on: b.id).map(\.start) == [16, 48] && s.isLinked(s.regions(on: b.id)[0].use.section))
+        #expect(s.chords(from: 0, to: 64).count >= 4)
+        // And the critic hears it together.
+        let v = Critic.review([["op": "notes"], ["op": "drums"]], from: Song(name: ""), to: s)
+        #expect(!v.serious.contains { $0.contains("nothing") }, "\(v.serious)")
+    }
+}

@@ -359,3 +359,43 @@ extension Song {
         return o
     }
 }
+
+extension Song {
+    /// Nothing written in it yet, like the region a new song begins with.
+    public func isEmptyRegion(_ u: SectionUse) -> Bool {
+        guard let s = effective(u), let t = s.track else { return false }
+        return s.parts[t].map(silent) ?? true
+    }
+    /// The song read as patterns, to look at everything that plays together: one for each part of the song, or only those that lie loose in it.
+    public func asPatterns(loose: Bool) -> Song {
+        var o = self
+        o.tracked = nil
+        if loose {
+            let keep = Set(sections.filter { $0.track == nil }.map(\.id))
+            o.sections = sections.filter { keep.contains($0.id) }
+            o.arrangement = arrangement.filter { keep.contains($0.section) }
+            return o
+        }
+        let all = placed.filter { $0.use.muted != true }
+        let long = 8 * barLength
+        let m =
+            markers
+            ?? stride(from: 0, to: max(totalBeats, 0.1), by: long).map {
+                Marker(
+                    id: "bars\(Int($0 / long))", name: "Bars \(Int($0 / barLength) + 1)–\(Int(($0 + long) / barLength))", at: $0,
+                    length: long)
+            }
+        var seen = Set<String>()
+        o.sections = m.filter { seen.insert($0.name).inserted }.map { k in
+            var x = Section(
+                id: k.id, name: k.name, bars: max(1, Int((k.length / barLength).rounded())), chords: chords(from: k.at, to: k.end))
+            for p in all where abs(p.origin - k.at) < 0.01 && p.end > k.at + 0.01 {
+                guard let s = effective(p.use), let t = s.track, let part = s.parts[t], x.parts[t] == nil else { continue }
+                x.parts[t] = part
+            }
+            return x
+        }
+        o.arrangement = m.compactMap { k in o.sections.first { $0.name == k.name }.map { SectionUse(section: $0.id, at: k.at) } }
+        return o
+    }
+}

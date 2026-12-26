@@ -15,6 +15,8 @@ public struct Place: Hashable, Sendable {
 public struct Focus: Sendable {
     public var track: ID?, section: ID?, use: ID?, onlyHere = false, picked: [GridNote] = []
     public var playing = false, looping = true, beat = 0.0
+    /// Bars chosen across the tracks, and regions chosen there.
+    public var range: ClosedRange<Double>?, rangeTracks: Set<ID> = [], regions: Set<ID> = []
     public init(track: ID? = nil, section: ID? = nil, use: ID? = nil) {
         self.track = track
         self.section = section
@@ -29,7 +31,17 @@ extension Song {
         if let u = p.use, let x = arrangement.first(where: { $0.id == u }) { return effective(x) }
         return section(p.section)
     }
-    public func context(_ p: Place) -> SectionContext? { seen(p).map { SectionContext(song: self, section: $0) } }
+    public func context(_ p: Place) -> SectionContext? {
+        seen(p).map { x in
+            var c = SectionContext(song: self, section: x)
+            if isTracked, c.chords.isEmpty, let u = p.use ?? arrangement.first(where: { $0.section == p.section })?.id,
+                let r = regionContext(u)
+            {
+                c.chords = r.chords
+            }
+            return c
+        }
+    }
     public mutating func editPart(_ t: ID, _ at: Place, _ f: (inout Part, inout Song) throws -> Void) rethrows {
         guard let si = sectionIndex(at.section) else { return }
         if let u = at.use, let ui = arrangement.firstIndex(where: { $0.id == u }) {
@@ -101,6 +113,9 @@ extension Song {
     }
     public func title(_ p: Place) -> String {
         let n = seen(p)?.name ?? "?"
+        if isTracked, let r = placed.first(where: { $0.use.section == p.section && (p.use == nil || $0.use.id == p.use) }) {
+            return "bars \(Changes.span(r, self))"
+        }
         guard let u = p.use else { return n }
         let same = arrangement.filter { effective($0)?.name == n }
         return same.count > 1

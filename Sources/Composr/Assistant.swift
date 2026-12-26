@@ -157,7 +157,10 @@ import SwiftUI
         f.picked = app.solidNotes.filter { app.picked.contains(NoteKey($0)) }
         f.playing = app.playing
         f.looping = app.loopSection
-        f.beat = app.engine.beat()
+        f.beat = max(0, app.engine.beat())
+        f.range = app.span.map { $0.a...$0.b }
+        f.rangeTracks = app.span?.tracks ?? []
+        f.regions = app.regionsPicked
         return f
     }
     /// Changing notes under someone's fingers would lose what they're doing, so this waits for a quiet moment.
@@ -298,9 +301,11 @@ import SwiftUI
             let f = focus
             let tq = a["track"].text
             let sq = a["pattern"].text
-            if tq == nil, sq == nil {
+            if tq == nil, sq == nil, a["part"].text == nil, a["bars"].text == nil {
                 var o = Describe.overview(s, f)
-                if let t = f.track.flatMap({ s.track($0) }), let x = f.section {
+                if s.isTracked, let t = f.track.flatMap({ s.track($0) }), let p = f.use.flatMap({ s.region($0) }) {
+                    o += "\n\nOpen region: " + Describe.regions(s, track: t, from: p.start, to: p.end)
+                } else if !s.isTracked, let t = f.track.flatMap({ s.track($0) }), let x = f.section {
                     o += "\n\nOpen part: " + Describe.part(t, Place(x, use: f.use), s)
                 }
                 if let q = offer {
@@ -311,6 +316,22 @@ import SwiftUI
                     o += "\n\n" + x
                 }
                 return o
+            }
+            if s.isTracked {
+                let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s)
+                let one = tq.flatMap { $0.lowercased() == "all" ? nil : $0 }
+                let on = try one.map { [try s.find(track: $0, f, any: true)] } ?? s.parts
+                let from = r?.from ?? 0
+                let to = r?.to ?? max(s.totalBeats, s.barLength)
+                let c = s.chords(from: from, to: to)
+                let head =
+                    c.isEmpty
+                    ? ""
+                    : "Chords from bar \(Int(from / s.barLength) + 1): \(Describe.brief(Progression.format(c, barLength: s.barLength, length: to - from, flats: s.key.prefersFlats)))\n\n"
+                return head
+                    + on.map { t in
+                        t.kind == .bus || t.kind == .master ? Describe.sound(t, s) : Describe.regions(s, track: t, from: from, to: to)
+                    }.joined(separator: "\n\n")
             }
             let at = try s.find(section: sq, f)
             if tq?.lowercased() == "all" || tq == nil {
@@ -450,22 +471,28 @@ import SwiftUI
                 "The musician now sees \(opts.count == 1 ? "it" : "all \(opts.count)") in Composr and can try \(opts.count == 1 ? "it" : "each one") over their music. Nothing has changed yet. Tell them it's there; look says later what they kept."
         case "listen":
             try need()
-            let s = app.song
+            var s = app.song
             let f = focus
             let sq = a["pattern"].text
             let t = try a["track"].text.map { try s.find(track: $0, f) }
             var scope = PlayScope.song
             var title = "the whole song"
-            if sq?.lowercased() != "song" {
+            if s.isTracked {
+                if let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s) {
+                    s = s.excerptForBounce(r.from, r.to)
+                    title = r.title
+                }
+            } else if sq?.lowercased() != "song" {
                 let p = try s.find(section: sq, f)
                 scope = .section(p.section, use: p.use)
                 title = s.title(p)
             }
             let sc = scope
             let ti = title
+            let heard = s
             let like = target
             return await Task.detached {
-                Ear.listen(s, store: store, scope: sc, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
+                Ear.listen(heard, store: store, scope: sc, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
             }.value
         case "reference":
             let q = a["song"].text ?? ""
@@ -665,7 +692,7 @@ import SwiftUI
     }
     private func export(_ a: JSON) async throws -> String {
         try need()
-        let s = app.song
+        var s = app.song
         let st = app.engine.store
         let what = a["what"].text ?? "song"
         guard ["song", "pattern", "tracks", "midi"].contains(what) else { throw AssistError("\"what\" is song, pattern, tracks or midi.") }
@@ -680,7 +707,10 @@ import SwiftUI
             o.loudness = l
         }
         var name = s.name
-        if what == "pattern" {
+        if s.isTracked, let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, s) {
+            s = s.excerptForBounce(r.from, r.to)
+            name += " " + r.title.prefix { $0 != "," }
+        } else if what == "pattern", !s.isTracked {
             let p = try s.find(section: a["pattern"].text, focus)
             o.scope = .section(p.section, use: p.use)
             name += " " + (s.seen(p)?.name ?? "")
@@ -697,16 +727,17 @@ import SwiftUI
         }
         let to = u
         let opt = o
+        let song = s
         return try await Task.detached {
             switch what {
             case "midi":
-                try MIDIFile.data(s).write(to: to, options: .atomic)
+                try MIDIFile.data(song).write(to: to, options: .atomic)
                 return "Saved \(to.path)"
             case "tracks":
-                let n = try Exporter.stems(s, store: st, to: to, opt).count
+                let n = try Exporter.stems(song, store: st, to: to, opt).count
                 return "Saved \(n) tracks in \(to.path)"
             default:
-                let m = try Exporter.export(s, store: st, to: to, opt)
+                let m = try Exporter.export(song, store: st, to: to, opt)
                 return String(format: "Saved %@ (%.1f LUFS, peak %.1f dB)", to.path, m.integrated, m.peak)
             }
         }.value
