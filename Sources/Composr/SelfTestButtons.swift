@@ -78,6 +78,7 @@ extension SelfTest {
             for t in [NSEvent.EventType.keyDown, .keyUp] { let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: k.1, charactersIgnoringModifiers: k.1, isARepeat: false, keyCode: k.0)!; NSApp.sendEvent(e); await wait(0.03) }
         case "type": (w.firstResponder as? NSTextView)?.insertText(p.dropFirst().joined(separator: " "), replacementRange: NSRange(location: NSNotFound, length: 0)); if !(w.firstResponder is NSTextView) { return "nothing to type in" }
         case "focus": w.contentView.flatMap { v in func f(_ v: NSView) -> NSView? { v is NSTableView ? v : v.subviews.lazy.compactMap(f).first }; return f(v) }.map { _ = w.makeFirstResponder($0) }
+        case "look": NSApp.appearance = p.count > 1 && p[1] != "system" ? NSAppearance(named: p[1] == "light" ? .aqua : .darkAqua) : nil; await wait(0.5)
         case "front": inFront(w); await wait(0.6)
         case "who": return "cursor in \(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing"), key window \(NSApp.keyWindow.map { $0 === w ? "this one" : "another" } ?? "none")"
         case "size": w.setContentSize(NSSize(width: f(1), height: f(2)))
