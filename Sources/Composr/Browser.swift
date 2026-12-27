@@ -86,7 +86,7 @@ struct BrowserView: View {
                     b.cursor = nil
                     if c == .list {
                         guard let x = first(b) else {
-                            NSSound.beep()
+                            beep()
                             return
                         }
                         if pick == nil || !b.query.isEmpty { pick = x }

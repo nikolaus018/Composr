@@ -7,7 +7,7 @@ T=build/Test.app
 # Several runs may start at once: the first one makes the copy, the others wait for it.
 L=build/.test-copy; for i in {1..60}; do mkdir $L 2> /dev/null && break; sleep 0.5; done
 if [ ! -e $T ] || [ build/Composr.app/Contents/MacOS/Composr -nt $T/Contents/MacOS/Composr ] || ! codesign --verify $T 2> /dev/null; then
-  rm -rf $T; cp -Rc build/Composr.app $T; plutil -replace CFBundleIdentifier -string win.ringtwo.composr.test $T/Contents/Info.plist; codesign -f -s - --deep $T 2> /dev/null; touch $T/Contents/MacOS/Composr
+  rm -rf $T; cp -Rc build/Composr.app $T; plutil -replace CFBundleIdentifier -string win.ringtwo.composr.test $T/Contents/Info.plist; plutil -replace LSUIElement -bool true $T/Contents/Info.plist; codesign -f -s - --deep $T 2> /dev/null; touch $T/Contents/MacOS/Composr
 fi
 rmdir $L 2> /dev/null; [ "$1" = copy ] && exit
 run() {

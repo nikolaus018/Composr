@@ -1002,7 +1002,7 @@ extension AppModel {
         naming = Naming(title: "Go to Position", ask: "A bar like 17, a beat in it like 17.3, or a part like Hook") { [weak self] t in
             guard let self else { return }
             guard let b = position(t) else {
-                NSSound.beep()
+                beep()
                 return
             }
             seek(b)
@@ -1026,7 +1026,7 @@ extension AppModel {
         named = Notation.short(song.bpm(at: b), 2)
         naming = Naming(title: "Tempo from Bar \(Int(song.bar(b) + 0.001))", ask: "Beats per minute, from 20 to 300") { [weak self] t in
             guard let self, let v = number(t), (20...300).contains(v) else {
-                NSSound.beep()
+                beep()
                 return
             }
             self.edit(label: "Change Tempo") { $0.setTempo(v, from: b) }

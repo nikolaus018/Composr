@@ -1150,7 +1150,7 @@ final class TuneCanvas: TimeCanvas {
         let n = s.notes[i]
         let t = bend.sung((Double(p.x) / Double(beatW) - s.clip.start) * 60 / s.clip.tempo)
         guard t > n.start + 0.05, t < n.end - 0.05 else {
-            NSSound.beep()
+            beep()
             return
         }
         let own = owner(n)

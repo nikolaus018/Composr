@@ -186,7 +186,7 @@ struct ShortcutSettings: View {
         guard let s = Shortcut(e) else { return }
         if let t = s.trouble {
             trouble = t
-            NSSound.beep()
+            beep()
             return
         }
         stop()

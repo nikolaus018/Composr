@@ -604,7 +604,7 @@ extension AppModel {
                 }
             }
         } else {
-            NSSound.beep()
+            beep()
         }
     }
     /// Works on the selected notes, or on all of them when none are.
@@ -622,7 +622,7 @@ extension AppModel {
             return
         }
         guard track?.kind == .instrument, !gridNotes.isEmpty else {
-            NSSound.beep()
+            beep()
             return
         }
         let k = picked

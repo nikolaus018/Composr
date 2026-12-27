@@ -331,12 +331,6 @@ extension SelfTest {
         case "look":
             NSApp.appearance = p.count > 1 && p[1] != "system" ? NSAppearance(named: p[1] == "light" ? .aqua : .darkAqua) : nil
             await wait(0.5)
-        case "active":
-            // Really in front, for a picture as people see it.
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate(ignoringOtherApps: true)
-            w.makeKeyAndOrderFront(nil)
-            await wait(1)
         case "front":
             inFront(w)
             await wait(0.6)

@@ -130,7 +130,7 @@ struct Field: View {
                 if first { DispatchQueue.main.async { focus = true } }
             }.onChange(of: value) { if !focus { draft = value } }.onSubmit {
                 if draft != value, !ok(draft) {
-                    NSSound.beep()
+                    beep()
                 } else {
                     letGoOfText()
                     done?()

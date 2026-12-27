@@ -190,7 +190,7 @@ struct StepsBar: View {
                         if let n = Int(bars.trimmingCharacters(in: .whitespaces)), (1...512).contains(n) {
                             app.setBars(n)
                         } else {
-                            NSSound.beep()
+                            beep()
                         }
                     }
                     Button("Cancel", role: .cancel) {}

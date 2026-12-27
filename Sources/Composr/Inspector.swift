@@ -45,7 +45,7 @@ struct SoundList: View {
             VStack(spacing: 0) {
                 TextField("Search Sounds", text: $query).textFieldStyle(.roundedBorder).controlSize(.large).padding(10).onSubmit {
                     guard let p = found.first(where: { $0.name == app.track?.sound?.preset }) ?? found.first else {
-                        NSSound.beep()
+                        beep()
                         return
                     }
                     if p.name != app.track?.sound?.preset { app.choose(p) }

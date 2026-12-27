@@ -30,6 +30,7 @@ import SwiftUI
     }
 }
 final class Delegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ n: Notification) { Quiet.begin() }
     func applicationDidFinishLaunching(_ n: Notification) {
         signal(SIGPIPE, SIG_IGN)  // writing to a helper that just quit is an error to handle, not a reason to quit too
         NSApp.setActivationPolicy(
@@ -476,7 +477,7 @@ struct Menus: Commands {
             if redo ? u.canRedo : u.canUndo {
                 redo ? u.redo() : u.undo()
             } else if (redo ? app.redoName : app.undoName).hasSuffix("Edit Lyrics") {
-                NSSound.beep()
+                beep()
             } else {
                 g()
             }

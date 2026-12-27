@@ -77,7 +77,7 @@ extension AppModel {
     func splitAtPlayhead() {
         guard let c = surface as? ClipCanvas else { return splitRegions(at: engine.beat()) }
         if let b = local(self), c.split(at: b) { return }
-        NSSound.beep()
+        beep()
     }
 
     // MARK: Copying rows
