@@ -105,6 +105,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     if let u, list { a.duplicate(file: u) } else { a.duplicateSong() }
                 },
                 Action("Save as Template…", ai: "songs save_template", on: !list && a.isOpen) { a.saveTemplate() },
+                Action("Recordings and Samples…", ai: "songs audio", on: !list && a.isOpen) { a.listingAudio = true },
                 Action("Clean Up Unused Recordings…", ai: "songs clean_up", on: !list && a.isOpen && a.recording == nil) { a.askCleanUp() },
                 Action("Show in Finder", ai: "songs list", on: u != nil || many) {
                     NSWorkspace.shared.activateFileViewerSelecting(list ? Array(a.songsPicked) : u.map { [$0] } ?? [])

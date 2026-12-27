@@ -349,6 +349,7 @@ extension Assistant {
             }
         case "mixer": app.screen = .mix
         case "tuner": app.tuner()
+        case "recordings": app.listingAudio = true
         case "lyrics":
             app.writing = true
             app.singing = false

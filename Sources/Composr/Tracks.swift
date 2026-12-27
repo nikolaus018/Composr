@@ -1038,26 +1038,31 @@ extension AppModel {
             engine.store.insert(id, r.channels)
             let tags = SampleTags.read(url)
             let fit = tags.isLoop ? LoopFit(tags, tempo: song.tempo, key: song.key) : nil
-            let bpm = song.bpm(at: b)
-            var c = AudioClip(
-                name: name, start: 0, length: fit?.beats ?? r.seconds * bpm / 60, takes: [Take(name: name, file: id, offset: 0)],
-                tempo: fit?.tempo ?? bpm)
-            c.tuning.transpose = Double(fit?.semitones ?? 0)
-            let have = t.flatMap { song.track($0) }.flatMap { $0.kind == .audio ? $0 : nil }
-            var n = have ?? Track(name: freeName(String(name.prefix(32))), kind: .audio, color: song.tracks.count % 10, volume: -4)
-            if have == nil { n.sends = [:] }
-            var made: ID?
-            edit(label: "Add \(name)") { s in
-                s.files.append(AudioFile(id: id, name: name, seconds: r.seconds, channels: r.channels.count))
-                if have == nil { s.tracks.insert(n, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
-                made = s.newRecording(c, on: n.id, at: b, name: name)
-            }
-            if let made {
-                regionsPicked = [made]
-                span = nil
-                open(region: made)
-            }
+            place(AudioFile(id: id, name: name, seconds: r.seconds, channels: r.channels.count), fit, at: b, on: t)
         } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
+    }
+    /// A sound file that's in the song's folder already, as a region on a track or on a new one.
+    func place(_ f: AudioFile, _ fit: LoopFit? = nil, at b: Double, on t: ID?) {
+        let name = f.name
+        let bpm = song.bpm(at: b)
+        var c = AudioClip(
+            name: name, start: 0, length: fit?.beats ?? f.seconds * bpm / 60, takes: [Take(name: name, file: f.id, offset: 0)],
+            tempo: fit?.tempo ?? bpm)
+        c.tuning.transpose = Double(fit?.semitones ?? 0)
+        let have = t.flatMap { song.track($0) }.flatMap { $0.kind == .audio ? $0 : nil }
+        var n = have ?? Track(name: freeName(String(name.prefix(32))), kind: .audio, color: song.tracks.count % 10, volume: -4)
+        if have == nil { n.sends = [:] }
+        var made: ID?
+        edit(label: "Add \(name)") { s in
+            if !s.files.contains(where: { $0.id == f.id }) { s.files.append(f) }
+            if have == nil { s.tracks.insert(n, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
+            made = s.newRecording(c, on: n.id, at: b, name: name)
+        }
+        if let made {
+            regionsPicked = [made]
+            span = nil
+            open(region: made)
+        }
     }
 
     /// Everything that can be done with what's selected, for the menu under the pointer.

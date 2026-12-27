@@ -90,6 +90,7 @@ struct RootView: View {
         } message: {
             Text("Neither the song nor any of its versions uses them. Undo steps from before stay whole too.")
         }
+        .sheet(isPresented: $app.listingAudio) { SongAudioView().environment(app) }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.referencing) { ReferenceView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }

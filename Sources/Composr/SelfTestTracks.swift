@@ -651,6 +651,20 @@ extension SelfTest {
         try? AudioFiles.write([[Float](repeating: 0.1, count: 4800)], to: stray)
         let loose = Set(a.leftovers().map { $0.url.deletingPathExtension().lastPathComponent })
         check(loose.contains("stray") && loose.isDisjoint(with: a.song.usedFiles), "only what nobody uses is left over", "\(loose.count)")
+        // Everything in the folder is listed, with where it plays, and can be used again without another copy.
+        do {
+            let l = a.songSounds()
+            check(l.contains { $0.id == "stray" && $0.uses.isEmpty }, "the list of recordings has the unused one too")
+            check(Set(l.filter { !$0.uses.isEmpty }.map(\.id)) == a.song.usedFiles, "and says where the others play")
+            if let r = l.first(where: { !$0.uses.isEmpty && !$0.missing }) {
+                let was = a.song
+                a.placeAgain(r)
+                check(
+                    a.song.arrangement.count == was.arrangement.count + 1 && a.song.files.count == was.files.count,
+                    "one is used again as it is")
+                a.undo()
+            }
+        }
         try? FileManager.default.removeItem(at: stray)
         // A template has the tracks and not the music, and a track comes over from the song it was made from.
         let name = "Self Test \(newID())"

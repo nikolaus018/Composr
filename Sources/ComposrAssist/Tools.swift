@@ -318,7 +318,7 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs", "tuner", "event list", "pitch", "waveform",
+                            "versions", "export", "songs", "recordings", "tuner", "event list", "pitch", "waveform",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Select this track")),
@@ -353,7 +353,7 @@ public enum Tools {
                             "What to do",
                             [
                                 "list", "open", "new", "rename", "duplicate", "trash", "templates", "save_template", "bring_tracks",
-                                "clean_up",
+                                "clean_up", "audio",
                             ])
                     ),
                     ("name", t("The song, or its new name")),
@@ -445,6 +445,7 @@ public enum Tools {
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"),
+        ("List of the song's recordings and samples", "songs audio"),
         ("MIDI out to a synthesizer", "change edit_track"),
         ("Granular sampler", "change sound"),
         ("Several recordings over keys and velocities", "change sampler"),

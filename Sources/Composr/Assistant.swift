@@ -690,6 +690,13 @@ import SwiftUI
             guard !names.isEmpty else { throw AssistError(app.notice ?? "They couldn't be copied.") }
             return
                 "Added \(names.joined(separator: ", ")) from \(u.deletingPathExtension().lastPathComponent)\(a["content"].bool == true ? ", with what's on them" : "")."
+        case "audio":
+            try need()
+            let l = app.songSounds()
+            guard !l.isEmpty else { return "There are no recordings or samples in this song." }
+            return l.map { r in
+                "- \(r.name), \(Duration.seconds(r.seconds).formatted(.time(pattern: .minuteSecond))), \(AppModel.size(r.bytes)): \(r.missing ? "THE FILE IS MISSING; " : "")\(r.uses.isEmpty ? "not in the song now" : r.uses)"
+            }.joined(separator: "\n")
         case "clean_up":
             try need()
             let l = app.leftovers()

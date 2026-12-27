@@ -441,6 +441,8 @@ enum PartTab: String, CaseIterable {
     var bringing = false
     /// How many bytes of unused recordings wait for a yes.
     var cleaning: Int?
+    /// The list of everything this song's folder holds.
+    var listingAudio = false
     /// Counts saved templates, so menus show them.
     var setups = 0
     func clearClips() {
