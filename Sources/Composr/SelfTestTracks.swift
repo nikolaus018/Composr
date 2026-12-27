@@ -293,6 +293,21 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        // What changes over time is seen on the lane, and can be hidden.
+        if let id = a.song.parts.first?.id {
+            let curves = a.showsCurves
+            a.showsCurves = true
+            a.editTrack(id, label: "Change Automation") {
+                $0.automation = [AutomationLane(target: "volume", points: [AutomationPoint(0, 0.2), AutomationPoint(8, 0.8)])]
+            }
+            await wait(0.2)
+            check(c.s.lanes.first?.curves.count == 1, "automation is drawn on its track")
+            a.showsCurves = false
+            await wait(0.2)
+            check(c.s.lanes.allSatisfy { $0.curves.isEmpty }, "and can be hidden")
+            a.showsCurves = curves
+            a.undo()
+        }
         a.listing = true
         await wait(0.3)
         func table(_ v: NSView?) -> NSTableView? {

@@ -324,7 +324,7 @@ public enum Tools {
         Tool(
             name: "settings", title: "App Settings",
             about:
-                "Reads the app's settings, and changes the ones in set: metronome, count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default). Change them only when asked.",
+                "Reads the app's settings, and changes the ones in set: metronome, count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default), automation_on_tracks. Change them only when asked.",
             input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]
             ), reads: false),
         Tool(

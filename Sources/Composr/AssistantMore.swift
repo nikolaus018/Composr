@@ -428,6 +428,7 @@ extension Assistant {
             case "fold_to_scale": app.onlyKeyNotes = try on()
             case "ghost_notes": app.ghosts = try on()
             case "shortcuts": try shortcuts(v)
+            case "automation_on_tracks": app.showsCurves = try on()
             case "keyboard": app.keysOpen = try on()
             case "browser": app.browsing = try on()
             case "snap":
@@ -462,7 +463,7 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts."
+                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
                 )
             }
         }
@@ -470,7 +471,7 @@ extension Assistant {
         return [
             "metronome: \(app.metronome ? "on" : "off")",
             "count_in: \(app.countIn ? "\(app.countInBars) bar\(app.countInBars == 1 ? "" : "s")" : "off")",
-            "record_automation: \(app.autoWrite.rawValue)",
+            "record_automation: \(app.autoWrite.rawValue)", "automation_on_tracks: \(app.showsCurves ? "on" : "off")",
             "shortcuts of their own: "
                 + (Shortcuts.shared.own.isEmpty
                     ? "none"

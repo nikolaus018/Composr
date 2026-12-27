@@ -195,6 +195,10 @@ enum PartTab: String, CaseIterable {
         }
     }
     var showsHidden = false
+    /// Draws what changes over time across the regions of each track.
+    var showsCurves = UserDefaults.standard.object(forKey: "showsCurves") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsCurves, forKey: "showsCurves") }
+    }
     /// The open region's notes as a list instead of the piano roll.
     var listing = false
     /// The tracks as they're listed.

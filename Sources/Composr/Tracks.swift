@@ -33,7 +33,11 @@ struct TracksView: View {
         var o = TracksState()
         let lanes = app.rows
         let soloing = s.tracks.contains { $0.solo }
-        o.lanes = lanes.map { TracksState.Lane(id: $0.id, kind: $0.kind, hue: $0.color, off: $0.mute || soloing && !$0.solo) }
+        o.lanes = lanes.map { t in
+            TracksState.Lane(
+                id: t.id, kind: t.kind, hue: t.color, off: t.mute || soloing && !t.solo,
+                curves: app.showsCurves ? (t.automation ?? []).filter { !$0.points.isEmpty } : [])
+        }
         o.bar = s.barLength
         o.lines = s.barLines
         o.snap = app.regionSnap
@@ -99,6 +103,8 @@ struct TracksCorner: View {
                     Text("Medium").tag(CGFloat(60))
                     Text("Large").tag(CGFloat(104))
                 }.pickerStyle(.inline)
+                Divider()
+                Toggle("Show Automation", isOn: $app.showsCurves)
                 let away = app.song.parts.filter { $0.hidden == true }.count
                 if away > 0 {
                     Divider()

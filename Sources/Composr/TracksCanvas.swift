@@ -10,7 +10,7 @@ struct TimeSpan: Equatable {
     var length: Double { b - a }
 }
 struct TracksState: Equatable {
-    struct Lane: Equatable { var id: ID, kind: TrackKind, hue: Int, off: Bool }
+    struct Lane: Equatable { var id: ID, kind: TrackKind, hue: Int, off: Bool, curves: [AutomationLane] = [] }
     struct Block: Equatable {
         var id: ID, track: ID, content: ID, name: String, hue: Int, start: Double, length: Double, natural: Double, skip: Double,
             muted: Bool,
@@ -531,6 +531,10 @@ final class TracksCanvas: TimeCanvas {
         }
         grid(dirty, from: Self.top, to: y(s.lanes.count))
         for b in s.blocks { draw(b, dirty, v, ink) }
+        for (i, l) in s.lanes.enumerated() where !l.curves.isEmpty {
+            let r = NSRect(x: dirty.minX, y: y(i), width: dirty.width, height: s.tall)
+            if r.intersects(dirty) { for c in l.curves { draw(c, i, dirty) } }
+        }
         if let t = s.span { draw(t) }
         if let m = mark, !busy, app?.canPasteRegions == true {
             NSColor.controlAccentColor.withAlphaComponent(0.8).setFill()
@@ -540,6 +544,28 @@ final class TracksCanvas: TimeCanvas {
         }
         header(dirty, v, ink)
         if let t = says, let p = pointer { bubble(t, at: CGPoint(x: p.x, y: max(p.y, v.minY + Self.top + 34))) }
+    }
+    /// What changes over time on a track: volume stronger than the rest, always readable over the regions.
+    private func draw(_ c: AutomationLane, _ row: Int, _ dirty: NSRect) {
+        let main = c.target == "volume"
+        let top = y(row) + 18
+        let h = max(8, s.tall - 24)
+        func at(_ b: Double) -> CGPoint { CGPoint(x: b * beatW, y: top + (1 - (c.value(at: b) ?? 0)) * h) }
+        let from = max(0, dirty.minX / beatW - 1)
+        let to = min(length, dirty.maxX / beatW + 1)
+        guard to > from else { return }
+        let path = NSBezierPath()
+        path.move(to: at(from))
+        // Bends and jumps lie between the points, so it's followed every few pixels and at each point.
+        let marks = c.points.map(\.beat).filter { $0 > from && $0 < to }.flatMap { [max(from, $0 - 1e-4), $0] }
+        for b in (Array(stride(from: from, to: to, by: max(0.02, 3 / beatW))) + marks + [to]).sorted() { path.line(to: at(b)) }
+        path.lineJoinStyle = .round
+        path.lineWidth = main ? 3.5 : 3
+        NSColor.windowBackgroundColor.withAlphaComponent(0.55).setStroke()
+        path.stroke()
+        path.lineWidth = main ? 1.75 : 1.4
+        NSColor.labelColor.withAlphaComponent(main ? 0.95 : 0.8).setStroke()
+        path.stroke()
     }
     private func draw(_ t: TimeSpan) {
         let on = s.lanes.indices.filter { t.tracks.contains(s.lanes[$0].id) }
