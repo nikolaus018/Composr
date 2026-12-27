@@ -132,6 +132,12 @@ struct ClipSettings: View {
                         return true
                     }
                 }
+                HStack {
+                    Button("Find Tempo") { app.findTempo(c.id, follow: false) }.help(
+                        "Listens for the beat in this recording, so it plays in time with the song")
+                    Button("Song Follows This") { app.findTempo(c.id, follow: true) }.help(
+                        "Finds how fast this was played and sets the song to it, from here on")
+                }.disabled(app.finishing != nil)
                 Button("Slice to Instrument") {
                     if let t = c.heard.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) {
                         app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo)

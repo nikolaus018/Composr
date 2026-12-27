@@ -1,6 +1,7 @@
 import ComposrAssist
 import ComposrCore
 import ComposrEngine
+import ComposrReference
 import SwiftUI
 
 /// The last steps of a song: takes that match, the master, and a look at everything before it goes out.
@@ -45,6 +46,43 @@ extension AppModel {
             }
             edit(label: "Match Takes") { $0.set(takes: r, on: t) }
             notice = "\(r.count) takes on \(k.name) sound alike now."
+        }
+    }
+}
+extension AppModel {
+    /// How fast a recording was played, heard in the stretch of it that's used.
+    nonisolated static func tempo(of c: AudioClip, _ st: AudioStore) throws -> TempoFinder.Found? {
+        guard let t = c.heard.first?.take ?? c.takes.first, let x = st.channels(t.file) else { return nil }
+        let a = max(0, Int(t.offset * engineRate))
+        let b = min(x[0].count, a + Int(c.length * 60 / c.tempo * engineRate))
+        guard b > a else { return nil }
+        let y = x.count > 1 ? zip(x[0][a..<b], x[1][a..<b]).map { ($0 + $1) / 2 } : Array(x[0][a..<b])
+        return try TempoFinder.find(y)
+    }
+    /// - Parameter follow: the song takes the recording's tempo from there on, and the recording stays as it was played.
+    func findTempo(_ id: ID, follow: Bool) {
+        guard finishing == nil, let c = part?.clips.first(where: { $0.id == id }), let sec = sectionID else { return }
+        finishing = "Listening for the beat…"
+        let st = engine.store
+        Task {
+            let f = await Task.detached { try? AppModel.tempo(of: c, st) }.value
+            finishing = nil
+            guard let f else {
+                notice = "No steady beat was heard in \(c.name). Type its tempo in if you know it."
+                return
+            }
+            guard sectionID == sec, part?.clips.contains(where: { $0.id == id }) == true else { return }
+            let at = useID.flatMap { song.region($0) }?.start ?? 0
+            asOne(follow ? "Song Follows Recording" : "Find Tempo") {
+                editPart(label: "Find Tempo") { p, _ in if let i = p.clips.firstIndex(where: { $0.id == id }) { p.clips[i].madeAt(f.tempo) }
+                }
+                if follow {
+                    edit(label: "Change Tempo") { s in if s.isTracked { s.setTempo(f.tempo, from: at) } else { s.tempo = f.tempo } }
+                }
+            }
+            notice =
+                "\(c.name) was played at \(Notation.short(f.tempo, 2)) bpm"
+                + (f.stray > 25 ? ", but not evenly: it strays by about \(Int(f.stray)) ms." : ".")
         }
     }
 }

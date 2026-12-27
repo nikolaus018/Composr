@@ -251,10 +251,28 @@ import SwiftUI
     }
     /// Works out the settings of every Match EQ that's asked for, since that means listening to two voices.
     private func toned(_ ops: [JSON]) async throws -> [JSON] {
-        guard ops.contains(where: { ["match_tone", "match_takes", "master"].contains($0["op"].text) }) else { return ops }
+        func hears(_ o: JSON) -> Bool { o["op"].text == "recording" && o["tempo"].text?.lowercased() == "find" }
+        guard ops.contains(where: { ["match_tone", "match_takes", "master"].contains($0["op"].text) || hears($0) }) else { return ops }
         try need()
         var out = ops
         let st = app.engine.store
+        for i in ops.indices where hears(ops[i]) {
+            let t = try app.song.find(track: ops[i]["track"].text, focus)
+            let L = app.song.barLength
+            let r = try Changes.stretch(part: ops[i]["part"].text, bars: ops[i]["bar"].text, app.song)
+            let all = app.song.regions(on: t.id).filter { p in r.map { p.start < $0.to - 0.01 && p.end > $0.from + 0.01 } ?? true }
+            guard all.count == 1, let c = app.song.clip(in: all[0].use.id) else {
+                throw AssistError(
+                    "Say which recording of \(t.name), with bar: \(all.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", ")).")
+            }
+            chat.step("Listening for the beat…")
+            guard let f = try await Task.detached(operation: { try AppModel.tempo(of: c, st) }).value else {
+                throw AssistError("No steady beat was heard in \(c.name), so its tempo has to be given as a number.")
+            }
+            var o = ops[i].object ?? [:]
+            o["tempo"] = .number(f.tempo)
+            out[i] = .object(o)
+        }
         for i in ops.indices where ops[i]["op"].text == "match_takes" && ops[i]["off"].bool != true {
             var s = app.song
             if i > 0 { try Changes.apply(Array(ops[..<i]), to: &s, focus, store: st) }
