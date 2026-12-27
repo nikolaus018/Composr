@@ -299,6 +299,8 @@ enum PartTab: String, CaseIterable {
     @ObservationIgnored weak var grid: NoteCanvas? { didSet { if let grid, grid !== oldValue || surface == nil { appeared(grid) } } }
     /// The editor that keys and menus act on: where you clicked last.
     @ObservationIgnored weak var surface: EditSurface?
+    /// The tracks, wherever the keys go right now.
+    @ObservationIgnored weak var tracksCanvas: TracksCanvas?
     /// The one below the playlist.
     @ObservationIgnored private weak var editor: EditSurface?
     /// An editor came on screen. With a block selected, Delete, ⌘C and ⌘D go on meaning the block: clicking it opens its pattern below, which used to take the keys away, and so did pressing Play.
@@ -851,6 +853,10 @@ enum PartTab: String, CaseIterable {
         // The song's own tempo is the one it begins with.
         if s.tempo != song.tempo, s.tempoTrack == song.tempoTrack, s.tempoTrack?.first?.beat ?? 1 < 0.01 { s.tempoTrack![0].bpm = s.tempo }
         guard s != song else { return }
+        if let n = Song.broken(lock: song, s) {
+            notice = "\(n) is locked, so nothing was changed. Two-finger click its name to unlock it."
+            return
+        }
         if !marked {
             marked = true
             if !history.isClean(song) { _ = try? history.commit(song, message: "Where you left off", date: opened) }

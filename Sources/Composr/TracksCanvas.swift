@@ -119,6 +119,13 @@ final class TracksCanvas: TimeCanvas {
         return NSCursor(image: o, hotSpot: NSPoint(x: 10, y: 9))
     }()
 
+    /// Shows just a stretch of the song, with a little room on both sides.
+    func zoom(to a: Double, _ b: Double) {
+        let room = max(40, visibleRect.width - 24)
+        zoom(room / max(0.25, b - a) / beatW, at: CGPoint(x: a * beatW, y: visibleRect.minY))
+        scrollTo(x: a * beatW - 12)
+    }
+
     // MARK: Gestures
     /// The grid a drag falls on: what was chosen, or finer the closer you look.
     private func step(_ b: Double, _ f: NSEvent.ModifierFlags, down: Bool = false) -> Double {
@@ -398,7 +405,10 @@ final class TracksCanvas: TimeCanvas {
         case .ruler:
             m.add("Play from Here") { app.play(from: at) }
             m.add(app.loopRange == nil ? "Loop" : "Turn Loop Off") { app.toggleCycle() }
-            if let t = s.span { m.add("Loop Selection") { app.loop(t.a...t.b) } }
+            if let t = s.span {
+                m.add("Loop Selection") { app.loop(t.a...t.b) }
+                m.add("Zoom to Selection") { [weak self] in self?.zoom(to: t.a, t.b) }
+            }
             m.line()
             m.add("Change Tempo Here…") { app.askTempo(at: self.lines.down(max(0, at))) }
             if let t = s.tempos.last(where: { $0.beat <= at + 0.01 && $0.beat > 0.01 }) {

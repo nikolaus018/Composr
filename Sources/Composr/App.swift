@@ -130,6 +130,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(a.recording != nil ? "Stop Recording" : "Record", id: "Record", "r", ai: "play record") { a.record() },
                 Action("Capture Last Performance", "r", [.command, .shift], ai: "play keep_last") { a.keepRecent() },
                 Action("Go to Beginning", ai: "play song") { a.rewind() },
+                Action("Play Selection", ai: "play part", on: a.selectedTime != nil) { if let t = a.selectedTime { a.play(from: t.a) } },
             ],
             [
                 Action(a.loopRange != nil ? "Turn Loop Off" : "Loop", id: "Loop", "l", [.command, .shift], ai: "play loop") {
@@ -343,6 +344,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) },
                 Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) },
                 Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
+                Action("Zoom to Selection", ai: "show bars", on: a.span != nil || !a.regionsPicked.isEmpty) { a.zoomToSelection() },
             ],
             [
                 Action(a.keysOpen ? "Hide Musical Typing" : "Show Musical Typing", id: "Keyboard", "k", ai: "settings keyboard") {

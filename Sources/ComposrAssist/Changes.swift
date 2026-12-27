@@ -57,6 +57,11 @@ public enum Changes {
             }
         }
         s.prune()
+        if let n = Song.broken(lock: song, s) {
+            throw AssistError(
+                "\(n) is locked by the musician, so its regions stay as they are and nothing was changed. Leave it out, or ask them to unlock it."
+            )
+        }
         song = s
         return said
     }
@@ -390,7 +395,7 @@ public enum Changes {
         },
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "mute", "solo", "reverb", "echo", "sends", "output", "position", "color", "input",
-            "stereo_input", "hear_input", "group", "sends_before_fader", "hidden", "notes",
+            "stereo_input", "hear_input", "group", "sends_before_fader", "hidden", "locked", "notes",
         ]) { c in
             let t = try c.track(any: true)
             var did: [String] = []
@@ -1085,6 +1090,10 @@ public enum Changes {
             }
             try c.edit(id) { $0.sends[b.id] = v < 1.5 ? nil : Send.db(v) }
             did.append("\(b.name) \(Int(v))%")
+        }
+        if let b = c.o["locked"].bool {
+            try c.edit(id) { $0.locked = b ? true : nil }
+            did.append(b ? "locked" : "unlocked")
         }
         if let b = c.o["hidden"].bool {
             try c.edit(id) { $0.hidden = b ? true : nil }

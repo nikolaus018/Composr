@@ -1252,6 +1252,37 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         }
     }
     /// A whole beat is still written as patterns and laid out, and arrives as tracks with its parts named.
+    @Test func aLockedTrackKeepsItsRegions() throws {
+        var s = Song(name: "t", tempo: 140)
+        s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.tracked = true
+        _ = try Changes.apply(
+            [
+                ["op": "add_track", "name": "Drums", "sound": "Trap Kit"], ["op": "add_track", "name": "Bass", "sound": "808 Sub"],
+                ["op": "drums", "track": "Drums", "bar": 1, "bars": 2, "lines": ["Kick": "X...x...X...x..."]],
+                ["op": "notes", "track": "Bass", "bar": 1, "bars": 2, "notes": "1:1 C2 1.5"],
+            ], to: &s, Focus())
+        _ = try Changes.apply([["op": "edit_track", "track": "Drums", "locked": true]], to: &s, Focus())
+        let shut = s
+        // Steps are kept beside the region, and count all the same.
+        #expect(throws: (any Error).self) {
+            _ = try Changes.apply([["op": "drums", "track": "Drums", "bar": 1, "lines": ["Kick": "x..............."]]], to: &s, Focus())
+        }
+        #expect(throws: (any Error).self) { _ = try Changes.apply([["op": "delete_track", "track": "Drums"]], to: &s, Focus()) }
+        #expect(s == shut)
+        // The mix and the other tracks stay free.
+        _ = try Changes.apply(
+            [["op": "edit_track", "track": "Drums", "volume": -9], ["op": "notes", "track": "Bass", "bar": 1, "notes": "1:1 D2 1.5"]],
+            to: &s,
+            Focus())
+        #expect(s.tracks.first { $0.name == "Drums" }?.volume == -9)
+        _ = try Changes.apply(
+            [
+                ["op": "edit_track", "track": "Drums", "locked": false],
+                ["op": "drums", "track": "Drums", "bar": 1, "lines": ["Kick": "x..............."]],
+            ], to: &s, Focus())
+        #expect(s.rhythms != shut.rhythms)
+    }
     @Test func aBeatWrittenAsPatternsBecomesTracks() throws {
         var s = Song(name: "t", tempo: 140)
         s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]

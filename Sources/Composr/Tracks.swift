@@ -14,6 +14,7 @@ struct TracksView: View {
             app: app, state: state,
             make: { a -> TracksCanvas in
                 let c = TracksCanvas(app: a)
+                a.tracksCanvas = c
                 c.sideHost = NSHostingView(rootView: AnyView(TrackHeaders().environment(a)))
                 c.cornerHost = NSHostingView(rootView: AnyView(TracksCorner().environment(a)))
                 return c
@@ -199,6 +200,10 @@ struct TrackHeader: View, @MainActor Equatable {
                             maxWidth: .infinity, alignment: .leading
                         ).contentShape(Rectangle()).help(t.name)
                     }
+                    if t.locked == true {
+                        Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(.secondary).help(
+                            "Locked: its regions can\u{2019}t be changed. Two-finger click to unlock")
+                    }
                     record
                     LetterToggle(letter: "M", name: "Mute", on: t.mute, tint: .red) {
                         let v = !t.mute
@@ -322,6 +327,10 @@ struct TrackHeader: View, @MainActor Equatable {
         Button("New Track with the Same Sound") { app.duplicateTrack(t.id, regions: false) }
         Divider()
         Button(t.hidden == true ? "Don\u{2019}t Hide" : "Hide Track") { app.hide(t.id) }
+        Button(t.locked == true ? "Unlock Track" : "Lock Track") {
+            let v = t.locked != true
+            app.editTracks(t.id, label: v ? "Lock Track" : "Unlock Track") { $0.locked = v ? true : nil }
+        }
         Button("Move Up") { app.moveTrack(t.id, by: -1) }
         Button("Move Down") { app.moveTrack(t.id, by: 1) }
         Menu("Color") {
@@ -775,6 +784,18 @@ extension AppModel {
             edit(label: "Make Groove") { $0.feels.append(f) }
             notice = "\(f.name) is in the Groove menu of every track now."
         }
+    }
+
+    /// From where to where the chosen bars or regions reach.
+    var selectedTime: (a: Double, b: Double)? {
+        if let t = span { return (t.a, t.b) }
+        let p = song.placed.filter { regionsPicked.contains($0.use.id) }
+        guard let a = p.map(\.start).min(), let b = p.map(\.end).max() else { return nil }
+        return (a, b)
+    }
+    func zoomToSelection() {
+        guard let t = selectedTime else { return }
+        tracksCanvas?.zoom(to: t.a, t.b)
     }
 
     // MARK: Tempo

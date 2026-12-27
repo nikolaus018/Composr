@@ -293,6 +293,37 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        // A locked track keeps its regions, whoever tries. Its fader still moves.
+        if let u = a.song.placed.first, let id = a.song.track(of: u.use) {
+            let open = a.song
+            let before = (a.trackID, a.useID, a.regionsPicked)
+            a.editTracks(id, label: "Lock Track") { $0.locked = true }
+            let shut = a.song
+            a.edit(label: "Delete") { s in s.arrangement.removeAll { $0.id == u.use.id } }
+            check(a.song == shut && a.notice?.contains("locked") == true, "a locked track's region can't be deleted", a.notice ?? "")
+            a.notice = nil
+            a.record(on: id)
+            check(a.recording == nil && a.notice?.contains("locked") == true, "nor recorded over, and it's said before you play")
+            a.notice = nil
+            a.editTrack(id, label: "Change Volume") { $0.volume = -11 }
+            check(a.song.track(id)?.volume == -11, "its fader still moves")
+            a.undo()
+            a.undo()
+            check(a.song == open, "unlocked again")
+            // Playing and looking at just what's chosen.
+            a.span = nil
+            a.regionsPicked = [u.use.id]
+            check(a.selectedTime?.a == u.start && a.selectedTime?.b == u.end, "the chosen region is the selection")
+            a.zoomToSelection()
+            await wait(0.2)
+            let v = c.visibleRect
+            check(u.start * c.beatW >= v.minX - 1 && u.end * c.beatW <= v.maxX + 1, "zooming to it shows all of it")
+            check((u.end - u.start) * c.beatW > v.width * 0.7, "and little else", "\((u.end - u.start) * c.beatW) of \(v.width)")
+            c.zoomToFit()
+            a.trackID = before.0
+            a.useID = before.1
+            a.regionsPicked = before.2
+        }
         // Several tracks at once: ⌘ adds one, ⇧ all in between, and what's done to one is done to all.
         do {
             let was = a.song

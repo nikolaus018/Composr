@@ -910,6 +910,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var preSends: Set<ID>?
     /// Not shown among the tracks. It plays all the same.
     public var hidden: Bool?
+    /// Its regions stay as they are until it's unlocked. The mix can still be changed.
+    public var locked: Bool?
     /// What somebody wrote down about it: settings of a microphone, ideas, things to do.
     public var notes: String?
     /// Tracks with the same group move their faders, mutes and solos together.

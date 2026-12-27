@@ -194,6 +194,11 @@ extension AppModel {
             notice = "Choose the track you want to record on."
             return
         }
+        // Said before anybody plays, not after.
+        if let l = song.tracks.first(where: { $0.locked == true && ($0.id == t.id || t.kind == .audio && armed.contains($0.id)) }) {
+            notice = "\(l.name) is locked. Two-finger click its name and choose Unlock Track to record on it."
+            return
+        }
         if t.kind == .audio {
             recordAudio()
             return

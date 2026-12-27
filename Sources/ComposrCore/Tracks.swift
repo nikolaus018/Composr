@@ -81,6 +81,25 @@ extension Song {
     public var isTracked: Bool { tracked == true }
     /// The track a region lies on.
     public func track(of u: SectionUse) -> ID? { section(u.section)?.track }
+    /// The first locked track of a song whose regions would be different afterwards. Unlocking and changing it at once is allowed.
+    public static func broken(lock old: Song, _ new: Song) -> String? {
+        for t in old.tracks where t.locked == true {
+            guard let n = new.track(t.id) else { return t.name }
+            guard n.locked == true else { continue }
+            func mine(_ s: Song) -> [Section] { s.sections.filter { $0.track == t.id } }
+            func uses(_ s: Song, _ x: [Section]) -> [SectionUse] {
+                let ids = Set(x.map(\.id))
+                return s.arrangement.filter { ids.contains($0.section) }
+            }
+            let x = mine(old)
+            let y = mine(new)
+            // The steps of a drum row are kept beside the regions.
+            let r = Set(x.flatMap { $0.parts.values.flatMap { $0.lanes.map(\.rhythm) } })
+            let steps = { (s: Song) in s.rhythms.filter { r.contains($0.id) } }
+            if x != y || uses(old, x) != uses(new, y) || t.automation != n.automation || steps(old) != steps(new) { return t.name }
+        }
+        return nil
+    }
     /// The regions of a track, in order.
     public func regions(on t: ID) -> [Placed] {
         let mine = Set(sections.filter { $0.track == t }.map(\.id))
