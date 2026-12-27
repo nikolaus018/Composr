@@ -47,7 +47,10 @@ public struct Shelf: Codable, Sendable, Equatable {
 extension Track {
     /// Takes over a chain of effects. The limiter at the end of the master stays where it is.
     public mutating func take(_ chain: [EffectSlot], adding: Bool = false) {
-        let new = chain.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain == id ? nil : $0.sidechain) }
+        let new = chain.map {
+            EffectSlot(
+                $0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain == id ? nil : $0.sidechain, sidechainPad: $0.sidechainPad)
+        }
         guard adding else {
             effects = new
             return

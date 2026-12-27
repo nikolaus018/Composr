@@ -720,7 +720,9 @@ import Synchronization
         g.zoomToFit()
         check(abs(g.beatW - b) < 0.5, "and fits again")
         if let m = g.menu(for: ev(.rightMouseDown, at(3.5, p2))) {
-            check(m.items.first?.title == "Delete" && a.picked.count == 1, "a two-finger click offers Delete first")
+            check(
+                m.items.last?.title == "Delete" && m.items.first?.title == "Cut" && a.picked.count == 1,
+                "a two-finger click offers Delete, last as in every menu")
             m.items.first.map { _ = $0.target?.perform($0.action) }
             check(a.gridNotes.isEmpty, "and it deletes")
         } else {

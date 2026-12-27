@@ -30,6 +30,27 @@ public class Effect: @unchecked Sendable {
     public var reductions: [RTFloat] { [] }
     /// 1 plays the sound as it was before this effect, as loud as it is after it.
     public let without = RTFloat()
+    /// The drum it listens to, as a short thump that stands for it: how loud it still is, and where its wave is.
+    fileprivate(set) var thump: Float = 0, thumpAt: Float = 0
+    /// Writes the hits of one drum in this block as something a detector can hear.
+    final func thumps(_ t: PlanTrack, _ pad: Int32, at pos: Int, _ n: Int, playing: Bool, _ l: Buf, _ r: Buf) {
+        var i = t.cursor
+        while i > 0, t.notes.p[i - 1].start >= pos { i -= 1 }
+        let fall = exp(-1 / (0.045 * sr))
+        for k in 0..<n {
+            while playing, i < t.notes.count, t.notes.p[i].start <= pos + k {
+                if t.notes.p[i].pitch == pad, t.notes.p[i].start == pos + k {
+                    thump = max(thump, t.notes.p[i].velocity)
+                    thumpAt = 0
+                }
+                i += 1
+            }
+            thump *= fall
+            thumpAt += 2 * .pi * 110 / sr
+            l[k] = thump * cosf(thumpAt)
+            r[k] = l[k]
+        }
+    }
     // How loud it is before and after, and how far it has moved over to hearing the one before.
     private var before: Float = 0, after: Float = 0, gone: Float = 0
     /// Runs the effect, or lets the sound from before it be heard at the same loudness, so louder doesn't pass for better.

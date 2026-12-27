@@ -959,12 +959,22 @@ public enum Changes {
                 }
                 if d.lowercased() == "none" {
                     e.sidechain = nil
+                    e.sidechainPad = nil
                     did.append(k.id == "vocoder" ? "sings the song's chords" : "listens to itself")
                 } else {
-                    let o = try c.song.find(track: d, c.focus)
+                    // "Drums: Kick" is that drum alone. So is "Kick", when no track is called that.
+                    let q = d.lowercased()
+                    let one =
+                        c.song.tracks.contains { $0.name.lowercased() == q }
+                        ? nil
+                        : c.song.drumsPlayed(besides: t.id).first {
+                            $0.name.lowercased() == q || $0.name.lowercased().hasSuffix(": " + q)
+                        }
+                    let o = try one.flatMap { c.song.track($0.track) } ?? c.song.find(track: d, c.focus)
                     guard o.id != t.id else { throw AssistError("It already hears itself.") }
                     e.sidechain = o.id
-                    did.append(k.id == "vocoder" ? "speaks through \(o.name)" : "ducks to \(o.name)")
+                    e.sidechainPad = k.id == "vocoder" ? nil : one?.pad
+                    did.append(k.id == "vocoder" ? "speaks through \(o.name)" : "ducks to \(one?.name ?? o.name)")
                 }
             }
             if let n = c.text("save_settings") {
@@ -1247,7 +1257,9 @@ extension Track {
         if let s = sound, name == s.preset { name = p.name }
         // The musician's own drum samples stay on their pads when the kit around them changes.
         sound = Sound(preset: p.name, pads: p.isDrums ? sound?.pads : nil)
-        effects = p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) } + kept
+        effects =
+            p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain, sidechainPad: $0.sidechainPad) }
+            + kept
     }
 }
 

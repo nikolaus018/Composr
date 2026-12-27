@@ -916,12 +916,18 @@ public struct EffectSlot: Codable, Hashable, Identifiable, Sendable {
     public var params: [String: Double]
     public var bypass: Bool
     public var sidechain: ID?
-    public init(id: ID = newID(), _ type: String, _ params: [String: Double] = [:], bypass: Bool = false, sidechain: ID? = nil) {
+    /// Only this drum of the track it listens to, like the kick.
+    public var sidechainPad: Int?
+    public init(
+        id: ID = newID(), _ type: String, _ params: [String: Double] = [:], bypass: Bool = false, sidechain: ID? = nil,
+        sidechainPad: Int? = nil
+    ) {
         self.id = id
         self.type = type
         self.params = params
         self.bypass = bypass
         self.sidechain = sidechain
+        self.sidechainPad = sidechainPad
     }
     /// One that's just been added. Controls that came later than the effect start out the better way here, and stay as they were in songs from before.
     public static func fresh(_ type: String) -> EffectSlot { EffectSlot(type, type == "limiter" ? ["tp": 1, "ceiling": -1] : [:]) }

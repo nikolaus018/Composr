@@ -38,7 +38,7 @@ public final class Renderer: @unchecked Sendable {
     private var clickKind = 0, clickSplit = 1.0, clickSoft: Float = 1, clickFall: Float = 0.9965
     private var clickPhase: Float = 0, clickEnv: Float = 0, clickHz: Float = 1500
     private var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, hard = false, turn = Turn()
-    private let monL = allocate(maxBlock * 8), monR = allocate(maxBlock)
+    private let monL = allocate(maxBlock * 8), monR = allocate(maxBlock), keyedL = allocate(maxBlock), keyedR = allocate(maxBlock)
     private let sine = Wavetable.sine
 
     // Audio side → anyone.
@@ -69,6 +69,8 @@ public final class Renderer: @unchecked Sendable {
         collect()
         monL.deallocate()
         monR.deallocate()
+        keyedL.deallocate()
+        keyedR.deallocate()
     }
 
     // MARK: Main side
@@ -460,7 +462,11 @@ public final class Renderer: @unchecked Sendable {
             for (ei, fx) in t.effects.enumerated() {
                 fx.params.smooth()
                 let k = t.side.p[ei]
-                if k >= 0 {
+                if k >= 0, t.sidePads.p[ei] >= 0 {
+                    fx.thumps(p.tracks[k], t.sidePads.p[ei], at: pos, n, playing: sounding, keyedL, keyedR)
+                    cx.sideL = keyedL
+                    cx.sideR = keyedR
+                } else if k >= 0 {
                     cx.sideL = p.tracks[k].strip.keyL
                     cx.sideR = p.tracks[k].strip.keyR
                 } else {

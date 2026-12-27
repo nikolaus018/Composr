@@ -462,7 +462,8 @@ public final class Compiler: @unchecked Sendable {
             out.append(
                 PlanTrack(
                     id: t.id, kind: t.kind, instrument: playing, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
-                    side: side, notes: notes, controls: wheels, keys: held,
+                    side: side, sidePads: chains[i].map { Int32($0.0.sidechain != nil ? $0.0.sidechainPad ?? -1 : -1) }, notes: notes,
+                    controls: wheels, keys: held,
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio,
                     whole: t.panWhole == true,

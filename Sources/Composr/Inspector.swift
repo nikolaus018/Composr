@@ -569,11 +569,23 @@ struct EffectSection: View {
                     if ["comp", "gate", "expander", "vocoder"].contains(k.id) {
                         Picker(
                             k.id == "vocoder" ? "Carrier" : "Sidechain",
-                            selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })
+                            selection: Binding(
+                                get: { (slot.sidechain ?? "") + (slot.sidechainPad.map { "|\($0)" } ?? "") },
+                                set: { v in
+                                    let p = v.split(separator: "|").map(String.init)
+                                    change {
+                                        $0.sidechain = p.first
+                                        $0.sidechainPad = p.count > 1 ? Int(p[1]) : nil
+                                    }
+                                })
                         ) {
                             Text(k.id == "vocoder" ? "Song\u{2019}s Chords" : "This Track").tag("")
                             ForEach(app.song.tracks.filter { $0.id != track.id && $0.kind != .master }) {
                                 Text($0.name).tag($0.id)
+                            }
+                            // One drum alone: the kick makes room for itself, and the hats don't pump.
+                            if k.id != "vocoder" {
+                                ForEach(app.song.drumsPlayed(besides: track.id), id: \.tag) { Text($0.name).tag($0.tag) }
                             }
                         }
                     }

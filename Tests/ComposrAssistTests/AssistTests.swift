@@ -1336,6 +1336,37 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
             _ = try Changes.apply([["op": "drum_track", "track": "Drums", "drum": "Snare"]], to: &s, Focus())
         }
     }
+    @Test func theBassMakesRoomForTheKickAlone() throws {
+        var s = Song(name: "t", tempo: 120)
+        s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.tracked = true
+        _ = try Changes.apply(
+            [
+                ["op": "add_track", "name": "Drums", "sound": "Trap Kit"], ["op": "add_track", "name": "Bass", "sound": "Pure Sub"],
+                [
+                    "op": "drums", "track": "Drums", "bar": 1, "bars": 1,
+                    "lines": ["Kick": "x...............", "Snare": "........x......."],
+                ],
+                ["op": "notes", "track": "Bass", "bar": 1, "bars": 1, "notes": "1:1 A1 4"],
+                ["op": "edit_track", "track": "Drums", "volume": -60],
+            ], to: &s, Focus())
+        func level(_ duck: String?) throws -> (kick: Float, snare: Float, late: Float) {
+            var q = s
+            var o: [String: JSON] = [
+                "op": "effect", "track": "Bass", "effect": "Compressor", "set": ["Threshold": "-40 dB", "Ratio": 20, "Release": "0.05 s"],
+            ]
+            if let duck { o["duck_to"] = .string(duck) }
+            _ = try Changes.apply([.object(o)], to: &q, Focus())
+            let x = Exporter.render(q, store: AudioStore(), tail: 0)[0]
+            func loud(_ b: Double) -> Float { x[Int(b * 24000)..<Int(b * 24000) + 2400].map(abs).max()! }
+            return (loud(0.08), loud(2.08), loud(3.5))
+        }
+        let all = try level("Drums")
+        let one = try level("Drums: Kick")
+        #expect(one.kick < one.late * 0.5, "\(one)")
+        #expect(one.snare > one.late * 0.85, "the snare leaves it alone: \(one)")
+        #expect(all.snare < all.late * 0.7, "the whole kit doesn't: \(all)")
+    }
     @Test func aLockedTrackKeepsItsRegions() throws {
         var s = Song(name: "t", tempo: 140)
         s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]

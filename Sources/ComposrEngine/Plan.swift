@@ -167,6 +167,8 @@ final class PlanTrack: @unchecked Sendable {
     let slots: [ID]
     /// Per effect: index of the track keying it, or −1.
     let side: Block<Int>
+    /// And which of its drums alone, or −1 for all it plays.
+    let sidePads: Block<Int32>
     let notes: Block<TimedNote>
     let controls: Block<TimedControl>
     /// What happens to keys played live on their way to the instrument.
@@ -188,6 +190,7 @@ final class PlanTrack: @unchecked Sendable {
     var cursor = 0
     init(
         id: ID, kind: TrackKind, instrument: Instrument?, strip: Strip, effects: [Effect], slots: [ID] = [], side: [Int],
+        sidePads: [Int32] = [],
         notes: [TimedNote], controls: [TimedControl] = [], keys: KeyEffects? = nil,
         regions: [Region], autos: [AutoLane],
         edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, whole: Bool = false, away: Bool = false,
@@ -201,6 +204,7 @@ final class PlanTrack: @unchecked Sendable {
         self.effects = ContiguousArray(effects)
         self.slots = slots
         self.side = Block(side)
+        self.sidePads = Block(sidePads.isEmpty ? side.map { _ in -1 } : sidePads)
         self.notes = Block(notes)
         self.keys = keys
         var now = SIMD3<Float>(repeating: 0)

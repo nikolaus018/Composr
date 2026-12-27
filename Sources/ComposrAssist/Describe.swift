@@ -108,7 +108,14 @@ public enum Describe {
         let fx = t.effects.compactMap { e in
             EffectKind.find(e.type).map {
                 $0.name + (e.bypass ? " (off)" : "")
-                    + (e.sidechain.flatMap { s.track($0) }.map { (e.type == "vocoder" ? " speaking through " : " ducking to ") + $0.name }
+                    + (e.sidechain.flatMap { s.track($0) }.map {
+                        (e.type == "vocoder" ? " speaking through " : " ducking to ") + $0.name
+                            + (e.sidechainPad.map { p in
+                                ": "
+                                    + (s.drumsPlayed().first { $0.track == e.sidechain && $0.pad == p }?.name.components(separatedBy: ": ")
+                                        .last ?? "one drum")
+                            } ?? "")
+                    }
                         ?? "")
             }
         }

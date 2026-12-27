@@ -751,7 +751,9 @@ extension AppModel {
                     if k.kind != .audio || !replace {
                         var n = Track(name: freeName("\(k.name) Bounced"), kind: .audio, color: k.color, volume: effects ? 0 : k.volume)
                         if !effects {
-                            n.effects = k.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) }
+                            n.effects = k.effects.map {
+                                EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain, sidechainPad: $0.sidechainPad)
+                            }
                             n.pan = k.pan
                         }
                         n.sends = k.sends

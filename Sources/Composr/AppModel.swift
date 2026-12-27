@@ -1174,7 +1174,7 @@ enum PartTab: String, CaseIterable {
         return "\(n) \(k)"
     }
     func freshEffects(_ p: Preset) -> [EffectSlot] {
-        p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain) }
+        p.effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass, sidechain: $0.sidechain, sidechainPad: $0.sidechainPad) }
     }
     func addDrum(_ pitch: Int, _ name: String) {
         let len = sectionLength
