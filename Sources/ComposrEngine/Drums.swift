@@ -638,11 +638,23 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         ParamSpec("fEnv", "Envelope", -1, 1, 0, .linear, "%", group: "Filter"),
         ParamSpec("fDecay", "Envelope decay", 0.01, 8, 0.4, .log, "s", group: "Filter"),
         ParamSpec("fVel", "Velocity", 0, 1, 0, .linear, "%", group: "Filter"),
+        .flag("grain", "Granular", group: "Grains"),
+        ParamSpec("gSize", "Size", 0.01, 0.6, 0.12, .log, "s", group: "Grains"),
+        ParamSpec("gMany", "Overlap", 1, 8, 4, .linear, "", group: "Grains"),
+        ParamSpec("gSpeed", "Speed", -2, 2, 0.25, .linear, "x", group: "Grains"),
+        ParamSpec("gSpray", "Scatter", 0, 1, 0.1, .linear, "%", group: "Grains"),
+        ParamSpec("gPitch", "Pitch Scatter", 0, 12, 0, .linear, "st", group: "Grains"),
+        ParamSpec("gWide", "Spread", 0, 1, 0.5, .linear, "%", group: "Grains"),
     ]
+    /// A short piece of the recording, faded in and out.
+    private struct Grain { var at = 0.0, step = 0.0, age: Float = 0, long: Float = 0, l: Float = 0, r: Float = 0 }
+    private static let most = 16
     struct Voice {
         var bright: Float = 1
         var pos = 0.0, lo = 0.0, hi = 0.0, rate = 1.0, vel: Float = 1, env = Env(), fl = SVF(), fr = SVF(), holdL: Float = 0,
-            holdR: Float = 0, hold: Float = 1, zone = 0, gain: Float = 1
+            holdR: Float = 0, hold: Float = 1, zone = 0, gain: Float = 1,
+            /// Samples until the next grain begins.
+            wait: Float = 0
         /// What it last put out, and what's left of the note it took over from.
         var last = SIMD2<Float>(), rest = SIMD2<Float>()
     }
@@ -651,6 +663,8 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
     /// All recordings it plays. Without zones it's the one, on every key.
     private let zones: UnsafeMutablePointer<Zone>, zoneCount: Int
     private var turn = 0
+    private let grains: UnsafeMutablePointer<Grain>
+    private var seed: UInt32 = 0x9e37_79b9
     init(_ d: AudioData, root: Int, slices s: [Double], zones z: [(SampleZone, AudioData)] = []) {
         self.root = root
         var all: [Zone] = []
@@ -672,10 +686,13 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         slices[s.count] = Double(d.count)
         vs = .allocate(capacity: 24)
         vs.initialize(repeating: Voice(), count: 24)
+        grains = .allocate(capacity: 24 * Self.most)
+        grains.initialize(repeating: Grain(), count: 24 * Self.most)
         super.init(specs: Self.specs, voices: 24)
     }
     deinit {
         vs.deallocate()
+        grains.deallocate()
         slices.deallocate()
         zones.deinitialize(count: zoneCount)
         zones.deallocate()
@@ -732,7 +749,69 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         }
         v.lo += (v.hi - v.lo) * Double(params[0])
         v.pos = params[2] > 0.5 ? v.hi - 3 : v.lo
+        for k in 0..<Self.most { grains[i * Self.most + k].long = 0 }
         vs[i] = v
+    }
+    @inline(__always) private func dice() -> Float {
+        seed = seed &* 1_664_525 &+ 1_013_904_223
+        return Float(seed >> 8) / 16_777_216
+    }
+    /// Many short grains around a place that wanders through the recording at a speed of its own, so a second of sound can last for minutes at any pitch.
+    private func cloud(_ i: Int, _ v: inout Voice, _ data: AudioData, step: Double, _ g: Float, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
+        let own = grains + i * Self.most
+        let size = params[22] * sr
+        let many = params[23]
+        let gap = size / many
+        let loud = g / sqrtf(max(1, many * 0.4))
+        let long = v.hi - v.lo
+        for k in 0..<n {
+            v.wait -= 1
+            if v.wait <= 0 {
+                // Not quite evenly, or the grains would hum at a pitch of their own.
+                v.wait += gap * (0.75 + 0.5 * dice())
+                var free = -1
+                for q in 0..<Self.most where own[q].long == 0 {
+                    free = q
+                    break
+                }
+                if free >= 0 {
+                    let s = step * exp2(Double((dice() * 2 - 1) * params[26]) / 12)
+                    let reach = Double(size) * s
+                    var at = v.pos + Double((dice() * 2 - 1) * params[25]) * long * 0.25
+                    at = min(max(v.lo, at), max(v.lo, v.hi - 3 - reach))
+                    let p = (dice() * 2 - 1) * params[27]
+                    // Recordings shorter than a grain play what there is.
+                    let fits = Float(min(Double(size), (v.hi - 3 - at) / max(0.001, s)))
+                    if fits > 32 { own[free] = Grain(at: at, step: s, age: 0, long: fits, l: min(1, 1 - p), r: min(1, 1 + p)) }
+                }
+            }
+            v.pos += Double(params[24])
+            // Round and round: held as long as the key is.
+            if v.pos >= v.hi - 3 { v.pos -= max(1, long - 4) } else if v.pos < v.lo { v.pos += max(1, long - 4) }
+            var x: Float = 0
+            var y: Float = 0
+            for q in 0..<Self.most where own[q].long > 0 {
+                let j = Int(own[q].at)
+                let f = Float(own[q].at - Double(j))
+                let u = own[q].age / own[q].long
+                let w = 4 * u * (1 - u)
+                let e = w * w * (3 - 2 * w)
+                x += (data.l[j] + (data.l[j + 1] - data.l[j]) * f) * e * own[q].l
+                y += (data.r[j] + (data.r[j + 1] - data.r[j]) * f) * e * own[q].r
+                own[q].at += own[q].step
+                own[q].age += 1
+                if own[q].age >= own[q].long { own[q].long = 0 }
+            }
+            let e = v.env.tick() * loud
+            let o = SIMD2(v.fl.tick(x).lp * e, v.fr.tick(y).lp * e) + v.rest
+            l[k] += o.x
+            r[k] += o.y
+            v.last = o
+            v.rest *= 0.99
+        }
+        if v.env.stage == .off { v.last = .zero }
+        vs[i] = v
+        return v.env.stage != .off
     }
     override func release(_ i: Int) { if params[4] < 0.5 { vs[i].env.release() } }
     override func render(_ i: Int, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
@@ -748,6 +827,7 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         let step = v.rate * exp2(Double(params[1]) / 12 + Double(bend) / 6) * dir
         let g = dbToGain(params[14]) * (1 - params[13] + params[13] * v.vel * v.vel) * v.gain
         let crush = params[11]
+        if params[21] > 0.5 { return cloud(i, &v, data, step: v.rate * exp2(Double(params[1]) / 12 + Double(bend) / 6), g, l, r, n) }
         let loop = params[3] > 0.5
         // The stretch that goes round while a key is held. As it always was, that's all of it, with no crossfade.
         let la = v.lo + (v.hi - v.lo) * Double(min(params[15], params[16] - 0.005))

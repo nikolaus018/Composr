@@ -104,7 +104,7 @@ public enum Tools {
         - automate {track, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "9:1 -20, 12:1 0", in bars of the song} · balance {} sets every fader from measured loudness
         - master {loudness?: -14 (LUFS), amount?: 0–100} listens to the whole song and sets the master: tone, glue, limiter with true peak. Last, when the mix is right; it replaces the effects on the master
         - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
-        - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch, zones?: [{which: 1, root_note?, keys?: "C2-B3", velocity?: "1-64", gain?: dB, remove?}] for one made of several recordings}
+        - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch, zones?: [{which: 1, root_note?, keys?: "C2-B3", velocity?: "1-64", gain?: dB, remove?}] for one made of several recordings}; sound set {"Granular": "on"} makes a cloud of grains of it, held at any pitch
         - recording, match_takes, vocal_preset and match_tone edit, mend and mix what was sung. They're explained under "op"
         WORDS
         - lyrics {mode: cues, cues: {"5": "17:1", "6": "19:3"}} says at which bar:beat each line is sung (counted from the lyrics tool's numbers; null takes it away) · lyrics {mode: insert | replace | remove | all, line?, text} only when they ask you to write in their lyrics; otherwise offer with the lyrics tool
@@ -444,7 +444,7 @@ public enum Tools {
         ("Bounce in place", "samples bounce"),
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
-        ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"),
+        ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"), ("Granular sampler", "change sound"),
         ("Several recordings over keys and velocities", "change sampler"),
         ("Pan both sides of a stereo sound", "change edit_track"),
         ("Hear a track without one effect, equally loud", "listen"),

@@ -65,4 +65,37 @@ import Testing
         // An octave up is twice the pitch, and a key beyond all zones still plays the nearest.
         #expect(heard(72, 0.5) == 6000 && heard(110, 0.5) != 200)
     }
+    /// Grains: a half-second recording holds for three seconds at its own pitch, and an octave up it's an octave higher without being shorter.
+    @Test func grainsHoldAShortRecordingAtAnyPitch() {
+        let x = (0..<24000).map { Float(sin(Double($0) * 300 * 2 * .pi / 48000) * 0.5) }
+        func play(_ pitch: Int32, _ more: [String: Float] = [:]) -> [Float] {
+            let s = SamplerInstrument(AudioData(l: x, r: x), root: 60, slices: [])
+            s.params.apply(["grain": 1, "gPitch": 0].merging(more) { $1 })
+            var l = [Float](repeating: 0, count: 48000 * 4)
+            var r = l
+            s.send(NoteEvent(kind: .on, pitch: pitch, value: 0.8))
+            l.withUnsafeMutableBufferPointer { a in
+                r.withUnsafeMutableBufferPointer { b in
+                    for i in stride(from: 0, to: 48000 * 4 - 255, by: 256) {
+                        if i == 256 * 562 { s.send(NoteEvent(kind: .off, pitch: pitch)) }
+                        s.params.smooth()
+                        s.process(a.baseAddress! + i, b.baseAddress! + i, 256)
+                    }
+                }
+            }
+            return l
+        }
+        for (pitch, hz) in [(Int32(60), 300.0), (72, 600)] {
+            let y = play(pitch)
+            for at in stride(from: 24000, to: 130000, by: 24000) {
+                let part = y[at..<(at + 12000)]
+                #expect(MoreEffectTests.rms(part) > 0.02, "\(at)")
+                #expect(MoreEffectTests.level(part, hz) > MoreEffectTests.level(part, hz * 1.5) * 4)
+            }
+            #expect(y.allSatisfy { $0.isFinite && abs($0) < 1.5 } && y[180000...].allSatisfy { abs($0) < 1e-3 })
+        }
+        // Everything turned up as far as it goes stays in bounds too.
+        let wild = play(96, ["gSize": 0.6, "gMany": 8, "gSpray": 1, "gPitch": 12, "gSpeed": -2, "gWide": 1])
+        #expect(wild.allSatisfy { $0.isFinite && abs($0) < 4 })
+    }
 }
