@@ -37,7 +37,7 @@ struct RootView: View {
                                 Divider()
                                 KeyStrip().transition(.move(edge: .bottom))
                             }
-                        }
+                        }.notices()
                     }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk)
                 }.inspector(isPresented: $app.panelOpen) { SidePanel().inspectorColumnWidth(min: 280, ideal: 320, max: 440) }
                     .toolbar { MainToolbar() }.navigationTitle(Binding(get: { app.head.name }, set: { app.rename($0) })).navigationSubtitle(
@@ -49,12 +49,9 @@ struct RootView: View {
                         app.room = $0
                     }
             } else {
-                StartView()
+                Steady { StartView().notices() }
             }
         }
-        .overlay(alignment: .top) { if let n = app.notice { Notice(text: n) } }.animation(
-            .default, value: app.notice
-        )
         .alert(
             app.naming?.title ?? "", isPresented: Binding(get: { app.naming != nil }, set: { if !$0 { app.naming = nil } }),
             presenting: app.naming
@@ -129,7 +126,17 @@ struct RootView: View {
         }
     }
 }
-/// A brief message that doesn't interrupt, on the system's glass material.
+extension View {
+    /// Messages lie over the top of what's worked on, inside it. Only the message itself is animated: when one came along with a song that was just being opened, an animation around everything made AppKit measure the window in circles until it gave up.
+    func notices() -> some View { overlay(alignment: .top) { Notices() } }
+}
+private struct Notices: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        VStack(spacing: 0) { if let n = app.notice { Notice(text: n).transition(.opacity) } }.animation(.default, value: app.notice)
+    }
+}
+/// A brief message that doesn't interrupt.
 struct Notice: View {
     @Environment(AppModel.self) private var app
     var text: String
@@ -142,15 +149,16 @@ struct Notice: View {
                 Button("Undo") { app.putBack() }
             }
             Button("Dismiss", systemImage: "xmark") { app.notice = nil }.labelStyle(.iconOnly).buttonStyle(.borderless)
-        }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar).overlay(
+        }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity).background(
+            Color(nsColor: .windowBackgroundColor)
+        ).overlay(
             alignment: .bottom
         ) {
             VStack(spacing: 0) { Divider() }
-        }.transition(.move(edge: .top).combined(with: .opacity))
-            .task(id: text) {
-                try? await Task.sleep(for: .seconds(7))
-                if app.notice == text { app.notice = nil }
-            }.accessibilityAddTraits(.updatesFrequently)
+        }.task(id: text) {
+            try? await Task.sleep(for: .seconds(7))
+            if app.notice == text { app.notice = nil }
+        }.accessibilityAddTraits(.updatesFrequently)
     }
 }
 

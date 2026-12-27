@@ -7,6 +7,21 @@ import SwiftUI
 /// The window itself: nothing may ever be pushed out of sight, whatever is opened, closed or resized, and however quickly.
 extension SelfTest {
     static func start(_ t: String, _ a: AppModel) async {
+        // When AppKit gives up, it doesn't say why. Here it does.
+        objc_setExceptionPreprocessor { e in
+            if let x = e as? NSException, x.name != .init("NSAccessibilityException") {
+                FileHandle.standardError.write(Data("THROWN \(x.name.rawValue): \(x.reason ?? "")\n".utf8))
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        guard let a = AppModel.shared else { return }
+                        let t =
+                            "window \(NSApp.windows.first?.frame.size ?? .zero) room \(a.room) browser \(a.browsing) panel \(a.panelOpen) \(a.panel) \(a.screen) keys \(a.keysOpen) notice \(a.notice ?? "-") scenes \(a.scenes) offer \(a.assistant.offer != nil) start \(a.showStart) naming \(a.naming != nil)\n"
+                        FileHandle.standardError.write(Data(t.utf8))
+                    }
+                }
+            }
+            return e
+        }
         // What an earlier run of the test copy left behind isn't where a test starts.
         a.underNotes = nil
         switch t {
