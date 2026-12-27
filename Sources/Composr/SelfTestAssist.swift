@@ -462,12 +462,9 @@ extension SelfTest {
                     && abs(sung(v)[1].p.end - 48) < 0.6, "listening first and singing later keeps the first part",
                 "\(told(v)) \(one.c.compRegions.map { "\($0.take.name) \(String(format: "%.1f", $0.start))" })")
             // What's worked out about a take in the background is done first, so later changes can only come from singing.
-            var one2 = one.c
-            for _ in 0..<20 {
-                await wait(0.3)
-                if sung(v)[0].c == one2 { break }
-                one2 = sung(v)[0].c
-            }
+            await wait(0.3)
+            for _ in 0..<200 where a.placings > 0 { await wait(0.1) }
+            let one2 = sung(v)[0].c
             // The next part further on is a region of its own, and only as long as what was sung.
             a.seek(64)
             await wait(0.1)
@@ -485,7 +482,7 @@ extension SelfTest {
             at = a.readyVoice()
             a.keepVoice(sing(at, 24))
             a.stop()
-            check(two != v && sung(two).count == 1 && sung(v)[0].c == one.c, "a second voice over it leaves the first alone", told(two))
+            check(two != v && sung(two).count == 1 && sung(v)[0].c == one2, "a second voice over it leaves the first alone", told(two))
         }
         // Recording over a loop, a take nobody can hear, and a crash in the middle of one.
         do {

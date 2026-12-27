@@ -516,7 +516,12 @@ extension AppModel {
                 s.rhythms.append(r)
             }
         }
-        if let select { picked = Set(select.map(NoteKey.init)) }
+        if let select {
+            picked = Set(select.map(NoteKey.init))
+        } else if !picked.isEmpty {
+            // Chosen notes that are gone mustn't stay chosen, or what's done next is done to nothing.
+            picked = picked.intersection(gridNotes.map(NoteKey.init))
+        }
     }
     /// A note moved in time. A step finer than the feel's grid is a decision, so the note then stays exactly there instead of being tightened back.
     func moved(_ n: GridNote, by dt: Double, _ span: Span? = nil) -> GridNote {

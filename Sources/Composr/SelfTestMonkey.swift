@@ -95,6 +95,9 @@ extension SelfTest {
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         var steps = 0
         var last = ""
+        let log = AppModel.home.appendingPathComponent("steps.txt")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let trace = try? FileHandle(forWritingTo: log)
         var worst = (0.0, "")
         var bad: [String] = []
         var trail: [String] = []
@@ -128,6 +131,7 @@ extension SelfTest {
             let m: NSEvent.ModifierFlags = pick([[], [], [], [.shift], [.option], [.command], [.option, .command]])!
             let name = String(describing: type(of: v))
             let kind = Int.random(in: 0..<10, using: &d)
+            trace?.write(Data("\(name) \(kind) \(Int(p.x)),\(Int(p.y))?\n".utf8))
             v.mouseMoved(with: ev(v, .mouseMoved, p, 0, []))
             switch kind {
             case 0...2:
@@ -418,19 +422,25 @@ extension SelfTest {
             let what: String
             switch Int.random(in: 0..<20, using: &d) {
             case 0..<9: what = await gesture()
-            case 9, 10: what = button()
+            case 9, 10:
+                trace?.write(Data("button?\n".utf8))
+                what = button()
             case 11:
                 a.undo()
                 what = "undo"
             case 12:
                 a.redo()
                 what = "redo"
-            default: what = act()
+            default:
+                trace?.write(Data("act?\n".utf8))
+                what = act()
             }
             let ms = (CACurrentMediaTime() - t0) * 1000
             if ms > worst.0 { worst = (ms, what) }
             steps += 1
             last = what
+            // Written down step by step, so a crash leaves behind what led to it.
+            trace?.write(Data("\(steps) \(Int(w.contentView?.bounds.width ?? 0)) \(what)\n".utf8))
             trail.append(what)
             if trail.count > 8 { trail.removeFirst() }
             if env["COMPOSR_TRAIL"] != nil {

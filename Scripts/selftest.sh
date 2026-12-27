@@ -18,7 +18,7 @@ run() {
     mkdir -p build/copies; rm -rf $A; cp -Rc $T $A; plutil -replace CFBundleIdentifier -string $id $A/Contents/Info.plist; codesign -f -s - $A 2> /dev/null; touch $A/Contents/MacOS/Composr
   fi
   defaults delete $id > /dev/null 2>&1
-  COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $A/Contents/MacOS/Composr; c=$?
+  COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $A/Contents/MacOS/Composr -ApplePersistenceIgnoreState YES; c=$?
   # Nothing of it stays on this Mac.
   defaults delete $id > /dev/null 2>&1; rm -f ~/Library/Preferences/$id.plist
   return $c

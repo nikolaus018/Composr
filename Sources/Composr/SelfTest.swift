@@ -573,6 +573,19 @@ import Synchronization
     }
     /// Drives the grid with real mouse events: every gesture, on its own part.
     static func hands(_ a: AppModel) async {
+        // Something that shows itself in the same moment a song opens once made AppKit give up measuring the window.
+        for k in 0..<6 {
+            a.showLibrary()
+            await wait(0.1)
+            a.newSong(named: "Opening \(k)")
+            a.keepFresh()
+            if k % 3 == 0 { a.notice = "The take is back." }
+            if k % 3 == 1 { a.keysOpen.toggle() }
+            if k % 3 == 2 { a.panelOpen.toggle() }
+            await wait(0.25)
+        }
+        a.notice = nil
+        check(a.isOpen, "songs open, whatever shows itself at the same time")
         if let w = main, let v = NSScreen.main?.visibleFrame {
             w.setFrame(NSRect(x: v.minX, y: v.minY, width: min(1320, v.width), height: min(860, v.height)), display: true)
         }
@@ -723,7 +736,7 @@ import Synchronization
             check(
                 m.items.last?.title == "Delete" && m.items.first?.title == "Cut" && a.picked.count == 1,
                 "a two-finger click offers Delete, last as in every menu")
-            m.items.first.map { _ = $0.target?.perform($0.action) }
+            m.items.last.map { _ = $0.target?.perform($0.action) }
             check(a.gridNotes.isEmpty, "and it deletes")
         } else {
             check(false, "the grid has a menu")
