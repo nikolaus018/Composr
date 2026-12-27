@@ -1065,8 +1065,6 @@ final class NoteCanvas: NSView {
             ci.submenu = c
             m.addItem(ci)
             add(app.pickedNotes.contains { !$0.muted } ? "Mute" : "Unmute", "m", .control) { app.muteNotes() }
-            m.addItem(.separator())
-            add("Delete", "\u{8}", []) { app.deletePicked() }
         } else {
             let i = Int(p.y / rowH)
             let t = beat(p.x)
@@ -1088,6 +1086,10 @@ final class NoteCanvas: NSView {
                 at: n > 0
                     ? "\(n) selected note\(n == 1 ? "" : "s") in \(app.track?.name ?? "")"
                     : "\(app.track?.name ?? "") in \(app.section?.name ?? "")")
+        }
+        if find(p) != nil {
+            m.addItem(.separator())
+            add("Delete", "\u{8}", []) { app.deletePicked() }
         }
         needsDisplay = true
         return m

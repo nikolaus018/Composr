@@ -153,9 +153,9 @@ struct ChannelStrip: View {
                         app.editTrack(track.id, label: "Mute") { $0.mute.toggle() }
                     }
                     LetterToggle(letter: "S", name: "Solo", on: track.solo, tint: .yellow) { app.solo(track.id) }
-                }
+                }.frame(height: 22)
             } else {
-                MasterMenu()
+                MasterMenu().frame(height: 22)
             }
             HStack(spacing: 5) {
                 Circle().fill(tint).frame(width: 8, height: 8)
@@ -312,8 +312,11 @@ struct VersionsView: View {
                 SwiftUI.Section("Versions") {
                     ForEach(h.log) { c in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.message).lineLimit(2)
-                            Text(c.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                            // Kept by itself when a song is opened again: there the day says more than the same words every time.
+                            let day = c.date.formatted(date: .abbreviated, time: .shortened)
+                            let own = c.message == "Where you left off"
+                            Text(own ? day : c.message).lineLimit(2)
+                            Text(own ? "Where you left off" : day).font(.caption).foregroundStyle(.secondary)
                         }.tag(c.id).padding(.vertical, 2)
                     }
                 }
@@ -333,7 +336,7 @@ struct VersionsView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(c.what)
-                                Text(c.kind == .added ? "Only in that version" : c.kind == .removed ? "Not in that version" : c.detail)
+                                Text(c.kind == .added ? "Only in this version" : c.kind == .removed ? "Not in this version" : c.detail)
                                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
@@ -346,7 +349,7 @@ struct VersionsView: View {
                             "Listen To", selection: Binding(get: { app.hearingOther }, set: { if $0 != app.hearingOther { app.flip() } })
                         ) {
                             Text("Now").tag(false)
-                            Text("That Version").tag(true)
+                            Text("This Version").tag(true)
                         }.pickerStyle(.segmented).fixedSize()
                         Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }
                             .labelStyle(.iconOnly)

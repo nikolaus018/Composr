@@ -98,6 +98,8 @@ enum PartTab: String, CaseIterable {
             if pane == .roll, isDrums, let t = lastTune.flatMap({ song.track($0) }) ?? song.parts.first(where: { $0.kind != .drums }) {
                 trackID = t.id
             }
+            // Steps are for drums. On another track, ⌘1 goes to the drums there are.
+            if pane == .steps, !isDrums, let t = song.parts.first(where: { $0.kind == .drums }) { trackID = t.id }
             if pane != oldValue { tab = .notes }
             toEditor()
         }

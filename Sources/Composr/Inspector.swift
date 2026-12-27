@@ -91,7 +91,7 @@ struct Inspector: View {
             ScrollViewReader { sv in
                 Form {
                     TrackSettings(track: t)
-                    if app.song.isVoice(t) { VocalPresets(track: t) }
+                    if t.kind == .audio { VocalPresets(track: t) }
                     // In the mixer it's the effects you came for, beside a pattern it's the sound.
                     if app.screen == .mix { EffectSettings(track: t) }
                     if t.kind == .instrument { NoteEffectSettings(track: t) }

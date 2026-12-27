@@ -14,7 +14,7 @@ struct Editor: View {
                 AutomationEditor(track: t)
             } else if app.section == nil, app.recording != .notes, let t = app.track {
                 NoRegion(track: t)
-            } else if app.pane == .steps {
+            } else if app.pane == .steps, app.track?.kind != .audio, app.track?.kind != .instrument {
                 RackView()
             } else if let t = app.track, t.kind == .audio {
                 AudioEditor()
@@ -147,7 +147,7 @@ struct EditorBar: View {
                     }
                 }.fontWeight(.semibold).fixedSize().help("Which track you’re automating")
                 Spacer()
-            } else if app.pane == .steps {
+            } else if app.pane == .steps, app.track?.kind != .audio, app.track?.kind != .instrument {
                 ViewThatFits(in: .horizontal) {
                     StepsBar(less: 0)
                     StepsBar(less: 1)
