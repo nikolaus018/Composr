@@ -226,6 +226,12 @@ enum PartTab: String, CaseIterable {
         guard all.count > 1 else { return editTrack(id, key, label: label, f) }
         edit(key.map { $0 + "all" }, label: label) { s in for i in s.tracks.indices where all.contains(s.tracks[i].id) { f(&s.tracks[i]) } }
     }
+    /// How far apart a held key or pad repeats, in beats. 0 plays it once.
+    var noteRepeat = 0.0
+    static let repeats: [(name: String, beats: Double)] = [
+        ("1/4", 1), ("1/8", 0.5), ("1/8 Triplet", 1.0 / 3), ("1/16", 0.25), ("1/16 Triplet", 1.0 / 6), ("1/32", 0.125),
+        ("1/32 Triplet", 1.0 / 12), ("1/64", 0.0625),
+    ]
     var showsHidden = false
     /// Draws what changes over time across the regions of each track.
     var showsCurves = UserDefaults.standard.object(forKey: "showsCurves") as? Bool ?? true {

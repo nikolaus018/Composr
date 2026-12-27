@@ -293,6 +293,24 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        // Held keys that repeat: each repeat is a note of its own.
+        do {
+            let chosen = a.trackID
+            if let k = a.song.parts.first(where: { $0.kind == .instrument }) {
+                a.trackID = k.id
+                a.noteRepeat = 0.25
+                let n = a.recent.count
+                a.down(64, 0.8)
+                await wait(0.6)
+                a.up(64)
+                a.noteRepeat = 0
+                check(a.recent.count - n >= 3 && a.held.isEmpty, "a held key repeats", "\(a.recent.count - n) notes")
+                a.down(64, 0.8)
+                a.up(64)
+                check(a.held.isEmpty && a.sounding.isEmpty, "and plays once again without it")
+            }
+            a.trackID = chosen
+        }
         // A group folded into one row: seen as one, moved as one, and nothing of a hidden track is left in sight.
         do {
             let was = a.song

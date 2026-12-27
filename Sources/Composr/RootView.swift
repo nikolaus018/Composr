@@ -412,7 +412,16 @@ struct KeyStrip: View {
     @Environment(AppModel.self) private var app
     @State private var pressed: Int?
     var body: some View {
+        @Bindable var app = app
         HStack(spacing: 12) {
+            VStack(spacing: 4) {
+                Text("Repeat").font(.caption).foregroundStyle(.secondary)
+                Picker("Note Repeat", selection: $app.noteRepeat) {
+                    Text("Off").tag(0.0)
+                    Divider()
+                    ForEach(AppModel.repeats, id: \.beats) { Text($0.name).tag($0.beats) }
+                }.labelsHidden().controlSize(.small).fixedSize()
+            }.help("Hold a key and it repeats in time with the song")
             if app.isDrums {
                 pads
             } else {

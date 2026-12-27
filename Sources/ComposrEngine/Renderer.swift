@@ -21,7 +21,7 @@ public final class Renderer: @unchecked Sendable {
     private let pending = Atomic<UnsafeRawPointer?>(nil)
     private let retired = Ring<UnsafeRawPointer>(capacity: 64)
     public let commands = Ring<Command>(capacity: 256)
-    let liveMain = Ring<LiveEvent>(capacity: 512), liveMIDI = Ring<LiveEvent>(capacity: 1024)
+    let liveMain = Ring<LiveEvent>(capacity: 512), liveMIDI = Ring<LiveEvent>(capacity: 1024), liveRepeat = Ring<LiveEvent>(capacity: 512)
     /// Input monitoring: interleaved stereo pairs per hardware channel, supplied by the input callback.
     var input: InputFeed?
 
@@ -39,6 +39,8 @@ public final class Renderer: @unchecked Sendable {
 
     // Audio side → anyone.
     private let seq = Atomic<UInt64>(0), aHost = Atomic<UInt64>(0), aPos = Atomic<Int64>(0), aFlags = Atomic<UInt64>(0)
+    /// Seconds from pressing a key to hearing it.
+    public let lag = RTFloat()
     public let peakL = RTFloat(), peakR = RTFloat(), load = RTFloat()
     /// The loudest it has been since the window last asked, so its meters can rest when there's nothing to show.
     public let heard = RTFloat()
@@ -86,6 +88,8 @@ public final class Renderer: @unchecked Sendable {
             if s & 1 == 0, seq.load(ordering: .acquiring) == s { return c }
         }
     }
+    /// A note from the repeating keys. They have a thread of their own, so also a queue of their own.
+    func play(repeated e: NoteEvent, track: ID, host: UInt64) { liveRepeat.push(LiveEvent(track: trackKey(track), event: e, host: host)) }
     func play(live e: NoteEvent, track: ID, host: UInt64, midi: Bool = false) {
         (midi ? liveMIDI : liveMain).push(LiveEvent(track: trackKey(track), event: e, host: host))
     }
@@ -102,6 +106,7 @@ public final class Renderer: @unchecked Sendable {
             adopt()
             run(c)
         }
+        if out > now, now > 0 { lag.value = Float(HostTime.seconds(out - now) + Double(frames) / engineRate) }
         seq.add(1, ordering: .acquiringAndReleasing)
         aHost.store(out, ordering: .releasing)
         aPos.store(Int64(pos), ordering: .releasing)
@@ -117,6 +122,7 @@ public final class Renderer: @unchecked Sendable {
             }
             live(liveMain, at, m, frames, now)
             live(liveMIDI, at, m, frames, now)
+            live(liveRepeat, at, m, frames, now)
             block(outL + at, outR + at, m)
             at += m
         }

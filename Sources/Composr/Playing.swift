@@ -125,6 +125,7 @@ extension AppModel {
         let pitch = isDrums ? (track?.sound?.sampler != nil ? 60 : MIDITarget.pad(raw)) : raw
         if !sounded { engine.noteOn(t.id, pitch, velocity, host: host) }
         held[raw] = (host, velocity, pitch, playing ? engine.beat(at: host) : -1, t.id)
+        if noteRepeat > 0 { engine.repeating.press(raw, track: t.id, pitch: pitch, velocity: velocity, grid: noteRepeat, host: host) }
         sounding[pitch, default: 0] += 1
         liveCount += 1
     }
@@ -133,7 +134,13 @@ extension AppModel {
         guard let h = held.removeValue(forKey: raw) else { return }
         let t = h.track
         if let n = sounding[h.pitch] { sounding[h.pitch] = n > 1 ? n - 1 : nil }
+        let hits = engine.repeating.release(raw, host: host)
         if !sounded { engine.noteOff(t, h.pitch, host: host) }
+        if let hits, hits.count > 1 {
+            for x in hits { keepPlayed(Played(pitch: h.pitch, on: x.on, off: x.off, velocity: h.velocity, beat: x.beat)) }
+            liveCount += 1
+            return
+        }
         let p = Played(pitch: h.pitch, on: h.host, off: host, velocity: h.velocity, beat: h.beat)
         if pedalDown, !isDrums { pedalled.append(p) } else { keepPlayed(p) }
         liveCount += 1
@@ -156,7 +163,14 @@ extension AppModel {
         }
         // Only the pass being played now; older ones are chosen between afterwards.
         if !isDrums, len.isFinite, let i = o.indices.dropFirst().last(where: { o[$0].time < o[$0 - 1].time - 0.5 }) { o = Array(o[i...]) }
-        for h in held.values where h.beat >= -0.1 {
+        for (raw, h) in held where h.beat >= -0.1 {
+            if let hits = engine.repeating.hits(raw), hits.count > 1 {
+                for x in hits {
+                    let long = x.off > x.on ? HostTime.seconds(x.off) - HostTime.seconds(x.on) : 0.05
+                    o.append(GridNote(lane: id, time: x.beat - from, pitch: h.pitch, velocity: h.velocity, length: max(0.05, long * k)))
+                }
+                continue
+            }
             o.append(GridNote(lane: id, time: h.beat - from, pitch: h.pitch, velocity: h.velocity, length: max(0.05, now - h.beat)))
         }
         return o

@@ -391,6 +391,17 @@ public final class AudioEngine: @unchecked Sendable {
     public func noteOff(_ t: ID, _ pitch: Int, host: UInt64 = 0, midi: Bool = false) {
         renderer.play(live: NoteEvent(kind: .off, pitch: Int32(pitch)), track: t, host: host, midi: midi)
     }
+    /// Held keys that repeat in time with the song.
+    public private(set) lazy var repeating: NoteRepeat = NoteRepeat(
+        moment: { [weak self] h in
+            guard let self, let p = currentPlan() else { return NoteRepeat.Moment(beat: 0, playing: false, speed: 2) }
+            let b = beat(at: h)
+            let loop = p.loopEnd > p.loopStart ? p.beat(Double(p.loopStart))...p.beat(Double(p.loopEnd)) : nil
+            return NoteRepeat.Moment(beat: b, playing: renderer.clock.playing, speed: p.seg(sample: p.sample(b)).bpm / 60, loop: loop)
+        }, lag: { [renderer] in Double(renderer.lag.value) },
+        play: { [renderer] on, t, pitch, v, h in
+            renderer.play(repeated: NoteEvent(kind: on ? .on : .off, pitch: Int32(pitch), value: Float(v)), track: t, host: h)
+        })
     public func pedal(_ t: ID, _ v: Double, midi: Bool = false) {
         renderer.play(live: NoteEvent(kind: .sustain, value: Float(v)), track: t, host: 0, midi: midi)
     }

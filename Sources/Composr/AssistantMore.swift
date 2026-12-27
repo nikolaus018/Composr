@@ -425,6 +425,16 @@ extension Assistant {
             case "click_volume":
                 guard let n = v.number, (0...100).contains(n) else { throw AssistError("click_volume goes from 0 to 100.") }
                 app.click.volume = max(0.1, n / 100)
+            case "note_repeat":
+                let q = (v.text ?? "").lowercased().replacingOccurrences(of: "t", with: " triplet").replacingOccurrences(
+                    of: "  ", with: " ")
+                if ["off", "none", "0"].contains((v.text ?? "off").lowercased()) || v.bool == false {
+                    app.noteRepeat = 0
+                } else if let r = AppModel.repeats.first(where: { [q, v.text?.lowercased()].contains($0.name.lowercased()) }) {
+                    app.noteRepeat = r.beats
+                } else {
+                    throw AssistError("note_repeat is off, \(AppModel.repeats.map(\.name).joined(separator: ", ")).")
+                }
             case "fold_to_scale": app.onlyKeyNotes = try on()
             case "ghost_notes": app.ghosts = try on()
             case "shortcuts": try shortcuts(v)
@@ -479,6 +489,7 @@ extension Assistant {
                         separator: ", ")),
             "click_sound: \(["click", "wood block", "tone"][min(2, app.click.sound)])", "click_split: \(app.click.split)",
             "click_volume: \(Int(app.click.volume * 100))",
+            "note_repeat: \(AppModel.repeats.first { $0.beats == app.noteRepeat }?.name ?? "off")",
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",
             "ghost_notes: \(app.ghosts ? "on" : "off")", "keyboard: \(app.keysOpen ? "on" : "off")",
             "browser: \(app.browsing ? "on" : "off")", "octave: \(app.octave / 12 - 1)",
