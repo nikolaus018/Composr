@@ -168,8 +168,21 @@ public enum Balancer {
         else { return [:] }
         var out: [ID: Double] = [:]
         var jobs: [(Track, Section)] = []
+        // On tracks every region stands alone. The one where most is played says how loud a track is, not a bare beginning.
+        let there = Set(song.arrangement.filter { $0.muted != true }.map(\.section))
+        func played(_ s: Section, _ t: ID) -> Double {
+            guard let p = s.parts[t], !p.muted else { return 0 }
+            let hits = p.lanes.filter { !$0.muted }.reduce(0.0) { n, l in
+                n + (l.source == .written && l.steps.isEmpty ? 0 : (song.rhythm(l.rhythm)?.hits ?? []).reduce(0) { $0 + $1.velocity })
+            }
+            let sung = p.clips.reduce(0) { $0 + $1.length }
+            return (hits + sung) / max(1, song.length(of: s))
+        }
         for t in song.parts where !t.mute {
-            if let s = sec.parts[t.id]?.isEmpty == false ? sec : song.sections.first(where: { $0.parts[t.id]?.isEmpty == false }) {
+            if song.isTracked {
+                let l = song.sections.filter { there.contains($0.id) }.map { ($0, played($0, t.id)) }.filter { $0.1 > 0 }
+                if let s = l.max(by: { $0.1 < $1.1 }) { jobs.append((t, s.0)) }
+            } else if let s = sec.parts[t.id]?.isEmpty == false ? sec : song.sections.first(where: { $0.parts[t.id]?.isEmpty == false }) {
                 jobs.append((t, s))
             }
         }

@@ -1165,6 +1165,51 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         s.move(effect: "a", to: keys)
         #expect(s.track(keys)!.effects.last?.id == "a")
     }
+    /// A new song has empty drums. Someone who then adds "Drums" with a kit means those, or the beat ends up on the wrong one.
+    @Test func emptyDrumsTakeTheKitThatsAskedFor() throws {
+        var s = Song(name: "t", tempo: 100)
+        s.tracks = [
+            Track(id: "d", name: "Drums", kind: .drums, sound: Sound(preset: "808 Kit"), volume: -6),
+            Track(id: Song.masterID, name: "Master", kind: .master),
+        ]
+        s.tracked = true
+        let said = try Changes.apply(
+            [
+                ["op": "add_track", "name": "Drums", "sound": "Jazz Kit"],
+                ["op": "add_pattern", "name": "A", "bars": 2],
+                ["op": "drums", "track": "Drums", "pattern": "A", "lines": ["Kick": "x..."]],
+                ["op": "add_pattern", "name": "B", "bars": 2],
+                ["op": "drums", "track": "Drums", "pattern": "B", "lines": ["Kick": "x..."]],
+                ["op": "playlist", "blocks": [["pattern": "A", "bar": 1]]],
+            ], to: &s, Focus())
+        #expect(s.parts.count == 1 && s.track("d")?.sound?.preset == "Jazz Kit", "\(said)")
+        #expect(!said[2].contains("playlist") && said[4].contains("isn't in the playlist yet"), "\(said)")
+        // Drums with a beat on them stay as they are.
+        _ = try Changes.apply([["op": "add_track", "name": "Drums", "sound": "808 Kit"]], to: &s, Focus())
+        #expect(s.parts.map(\.name) == ["Drums", "Drums 2"] && s.track("d")?.sound?.preset == "Jazz Kit")
+    }
+    @Test func aWalkingBassIsNoMistake() throws {
+        var s = Song(name: "t", tempo: 140)
+        s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.tracked = true
+        func look(_ notes: String) throws -> Critic.Verdict {
+            var b = s
+            let ops: [JSON] = [
+                ["op": "song", "key": "G major"], ["op": "add_track", "name": "Bass", "sound": "Upright Bass"],
+                ["op": "add_pattern", "name": "A", "bars": 4, "chords": "Am7 | D7 | Gmaj7 | Cmaj7"],
+                ["op": "notes", "track": "Bass", "pattern": "A", "notes": .string(notes)],
+                ["op": "playlist", "blocks": [["pattern": "A", "bar": 1]]],
+            ]
+            _ = try Changes.apply(ops, to: &b, Focus())
+            return Critic.review(ops, from: s, to: b, habits: Habits())
+        }
+        let walk = try look(
+            "1:1 A2 1, 1:2 C3 1, 1:3 E3 1, 1:4 Eb3 1, 2:1 D3 1, 2:2 F#3 1, 2:3 A3 1, 2:4 G#3 1, 3:1 G3 1, 3:2 B2 1, 3:3 D3 1, 3:4 Db3 1, 4:1 C3 1, 4:2 E3 1, 4:3 G3 1, 4:4 E3 1"
+        )
+        #expect(walk.serious.isEmpty, "\(walk.serious)")
+        let wrong = try look("1:1 Bb2 4, 2:1 Eb3 4, 3:1 Ab2 4, 4:1 C#3 4")
+        #expect(!wrong.serious.isEmpty)
+    }
     @Test func aDamagedShelfIsSetAside() throws {
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(newID()).json")
         let aside = f.deletingPathExtension().appendingPathExtension("damaged.json")

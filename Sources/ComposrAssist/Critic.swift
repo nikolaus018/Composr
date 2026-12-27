@@ -163,6 +163,14 @@ public enum Critic {
         return o
     }
 
+    /// A bass note that only walks to the next one: short, not on the first beat, and a small step before it. Jazz basses live on these.
+    private static func leads(_ n: GridNote, in all: [GridNote], _ bar: Double) -> Bool {
+        let long = n.length ?? 0.25
+        guard long <= 1.05, n.time.truncatingRemainder(dividingBy: bar) > 0.9,
+            let m = all.filter({ $0.time > n.time + 0.05 }).min(by: { $0.time < $1.time })
+        else { return false }
+        return m.time - n.time - long < 0.3 && (1...2).contains(abs(m.pitch - n.pitch))
+    }
     static func judge(_ s: Song, _ sec: Section, _ mine: Set<ID>) -> Verdict {
         var v = Verdict()
         let cx = SectionContext(song: s, section: sec)
@@ -177,7 +185,8 @@ public enum Critic {
             for l in new where l.bass {
                 let long = l.notes.filter { ($0.length ?? 0) >= 0.9 }
                 let off = long.filter { n in
-                    cx.chord(at: n.time).map { !$0.pitchClasses.contains(mod(n.pitch, 12)) && $0.bass != mod(n.pitch, 12) } ?? false
+                    !leads(n, in: l.notes, bar)
+                        && cx.chord(at: n.time).map { !$0.pitchClasses.contains(mod(n.pitch, 12)) && $0.bass != mod(n.pitch, 12) } ?? false
                 }
                 if !off.isEmpty {
                     let say =
@@ -189,7 +198,8 @@ public enum Critic {
         for l in new {
             let total = l.notes.reduce(0) { $0 + ($1.length ?? 0.25) }
             let out = l.notes.filter { n in
-                !s.key.contains(n.pitch) && cx.chord(at: n.time)?.pitchClasses.contains(mod(n.pitch, 12)) != true
+                !(l.bass && leads(n, in: l.notes, bar)) && !s.key.contains(n.pitch)
+                    && cx.chord(at: n.time)?.pitchClasses.contains(mod(n.pitch, 12)) != true
             }
             let w = out.reduce(0) { $0 + ($1.length ?? 0.25) }
             if w > total * 0.12, out.count > 1 {

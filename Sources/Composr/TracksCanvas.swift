@@ -837,6 +837,35 @@ final class TracksCanvas: TimeCanvas {
             (s.cycling ? NSColor.controlAccentColor.withAlphaComponent(0.5) : ink.withAlphaComponent(0.09)).setFill()
             NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
         }
+        let y0 = v.minY + Self.ruler
+        // Where the tempo, the key or the time signature changes, small signs beside each other say to what.
+        // None lies on another one. Where there's no room for all, the ones too far from their bar wait until somebody zooms in.
+        signs = []
+        var draws: [() -> Void] = []
+        var all: [(what: Song.Sign, beat: Double, text: String, color: NSColor)] = []
+        func sign(_ what: Song.Sign, _ beat: Double, _ t: String, _ c: NSColor) { all.append((what, beat, t, c)) }
+        for m in lines.runs.dropFirst() { sign(.meter, m.beat, m.name, .systemPurple) }
+        for (i, t) in s.tempos.enumerated() {
+            sign(.tempo, t.beat, (i > 0 && s.tempos[i - 1].glide == true ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1), .systemOrange)
+        }
+        for t in s.keys { sign(.key, t.beat, "♯ " + printed(t.key.name), .systemTeal) }
+        var free = -CGFloat.infinity
+        for q in all.enumerated().sorted(by: { ($0.element.beat, $0.offset) < ($1.element.beat, $1.offset) }).map(\.element) {
+            let word = NSAttributedString(
+                string: q.text,
+                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
+            let own = q.beat * beatW + 24
+            let r = NSRect(x: max(own, free), y: v.minY + 5, width: word.size().width + 8, height: 13)
+            guard r.minX - own < 130 else { continue }
+            free = r.maxX + 3
+            signs.append((r.offsetBy(dx: 0, dy: -v.minY), q.what, q.beat))
+            draws.append {
+                guard r.maxX > dirty.minX, r.minX < dirty.maxX else { return }
+                q.color.withAlphaComponent(0.3).setFill()
+                NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
+                word.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
+            }
+        }
         let w = bar * beatW
         let every = [1, 2, 4, 8, 16, 32, 64].first { CGFloat($0) * w >= 34 } ?? 128
         var i = max(0, Int(lines.number(max(0, dirty.minX / beatW - 1)))) / every * every
@@ -844,8 +873,10 @@ final class TracksCanvas: TimeCanvas {
             let x = b * beatW
             NSColor.tertiaryLabelColor.setFill()
             NSRect(x: x, y: v.minY + 6, width: 1, height: Self.ruler - 6).fill(using: .sourceOver)
+            // A number a sign lies on would only be half of one.
+            let covered = signs.contains { $0.r.minX < x + 8 + CGFloat("\(i + 1)".count) * 7 && $0.r.maxX > x + 2 }
             NSAttributedString(
-                string: "\(i + 1)",
+                string: covered ? "" : "\(i + 1)",
                 attributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: i % (every * 4) == 0 ? .bold : .medium),
                     .foregroundColor: i % (every * 4) == 0 ? NSColor.labelColor : .secondaryLabelColor,
@@ -853,30 +884,7 @@ final class TracksCanvas: TimeCanvas {
             ).draw(at: NSPoint(x: x + 4, y: v.minY + 3))
             i += every
         }
-        let y0 = v.minY + Self.ruler
-        // Where the tempo, the key or the time signature changes, small signs beside each other say to what.
-        var next: [Int: CGFloat] = [:]
-        signs = []
-        func sign(_ what: Song.Sign, _ beat: Double, _ t: String, _ c: NSColor) {
-            let q = NSAttributedString(
-                string: t,
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
-            let k = Int((beat * 100).rounded())
-            let r = NSRect(x: next[k] ?? beat * beatW + 24, y: v.minY + 5, width: q.size().width + 8, height: 13)
-            next[k] = r.maxX + 3
-            signs.append((r.offsetBy(dx: 0, dy: -v.minY), what, beat))
-            guard r.maxX > dirty.minX, r.minX < dirty.maxX else { return }
-            NSColor.windowBackgroundColor.setFill()
-            r.fill()
-            c.withAlphaComponent(0.3).setFill()
-            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
-            q.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
-        }
-        for m in lines.runs.dropFirst() { sign(.meter, m.beat, m.name, .systemPurple) }
-        for (i, t) in s.tempos.enumerated() {
-            sign(.tempo, t.beat, (i > 0 && s.tempos[i - 1].glide == true ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1), .systemOrange)
-        }
-        for t in s.keys { sign(.key, t.beat, "♯ " + printed(t.key.name), .systemTeal) }
+        for d in draws { d() }
         for m in s.markers + (part.map { q in if case .newMarker = zone, moved { return [q] } else { return [] } } ?? []) {
             let r = NSRect(x: m.at * beatW + 0.5, y: y0 + 1, width: max(3, m.length * beatW - 1.5), height: Self.parts - 3)
             guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }

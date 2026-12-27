@@ -33,6 +33,7 @@ public enum Changes {
         }
         var s = song
         var said: [String] = []
+        var waiting: [(Int, ID)] = []
         for (i, j) in list.enumerated() {
             let o = j.object ?? [:]
             let op = o["op"]?.text ?? ""
@@ -51,10 +52,19 @@ public enum Changes {
                     }
                 }
                 s = c.song
+                if c.notes.contains(unplaced), let n = c.text("pattern"),
+                    let x = s.sections.first(where: { $0.track == nil && $0.name.lowercased() == n.lowercased() })
+                {
+                    waiting.append((said.count, x.id))
+                }
                 said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
             } catch let e as AssistError {
                 throw AssistError("Change \(i + 1) (\(op)) didn't work, so none were made. \(e.message)", at: i)
             }
+        }
+        // What a later change of the same request puts in its place needn't be said.
+        for (i, x) in waiting where s.arrangement.contains(where: { $0.section == x }) {
+            said[i] = said[i].replacingOccurrences(of: "; " + unplaced, with: "").replacingOccurrences(of: " — note: " + unplaced, with: "")
         }
         s.prune()
         if let n = Song.broken(lock: song, s) {
@@ -395,6 +405,19 @@ public enum Changes {
                 t = Track(
                     name: c.text("name") ?? (kind == "bus" ? "Bus" : "Audio"), kind: kind == "bus" ? .bus : .audio,
                     color: c.song.parts.count % 10, volume: kind == "bus" ? 0 : -6)
+            }
+            // A new song begins with drums nobody has touched. Asked for drums with another kit, those are meant, and not a second track beside them.
+            if kind == "sound", c.text("like") == nil,
+                let i = c.song.tracks.firstIndex(where: { $0.name.lowercased() == t.name.lowercased() && $0.kind == t.kind }),
+                c.song.isEmpty(c.song.tracks[i].id), c.song.tracks[i].effects.isEmpty, c.song.tracks[i].automation == nil
+            {
+                let id = c.song.tracks[i].id
+                c.song.tracks[i].sound = t.sound
+                c.song.tracks[i].effects = t.effects
+                c.song.tracks[i].sends = t.sends
+                _ = try mix(&c, id)
+                c.said = "\(c.song.tracks[i].name) was empty, so it's this track, with \(t.sound?.preset ?? "") now"
+                return
             }
             if c.song.tracks.contains(where: { $0.name.lowercased() == t.name.lowercased() }) {
                 let b = t.name
@@ -1243,8 +1266,9 @@ public enum Changes {
         if s.track(t.id)?.mute == true { return ["the track is muted"] }
         if s.part(t.id, at)?.muted == true { return ["this part is muted here"] }
         if s.tracks.contains(where: \.solo), s.track(t.id)?.solo != true { return ["another track is soloed, so this one is silent"] }
-        return at.use == nil && !s.arrangement.contains { $0.section == at.section } ? ["this pattern isn't in the playlist yet"] : []
+        return at.use == nil && !s.arrangement.contains { $0.section == at.section } ? [unplaced] : []
     }
+    private static let unplaced = "this pattern isn't in the playlist yet"
 }
 
 extension Track {
@@ -1360,6 +1384,17 @@ public enum Controls {
                 id: id, name: "\(k.name) \(sp.name)", read: { Double(sp.normalized(Float(try Value.parse($0, sp)))) },
                 show: { sp.text(sp.value(Float($0))) })
         default: return nil
+        }
+    }
+}
+
+extension Song {
+    /// Nothing was written or recorded on it anywhere.
+    public func isEmpty(_ t: ID) -> Bool {
+        sections.allSatisfy { x in
+            guard let p = x.parts[t] else { return true }
+            return p.clips.isEmpty
+                && p.lanes.allSatisfy { $0.source == .written && ($0.steps.isEmpty || rhythm($0.rhythm)?.hits.isEmpty != false) }
         }
     }
 }

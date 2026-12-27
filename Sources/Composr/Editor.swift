@@ -342,7 +342,7 @@ struct AudioBar: View {
                                 }
                             }
                         })
-                ).toggleStyle(.switch).controlSize(.small)
+                ).toggleStyle(.switch).controlSize(.small).accessibilityLabel("Pitch Correction")
             }
             if app.tuning, c.voices.count > 1 {
                 Picker("Takes", selection: Binding(get: { min(app.tuneVoice, c.voices.count - 1) }, set: { app.tuneVoice = $0 })) {
