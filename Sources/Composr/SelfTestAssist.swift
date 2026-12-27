@@ -618,7 +618,8 @@ extension SelfTest {
             let was = a.song
             a.pace = 1
             check(a.song == was, "and the speed changes nothing in the song")
-            check(a.position("5") == 16 && a.position("5.3") == 18 && a.position("nowhere") == nil, "a position can be typed")
+            check(
+                a.song.position("5") == 16 && a.song.position("5.3") == 18 && a.song.position("nowhere") == nil, "a position can be typed")
             a.seek(17)
             await wait(0.1)
             a.step(bars: -1)

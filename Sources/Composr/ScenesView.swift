@@ -71,7 +71,7 @@ extension AppModel {
         live.until = max(live.until, engine.beat() * (jump == nil ? 1 : 0) + song.barLength * 48)
         let s = song.performed(live.show, until: live.until)
         live.song = s
-        engine.load(s, CompileOptions(scope: .song, slot: 0, jump: jump))
+        engine.load(s.played(at: pace), CompileOptions(scope: .song, slot: 0, jump: jump))
     }
     /// Now and then while it goes on: writes further ahead, and lets the cells know what has begun.
     func tickLive() {

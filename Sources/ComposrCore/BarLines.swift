@@ -121,3 +121,18 @@ extension Song {
         tidyMeters()
     }
 }
+
+extension Song {
+    /// Where "17", "17.3", "17:3" or the name of a part is. Nil when there's no such place, like a ninth beat in a bar of four.
+    public func position(_ t: String) -> Double? {
+        let t = t.trimmingCharacters(in: .whitespaces)
+        if let m = markers?.first(where: { $0.name.localizedCaseInsensitiveCompare(t) == .orderedSame }) { return m.at }
+        let p = t.split(whereSeparator: { ".:,".contains($0) }).map { Int($0) }
+        guard let n = p.first ?? nil, n >= 1, p.count < 3 else { return nil }
+        let l = barLines
+        let a = l.beat(Double(n - 1))
+        guard p.count == 2 else { return a }
+        guard let q = p[1], q >= 1, case let b = a + Double(q - 1) * l.run(at: a).unit, b < l.beat(Double(n)) - 0.01 else { return nil }
+        return b
+    }
+}

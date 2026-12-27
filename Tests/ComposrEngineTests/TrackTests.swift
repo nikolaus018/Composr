@@ -34,6 +34,15 @@ import Testing
             #expect((b.markers?.isEmpty == false || b.arrangement.isEmpty) && abs(b.totalBeats - a.totalBeats) < 0.01)
         }
     }
+    @Test func placesCanBeTyped() {
+        var s = Self.song
+        s.setMeter(3, 4, from: 16)
+        s.markers = [Marker(name: "Hook", at: 28, length: 12)]
+        for (t, b) in [("1", 0.0), ("5", 16), ("5.3", 18), ("5:2", 17), (" 6 ", 19), ("hook", 28), ("6,1", 19)] {
+            #expect(s.position(t) == b, "\(t)")
+        }
+        for t in ["", "0", "5.4", "4.5", "x", "3.0", "1.2.3", "-2"] { #expect(s.position(t) == nil, "\(t)") }
+    }
     @Test func changesOnTheRulerMoveAndGo() {
         var s = Self.song
         s.setMeter(3, 4, from: 16)

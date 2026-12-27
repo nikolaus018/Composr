@@ -1309,7 +1309,7 @@ enum PartTab: String, CaseIterable {
             return
         }
         if hearingOther, let c = compare {
-            engine.load(c.song, CompileOptions(scope: .song, loop: loopRange, slot: 1, jump: jump))
+            engine.load(c.song.played(at: pace), CompileOptions(scope: .song, loop: loopRange, slot: 1, jump: jump))
         } else {
             var o = CompileOptions(scope: .song, loop: loopRange, slot: 0, jump: jump)
             o.direct = direct

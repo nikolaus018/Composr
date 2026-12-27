@@ -1001,26 +1001,13 @@ extension AppModel {
         named = "\(Int(song.bar(max(0, engine.beat())) + 0.001))"
         naming = Naming(title: "Go to Position", ask: "A bar like 17, a beat in it like 17.3, or a part like Hook") { [weak self] t in
             guard let self else { return }
-            guard let b = position(t) else {
+            guard let b = song.position(t) else {
                 beep()
                 return
             }
             seek(b)
         }
     }
-    /// "17", "17.3", "17:3" or the name of a part.
-    func position(_ t: String) -> Double? {
-        let t = t.trimmingCharacters(in: .whitespaces)
-        if let m = song.markers?.first(where: { $0.name.localizedCaseInsensitiveCompare(t) == .orderedSame }) { return m.at }
-        let p = t.replacingOccurrences(of: ":", with: ".").replacingOccurrences(of: ",", with: ".").split(separator: ".")
-        guard let n = p.first.flatMap({ Int($0) }), n >= 1, p.count < 3 else { return nil }
-        let l = song.barLines
-        let a = l.beat(Double(n - 1))
-        guard p.count == 2 else { return a }
-        guard let q = Int(p[1]), q >= 1 else { return nil }
-        return min(l.beat(Double(n)) - 0.01, a + Double(q - 1) * l.run(at: a).unit)
-    }
-
     // MARK: Tempo
     func askTempo(at b: Double) {
         named = Notation.short(song.bpm(at: b), 2)
