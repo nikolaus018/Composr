@@ -4,6 +4,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 5.7, 2026-12-27: playback speed for practicing and slow recording, mono check, going to a typed position and by bars and parts, names for takes. Checked with unit tests and most window tests, not with the full window check.
 Version 5.6, 2026-12-27: recordings follow every tempo change under them; cuts through corrected notes are never heard; tempo, key and time signature changes dragged on the ruler; effects dragged between tracks; damaged songs open as their newest version; all tracks come back after a crash; silent takes thin or hidden; Balance Levels goes by where most is played; stems nine times as quick.
 Version 5.5, 2026-12-27: what the first testers found: sung notes held where takes meet, pasting at the playhead, splits of their own, songs whose length counts tempo changes; one name for each thing, titles on sheets, messages under the toolbar, better contrast; a sidechain from one drum alone.
 Version 5.4, 2026-12-27: sheet music to read, print and save; a movie that plays along and is exported with the song; concert pitch and temperaments.
