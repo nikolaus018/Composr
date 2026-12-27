@@ -99,6 +99,7 @@ struct ClipSettings: View {
                 Picker("Time Stretch", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) {
                     Text("Voice").tag(AudioClip.Stretch.voice)
                     Text("Instrument").tag(AudioClip.Stretch.instrument)
+                    Text("Tape (Pitch Follows Speed)").tag(AudioClip.Stretch.tape)
                     Text("Off").tag(AudioClip.Stretch.off)
                 }
                 Toggle(

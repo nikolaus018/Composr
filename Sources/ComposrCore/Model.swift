@@ -542,7 +542,8 @@ public struct Alignment: Codable, Hashable, Sendable {
 }
 
 public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
-    public enum Stretch: String, Codable, CaseIterable, Sendable { case voice, instrument, off }
+    /// How it follows the tempo. `tape` plays it faster or slower as a whole, so its pitch goes along.
+    public enum Stretch: String, Codable, CaseIterable, Sendable { case voice, instrument, tape, off }
     public var id: ID
     public var name: String
     public var start: Double

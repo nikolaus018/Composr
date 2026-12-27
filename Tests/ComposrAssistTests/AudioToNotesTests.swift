@@ -109,4 +109,29 @@ import Testing
         #expect(now.0 < was.0 - 1 && abs(now.1 - was.1) < 1.5, "\(was) \(now)")
         #expect(abs((st.sung(clip()).notes.first?.pitch ?? 0) - 57) < 0.3)
     }
+
+    @Test func tapeStretchTakesThePitchAlong() throws {
+        // An A at 120, played at 60: twice as long, an octave lower.
+        let x = Self.hum([(0.1, 1.8, 69)], seconds: 2)
+        let st = AudioStore()
+        st.insert("f", [x])
+        var s = Song(name: "s", tempo: 60)
+        s.tracked = true
+        s.files = [AudioFile(id: "f", name: "f", seconds: 2, channels: 1)]
+        s.tracks = [Track(id: "v", name: "Loop", kind: .audio), Track(id: "master", name: "Master", kind: .master)]
+        let u = s.newRecording(
+            AudioClip(name: "Loop", start: 0, length: 4, takes: [Take(name: "L", file: "f", offset: 0)], tempo: 120, stretch: .instrument),
+            on: "v", at: 0, name: "Loop")
+        func heard() -> SungNote? {
+            VoiceAnalysis.notes(VoiceAnalysis.track(Exporter.render(s, store: st, tail: 0)[0])).max {
+                $0.end - $0.start < $1.end - $1.start
+            }
+        }
+        #expect(abs((heard()?.pitch ?? 0) - 69) < 0.3)
+        _ = try Changes.apply([["op": "recording", "track": "Loop", "bar": 1, "stretch": "tape"]], to: &s, Focus(), store: st)
+        let n = heard()
+        #expect(abs((n?.pitch ?? 0) - 57) < 0.3 && (n.map { $0.end - $0.start } ?? 0) > 3.2, "\(String(describing: n))")
+        s.change(clipIn: u) { $0.tuning.transpose = 3 }
+        #expect(abs((heard()?.pitch ?? 0) - 60) < 0.4)
+    }
 }

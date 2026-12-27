@@ -502,8 +502,9 @@ extension Changes {
                 did.append("\(Notation.short(v)) bars long")
             }
             if let v = c.text("stretch") {
-                guard let s = ["voice": AudioClip.Stretch.voice, "instrument": .instrument, "off": .off][v.lowercased()] else {
-                    throw AssistError("\"stretch\" is voice, instrument or off.")
+                guard let s = ["voice": AudioClip.Stretch.voice, "instrument": .instrument, "tape": .tape, "off": .off][v.lowercased()]
+                else {
+                    throw AssistError("\"stretch\" is voice, instrument, tape or off.")
                 }
                 x.stretch = s
                 did.append("follows the tempo as \(v)")

@@ -500,6 +500,16 @@ public final class AudioStore: @unchecked Sendable {
         var out: [[Float]]
         if AudioStore.unmoved(j) {
             out = flat
+        } else if j.clip.stretch == .tape {
+            // Like a tape at another speed. A transposition on top is one of its own, or it wouldn't fit the bars any more.
+            let k = Double(flat[0].count) / Double(max(1, outLen))
+            out = flat.map { Stretcher.resample($0, by: k, length: outLen) }
+            if tu.transpose != 0 {
+                let up = pow(2, tu.transpose / 12)
+                let long = Double(outLen) / engineRate
+                let y = Stretcher.instrument(out, map: TimeMap(out: [0, long * up], src: [0, long]), length: Int(Double(outLen) * up) + 8)
+                out = y.map { Stretcher.resample($0, by: up, length: outLen) }
+            }
         } else if j.clip.stretch == .instrument, !tu.on, tu.formant == 0, tu.transpose != 0 {
             // Chords and whole loops: stretched as one piece, then played faster or slower. Following a single voice would tear them apart.
             let k = pow(2, tu.transpose / 12)
