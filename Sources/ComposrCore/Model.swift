@@ -778,6 +778,18 @@ public struct SectionUse: Codable, Hashable, Identifiable, Sendable {
 
 // MARK: - Tracks
 
+/// An instrument outside of the Mac that plays a track's notes.
+public struct MIDIOut: Codable, Hashable, Sendable {
+    /// Its name in Audio MIDI Setup, and the channel from 1 to 16.
+    public var device: String, channel: Int
+    /// The track's own sound plays along. Otherwise it's silent, since the instrument is what you hear.
+    public var along: Bool?
+    public init(device: String, channel: Int = 1, along: Bool? = nil) {
+        self.device = device
+        self.channel = channel
+        self.along = along
+    }
+}
 public enum TrackKind: String, Codable, CaseIterable, Sendable { case instrument, drums, audio, bus, master }
 
 public struct Sound: Codable, Hashable, Sendable {
@@ -940,6 +952,7 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     /// Tracks with the same group move their faders, mutes and solos together.
     public var group: String?
     public var output: ID?  // nil is the master
+    public var midiOut: MIDIOut?
     public var input: Int  // first hardware channel, 0-based
     public var stereoInput: Bool
     public var monitor: Bool

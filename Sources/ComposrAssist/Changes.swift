@@ -396,7 +396,7 @@ public enum Changes {
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "pan_both_sides", "mute", "solo", "reverb", "echo", "sends", "output", "position",
             "color", "input",
-            "stereo_input", "hear_input", "group", "folded", "sends_before_fader", "hidden", "locked", "notes",
+            "stereo_input", "hear_input", "group", "folded", "midi_out", "midi_channel", "sends_before_fader", "hidden", "locked", "notes",
         ]) { c in
             let t = try c.track(any: true)
             var did: [String] = []
@@ -1098,6 +1098,25 @@ public enum Changes {
             }
             try c.edit(id) { $0.sends[b.id] = v < 1.5 ? nil : Send.db(v) }
             did.append("\(b.name) \(Int(v))%")
+        }
+        if let d = c.text("midi_out") {
+            let all = MIDIOutput.devices
+            if d.lowercased() == "none" || d.isEmpty {
+                try c.edit(id) { $0.midiOut = nil }
+                did.append("plays its own sound again")
+            } else {
+                guard let n = all.first(where: { $0.lowercased() == d.lowercased() }) else {
+                    throw AssistError(
+                        "There's no MIDI device \(d). \(all.isEmpty ? "None is connected." : "Connected: \(all.joined(separator: ", ")).")")
+                }
+                try c.edit(id) { $0.midiOut = MIDIOut(device: n, channel: $0.midiOut?.channel ?? 1) }
+                did.append("its notes go to \(n)")
+            }
+        }
+        if let v = try c.number("midi_channel", 1...16) {
+            guard c.song.track(id)?.midiOut != nil else { throw AssistError("Set midi_out first.") }
+            try c.edit(id) { $0.midiOut?.channel = Int(v) }
+            did.append("MIDI channel \(Int(v))")
         }
         if let b = c.o["locked"].bool {
             try c.edit(id) { $0.locked = b ? true : nil }

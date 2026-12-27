@@ -462,7 +462,9 @@ public final class Compiler: @unchecked Sendable {
                     side: side, notes: notes, controls: wheels, keys: held,
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio,
-                    whole: t.panWhole == true, keep: keep))
+                    whole: t.panWhole == true,
+                    away: t.midiOut != nil && ins != nil,
+                    rests: t.midiOut != nil && t.midiOut?.along != true && o.scope == .song && !o.wait, keep: keep))
         }
         // Forget nodes no plan of this version uses any more. Plans still playing hold their own references.
         for k in instruments.keys where k.hasPrefix(prefix) && !live.contains(k) { instruments[k] = nil }

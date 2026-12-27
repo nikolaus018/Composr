@@ -296,6 +296,7 @@ struct TrackSettings: View {
                     get: { track.panWhole == true },
                     set: { v in app.editTrack(track.id, label: "Pan Both Sides") { $0.panWhole = v ? true : nil } })
             ).help("Moves all of a stereo sound to the side. Off, panning turns the far side down.")
+            if track.kind == .instrument || track.kind == .drums { MIDIOutRows(track: track) }
             NotesField(track: track).id("notes" + track.id)
         }
     }
@@ -759,5 +760,47 @@ struct ChainMenu: View {
             }.disabled(track.effects.isEmpty)
             if !names.isEmpty { Menu("Delete") { ForEach(names, id: \.self) { n in Button(n) { Shelf.change { $0.chains[n] = nil } } } } }
         }.fixedSize().help("Copy these effects to another track, or keep them for other songs")
+    }
+}
+
+/// Sends the track's notes to a synthesizer or drum machine. Only there when one is connected, or was chosen before.
+struct MIDIOutRows: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        // Asked again whenever a device comes or goes.
+        let _ = app.midiDevices
+        let l = MIDIOutput.devices
+        let o = track.midiOut
+        if !l.isEmpty || o != nil {
+            Picker(
+                "MIDI Out",
+                selection: Binding(
+                    get: { o?.device ?? "" },
+                    set: { d in
+                        app.editTrack(track.id, label: "MIDI Out") {
+                            $0.midiOut = d.isEmpty ? nil : MIDIOut(device: d, channel: o?.channel ?? 1, along: o?.along)
+                        }
+                    })
+            ) {
+                Text("None").tag("")
+                ForEach(l + (o.map { l.contains($0.device) ? [] : [$0.device] } ?? []), id: \.self) {
+                    Text(l.contains($0) ? $0 : "\($0) (not connected)").tag($0)
+                }
+            }.help("Plays an instrument outside of this Mac with this track\u{2019}s notes. Record what it plays on an audio track.")
+            if let o {
+                Picker(
+                    "MIDI Channel",
+                    selection: Binding(
+                        get: { o.channel }, set: { c in app.editTrack(track.id, label: "MIDI Channel") { $0.midiOut?.channel = c } })
+                ) { ForEach(1...16, id: \.self) { Text("\($0)").tag($0) } }
+                Toggle(
+                    "Also Play This Sound",
+                    isOn: Binding(
+                        get: { o.along == true },
+                        set: { v in app.editTrack(track.id, label: "MIDI Out") { $0.midiOut?.along = v ? true : nil } })
+                ).help("Off, only the instrument outside is heard while you work. Exports always use the track\u{2019}s own sound.")
+            }
+        }
     }
 }

@@ -84,6 +84,7 @@ public enum Describe {
         if t.solo { d.append("SOLO") }
         if let g = t.group { d.append("group \(g)\(s.folded?.contains(g) == true ? " (folded into one row)" : "")") }
         if t.hidden == true { d.append("hidden from view") }
+        if let m = t.midiOut { d.append("plays \(m.device) over MIDI, channel \(m.channel)") }
         if t.locked == true { d.append("LOCKED: its regions can't be changed") }
         if let l = t.alternatives {
             d.append("alternatives: " + l.map { $0.id == t.alternative ? "\($0.name) (playing)" : $0.name }.joined(separator: ", "))

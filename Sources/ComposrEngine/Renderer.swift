@@ -22,6 +22,10 @@ public final class Renderer: @unchecked Sendable {
     private let retired = Ring<UnsafeRawPointer>(capacity: 64)
     public let commands = Ring<Command>(capacity: 256)
     let liveMain = Ring<LiveEvent>(capacity: 512), liveMIDI = Ring<LiveEvent>(capacity: 1024), liveRepeat = Ring<LiveEvent>(capacity: 512)
+    /// Notes for instruments outside of this Mac.
+    let outgoing = Ring<OutEvent>(capacity: 2048)
+    /// When the buffer that's being made is heard, and how far into it this block is.
+    private var outHost: UInt64 = 0, blockAt = 0
     /// Input monitoring: interleaved stereo pairs per hardware channel, supplied by the input callback.
     var input: InputFeed?
 
@@ -106,6 +110,8 @@ public final class Renderer: @unchecked Sendable {
     ///   - now: host time when this buffer was requested; places live notes inside it.
     ///   - out: host time when its first sample will be heard; 0 when offline.
     public func render(_ outL: Buf, _ outR: Buf, _ frames: Int, now: UInt64 = 0, out: UInt64 = 0) {
+        outHost = out
+        blockAt = 0
         adopt()
         while let c = commands.pop() {
             // The song a command was meant for was sent before it. It may have arrived since the look above, and "play" without a song was lost.
@@ -126,6 +132,7 @@ public final class Renderer: @unchecked Sendable {
                 if p.loopEnd > p.loopStart, pos < p.loopEnd { m = min(m, p.loopEnd - pos) }
                 if pos < startAt { m = min(m, startAt - pos) }
             }
+            blockAt = at
             live(liveMain, at, m, frames, now)
             live(liveMIDI, at, m, frames, now)
             live(liveRepeat, at, m, frames, now)
@@ -249,6 +256,7 @@ public final class Renderer: @unchecked Sendable {
     private func markJump(_ p: Plan) { for t in p.tracks { t.strip.jumped = true } }
     private func release(_ p: Plan) {
         for t in p.tracks {
+            away(t, .stop)
             t.instrument?.send(NoteEvent(kind: .allOff))
             if t.controls.count > 0, let ins = t.instrument { hands(ins, SIMD3(repeating: 0)) }
         }
@@ -261,6 +269,29 @@ public final class Renderer: @unchecked Sendable {
     /// Puts wheels and pedal where they'd be by now. Tracks without any keep what's played by hand.
     private func hands(_ p: Plan) { for t in p.tracks where t.controls.count > 0 { if let ins = t.instrument { hands(ins, t.hands) } } }
 
+    /// Hands an event over to an instrument outside, with the time its sound is due. Exports never do.
+    @inline(__always) private func away(
+        _ t: PlanTrack, _ k: OutEvent.Kind, _ pitch: Int32 = 0, _ v: Float = 0, long: Int = 0, at o: Int = 0
+    ) {
+        guard t.away, outHost > 0, let p = plan else { return }
+        // As late as everything else that has to wait for effects that look ahead.
+        let s = Double(blockAt + o + p.latency) / engineRate
+        outgoing.push(
+            OutEvent(
+                track: t.key, kind: k, pitch: UInt8(max(0, min(127, pitch))), value: v, long: max(0, Float(long)) / sr,
+                host: outHost &+ HostTime.host(s)))
+    }
+    private func away(_ t: PlanTrack, _ e: NoteEvent) {
+        let o = Int(e.offset)
+        switch e.kind {
+        case .on: away(t, .on, e.pitch, e.value, long: max(0, e.length), at: o)
+        case .off: away(t, .off, e.pitch, at: o)
+        case .bend: away(t, .bend, 0, e.value, at: o)
+        case .mod: away(t, .mod, 0, e.value, at: o)
+        case .sustain: away(t, .sustain, 0, e.value, at: o)
+        default: break
+        }
+    }
     private func run(_ c: Command) {
         switch c.kind {
         case .play:
@@ -307,7 +338,9 @@ public final class Renderer: @unchecked Sendable {
                 let n = t.notes.p[i]
                 let left = n.start + n.length - startAt
                 if n.start < startAt, left > 4800 {
-                    ins.send(NoteEvent(kind: .on, pitch: n.pitch, value: n.velocity, length: held(left, from: startAt, p), gated: n.gated))
+                    let e = NoteEvent(kind: .on, pitch: n.pitch, value: n.velocity, length: held(left, from: startAt, p), gated: n.gated)
+                    ins.send(e)
+                    away(t, e)
                 }
                 i -= 1
                 looked += 1
@@ -336,6 +369,7 @@ public final class Renderer: @unchecked Sendable {
             for t in p.tracks where t.key == e.track {
                 guard let ins = t.instrument else { continue }
                 if let k = t.keys { k.play(ev, ins) } else { ins.send(ev) }
+                away(t, ev)
             }
         }
     }
@@ -381,23 +415,31 @@ public final class Renderer: @unchecked Sendable {
                 while t.turn < t.controls.count, t.controls.p[t.turn].at < pos + n {
                     let c = t.controls.p[t.turn]
                     t.turn += 1
-                    ins.send(
-                        NoteEvent(
-                            kind: c.kind == 0 ? .bend : c.kind == 1 ? .mod : .sustain, value: c.value, offset: Int32(max(0, c.at - pos))))
+                    let w = NoteEvent(
+                        kind: c.kind == 0 ? .bend : c.kind == 1 ? .mod : .sustain, value: c.value, offset: Int32(max(0, c.at - pos)))
+                    ins.send(w)
+                    away(t, w)
                 }
                 while t.cursor < t.notes.count, t.notes.p[t.cursor].start < pos + n {
                     let e = t.notes.p[t.cursor]
                     t.cursor += 1
-                    ins.send(
-                        NoteEvent(
-                            kind: .on, pitch: e.pitch, value: e.velocity, length: held(e.length, from: e.start, p),
-                            offset: Int32(max(0, e.start - pos)), tied: e.tied, gated: e.gated))
+                    let w = NoteEvent(
+                        kind: .on, pitch: e.pitch, value: e.velocity, length: held(e.length, from: e.start, p),
+                        offset: Int32(max(0, e.start - pos)), tied: e.tied, gated: e.gated)
+                    ins.send(w)
+                    away(t, w)
                 }
             }
             if let k = t.keys, let ins = t.instrument { k.run(ins, p, at: pos, n, playing: sounding) }
             if let ins = t.instrument {
                 ins.bpm = cx.tempo
                 ins.process(l, r, n)
+                if t.rests {
+                    for i in 0..<n {
+                        l[i] = 0
+                        r[i] = 0
+                    }
+                }
             }
             if t.regions.count > 0 || st.clipGain > 0 || st.trail > 0 { clips(t, n, sounding) }
             if t.monitor, let f = input { f.add(t.input, t.stereoInput, l, r, n) }

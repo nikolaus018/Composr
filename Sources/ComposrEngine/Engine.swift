@@ -327,6 +327,14 @@ public final class AudioEngine: @unchecked Sendable {
             lock.unlock()
             let p = compiler.compile(s, o)
             renderer.publish(p)
+            sending.set(
+                Dictionary(
+                    s.tracks.compactMap { t in
+                        t.midiOut.map {
+                            (trackKey(t.id), MIDIOutput.Route(device: $0.device, channel: UInt8(max(1, min(16, $0.channel)) - 1)))
+                        }
+                    }
+                ) { a, _ in a })
             lock.lock()
             plan = p
             lock.unlock()
@@ -399,6 +407,7 @@ public final class AudioEngine: @unchecked Sendable {
         renderer.compare(c)
         if let old { DispatchQueue.global().asyncAfter(deadline: .now() + 2) { withExtendedLifetime(old) {} } }
     }
+    private lazy var sending = MIDIOutput(renderer.outgoing)
     /// Held keys that repeat in time with the song.
     public private(set) lazy var repeating: NoteRepeat = NoteRepeat(
         moment: { [weak self] h in
