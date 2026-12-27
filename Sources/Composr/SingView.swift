@@ -3,11 +3,8 @@ import ComposrEngine
 import SwiftUI
 
 extension AppModel {
-    /// Where the song is, in beats, also while one pattern goes round on its own.
-    var songBeat: Double {
-        let b = engine.beat()
-        return loopSection ? b + (useID.flatMap { song.origin(of: $0) } ?? 0) : b
-    }
+    /// Where the song is, in beats.
+    var songBeat: Double { engine.beat() }
     var cues: [Lyrics.Cue] { Lyrics.cues(lyrics ?? "", bar: song.barLength) }
     func setCues(_ c: [Int: Double?], label: String = "Time the Lyrics") {
         edit(label: label) { s in s.lyrics = Lyrics.setting(c, in: s.lyrics ?? "", bar: s.barLength) }
@@ -16,7 +13,6 @@ extension AppModel {
     func sing(from beat: Double) {
         guard recording == nil else { return }
         let b = max(0, ((beat / song.barLength).rounded(.down) - 1) * song.barLength)
-        if loopSection { loopSection = false }
         reload(jump: b)
         play(from: b)
     }
@@ -31,7 +27,6 @@ extension AppModel {
             return
         }
         timed = [:]
-        if loopSection { loopSection = false }
         reload(jump: 0)
         play(from: 0)
     }

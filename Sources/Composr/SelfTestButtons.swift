@@ -342,7 +342,7 @@ extension SelfTest {
         case "wait": await wait(f(1))
         case "open":
             if let id = a.song.sections.first(where: { $0.name == p.dropFirst().joined(separator: " ") })?.id {
-                a.open(pattern: id)
+                a.open(content: id)
             } else {
                 a.open(URL(fileURLWithPath: p.dropFirst().joined(separator: " ")))
             }
@@ -410,7 +410,7 @@ extension SelfTest {
             try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("now.png"))
         }
         return
-            "\(l) -> \(s === main ? "main" : s.className.prefix(30)) \(Int(s.frame.width))x\(Int(s.frame.height)) | \(a.section?.name ?? "-") / \(a.track?.name ?? "-") | \(a.screen) \(a.tab) \(a.pane) | \(a.playing ? "playing" : "stopped") \(a.loopSection ? "pattern" : "song") \(String(format: "%.2f", a.engine.beat())) | steps \(a.undoStack.count) | panel \(a.panelOpen ? a.panel.rawValue : "closed")\(a.browsing ? ", browser" : "") | \(a.notice ?? "")"
+            "\(l) -> \(s === main ? "main" : s.className.prefix(30)) \(Int(s.frame.width))x\(Int(s.frame.height)) | \(a.section?.name ?? "-") / \(a.track?.name ?? "-") | \(a.screen) \(a.tab) \(a.pane) | \(a.playing ? "playing" : "stopped") \(String(format: "%.2f", a.engine.beat())) | steps \(a.undoStack.count) | panel \(a.panelOpen ? a.panel.rawValue : "closed")\(a.browsing ? ", browser" : "") | \(a.notice ?? "")"
             + (a.showStart
                 ? " | songs \(a.recents.count), picked \(a.songsPicked.map { $0.deletingPathExtension().lastPathComponent })" : "")
     }

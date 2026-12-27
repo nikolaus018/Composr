@@ -115,7 +115,7 @@ struct BrowserView: View {
                                 Button("Use as Drum Kit") { app.use(sample: u) }
                             } else if !u.hasDirectoryPath {
                                 if SampleTags.read(u).isLoop {
-                                    Button(app.isTracked ? "Add Loop to Song" : "Add Loop to Pattern") { app.use(sample: u) }
+                                    Button("Add Loop to Song") { app.use(sample: u) }
                                 }
                                 Button("Add as Track") { app.addSample(u) }
                                 Button("Use as Instrument") {

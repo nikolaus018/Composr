@@ -3,9 +3,9 @@ import AppKit
 import ComposrCore
 import ComposrEngine
 
-/// Patterns, where they sit in the playlist, and the channels inside them.
+/// New songs, the drums and sounds in them, and what can be done with rows and takes.
 extension AppModel {
-    /// The two editors under the playlist.
+    /// The two editors under the tracks.
     enum Pane: String, CaseIterable {
         case steps = "Steps"
         case roll = "Piano Roll"
@@ -16,9 +16,8 @@ extension AppModel {
         create(Starter.all[0], named: n) {
             self.edit {
                 AppModel.blank(&$0)
-                if AppModel.tracksOn { $0 = $0.asNewTracks() }
+                $0 = $0.asNewTracks()
             }
-            self.loopSection = !self.song.isTracked
             self.trackID = self.song.parts.first?.id
             self.pane = .steps
             then?()
@@ -44,108 +43,7 @@ extension AppModel {
             }, feel: "straight")
     }
 
-    // MARK: Patterns
-
-    private var freeName: String {
-        let used = Set(song.sections.map(\.name))
-        var k = song.sections.count + 1
-        while used.contains("Pattern \(k)") { k += 1 }
-        return "Pattern \(k)"
-    }
-    /// A fresh pattern keeps the channels, so there's something to click straight away. A copy keeps everything.
-    func newPattern(copy: Bool = false) {
-        var n = SongSection(name: freeName, bars: section?.bars ?? 1, color: song.sections.count)
-        if copy, let c = section {
-            n = c
-            n.id = newID()
-            n.name = freeName
-            n.color = song.sections.count
-        }
-        let old = section
-        edit(label: copy ? "Duplicate Pattern" : "New Pattern") { s in
-            // A pattern for the voice is just that: no empty drum rows.
-            if !copy, self.track?.kind != .audio, let old {
-                for (t, p) in old.parts where s.track(t)?.kind == .drums {
-                    var q = Part(feel: p.feel)
-                    q.lanes = p.lanes.map { l in
-                        var x = l
-                        let r = Rhythm(name: l.name, length: s.barLength, grid: s.rhythm(l.rhythm)?.grid ?? 0.25)
-                        s.rhythms.append(r)
-                        x.id = newID()
-                        x.rhythm = r.id
-                        x.muted = false
-                        x.tweaks = [:]
-                        return x
-                    }
-                    n.parts[t] = q
-                }
-            }
-            s.pin()
-            s.sections.append(n)
-        }
-        open(pattern: n.id)
-    }
-    /// An empty pattern for singing, with a voice ready in it. It goes into the playlist where you start to sing, and grows with what you sing.
-    func newVocalPattern() {
-        asOne("New Vocal Pattern") {
-            if track.map(song.isVoice) != true { if let v = song.parts.first(where: song.isVoice) { trackID = v.id } else { addVoice() } }
-            let used = Set(song.sections.map { $0.name.lowercased() })
-            var n = "Vocals"
-            var k = 2
-            while used.contains(n.lowercased()) {
-                n = "Vocals \(k)"
-                k += 1
-            }
-            let x = SongSection(name: n, bars: 8, color: song.sections.count)
-            edit {
-                $0.pin()
-                $0.sections.append(x)
-            }
-            open(pattern: x.id)
-        }
-        pane = .steps
-        tab = .notes
-    }
-    func open(pattern id: ID) {
-        stopQuietlyIfRecording()
-        let was = sectionID
-        if was != id { patternHome = 0 }
-        loose(id)
-        chooseVoice(from: was)
-        picked = []
-        pasteAt = nil
-        clipID = nil
-        review = nil
-        overlap = nil
-        // Not in the playlist, so in Song mode Play would leave it out. Voices are the exception: they're sung over the song.
-        if !loopSection, !playing, !cycling, !song.arrangement.contains(where: { $0.section == id }), !voiceOnly {
-            loopSection = true
-            reload(jump: 0)
-        } else if loopSection || !playing {
-            reload()
-        }
-    }
-    private func stopQuietlyIfRecording() { if recording != nil { stop() } }
-    func rename(pattern id: ID, _ n: String) {
-        let n = n.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty else { return }
-        edit(label: "Rename Pattern") { s in if let i = s.sectionIndex(id) { s.sections[i].name = n } }
-    }
-    func delete(pattern id: ID) {
-        guard song.sections.count > 1 else {
-            notice = "A song needs at least one pattern."
-            return
-        }
-        edit(label: "Delete Pattern") { s in
-            s.pin()
-            s.sections.removeAll { $0.id == id }
-            s.arrangement.removeAll { $0.section == id }
-        }
-        if sectionID == nil || song.section(sectionID!) == nil || song.sections.contains(where: { $0.id == sectionID }) == false {
-            open(pattern: song.sections[0].id)
-        }
-    }
-    func color(pattern id: ID, _ c: Int) { edit(label: "Change Color") { s in if let i = s.sectionIndex(id) { s.sections[i].color = c } } }
+    // MARK: Takes
 
     /// Moves a take to a voice of its own, so it's heard together with what it covered.
     func separate(_ take: ID, of clip: ID) {
@@ -158,18 +56,11 @@ extension AppModel {
         }
     }
 
-    /// The other voices a recording could become a take of: those singing over the same stretch of this pattern.
+    /// The other voices a recording could become a take of: those singing over the same stretch of the song.
     func joinTargets(_ clip: ID) -> [Track] {
-        if isTracked {
-            guard let u = useID, let p = song.region(u) else { return [] }
-            return song.parts.filter { w in
-                w.id != trackID && w.kind == .audio
-                    && song.regions(on: w.id).contains { $0.start < p.end - 0.01 && $0.end > p.start + 0.01 }
-            }
-        }
-        guard let t = trackID, let x = section, let own = x.parts[t]?.clips.first(where: { $0.id == clip }) else { return [] }
-        return song.tracks.filter { w in
-            w.id != t && x.parts[w.id]?.clips.contains { $0.start < own.start + own.length && own.start < $0.start + $0.length } == true
+        guard let u = useID, let p = song.region(u) else { return [] }
+        return song.parts.filter { w in
+            w.id != trackID && w.kind == .audio && song.regions(on: w.id).contains { $0.start < p.end - 0.01 && $0.end > p.start + 0.01 }
         }
     }
     func join(_ clip: ID, into w: ID) {
@@ -182,95 +73,11 @@ extension AppModel {
         }
     }
 
-    // MARK: Playlist
-
-    /// The lowest row with nothing in the way.
-    func freeRow(_ a: Double, _ b: Double, from r: Int = 0) -> Int {
-        var r = r
-        let p = song.placed
-        while p.contains(where: { ($0.use.row ?? 0) == r && $0.start < b - 0.01 && $0.end > a + 0.01 }) { r += 1 }
-        return r
-    }
-    @discardableResult func place(pattern id: ID, at: Double, row: Int, key: String? = nil) -> ID? {
-        guard song.section(id) != nil else { return nil }
-        let u = SectionUse(section: id, at: max(0, at), row: max(0, row))
-        edit(key, label: "Place Pattern") {
-            $0.pin()
-            $0.arrangement.append(u)
-        }
-        useID = u.id
-        return u.id
-    }
-    func change(blocks ids: Set<ID>, _ key: String? = nil, label: String, _ f: (inout SectionUse) -> Void) {
-        edit(key, label: label) { s in
-            s.pin()
-            for i in s.arrangement.indices where ids.contains(s.arrangement[i].id) { f(&s.arrangement[i]) }
-        }
-    }
-    func remove(blocks ids: Set<ID>) {
-        guard !ids.isEmpty else { return }
-        edit(label: ids.count == 1 ? "Delete Block" : "Delete Blocks") {
-            $0.pin()
-            $0.arrangement.removeAll { ids.contains($0.id) }
-        }
-    }
-    /// Copies blocks, by default right after themselves.
-    func duplicate(blocks ids: Set<ID>, by dt: Double? = nil, rows: Int = 0, key: String? = nil) -> Set<ID> {
-        let p = song.placed.filter { ids.contains($0.use.id) }
-        guard let a = p.map(\.start).min(), let b = p.map(\.end).max() else { return [] }
-        let step = dt ?? b - a
-        let new = p.map { q -> SectionUse in
-            var u = q.use
-            u.id = newID()
-            u.at = q.start + step
-            u.row = (u.row ?? 0) + rows
-            return u
-        }
-        edit(key, label: "Duplicate") {
-            $0.pin()
-            $0.arrangement += new
-        }
-        return Set(new.map(\.id))
-    }
-    /// Gives one block a pattern of its own, so changing it leaves the others alone.
-    func makeUnique(_ use: ID) {
-        guard let u = song.arrangement.first(where: { $0.id == use }), var s = song.effective(u) else { return }
-        s.id = newID()
-        s.name = freeName
-        s.color = song.sections.count
-        edit(label: "Make Unique") { d in
-            d.pin()
-            d.sections.append(s)
-            if let i = d.arrangement.firstIndex(where: { $0.id == use }) {
-                var v = Variation()
-                v.transpose = u.variation.transpose
-                d.arrangement[i].section = s.id
-                d.arrangement[i].variation = v
-            }
-        }
-        select(use: use)
-    }
-
-    /// Cuts the selected blocks where the playhead is, or with nothing selected every block it's in. In the audio editor it cuts the recording.
+    /// Cuts the selected regions where the playhead is, or with nothing selected every region it's in. In the audio editor it cuts the recording.
     func splitAtPlayhead() {
-        if isTracked, !(surface is ClipCanvas) { return splitRegions(at: engine.beat()) }
-        if let c = surface as? ClipCanvas {
-            if let b = local(self), c.split(at: b) { return }
-            NSSound.beep()
-            return
-        }
-        let b = (songBeat * 4).rounded() / 4
-        let all = song.placed.filter { b > $0.start + 0.01 && b < $0.end - 0.01 }
-        let mine = all.filter { playlist?.picked.contains($0.use.id) == true }
-        split(mine.isEmpty ? all.map(\.use.id) : mine.map(\.use.id), at: b)
-    }
-    func pullFront(_ id: ID, to b: Double, _ key: String? = nil) { edit(key, label: "Trim Block") { $0.pullFront(of: id, to: b) } }
-    func split(_ ids: [ID], at b: Double) {
-        guard !ids.isEmpty else {
-            NSSound.beep()
-            return
-        }
-        edit(label: ids.count == 1 ? "Split Block" : "Split Blocks") { s in for i in ids { s.split(block: i, at: b) } }
+        guard let c = surface as? ClipCanvas else { return splitRegions(at: engine.beat()) }
+        if let b = local(self), c.split(at: b) { return }
+        NSSound.beep()
     }
 
     // MARK: Copying rows
@@ -398,21 +205,7 @@ extension AppModel {
         pane = p.isDrums ? .steps : .roll
     }
     func addSound(_ p: Preset) {
-        if song.isTracked { return addTrack(sound: p) }
-        asOne("Add \(p.name)") {
-            if p.isDrums {
-                addTrack(.drums, preset: p.name)
-                edit("addkit") { s in
-                    if let t = trackID, let i = s.sectionIndex(sectionID ?? "") {
-                        s.sections[i].parts[t] = AppModel.emptyRows([(36, "Kick"), (38, "Snare"), (42, "Hat"), (46, "Open hat")], &s)
-                    }
-                }
-                pane = .steps
-            } else {
-                addTrack(.instrument, preset: p.name)
-                pane = .roll
-            }
-        }
+        addTrack(sound: p)
     }
     /// Gives a drum channel its usual rows in a pattern where it had none.
     func startRows(_ t: ID) {
@@ -444,11 +237,9 @@ extension AppModel {
             let t = Track(
                 name: String(name.prefix(40)), kind: .drums, color: song.tracks.count % 10,
                 sound: Sound(preset: "Your audio", params: ["oneShot": 1], sampler: SamplerSource(file: id)), volume: -6)
-            let sid = sectionID
             edit(label: "Add \(name)") { s in
                 s.files.append(AudioFile(id: id, name: name, seconds: Double(cut[0].count) / engineRate, channels: cut.count))
                 s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count)
-                if !s.isTracked, let i = s.sectionIndex(sid ?? "") { s.sections[i].parts[t.id] = AppModel.emptyRows([(60, t.name)], &s) }
             }
             trackID = t.id
             pane = .steps
@@ -675,6 +466,6 @@ extension AppModel {
     }
     func clearPattern() {
         guard let id = sectionID else { return }
-        edit(label: "Clear Pattern") { $0.clear(section: id) }
+        edit(label: "Clear Region") { $0.clear(section: id) }
     }
 }

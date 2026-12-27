@@ -219,14 +219,6 @@ struct MainToolbar: ToolbarContent {
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help(
                 Shortcuts.help("Loop part of the song", "Loop", "⇧⌘L") + ". Drag across the bar numbers to choose which.")
         }
-        if !app.isTracked {
-            ToolbarItem(placement: .principal) {
-                Picker("Play", selection: Binding(get: { app.loopSection }, set: { if $0 != app.loopSection { app.toggleLoop() } })) {
-                    Text("Pattern").tag(true)
-                    Text("Song").tag(false)
-                }.pickerStyle(.segmented).help("Play the open pattern on repeat, or the whole playlist (⌘L)")
-            }
-        }
         ToolbarItem(placement: .principal) {
             Button {
                 settings.toggle()
@@ -391,7 +383,7 @@ struct SongSettings: View {
     }
 }
 
-/// The playlist on top, and the open pattern below it.
+/// The tracks on top, and the open region below them.
 struct WorkView: View {
     @Environment(AppModel.self) private var app
     @State private var dragged: CGFloat?
@@ -399,9 +391,9 @@ struct WorkView: View {
     var body: some View {
         GeometryReader { g in
             let top = min(
-                max(130, dragged ?? g.size.height * (app.song.isTracked ? 0.52 : 0.42)), max(130, g.size.height - 210))
+                max(130, dragged ?? g.size.height * 0.52), max(130, g.size.height - 210))
             VStack(spacing: 0) {
-                Group { if app.song.isTracked { TracksView() } else { PlaylistView() } }.frame(height: top)
+                TracksView().frame(height: top)
                 Divider().overlay {
                     Color.clear.frame(height: 9).contentShape(Rectangle()).pointerStyle(.rowResize).gesture(
                         DragGesture(coordinateSpace: .global).onChanged { d in

@@ -60,7 +60,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     static func menus(_ a: AppModel) -> [(String, [[Action]])] {
         [
             ("File", new(a) + save(a) + file(a)), ("Edit", edit(a) + notes(a)), ("Transport", transport(a)), ("Song", song(a)),
-            a.isTracked ? ("Region", region(a)) : ("Pattern", pattern(a)), ("Track", channel(a)), ("View", view(a)),
+            ("Region", region(a)), ("Track", channel(a)), ("View", view(a)),
         ]
     }
     static func edit(_ a: AppModel) -> [[Action]] {
@@ -140,7 +140,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(
                     a.autoWrite == .off ? "Record Automation" : "Stop Recording Automation", id: "Record Automation", "a",
                     [.command, .control],
-                    ai: "settings record_automation", on: a.isTracked
+                    ai: "settings record_automation"
                 ) { a.autoWrite = a.autoWrite == .off ? .touch : .off }
             ],
             [
@@ -261,24 +261,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
             [Action("Delete Region", ai: "change region", on: some) { a.deleteSelection() }],
         ]
     }
-    static func pattern(_ a: AppModel) -> [[Action]] {
-        [
-            [
-                Action("New Pattern", "p", ai: "change add_pattern") { a.newPattern() },
-                Action("New Vocal Pattern", ai: "change add_pattern") { a.newVocalPattern() },
-                Action("Duplicate Pattern", "p", [.command, .shift], ai: "change add_pattern") { a.newPattern(copy: true) },
-            ],
-            [
-                Action("Double Length", ai: "change edit_pattern") { a.doubleSection() },
-                Action("Clear Pattern", ai: "change edit_pattern") { a.clearPattern() },
-            ],
-            [
-                Action("Delete Pattern", ai: "change delete_pattern", on: a.song.sections.count > 1) {
-                    if let id = a.sectionID { a.delete(pattern: id) }
-                }
-            ],
-        ]
-    }
     static func channel(_ a: AppModel) -> [[Action]] {
         let t = a.track
         let plays = t != nil && t?.kind != .master
@@ -308,9 +290,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
             ],
             [
                 Action(
-                    a.isTracked ? "Duplicate Track" : "Duplicate Track", id: "Duplicate Channel", ai: "change duplicate_track", on: plays
+                    "Duplicate Track", ai: "change duplicate_track", on: plays
                 ) { if let t = a.trackID { a.duplicateTrack(t) } },
-                Action(a.isTracked ? "Delete Track" : "Delete Track", id: "Delete Channel", ai: "change delete_track", on: plays) {
+                Action("Delete Track", ai: "change delete_track", on: plays) {
                     if let t = a.trackID { a.deleteTrack(t) }
                 },
             ],
@@ -438,10 +420,10 @@ struct Menus: Commands {
         }
         CommandMenu("Transport") { MenuItems(groups: Action.transport(app), live: live) }
         CommandMenu("Song") { MenuItems(groups: Action.song(app), live: live) }
-        CommandMenu(app.isTracked ? "Region" : "Pattern") {
-            MenuItems(groups: app.isTracked ? Action.region(app) : Action.pattern(app), live: live)
+        CommandMenu("Region") {
+            MenuItems(groups: Action.region(app), live: live)
         }
-        CommandMenu(app.isTracked ? "Track" : "Track") { MenuItems(groups: Action.channel(app), live: live) }
+        CommandMenu("Track") { MenuItems(groups: Action.channel(app), live: live) }
         CommandGroup(before: .sidebar) {
             MenuItems(groups: Action.view(app), live: live)
             Divider()
@@ -778,7 +760,7 @@ struct MenuItems: View {
             let one = opt ? a.song.beatUnit : a.song.barLength
             let b = a.engine.beat()
             let to = max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one)
-            if a.loopSection { a.seek(inPattern: min(to, max(0, a.sectionLength - one))) } else { a.seek(to) }
+            a.seek(to)
             return true
         }
         return false

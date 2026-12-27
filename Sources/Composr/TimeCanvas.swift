@@ -626,7 +626,7 @@ final class TimeRuler: NSView {
         let b = min(length - 0.01, max(0, ((x - zero) / beatW() * 4).rounded(.down) / 4))
         if b != last {
             last = b
-            whole() ? app?.seek(b) : app?.seek(inPattern: b)
+            whole() ? app?.seek(b) : app?.seek(inRegion: b)
         }
     }
 }

@@ -151,7 +151,7 @@ public enum Tools {
             ]),
             reads: true),
         Tool(
-            name: "find", title: "Find Sounds and Patterns",
+            name: "find", title: "Find Sounds and Grooves",
             about:
                 "How a beat gets made here (kind how, once), how a style works (kind craft, before writing music), and what Composr has: 213 sounds, grooves, effects, and the controls of a track's sound and effects with their ranges and current values.",
             input: o(
@@ -259,8 +259,7 @@ public enum Tools {
                     ("tempo", n("For find: the tempo you're going to use, so loops that fit come first. Default: the song's")),
                     ("key", t("For find: the key you're going to use, like \"C minor\"")),
                     ("path", t("For use: the name as find gives it, or a full path. For folders: the path")),
-                    ("as", t("For use", ["kit", "loop", "chops", "channel", "instrument", "drum", "playlist", "recording"])),
-                    ("pattern", t("For use: which part or pattern, instead of the open one")),
+                    ("as", t("For use", ["kit", "loop", "chops", "channel", "instrument", "drum", "recording"])),
                     (
                         "song_follows",
                         b("For loop: true sets the song to the loop's tempo and key. Good when the loop is the heart of a new beat")
@@ -414,7 +413,7 @@ public enum Tools {
         ("Reverse, normalize, split into phrases, fade shapes", "change recording"),
         ("Hear two takes at once", "change recording"),
         ("Sample settings, slices and playing on keys", "change sampler"), ("Browse and drag samples", "samples find"),
-        ("Drop a file on a drum, the rack or the playlist", "samples use"), ("Use a folder as a drum kit", "samples kit"),
+        ("Drop a file on a drum or a track", "samples use"), ("Use a folder as a drum kit", "samples kit"),
         ("Add a loop that fits the song", "samples loop"), ("Chop a recording into slices", "samples chops"),
         ("Import a MIDI file", "samples use"), ("Save a block or a recording as a sample", "samples save"),
         ("Listen to a reference song", "reference"), ("What Claude knows about you", "remember add"), ("Browse sounds", "find sounds"),
@@ -496,7 +495,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "4.9"
+    static let version = "5.0"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

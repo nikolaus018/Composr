@@ -466,7 +466,6 @@ struct ExportView: View {
                 SwiftUI.Section {
                     Picker("Export", selection: $what) {
                         Text("Whole Song").tag(What.song)
-                        if !app.isTracked { Text("This Pattern").tag(What.section) }
                         if let c = chosen { Text(c.name).tag(What.section) }
                         Text("Stems (One File per Track)").tag(What.stems)
                         Text("MIDI File").tag(What.midi)
@@ -535,13 +534,13 @@ struct ExportView: View {
                     .cancelAction)
                 Button("Export…") { go() }.disabled(busy || silent).keyboardShortcut(.defaultAction)
             }.padding(16)
-        }.frame(width: 440).fixedSize(horizontal: false, vertical: true).onAppear { if silent, hasSound(in: .section) { what = .section } }
+        }.frame(width: 440).fixedSize(horizontal: false, vertical: true)
     }
     /// There'd be nothing to hear in the file.
     private var silent: Bool { !hasSound(in: what) }
     /// The bars that are selected, or that loop.
     private var chosen: (from: Double, to: Double, name: String)? {
-        guard app.isTracked,
+        guard
             let r = app.span.map({ ($0.a, $0.b) }) ?? (app.cycling ? app.cycle.map { ($0.lowerBound, $0.upperBound) } : nil)
         else { return nil }
         let bar = app.song.barLength
@@ -558,15 +557,14 @@ struct ExportView: View {
                         })
             }
         }
-        return w == .section && !app.isTracked
-            ? app.section.map(plays) == true : s.arrangement.contains { $0.muted != true && s.effective($0).map(plays) == true }
+        return s.arrangement.contains { $0.muted != true && s.effective($0).map(plays) == true }
     }
     private func go() {
         failed = nil
         done = nil
         let p = NSSavePanel()
         p.canCreateDirectories = true
-        let base = what == .section ? "\(app.song.name) \(chosen?.name ?? app.section?.name ?? "")" : app.song.name
+        let base = what == .section ? "\(app.song.name) \(chosen?.name ?? "")" : app.song.name
         if what != .stems, let ut = UTType(filenameExtension: what == .midi ? "mid" : o.format.ext) { p.allowedContentTypes = [ut] }
         p.nameFieldStringValue = what == .midi ? base + ".mid" : what == .stems ? base + " stems" : base + "." + o.format.ext
         guard p.runModal() == .OK, let u = p.url else { return }
@@ -580,7 +578,6 @@ struct ExportView: View {
         x.loudness = loud.target
         x.tags.artist = artist
         if x.tags.title.isEmpty { x.tags.title = song.name }
-        x.scope = w == .section && part == nil ? .section(app.sectionID ?? "", use: app.useID) : .song
         busy = true
         progress = 0
         let tick: @Sendable (Double) -> Bool = { v in

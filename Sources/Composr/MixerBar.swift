@@ -27,12 +27,10 @@ struct MixBar: View {
         @Bindable var app = app
         HStack(spacing: 14) {
             Picker("Show", selection: $app.mixFilter) { ForEach(MixFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.fixedSize()
-            if app.isTracked {
-                Picker("Record Automation", selection: $app.autoWrite) {
-                    ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.fixedSize().help(
-                    "Move any control while the song plays and it's written down. Touch: until you let go. Latch: until the song stops.")
-            }
+            Picker("Record Automation", selection: $app.autoWrite) {
+                ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.fixedSize().help(
+                "Move any control while the song plays and it's written down. Touch: until you let go. Latch: until the song stops.")
             Spacer(minLength: 0)
             LoudnessReadout()
         }.controlSize(.small).padding(.horizontal, 14).frame(height: 36)

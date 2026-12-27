@@ -77,7 +77,7 @@ extension AppModel {
                 editPart(label: "Find Tempo") { p, _ in if let i = p.clips.firstIndex(where: { $0.id == id }) { p.clips[i].madeAt(f.tempo) }
                 }
                 if follow {
-                    edit(label: "Change Tempo") { s in if s.isTracked { s.setTempo(f.tempo, from: at) } else { s.tempo = f.tempo } }
+                    edit(label: "Change Tempo") { $0.setTempo(f.tempo, from: at) }
                 }
             }
             notice =

@@ -87,7 +87,7 @@ extension AppModel {
             notice = "That song can't be read."
             return []
         }
-        if song.isTracked, !o.isTracked { o = o.toTracks() }
+        o = AppModel.asTracks(o)
         var s = song
         var names: [String] = []
         var last: ID?
@@ -192,7 +192,7 @@ struct BringTracksView: View {
             }
             Divider()
             HStack {
-                if app.isTracked { Toggle("With everything on them", isOn: $content) }
+                Toggle("With everything on them", isOn: $content)
                 Spacer()
                 Button("Cancel") { app.bringing = false }.keyboardShortcut(.cancelAction)
                 Button(picked.count > 1 ? "Add \(picked.count) Tracks" : "Add Track") {

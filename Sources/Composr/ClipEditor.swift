@@ -46,11 +46,9 @@ struct AudioEditor: View {
                 Text(
                     app.isBlank
                         ? "Sing or play as long as you like. The song starts with what you record."
-                        : app.voiceOnly
-                            ? "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1). What you sing lands \(app.isTracked ? "there on this track" : "in this pattern")."
-                            : app.loopSection
-                                ? "\(app.isTracked ? "The song goes round" : "The pattern repeats") while you record. Each time round is a take, and you keep the best parts."
-                                : "Recording starts where the playhead is."
+                        : app.loopRange != nil && app.cycling
+                            ? "The loop goes round while you record. Each time round is a take, and you keep the best parts."
+                            : "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1), and what you sing lands there on this track."
                 ).font(.callout).foregroundStyle(.secondary)
                 MicChoice()
             }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -61,9 +59,7 @@ struct AudioEditor: View {
             ? "Drag a note up or down to change its pitch, sideways to move it, its ends to hold it longer. Double-click to reset it."
             : c.takes.count > 1
                 ? "Drag across a take to use it there. The speaker beside each take plays it with the others, or silences it."
-                : app.isTracked
-                    ? "Drag across the waveform to choose a piece: Delete cuts it out, a two-finger click offers more."
-                    : "Drag the bar on top to move it, its ends to trim. Drag across the waveform and press Delete to cut a piece out."
+                : "Drag across the waveform to choose a piece: Delete cuts it out, a two-finger click offers more."
     }
 }
 /// The last few seconds of what the microphone hears, while it records.
@@ -247,12 +243,10 @@ final class ClipCanvas: TimeCanvas {
         guard let c = base.first(where: { $0.id == id }) else { return }
         let d = (p.x - from.x) / beatW
         let sec = s.seconds
-        // On a track, moving and trimming belong to the region above.
-        if app?.isTracked == true {
-            switch zone {
-            case .bar, .left, .right: return
-            default: break
-            }
+        // Moving and trimming belong to the region above.
+        switch zone {
+        case .bar, .left, .right: return
+        default: break
         }
         switch zone {
         case .none, .speaker: break

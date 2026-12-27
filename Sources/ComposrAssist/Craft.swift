@@ -57,12 +57,12 @@ public enum Craft {
                 - Dull, muffled, an old microphone that stops at 10 kHz: an EQ has nothing to lift there. Exciter, Amount 30–60, and the De-esser after it.
                 - Hiss and hum: noise_reduction 40–70. A TV, traffic, people, the beat out of the speakers: isolate 70–100. Echo: room 40–70. Quiet and loud words: Vocal leveler before the Compressor. Breaths 40–60, never all the way, or it sounds cut.
                 - Bigger hooks: Doubler 20–40, or real second takes with align_to the lead, amount 70–90, which sounds better. Harmonies: a third above and a fourth or a third below, 6–9 dB quieter, panned 40–70 to both sides; follow chords when a scale note rubs. They land in tune even where the take is flat, so a flat note rubs against them: tune the take, or have it sung again. In hooks, with harmonies_bars, not under everything.
-                - Deeper or strange: Vocal transformer, Formant -2 to -4 with Pitch 0 for size, Pitch -3 to -5 for the slowed sound. Robot: Vocoder; the chords have to be written in the patterns.
+                - Deeper or strange: Vocal transformer, Formant -2 to -4 with Pitch 0 for size, Pitch -3 to -5 for the slowed sound. Robot: Vocoder; the song's chords have to be named, with the chords op.
                 - A whole chain at once: vocal_preset, then adjust. Closer to a certain artist's sound: match_tone to their song, amount 50–70.
                 - Clean base: low cut 90–110 Hz, -2 to -3 dB at 250–350 Hz, +2 at 3–4 kHz, +2 above 10 kHz. Compressor ratio 3–4, fast enough to hold 4–6 dB. Takes come in equally loud by themselves.
                 - Emo rap: pitch correction to the key, amount 70–90, glide 10–30 for the audible edge. Drive (Tape) 20–35, a little chorus or a quiet double, reverb 25–35 and echo 15–25. Dark rather than crisp. Two more takes, quiet, panned 40 left and right in the hook.
                 - Pop rap: tighter and brighter, less reverb (10–18), echo only at line ends. Rap, dry: reverb 5–10.
-                - One pattern holds all the voices of a song, each on its own channel: lead, doubles, ad-libs, harmonies. Add one with add_track like the lead. No pattern per voice.
+                - Every voice has a track of its own, all through the song: lead, doubles, ad-libs, harmonies. Add one with add_track like the lead, never one per part.
                 - Ad-libs: low cut 300 Hz, high cut 5 kHz, more echo, off to a side, 6–9 dB quieter.
                 - Level against the whole beat while singing: -3 to +1 dB. If words get lost, take 2–3 dB out of the guitar or keys at 2–4 kHz before turning the voice up.
                 """),

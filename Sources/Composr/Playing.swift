@@ -75,7 +75,7 @@ extension AppModel {
     /// Writes the wheels as they were turned into a region. Between the first and the last movement they replace what was there.
     func keepTurned() {
         defer { turned = [] }
-        guard isTracked, let u = useID, let p = song.region(u) else { return }
+        guard let u = useID, let p = song.region(u) else { return }
         for k in ControlLane.Kind.allCases {
             var q = turned.filter { $0.kind == k }
             // Only the last time round.
@@ -146,40 +146,35 @@ extension AppModel {
         guard recording == .notes, let id = lane?.id ?? trackID else { return [] }
         let k = beatsPerSecond
         let now = playing ? engine.beat() : 0
-        let len = openEnded ? .infinity : sectionLength
+        // Seen where it's played: from the open region's start, or from where recording into an empty track began.
+        let from = useID.flatMap { song.region($0) }?.origin ?? recordingFrom
+        let len = section == nil ? .infinity : sectionLength
         var o = (Array(recent.dropFirst(mark)) + pedalled).filter { $0.beat >= -0.1 }.map {
             GridNote(
-                lane: id, time: $0.beat, pitch: $0.pitch, velocity: $0.velocity,
+                lane: id, time: $0.beat - from, pitch: $0.pitch, velocity: $0.velocity,
                 length: (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k)
         }
         // Only the pass being played now; older ones are chosen between afterwards.
         if !isDrums, len.isFinite, let i = o.indices.dropFirst().last(where: { o[$0].time < o[$0 - 1].time - 0.5 }) { o = Array(o[i...]) }
         for h in held.values where h.beat >= -0.1 {
-            o.append(GridNote(lane: id, time: h.beat, pitch: h.pitch, velocity: h.velocity, length: max(0.05, now - h.beat)))
+            o.append(GridNote(lane: id, time: h.beat - from, pitch: h.pitch, velocity: h.velocity, length: max(0.05, now - h.beat)))
         }
         return o
     }
-    var beatsPerSecond: Double { (section?.tempo ?? song.tempo) / 60 }
+    var beatsPerSecond: Double { song.bpm(at: max(0, engine.beat())) / 60 }
 
     // MARK: Recording
 
     /// Nothing has been written anywhere yet.
     var isBlank: Bool {
-        (isTracked || song.arrangement.count <= 1)
-            && song.sections.allSatisfy { s in
-                s.parts.values.allSatisfy { p in
-                    p.clips.isEmpty
-                        && p.lanes.allSatisfy { l in
-                            l.source == .written && (l.steps.isEmpty || song.rhythm(l.rhythm)?.hits.isEmpty != false)
-                        }
-                }
+        song.sections.allSatisfy { s in
+            s.parts.values.allSatisfy { p in
+                p.clips.isEmpty
+                    && p.lanes.allSatisfy { l in
+                        l.source == .written && (l.steps.isEmpty || song.rhythm(l.rhythm)?.hits.isEmpty != false)
+                    }
             }
-    }
-    /// Gives an open-ended take room to run.
-    func openUp() {
-        var s = song
-        if let id = sectionID, let i = s.sectionIndex(id) { s.sections[i].bars = 256 }
-        engine.load(s, CompileOptions(scope: scope, loop: nil, jump: 0))
+        }
     }
     func record() {
         if recording == .audio {
@@ -216,16 +211,14 @@ extension AppModel {
         }
         engine.metronome(true)
         if playing { return }  // join in where the music is
-        openEnded = isBlank && !isTracked
-        if openEnded { openUp() }
-        if isTracked, isBlank {
+        if isBlank {
             reload()
             engine.flush()
         }
         let bar = song.barLength
-        let here = isTracked ? ((max(0, engine.beat()) + 0.3) / bar).rounded(.down) * bar : nil
-        recordingFrom = loopRange?.lowerBound ?? here ?? 0
-        engine.play(from: loopSection || openEnded ? 0 : loopRange?.lowerBound ?? here, countIn: countInBeats)
+        let here = ((max(0, engine.beat()) + 0.3) / bar).rounded(.down) * bar
+        recordingFrom = loopRange?.lowerBound ?? here
+        engine.play(from: recordingFrom, countIn: countInBeats)
         playing = true
     }
     func finishNotes(stop: Bool) {
@@ -233,22 +226,20 @@ extension AppModel {
         if pedalDown { for p in pedalled { keepPlayed(p) } }
         pedalled = []
         let got = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.beat >= -0.2 }.sorted { $0.on < $1.on }
-        let wasOpen = openEnded
         recording = nil
         backToRecording()
-        openEnded = false
         engine.metronome(metronome)
         if keysForRecording {
             keysOpen = false
             keysForRecording = false
         }
-        if stop || got.isEmpty && wasOpen {
+        if stop {
             engine.stop()
             playing = false
         }
         guard !got.isEmpty else {
             // Only the wheels were turned, over what's there already.
-            if isTracked, let t = trackID, let b = turned.first?.beat,
+            if let t = trackID, let b = turned.first?.beat,
                 let u = song.regions(on: t).first(where: { $0.start <= b + 0.01 && $0.end > b })?.use.id
             {
                 let n = stepMark
@@ -257,40 +248,16 @@ extension AppModel {
                 keepTurned()
                 joinSteps(from: n + 1)
             }
-            reload(jump: wasOpen ? 0 : nil)
+            reload()
             return
         }
-        if isTracked {
-            let first = isBlank
-            keepOnTrack(
-                got.map {
-                    ($0.beat, max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), $0.pitch, $0.velocity)
-                })
-            // You hear the first thing you played straight away, from its beginning.
-            if first, !stop { reload(jump: recordingFrom) }
-            return
-        }
-        var offset = 0.0
-        if !loopSection, !wasOpen, let u = useID { offset = song.origin(of: u) ?? 0 }
-        // Played ahead of the block, over another part of the song: it keeps its place in the bars. All of it at the block's start would be one big chord.
-        let len = max(0.25, sectionLength)
-        func into(_ b: Double) -> Double {
-            b > -0.25 ? max(0, b) : (b.truncatingRemainder(dividingBy: len) + len).truncatingRemainder(dividingBy: len)
-        }
-        write(
+        let first = isBlank
+        keepOnTrack(
             got.map {
-                PlayedNote(
-                    pitch: $0.pitch, start: into($0.beat - offset),
-                    length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), velocity: $0.velocity)
-            }, open: wasOpen)
-        // You hear what you played straight away.
-        if wasOpen {
-            reload(jump: 0)
-            if !stop {
-                engine.play(from: 0)
-                playing = true
-            }
-        }
+                ($0.beat, max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), $0.pitch, $0.velocity)
+            })
+        // You hear the first thing you played straight away, from its beginning.
+        if first, !stop { reload(jump: recordingFrom) }
     }
     /// Uses the most recent playing even though nothing was recording.
     func keepRecent() {
@@ -307,28 +274,18 @@ extension AppModel {
         }
         let k = beatsPerSecond
         let loose = g.contains { $0.beat < 0 }
-        if isTracked {
-            // Played while nothing ran, it goes where the playhead is.
-            let bar = song.barLength
-            let at = (max(0, engine.beat()) / bar).rounded(.down) * bar
-            let t0 = HostTime.seconds(first.on)
-            keepOnTrack(
-                g.sorted { $0.on < $1.on }.map {
-                    (
-                        loose ? at + (HostTime.seconds($0.on) - t0) * k : $0.beat,
-                        max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k), $0.pitch, $0.velocity
-                    )
-                })
-            if !playing { play(from: at) }
-            return
-        }
-        write(
+        // Played while nothing ran, it goes where the playhead is.
+        let bar = song.barLength
+        let at = (max(0, engine.beat()) / bar).rounded(.down) * bar
+        let t0 = HostTime.seconds(first.on)
+        keepOnTrack(
             g.sorted { $0.on < $1.on }.map {
-                PlayedNote(
-                    pitch: $0.pitch, start: loose ? (HostTime.seconds($0.on) - HostTime.seconds(first.on)) * k : $0.beat,
-                    length: max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k), velocity: $0.velocity)
-            }, open: loose && isBlank)
-        if !playing { play(from: 0) }
+                (
+                    loose ? at + (HostTime.seconds($0.on) - t0) * k : $0.beat,
+                    max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * k), $0.pitch, $0.velocity
+                )
+            })
+        if !playing { play(from: at) }
     }
     /// Notes that were played along with the song go into the region they fall in, which grows with them, or into a new one.
     private func keepOnTrack(_ all: [(beat: Double, length: Double, pitch: Int, velocity: Double)]) {
@@ -353,23 +310,18 @@ extension AppModel {
         keepTurned()
         write(
             // In the order they were played: that's how the rounds of a loop are told apart.
-            all.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - p.origin), length: $0.length, velocity: $0.velocity) },
-            open: false)
+            all.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - p.origin), length: $0.length, velocity: $0.velocity) })
         joinSteps(from: n + 1)
     }
-    private func write(_ all: [PlayedNote], open: Bool) {
+    private func write(_ all: [PlayedNote]) {
         let before = song
         var passes: [[PlayedNote]] = [[]]
-        if open {
-            passes = [all]
-        } else {
-            for n in all {
-                if let l = passes.last?.last, n.start < l.start - 0.5 { passes.append([]) }
-                passes[passes.count - 1].append(n)
-            }
+        for n in all {
+            if let l = passes.last?.last, n.start < l.start - 0.5 { passes.append([]) }
+            passes[passes.count - 1].append(n)
         }
         if isDrums {
-            put(all, on: before, open: open)
+            put(all, on: before)
             return
         }
         // A few stray notes at the end of the last time round don't count as a pass.
@@ -377,7 +329,7 @@ extension AppModel {
         passes = passes.filter { $0.count * 3 >= most }
         // What was there stays, as with drums. Recording a second line once deleted the first without a word.
         let over = !gridNotes.isEmpty
-        put(passes.last ?? all, on: before, open: open)
+        put(passes.last ?? all, on: before)
         if passes.count > 1 || over { review = Review(passes: passes, choice: passes.count - 1, before: before, over: over) }
     }
     /// Swaps in another pass, or all of them together.
@@ -386,26 +338,16 @@ extension AppModel {
         r.choice = i
         r.keep = keep ?? r.keep
         let n = stepMark
-        put(i.map { r.passes[$0] } ?? r.passes.flatMap { $0 }, on: r.before, open: false, keep: r.keep)
+        put(i.map { r.passes[$0] } ?? r.passes.flatMap { $0 }, on: r.before, keep: r.keep)
         joinSteps(from: n)
         review = r
     }
-    private func put(_ all: [PlayedNote], on base: Song, open: Bool, keep: Bool = true) {
+    private func put(_ all: [PlayedNote], on base: Song, keep: Bool = true) {
         guard let t = track, let sid = sectionID else { return }
-        // A first take starts where you started playing. Bars spent getting ready aren't part of it.
         let bar = song.barLength
-        let wait = open ? (((all.map(\.start).min() ?? 0) + 0.13) / bar).rounded(.down) * bar : 0
-        let played =
-            wait > 0
-            ? all.map {
-                var n = $0
-                n.start = max(0, n.start - wait)
-                return n
-            } : all
-        let blank = isBlank && song == base || open
-        let bars = open ? Listen.bars(played, bar: bar) : nil
-        let len = bars.map { Double($0) * bar } ?? sectionLength
-        let notes = played.map { n -> PlayedNote in
+        let blank = isBlank && song == base
+        let len = sectionLength
+        let notes = all.map { n -> PlayedNote in
             var n = n
             n.start = n.start.truncatingRemainder(dividingBy: len)
             if len - n.start < 0.12 { n.start = 0 }
@@ -416,23 +358,18 @@ extension AppModel {
         var said: [String] = []
         edit("record") { s in
             s = base
-            if let b = bars, let i = s.sectionIndex(sid) { s.sections[i].bars = b }
             // The first playing in a song tells us its key and chords, so everything added later fits.
-            if blank, t.kind == .instrument, let k = Listen.key(played) {
+            if blank, t.kind == .instrument, let k = Listen.key(all) {
                 if k != s.key { said.append("in \(k.name)") }
                 s.key = k
             }
-            let place = isTracked ? useID.flatMap { s.region($0) } : nil
-            let named = place.map { !s.chords(from: $0.start, to: $0.end).isEmpty } ?? (s.section(sid)?.chords.isEmpty == false)
-            if t.kind == .instrument, let i = s.sectionIndex(sid), !named, Set(notes.map { mod($0.pitch, 12) }).count >= 3 {
+            if t.kind == .instrument, let p = useID.flatMap({ s.region($0) }), s.chords(from: p.start, to: p.end).isEmpty,
+                Set(notes.map { mod($0.pitch, 12) }).count >= 3
+            {
                 let c = Listen.chords(notes, length: len, bar: bar, key: s.key)
                 if !c.isEmpty {
-                    if let place {
-                        let at = c.map { ChordEvent(beat: $0.beat + place.origin - place.start, chord: $0.chord) }
-                        s.setHarmony(at, from: place.start, to: place.end)
-                    } else {
-                        s.sections[i].chords = c
-                    }
+                    s.setHarmony(
+                        c.map { ChordEvent(beat: $0.beat + p.origin - p.start, chord: $0.chord) }, from: p.start, to: p.end)
                     said.append("chords " + c.map { $0.chord.symbol(flats: s.key.prefersFlats) }.joined(separator: ", "))
                 }
             }
@@ -512,48 +449,34 @@ extension AppModel {
             return x
         }
     }
-    /// Notes of the other channels in this pattern.
+    /// Notes of the other instruments at the same time.
     var ghostNotes: [GridNote] {
-        guard let x = section, let cx = context else { return [] }
-        if isTracked, let p = useID.flatMap({ song.region($0) }) {
-            // What the other instruments play at the same time.
-            let on = song.placed.filter { q in
-                q.use.muted != true && q.start < p.origin + p.natural && q.end > p.origin
-                    && song.track(of: q.use).flatMap { song.track($0) }.map { $0.kind == .instrument && $0.id != trackID && !$0.mute }
-                        == true
-            }
-            let others = on.compactMap { q in song.section(q.use.section)?.parts.values.first }
-            let used = Set(others.flatMap { $0.lanes.map(\.rhythm) })
-            let rs = song.rhythms.filter { used.contains($0.id) }
-            if let m = ghostMemo, m.parts == others, m.rhythms == rs, m.chords == cx.chords, m.length == p.origin { return m.notes }
-            let n = on.flatMap { q -> [GridNote] in
-                guard let y = song.effective(q.use), let t = y.track, let part = y.parts[t], let c = song.regionContext(q.use.id) else {
-                    return []
-                }
-                let up = song.transposes(t) ? q.use.variation.transpose : 0
-                let one = Resolver.resolve(part, in: c, rhythms: rs, feels: [])
-                return stride(from: q.origin, to: q.end - 0.001, by: max(0.25, q.natural)).flatMap { o in
-                    one.compactMap { h -> GridNote? in
-                        let b = o + h.start
-                        guard b >= q.start - 0.001, b < q.end, b >= p.origin - 0.001, b < p.origin + p.natural else { return nil }
-                        return GridNote(lane: "", time: b - p.origin, pitch: h.pitch + up, length: h.length)
-                    }
-                }
-            }
-            ghostMemo = (others, rs, cx.chords, p.origin, n)
-            return n
+        guard let cx = context, let p = useID.flatMap({ song.region($0) }) else { return [] }
+        // What the other instruments play at the same time.
+        let on = song.placed.filter { q in
+            q.use.muted != true && q.start < p.origin + p.natural && q.end > p.origin
+                && song.track(of: q.use).flatMap { song.track($0) }.map { $0.kind == .instrument && $0.id != trackID && !$0.mute }
+                    == true
         }
-        // Worked out again only when the other channels change, never while you drag a note in this one.
-        let others = song.parts.filter { $0.kind == .instrument && $0.id != trackID && !$0.mute }.compactMap { x.parts[$0.id] }
+        let others = on.compactMap { q in song.section(q.use.section)?.parts.values.first }
         let used = Set(others.flatMap { $0.lanes.map(\.rhythm) })
         let rs = song.rhythms.filter { used.contains($0.id) }
-        if let m = ghostMemo, m.parts == others, m.rhythms == rs, m.chords == cx.chords, m.length == cx.length { return m.notes }
-        let n = others.flatMap {
-            Resolver.resolve($0, in: cx, rhythms: rs, feels: []).map {
-                GridNote(lane: "", time: $0.start, pitch: $0.pitch, length: $0.length)
+        if let m = ghostMemo, m.parts == others, m.rhythms == rs, m.chords == cx.chords, m.length == p.origin { return m.notes }
+        let n = on.flatMap { q -> [GridNote] in
+            guard let y = song.effective(q.use), let t = y.track, let part = y.parts[t], let c = song.regionContext(q.use.id) else {
+                return []
+            }
+            let up = song.transposes(t) ? q.use.variation.transpose : 0
+            let one = Resolver.resolve(part, in: c, rhythms: rs, feels: [])
+            return stride(from: q.origin, to: q.end - 0.001, by: max(0.25, q.natural)).flatMap { o in
+                one.compactMap { h -> GridNote? in
+                    let b = o + h.start
+                    guard b >= q.start - 0.001, b < q.end, b >= p.origin - 0.001, b < p.origin + p.natural else { return nil }
+                    return GridNote(lane: "", time: b - p.origin, pitch: h.pitch + up, length: h.length)
+                }
             }
         }
-        ghostMemo = (others, rs, cx.chords, cx.length, n)
+        ghostMemo = (others, rs, cx.chords, p.origin, n)
         return n
     }
     var pickedNotes: [GridNote] { gridNotes.filter { picked.contains(NoteKey($0)) } }
@@ -736,7 +659,7 @@ extension AppModel {
     private func left(_ n: Int) {
         if n > 0 {
             notice =
-                "\(n) note\(n == 1 ? "" : "s") didn't fit into the \(isTracked ? "region" : "pattern"). Undo, make it longer, then try again."
+                "\(n) note\(n == 1 ? "" : "s") didn't fit into the region. Undo, make it longer, then try again."
         }
     }
     func duplicatePicked() {
@@ -752,7 +675,7 @@ extension AppModel {
         }
         let new = all.filter { $0.time < sectionLength - 0.01 }
         guard !new.isEmpty else {
-            notice = "There's no room after these notes. Make the \(isTracked ? "region" : "pattern") longer first."
+            notice = "There's no room after these notes. Make the region longer first."
             return
         }
         let k = Set(new.map(NoteKey.init))
@@ -880,9 +803,9 @@ extension AppModel {
     }
     func doubleSection() {
         guard let id = sectionID else { return }
-        sayingCut(id) { edit(label: isTracked ? "Double the Region" : "Double the Pattern") { $0.double(section: id) } }
+        sayingCut(id) { edit(label: "Double the Region") { $0.double(section: id) } }
     }
-    /// Says so when a block couldn't grow along, or the new bars would be missed in the song without a word.
+    /// Says so when a region couldn't grow along, or the new bars would be missed in the song without a word.
     private func sayingCut(_ id: ID, _ f: () -> Void) {
         func whole() -> Set<ID> { Set(song.arrangement.filter { $0.section == id && $0.span == nil }.map(\.id)) }
         let was = whole()
@@ -890,7 +813,7 @@ extension AppModel {
         let cut = was.subtracting(whole()).count
         if cut > 0, let x = song.section(id) {
             notice =
-                "\(x.name) has \(x.bars) bars now. In the playlist \(cut == 1 ? "its block stays" : "\(cut) blocks stay") as long as before, because another one follows. Move that one, then pull the right edge."
+                "\(x.name) has \(x.bars) bars now. In the song \(cut == 1 ? "it stays" : "\(cut) of its copies stay") as long as before, because another region follows. Move that one, then pull the right edge."
         }
     }
 }

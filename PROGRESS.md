@@ -4,6 +4,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 5.0, 2026-12-27: the pattern view is gone, songs are tracks everywhere. Shortcuts of your own, an event list, the tempo of recordings, a first recording as long as you like, loop rounds as takes for notes, chords read from loops and playing, takes moved to tracks of their own and back, big songs three times as quick, saved within a second.
 Version 4.9, 2026-12-27: recordings split into their instruments, key changes inside a song, hidden tracks, notes on tracks, the wave itself when zoomed in, sound files come in whole at the playhead.
 Version 4.8, 2026-12-27: takes from different recordings match in level and colour, mastering to a loudness with true peak, a check before release, Claude uses the velocity numbers on the screen. Matching and mastering are measured, not yet judged by ear.
 Version 4.7, 2026-12-27: export at 44.1 and 96 kHz, in mono, as MP3 (with LAME installed), with title and artist inside, dry stems; templates, tracks from other songs, clean-up of unused recordings, undo history.

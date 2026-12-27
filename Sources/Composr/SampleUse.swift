@@ -12,7 +12,7 @@ extension AppModel {
     }
 
     /// A MIDI file becomes a pattern with a channel for each of its parts. Into an empty song it brings its tempo and time signature too.
-    func importMIDI(_ u: URL, at: Double? = nil, row: Int? = nil) {
+    func importMIDI(_ u: URL, at: Double? = nil) {
         guard let m = (try? Data(contentsOf: u)).flatMap(MIDIFile.read) else {
             notice = "\(u.lastPathComponent) has no notes that can be read."
             return
@@ -82,11 +82,10 @@ extension AppModel {
             s.pin()
             s.sections.append(x)
             if first { s.arrangement = [] }
-            s.arrangement.append(SectionUse(id: "midi" + x.id, section: x.id, at: at ?? s.totalBeats, row: row ?? 0))
+            s.arrangement.append(SectionUse(id: "midi" + x.id, section: x.id, at: at ?? s.totalBeats))
             if first, let k = Balancer.key(s) { s.key = k }
         }
-        if let u = song.arrangement.last { select(use: u.id) }
-        if let t = section.flatMap({ x in song.parts.first { x.parts[$0.id] != nil } }) { trackID = t.id }
+        if let u = song.arrangement.last { open(region: u.id) }
         screen = .song
         tab = .notes
         pane = isDrums ? .steps : .roll
@@ -182,100 +181,61 @@ extension AppModel {
         }
     }
 
-    /// Puts a loop into the open pattern. It takes the song's tempo and key; in a song with nothing in it yet, the song takes the loop's.
+    /// Puts a loop on a track of its own, from the bar the playhead is in. It takes the song's tempo and key; in a song with nothing in it yet, the song takes the loop's.
     /// - Returns: what happened, in words.
     @discardableResult func addLoop(_ u: URL, _ tags: SampleTags, leads: Bool? = nil) -> String? {
-        if isTracked {
-            let bar = song.barLength
-            if leads == true, let b = tags.beats, let r = try? AudioFiles.read(u), r.seconds > 0 {
-                let bpm = (b * 60 / r.seconds * 10).rounded() / 10
-                edit(label: "Follow the Loop") {
-                    $0.tempo = min(300, max(20, bpm))
-                    if let k = tags.key { $0.key = k }
-                }
-            }
-            drop(u, at: (max(0, engine.beat()) / bar).rounded(.down) * bar, on: track?.kind == .audio && section == nil ? trackID : nil)
-            return
-                "\(u.deletingPathExtension().lastPathComponent) is on \(track?.name ?? "a track of its own"), in the song's tempo and key"
+        guard let sound = try? AudioFiles.read(u) else {
+            notice = "Couldn't read \(u.lastPathComponent)."
+            return nil
         }
-        guard let sid = sectionID, let (file, sound) = bring(u) else { return nil }
+        let name = u.deletingPathExtension().lastPathComponent
         let leads = leads ?? isBlank
-        let tempo = leads ? (tags.bpm ?? song.tempo).rounded() : section?.tempo ?? song.tempo
+        let tempo = leads ? (tags.bpm ?? song.tempo).rounded() : song.tempo
         let key = leads ? tags.key ?? song.key : song.key
         let fit = LoopFit(tags, tempo: tempo, key: key)
         let bar = song.barLength
-        let alone =
-            section?.parts.values.allSatisfy { p in
-                p.clips.isEmpty && p.lanes.allSatisfy { l in song.rhythm(l.rhythm)?.hits.isEmpty != false }
-            } ?? true
+        let at = (max(0, engine.beat()) / bar).rounded(.down) * bar
         // Hearing the loop's chords lets the bass and everything after it fit.
         let n = max(1, Int((fit.beats / bar).rounded()))
         let heard: [Chord?] =
             tags.family == "Drums" || tags.family == "Percussion" || tags.tonic == nil || abs(Double(n) * bar - fit.beats) > 0.01
             ? []
-            : VoiceAnalysis.chords(sound, barSeconds: bar * 30 / fit.tempo, bars: n * 2, key: tags.key).map {
+            : VoiceAnalysis.chords(sound.channels, barSeconds: bar * 30 / fit.tempo, bars: n * 2, key: tags.key).map {
                 $0?.transposed(fit.semitones)
             }
-        let empty = track.flatMap { $0.kind == .audio && part?.clips.isEmpty != false && !hasClips($0.id) ? $0 : nil }
-        let t = empty ?? Track(name: freeName(String(file.name.prefix(32))), kind: .audio, color: song.tracks.count % 10, volume: -6)
-        var said = ""
-        edit(label: "Add \(file.name)") { s in
-            s.files.append(file)
+        asOne("Add \(name)") {
             if leads {
-                s.tempo = tempo
-                s.key = key
-            }
-            if empty == nil {
-                s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count)
-            } else if let i = s.trackIndex(t.id) {
-                s.tracks[i].name = String(file.name.prefix(32))
-            }
-            guard let i = s.sectionIndex(sid) else { return }
-            if alone { s.setBars(min(64, max(1, Int((fit.beats / bar - 0.02).rounded(.up)))), section: sid) }
-            let long = s.length(of: s.sections[i])
-            var at = 0.0
-            var p = s.sections[i].parts[t.id] ?? Part(feel: "straight")
-            if s.sections[i].chords.isEmpty, heard.contains(where: { $0 != nil }) {
-                var c: [ChordEvent] = []
-                for k in 0..<max(1, Int((long / bar * 2).rounded(.up))) {
-                    if let x = heard[k % heard.count], c.last?.chord != x { c.append(ChordEvent(beat: Double(k) * bar / 2, chord: x)) }
+                edit {
+                    $0.tempo = tempo
+                    $0.key = key
                 }
-                s.setChords(c, section: sid)
             }
-            // It goes round until the pattern ends.
-            while at < long - 0.05 {
-                var c = AudioClip(
-                    name: file.name, start: at, length: min(fit.beats, long - at), takes: [Take(name: file.name, file: file.id, offset: 0)],
-                    tempo: fit.tempo, stretch: .instrument)
-                c.tuning.transpose = Double(fit.semitones)
-                c.fadeIn = 0.0015
-                c.fadeOut = 0.0015
-                p.clips.append(c)
-                at += max(0.25, fit.beats)
+            drop(u, at: at, on: track?.kind == .audio && section == nil ? trackID : nil)
+            if let p = useID.flatMap({ song.region($0) }), song.chords(from: p.start, to: p.end).isEmpty,
+                heard.contains(where: { $0 != nil })
+            {
+                var c: [ChordEvent] = []
+                for (k, x) in heard.enumerated() {
+                    if let x, c.last?.chord != x { c.append(ChordEvent(beat: Double(k) * bar / 2, chord: x)) }
+                }
+                edit { $0.setHarmony(c, from: p.start, to: p.end) }
             }
-            s.sections[i].parts[t.id] = p
-            let bars = stride(from: 0, to: heard.count, by: 2).map { k in
-                let two = [heard[k], heard[k + 1]].map { $0?.symbol(flats: key.prefersFlats) ?? "unclear" }
-                return two[0] == two[1] || two[1] == "unclear" ? two[0] : two.joined(separator: " ")
-            }.joined(separator: " | ")
-            said =
-                "\(file.name): \(Notation.short(fit.beats / bar, 2)) bars"
-                + (abs(fit.speed - 1) > 0.004
-                    ? ", played at \(Int((fit.speed * 100).rounded()))% speed to fit \(Notation.short(tempo)) bpm" : ", at its own speed")
-                + (fit.semitones == 0
-                    ? tags.tonic == nil ? "" : ", already in key"
-                    : ", moved \(fit.semitones > 0 ? "up" : "down") \(abs(fit.semitones)) semitones into \(key.name)")
-                + (fit.beats > long + 0.05 ? ". The \(isTracked ? "region" : "pattern") is shorter, so only its start plays" : "")
-                + (heard.contains { $0 != nil }
-                    ? ". Its chords, bar by bar: \(bars). Keep the bass on these roots"
-                    : heard.isEmpty
-                        ? "" : ". Its chords aren't clear, so keep the bass on \(Pitch.className(key.tonic, flats: key.prefersFlats))")
         }
-        trackID = t.id
-        clipID = part?.clips.first?.id
-        pane = .roll
         if leads { notice = "The song is now at \(Notation.short(tempo)) bpm\(tags.key == nil ? "" : " in \(key.name)"), like the loop." }
-        return said
+        let bars = stride(from: 0, to: heard.count, by: 2).map { k in
+            let two = [heard[k], heard[k + 1]].map { $0?.symbol(flats: key.prefersFlats) ?? "unclear" }
+            return two[0] == two[1] || two[1] == "unclear" ? two[0] : two.joined(separator: " ")
+        }.joined(separator: " | ")
+        return "\(name): \(Notation.short(fit.beats / bar, 2)) bars from bar \(Int(at / bar) + 1)"
+            + (abs(fit.speed - 1) > 0.004
+                ? ", played at \(Int((fit.speed * 100).rounded()))% speed to fit \(Notation.short(tempo)) bpm" : ", at its own speed")
+            + (fit.semitones == 0
+                ? tags.tonic == nil ? "" : ", already in key"
+                : ", moved \(fit.semitones > 0 ? "up" : "down") \(abs(fit.semitones)) semitones into \(key.name)")
+            + (heard.contains { $0 != nil }
+                ? ". Its chords, bar by bar: \(bars). Keep the bass on these roots"
+                : heard.isEmpty
+                    ? "" : ". Its chords aren't clear, so keep the bass on \(Pitch.className(key.tonic, flats: key.prefersFlats))")
     }
 }
 

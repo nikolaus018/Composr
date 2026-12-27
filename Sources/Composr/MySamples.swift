@@ -19,13 +19,6 @@ extension AppModel {
         return await saveSample(s, n ?? x.name)
     }
     func saveSample(use id: ID, named n: String? = nil) async -> URL? { await saveSample(block: id, named: n) }
-    /// The same for a whole pattern, whether it's in the playlist or not.
-    func saveSample(pattern id: ID, named n: String? = nil) async -> URL? {
-        guard let x = song.section(id) else { return nil }
-        var s = song
-        s.arrangement = [SectionUse(section: id, at: 0, row: 0)]
-        return await saveSample(s, n ?? x.name)
-    }
     /// A recording, or the selected stretch of it.
     func saveSample(clip id: ID, range: ClosedRange<Double>?, named n: String? = nil) async -> URL? {
         guard let t = trackID, let x = section, var c = x.parts[t]?.clips.first(where: { $0.id == id }) else { return nil }

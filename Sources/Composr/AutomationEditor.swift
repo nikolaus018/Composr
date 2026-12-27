@@ -52,14 +52,10 @@ struct AutomationEditor: View {
                         ? "Double-click to add a point. Keep holding to draw." : "Drag points or the line. Double-click adds and deletes."
                 ).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
-                if app.isTracked {
-                    Picker("Record", selection: Bindable(app).autoWrite) {
-                        ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .fixedSize().help(
-                        "Move any control while the song plays and it's written down. Touch: until you let go. Latch: until the song stops."
-                    )
-                }
+                Picker("Record", selection: Bindable(app).autoWrite) {
+                    ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.fixedSize().help(
+                    "Move any control while the song plays and it's written down. Touch: until you let go. Latch: until the song stops.")
                 Menu("Shapes") {
                     Button("Fade In") { put([AutomationPoint(0, 0), AutomationPoint(len, rest())]) }
                     Button("Fade Out") { put([AutomationPoint(0, rest()), AutomationPoint(len, 0)]) }
@@ -78,7 +74,7 @@ struct AutomationEditor: View {
                 app: app,
                 state: CurveState(
                     points: pts, rest: rest(), ghosts: ghosts(), length: len, bar: app.song.barLength, snap: app.snap, hue: track.color,
-                    playing: app.playing, place: "\(track.id)\(app.isTracked ? "" : app.sectionID ?? "")\(target)", name: name),
+                    playing: app.playing, place: "\(track.id)\(target)", name: name),
                 make: { CurveCanvas(app: $0) }
             ) { v, s in
                 v.put = { put($0, $1) }
@@ -151,44 +147,14 @@ struct AutomationEditor: View {
         return 0.5
     }
     private func ghosts() -> [Ghost] {
-        if app.isTracked {
-            return app.song.regions(on: track.id).map { Ghost(start: $0.start, length: $0.length, pitch: 0) }
-        }
-        if track.kind == .instrument {
-            let n = app.gridNotes
-            let s = app.spans(n)
-            return n.compactMap { x in s[NoteKey(x)].map { Ghost(start: $0.start, length: $0.length, pitch: x.pitch) } }
-        }
-        if track.kind == .drums {
-            let len = app.sectionLength
-            return (app.section?.parts[track.id]?.lanes ?? []).flatMap { l in
-                app.song.rhythm(l.rhythm).map {
-                    NoteEdit.repeated($0, to: len).hits.map {
-                        Ghost(start: $0.time, length: 0.2, pitch: l.steps.first?.notes.first?.pitch ?? 36)
-                    }
-                } ?? []
-            }
-        }
-        return (app.section?.parts[track.id]?.clips ?? []).map { Ghost(start: $0.start, length: $0.length, pitch: 0) }
+        app.song.regions(on: track.id).map { Ghost(start: $0.start, length: $0.length, pitch: 0) }
     }
     private func put(_ p: [AutomationPoint], _ key: String? = nil) {
         let t = target
-        if app.isTracked {
-            app.editTrack(track.id, key.map { "grid-auto" + $0 }, label: "Change Automation") { q in
-                var l = (q.automation ?? []).filter { $0.target != t }
-                if !p.isEmpty { l.append(AutomationLane(target: t, points: p)) }
-                q.automation = l.isEmpty ? nil : l
-            }
-            return
-        }
-        app.editPart(track.id, key) { q, _ in
-            if p.isEmpty {
-                q.automation.removeAll { $0.target == t }
-            } else if let i = q.automation.firstIndex(where: { $0.target == t }) {
-                q.automation[i].points = p
-            } else {
-                q.automation.append(AutomationLane(target: t, points: p))
-            }
+        app.editTrack(track.id, key.map { "grid-auto" + $0 }, label: "Change Automation") { q in
+            var l = (q.automation ?? []).filter { $0.target != t }
+            if !p.isEmpty { l.append(AutomationLane(target: t, points: p)) }
+            q.automation = l.isEmpty ? nil : l
         }
     }
 }
@@ -201,7 +167,7 @@ struct CurveState: Equatable {
 
 final class CurveCanvas: TimeCanvas {
     private(set) var s = CurveState()
-    override var wholeSong: Bool { app?.isTracked == true }
+    override var wholeSong: Bool { true }
     var put: ([AutomationPoint], String?) -> Void = { _, _ in }, words: (Double) -> String = { _ in "" }
     private(set) var picked = Set<Int>()
     private enum Act {

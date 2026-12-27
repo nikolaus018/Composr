@@ -94,7 +94,7 @@ extension AppModel {
     /// Takes a change to a track over as automation, when that's being written.
     /// - Returns: false when it's an ordinary change.
     func writes(_ id: ID, _ f: (inout Track) -> Void) -> Bool {
-        guard autoWrite != .off, playing, isTracked, compare == nil, let was = song.track(id) else { return false }
+        guard autoWrite != .off, playing, compare == nil, let was = song.track(id) else { return false }
         var now = was
         f(&now)
         let d = was.moved(to: now)
@@ -178,7 +178,7 @@ extension AppModel {
 extension AppModel {
     /// Where automation has a control at the playhead, from 0 to 1. Nil when its own setting counts, or a hand is on it.
     func follows(_ track: ID, _ target: String) -> Double? {
-        guard isTracked, playing, inHand[track + "|" + target] == nil,
+        guard playing, inHand[track + "|" + target] == nil,
             let l = song.track(track)?.automation?.first(where: { $0.target == target }), !l.points.isEmpty
         else { return nil }
         let b = engine.beat()

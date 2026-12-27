@@ -156,7 +156,6 @@ import SwiftUI
         f.onlyHere = app.editsHere
         f.picked = app.solidNotes.filter { app.picked.contains(NoteKey($0)) }
         f.playing = app.playing
-        f.looping = app.loopSection
         f.beat = max(0, app.engine.beat())
         f.range = app.span.map { $0.a...$0.b }
         f.rangeTracks = app.span?.tracks ?? []
@@ -364,10 +363,8 @@ import SwiftUI
             let sq = a["pattern"].text
             if tq == nil, sq == nil, a["part"].text == nil, a["bars"].text == nil {
                 var o = Describe.overview(s, f)
-                if s.isTracked, let t = f.track.flatMap({ s.track($0) }), let p = f.use.flatMap({ s.region($0) }) {
+                if let t = f.track.flatMap({ s.track($0) }), let p = f.use.flatMap({ s.region($0) }) {
                     o += "\n\nOpen region: " + Describe.regions(s, track: t, from: p.start, to: p.end)
-                } else if !s.isTracked, let t = f.track.flatMap({ s.track($0) }), let x = f.section {
-                    o += "\n\nOpen part: " + Describe.part(t, Place(x, use: f.use), s)
                 }
                 if let q = offer {
                     o +=
@@ -378,37 +375,20 @@ import SwiftUI
                 }
                 return o
             }
-            if s.isTracked {
-                let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s)
-                let one = tq.flatMap { $0.lowercased() == "all" ? nil : $0 }
-                let on = try one.map { [try s.find(track: $0, f, any: true)] } ?? s.parts
-                let from = r?.from ?? 0
-                let to = r?.to ?? max(s.totalBeats, s.barLength)
-                let c = s.chords(from: from, to: to)
-                let head =
-                    c.isEmpty
-                    ? ""
-                    : "Chords from bar \(Int(from / s.barLength) + 1): \(Describe.brief(Progression.format(c, barLength: s.barLength, length: to - from, flats: s.key.prefersFlats)))\n\n"
-                return head
-                    + on.map { t in
-                        t.kind == .bus || t.kind == .master ? Describe.sound(t, s) : Describe.regions(s, track: t, from: from, to: to)
-                    }.joined(separator: "\n\n")
-            }
-            let at = try s.find(section: sq, f)
-            if tq?.lowercased() == "all" || tq == nil {
-                let c =
-                    s.seen(at).map { x in
-                        x.chords.isEmpty
-                            ? ""
-                            : "Chords of \(s.title(at)): "
-                                + Progression.format(x.chords, barLength: s.barLength, length: s.length(of: x), flats: s.key.prefersFlats)
-                                + "\n\n"
-                    } ?? ""
-                return c
-                    + s.parts.filter { s.part($0.id, at)?.isEmpty == false }.map { Describe.part($0, at, s) }.joined(separator: "\n\n")
-                    .ifEmpty("\(s.title(at)) is empty.")
-            }
-            return Describe.part(try s.find(track: tq, f, any: true), at, s)
+            let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s)
+            let one = tq.flatMap { $0.lowercased() == "all" ? nil : $0 }
+            let on = try one.map { [try s.find(track: $0, f, any: true)] } ?? s.parts
+            let from = r?.from ?? 0
+            let to = r?.to ?? max(s.totalBeats, s.barLength)
+            let c = s.chords(from: from, to: to)
+            let head =
+                c.isEmpty
+                ? ""
+                : "Chords from bar \(Int(from / s.barLength) + 1): \(Describe.brief(Progression.format(c, barLength: s.barLength, length: to - from, flats: s.key.prefersFlats)))\n\n"
+            return head
+                + on.map { t in
+                    t.kind == .bus || t.kind == .master ? Describe.sound(t, s) : Describe.regions(s, track: t, from: from, to: to)
+                }.joined(separator: "\n\n")
         case "find":
             if ["craft", "how"].contains(a["kind"].text) { readAt = Date() }
             let s = app.isOpen ? app.song : nil
@@ -540,24 +520,16 @@ import SwiftUI
             let f = focus
             let sq = a["pattern"].text
             let t = try a["track"].text.map { try s.find(track: $0, f) }
-            var scope = PlayScope.song
             var title = "the whole song"
-            if s.isTracked {
-                if let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s) {
-                    s = s.excerptForBounce(r.from, r.to)
-                    title = r.title
-                }
-            } else if sq?.lowercased() != "song" {
-                let p = try s.find(section: sq, f)
-                scope = .section(p.section, use: p.use)
-                title = s.title(p)
+            if let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s) {
+                s = s.excerptForBounce(r.from, r.to)
+                title = r.title
             }
-            let sc = scope
             let ti = title
             let heard = s
             let like = target
             return await Task.detached {
-                Ear.listen(heard, store: store, scope: sc, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
+                Ear.listen(heard, store: store, scope: .song, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
             }.value
         case "reference":
             let q = a["song"].text ?? ""
@@ -829,13 +801,9 @@ import SwiftUI
             o.loudness = l
         }
         var name = s.name
-        if s.isTracked, let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, s) {
+        if let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, s) {
             s = s.excerptForBounce(r.from, r.to)
             name += " " + r.title.prefix { $0 != "," }
-        } else if what == "pattern", !s.isTracked {
-            let p = try s.find(section: a["pattern"].text, focus)
-            o.scope = .section(p.section, use: p.use)
-            name += " " + (s.seen(p)?.name ?? "")
         }
         let dir = AppModel.home.appendingPathComponent("Exports")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -939,7 +907,7 @@ import SwiftUI
     }
     func show(_ e: Entry) {
         app.screen = .song
-        if let p = e.place, app.sectionID != p.section { app.open(pattern: p.section) }
+        if let p = e.place, app.sectionID != p.section { app.open(content: p.section) }
         if let t = e.track, app.song.track(t) != nil { app.trackID = t }
     }
 
@@ -968,13 +936,13 @@ import SwiftUI
         light(hit)
         app.screen = .song
         // Show it and play it: an idea nobody hears isn't worth much.
-        if let h = hit.first, !hit.contains(where: { $0.section == app.sectionID }) { app.open(pattern: h.section) }
+        if let h = hit.first, !hit.contains(where: { $0.section == app.sectionID }) { app.open(content: h.section) }
         if let h = hit.first(where: { $0.section == app.sectionID }),
             !hit.contains(where: { $0.section == app.sectionID && $0.track == app.trackID })
         {
             app.trackID = h.track
         }
-        if hear, !app.playing { app.play(from: app.loopSection ? 0 : nil) }
+        if hear, !app.playing { app.play() }
     }
     /// One of an assistant's changes was undone, or done again. The chat once kept its green tick either way.
     func mark(undone: Bool) {

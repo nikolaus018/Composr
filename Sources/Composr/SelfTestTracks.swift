@@ -25,7 +25,9 @@ extension SelfTest {
             check(false, "the tracks are on screen")
             exit(1)
         }
-        check(a.isTracked && a.song.arrangement.count == 1 && a.section != nil && a.isDrums, "a new song is a track with an empty region")
+        check(
+            a.song.isTracked && a.song.arrangement.count == 1 && a.section != nil && a.isDrums, "a new song is a track with an empty region"
+        )
         var n = 0
         func ev(_ t: NSEvent.EventType, _ p: CGPoint, _ clicks: Int, _ m: NSEvent.ModifierFlags) -> NSEvent {
             n += 1

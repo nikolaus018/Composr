@@ -2,7 +2,7 @@ import ComposrCore
 import ComposrEngine
 import SwiftUI
 
-/// Under the playlist: the pattern's steps, or one channel's notes.
+/// Under the tracks: the open region's steps, notes or recording.
 struct Editor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -11,7 +11,7 @@ struct Editor: View {
                 height: 42)
             if app.tab == .automation, let t = app.track {
                 AutomationEditor(track: t)
-            } else if app.isTracked, app.section == nil, let t = app.track {
+            } else if app.section == nil, app.recording != .notes, let t = app.track {
                 NoRegion(track: t)
             } else if app.pane == .steps {
                 RackView()
@@ -112,33 +112,25 @@ struct EditorBar: View {
                         }
                     })
             ) {
-                if !app.isTracked || app.isDrums { Text(app.voiceOnly && !app.isTracked ? "Voices" : "Steps").tag(0) }
-                if !app.isTracked || !app.isDrums { Text(app.track?.kind == .audio ? "Audio" : "Piano Roll").tag(1) }
+                if app.isDrums { Text("Steps").tag(0) }
+                if !app.isDrums { Text(app.track?.kind == .audio ? "Audio" : "Piano Roll").tag(1) }
                 Text("Automation").tag(2)
             }.pickerStyle(.segmented).labelsHidden().fixedSize().help(
                 Shortcuts.help("Steps", "Steps", "⌘1") + ", " + Shortcuts.help("piano roll", "Piano Roll", "⌘2") + " or "
                     + Shortcuts.help("automation", "Automation", "⌘6"))
-            if app.isTracked, app.recording == nil, let u = app.use, app.song.isLinked(u.section) {
+            if app.recording == nil, let u = app.use, app.song.isLinked(u.section) {
                 Menu("Linked", systemImage: "link") {
                     Button("Unlink from Its Copies") { app.edit(label: "Unlink") { $0.unlink(u.id) } }
                 }.fixedSize().help("This region has linked copies. What you change here changes in all of them.")
-            }
-            if !app.isTracked, app.blockDiffers, app.recording == nil, let u = app.use {
-                Menu("Only This Block", systemImage: "square.dashed") {
-                    Button("Make Unique") { app.makeUnique(u.id) }
-                    Button("Go Back to the Pattern") { app.resetBlock() }
-                }.fixedSize().help(
-                    "This block plays \(app.section?.name ?? "the pattern") a little differently. What you change here stays in this block."
-                )
             }
             if app.recording != nil {
                 Spacer()
                 Text(
                     app.punch != nil
                         ? "Only the selected bars are recorded"
-                        : app.openEnded
+                        : app.isBlank
                             ? app.recording == .audio ? "Sing or play as long as you like" : "Play as long as you like"
-                            : app.loopSection || app.loopRange != nil ? "Every time round is a take" : "Recording over the song"
+                            : app.loopRange != nil ? "Every time round is a take" : "Recording over the song"
                 ).foregroundStyle(.secondary)
                 Button {
                     app.togglePlay()
@@ -191,8 +183,8 @@ struct StepsBar: View {
                 }
                 Divider()
                 Button("Double Length") { app.doubleSection() }
-            }.fixedSize().help(app.isTracked ? "How long this region is before it repeats" : "How long this pattern is")
-                .alert("Pattern Length", isPresented: $asking) {
+            }.fixedSize().help("How long this region is before it repeats")
+                .alert("Region Length", isPresented: $asking) {
                     TextField("Bars", text: $bars)
                     Button("Set") {
                         if let n = Int(bars.trimmingCharacters(in: .whitespaces)), (1...512).contains(n) {
@@ -205,32 +197,30 @@ struct StepsBar: View {
                 } message: {
                     Text("From 1 to 512 bars.")
                 }
-            if !app.voiceOnly {
-                Menu(["0.25": "1/16 Steps", "0.125": "1/32 Steps", "0.5": "1/8 Steps"][String(grid)] ?? "Triplets") {
-                    Picker("Steps", selection: Binding(get: { grid }, set: { g in app.setGrid(g) })) {
-                        Text("1/8 Steps").tag(0.5)
-                        Text("1/16 Steps").tag(0.25)
-                        Text("1/32 Steps").tag(0.125)
-                        Text("Triplets").tag(1.0 / 3)
-                    }.pickerStyle(.inline).labelsHidden()
-                }.fixedSize().help("How finely the steps divide the bar")
-                if less < 2 {
-                    HStack(spacing: 6) {
-                        if less < 1 { Text("Swing").foregroundStyle(.secondary) }
-                        Slider(value: Binding(get: { app.swing }, set: { app.setSwing($0) }), in: 50...70).controlSize(.mini).frame(
-                            width: 80
-                        ).labelsHidden().resets { app.setSwing(50) }.accessibilityLabel("Swing")
-                        Text(app.swing < 50.5 ? "Off" : "\(Int(app.swing.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
-                            width: 32, alignment: .leading)
-                    }.help("Swing: moves every second step later")
-                }
+            Menu(["0.25": "1/16 Steps", "0.125": "1/32 Steps", "0.5": "1/8 Steps"][String(grid)] ?? "Triplets") {
+                Picker("Steps", selection: Binding(get: { grid }, set: { g in app.setGrid(g) })) {
+                    Text("1/8 Steps").tag(0.5)
+                    Text("1/16 Steps").tag(0.25)
+                    Text("1/32 Steps").tag(0.125)
+                    Text("Triplets").tag(1.0 / 3)
+                }.pickerStyle(.inline).labelsHidden()
+            }.fixedSize().help("How finely the steps divide the bar")
+            if less < 2 {
+                HStack(spacing: 6) {
+                    if less < 1 { Text("Swing").foregroundStyle(.secondary) }
+                    Slider(value: Binding(get: { app.swing }, set: { app.setSwing($0) }), in: 50...70).controlSize(.mini).frame(
+                        width: 80
+                    ).labelsHidden().resets { app.setSwing(50) }.accessibilityLabel("Swing")
+                    Text(app.swing < 50.5 ? "Off" : "\(Int(app.swing.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
+                        width: 32, alignment: .leading)
+                }.help("Swing: moves every second step later")
             }
             Spacer(minLength: 0)
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Capture Last Performance") { app.keepRecent() }
                 Button("Quantize Hits") { app.quantize() }.disabled(!app.isDrums)
                 Divider()
-                Button(app.isTracked ? "Clear Region" : "Clear Pattern", role: .destructive) { app.clearPattern() }
+                Button("Clear Region", role: .destructive) { app.clearPattern() }
             }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
         }
     }
@@ -515,11 +505,9 @@ struct OverlapBar: View {
         }
     }
 }
-/// Beat inside the open pattern, or nil while the song is elsewhere.
+/// Beat inside the open region, or nil while the song is elsewhere.
 @MainActor func local(_ app: AppModel) -> Double? {
     let b = app.engine.beat()
-    if app.loopSection { return b < 0 ? nil : b }
-    // In song mode the pattern may be playing anywhere in the playlist, or not at all.
     guard let p = app.song.placed.first(where: { $0.use.section == app.sectionID && b >= $0.start && b < $0.end }), p.natural > 0 else {
         return nil
     }

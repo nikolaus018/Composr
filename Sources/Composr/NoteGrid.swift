@@ -9,13 +9,14 @@ struct NoteGrid: View {
     var body: some View {
         let notes = app.gridNotes
         let live = app.liveNotes
-        let open = app.openEnded && app.recording != nil
+        let open = app.section == nil  // played into an empty track: it grows with the playing
         GridSurface(
             app: app,
             state: GridState(
                 notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.keyHere,
                 chords: app.context?.chords ?? [],
-                length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength,
+                length: open ? max(16, (((app.engine.beat() - app.recordingFrom) / 16).rounded(.down) + 1) * 16) : app.sectionLength,
+                bar: app.song.barLength,
                 unit: app.song.beatUnit, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
                 sounding: Set(app.sounding.keys), playing: app.playing, busy: app.recording != nil, mark: app.pasteAt,
                 ghosts: app.ghosts ? app.ghostNotes : [], controls: app.part?.controls ?? [], under: app.underNotes,

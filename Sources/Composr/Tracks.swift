@@ -318,12 +318,17 @@ struct TrackHeader: View, @MainActor Equatable {
 }
 
 extension AppModel {
-    var isTracked: Bool { song.isTracked }
     /// Bars before the region that's open. Editors count like the song does, as long as the region begins with a bar.
     var barsBefore: Int {
-        guard isTracked, let o = useID.flatMap({ song.origin(of: $0) }) else { return 0 }
+        guard let o = useID.flatMap({ song.origin(of: $0) }) else { return 0 }
         let n = o / song.barLength
         return abs(n - n.rounded()) < 0.001 ? max(0, Int(n.rounded())) : 0
+    }
+    /// Opens the region that plays this, the one under the playhead if there are several.
+    func open(content id: ID) {
+        let b = engine.beat()
+        let all = song.placed.filter { $0.use.section == id }
+        if let p = all.first(where: { $0.start <= b && $0.end > b }) ?? all.first { open(region: p.use.id) }
     }
     /// Opens a region below, and chooses its track.
     func open(region id: ID) {
@@ -342,7 +347,6 @@ extension AppModel {
     }
     /// The editor that fits the track that's chosen.
     func fitEditor() {
-        guard isTracked else { return }
         let p: Pane = isDrums ? .steps : .roll
         // Only what's shown below changes. The keys stay with the tracks when that's where the click was.
         let keys = surface
@@ -362,12 +366,12 @@ extension AppModel {
     }
     var seconds: [ID: Double] { Dictionary(song.files.map { ($0.id, $0.seconds) }) { a, _ in a } }
 
-    /// What changes over time on a track: over the song, or in the open pattern of a song from before.
+    /// What changes over time on a track.
     func automation(_ t: ID) -> [AutomationLane] {
-        isTracked ? song.track(t)?.automation ?? [] : section?.parts[t]?.automation ?? []
+        song.track(t)?.automation ?? []
     }
     var automationLength: Double {
-        isTracked ? max(16 * song.barLength, ((song.totalBeats / song.barLength).rounded(.up) + 4) * song.barLength) : sectionLength
+        max(16 * song.barLength, ((song.totalBeats / song.barLength).rounded(.up) + 4) * song.barLength)
     }
 
     /// Ideas on a track that aren't in the song. Songs from before could have patterns that were never placed.

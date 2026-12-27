@@ -424,19 +424,21 @@ import Synchronization
         a.countIn = false
         a.record()
         await wait(0.5)
-        check(a.recording == .audio && a.openEnded, "a first vocal is open-ended")
+        check(a.recording == .audio && a.loopRange == nil, "a first vocal goes on as long as you like")
         await wait(2.6)
         a.stop()
         await wait(0.3)
-        check(a.part?.clips.count == 1 && (a.section?.bars ?? 0) >= 2, "and sets the section's length", "\(a.section?.bars ?? 0) bars")
+        check(a.part?.clips.count == 1 && a.sectionLength > 4, "and its region is as long as that", "\(a.sectionLength) beats")
         a.stop()
-        a.editPart { p, _ in p.clips = [] }
+        a.undo()
         a.addTrack(.drums)
-        a.addDrum(36, "Kick")
+        a.rewind()
+        a.newRegion(on: a.trackID!, at: 0)
         a.editDrum(a.part!.lanes[0].id) { $0.toggle(step: 0) }
         a.trackID = a.song.tracks.first { $0.kind == .audio }!.id
+        a.loop(0...8)
         a.record()
-        await wait(Double(a.section!.bars) * 1.2 * 2.6)
+        await wait(2 * 1.2 * 2.6)
         a.stop()
         check(
             (a.part?.clips.first?.takes.count ?? 0) >= 2, "over a loop, each time round is a take",
@@ -458,10 +460,8 @@ import Synchronization
         a.newSong(named: "Clock")
         a.edit {
             $0.tempo = 120
-            $0.pin()
             $0.arrangement[0].span = 400
         }
-        a.loopSection = false
         a.reload(jump: 0)
         a.engine.flush()
         for loop in [0.0, 8] {
@@ -1114,144 +1114,6 @@ import Synchronization
         exit(0)
     }
 
-    /// Photographs every screen, in light and dark.
-    /// Photographs a vocal pattern of a given song, for looking at how singing works on screen.
-    /// Walks through a real song (COMPOSR_OPEN, a copy) and photographs what its owner sees on the way.
-    static func look(_ a: AppModel) async {
-        let dir = AppModel.home.appendingPathComponent("shots")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        await wait(1)
-        func shot(_ n: String, _ w: NSWindow? = nil) async {
-            await wait(0.6)
-            guard let w = w ?? main, let v = w.contentView?.superview ?? w.contentView,
-                let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)
-            else {
-                print("no window")
-                return
-            }
-            v.cacheDisplay(in: v.bounds, to: r)
-            try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(n + ".png"))
-            print("shot", n)
-            fflush(stdout)
-        }
-        func page(_ n: String, _ w: CGFloat, _ h: CGFloat, _ v: some View) async {
-            let x = NSWindow(
-                contentRect: NSRect(x: -3000, y: 0, width: w, height: h), styleMask: [.titled], backing: .buffered, defer: false)
-            x.isReleasedWhenClosed = false
-            x.contentView = NSHostingView(rootView: v.environment(a).background(Look.desk))
-            x.orderFrontRegardless()
-            await shot(n, x)
-            x.close()
-        }
-        if let w = main { w.setContentSize(NSSize(width: 1470, height: 829)) }
-        NSApp.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["COMPOSR_LOOK"] == "light" ? .aqua : .darkAqua)
-        a.browsing = false
-        a.panelOpen = false
-        await shot("00-start")
-        if let u = ProcessInfo.processInfo.environment["COMPOSR_OPEN"] { a.open(URL(fileURLWithPath: u)) }
-        await wait(1.5)
-        await shot("01-opened")
-        atOnce { a.assistant.open = true }
-        await wait(1)
-        await shot("02-claude")
-        atOnce { a.assistant.open = false }
-        for (i, x) in a.song.sections.filter({ $0.parts.values.contains { !$0.clips.isEmpty } }).prefix(4).enumerated() {
-            a.open(pattern: x.id)
-            a.pane = .steps
-            await wait(1.2)
-            await shot("1\(i)-voices-\(x.name)")
-            a.pane = .roll
-            await shot("1\(i)-audio-\(x.name)")
-            a.tuning = true
-            await wait(3)
-            await shot("1\(i)-pitch-\(x.name)")
-            a.tuning = false
-        }
-        atOnce { a.inspecting = true }
-        a.side = .part
-        await wait(3)
-        await shot("20-channel-voice")
-        await page("22-voice-panel", 330, 2900, Inspector())
-        if let t = a.track { await page("23-voice-effects", 330, 2600, Form { EffectSettings(track: t) }.formStyle(.grouped)) }
-        atOnce { a.inspecting = false }
-        atOnce { a.writing = true }
-        a.singing = false
-        do {
-            let l = (a.song.lyrics ?? "").components(separatedBy: "\n")
-            if l.count > 8 {
-                a.assistant.words = [
-                    .init(kind: "replace", line: 6, items: ["an idea for this line", "another one that's a little longer"], about: l[6]),
-                    .init(kind: "next", line: 8, items: ["what could come next", "or this instead"], about: l[8]),
-                ]
-            }
-        }
-        await shot("21-lyrics")
-        a.assistant.words = []
-        a.singing = true
-        await shot("22-sing")
-        a.singing = false
-        atOnce { a.writing = false }
-        a.screen = .mix
-        await shot("30-mixer")
-        a.screen = .song
-        if let g = a.song.parts.first(where: { $0.kind == .instrument }) {
-            a.open(pattern: a.song.sections[1].id)
-            a.trackID = g.id
-            a.pane = .roll
-            await shot("31-roll")
-            atOnce { a.inspecting = true }
-            a.side = .sound
-            await shot("32-sound")
-            atOnce { a.inspecting = false }
-            a.pane = .steps
-            await shot("33-steps")
-        }
-        a.newVocalPattern()
-        await shot("40-new-vocal")
-        a.addVoice()
-        a.pane = .roll
-        await shot("41-empty-voice")
-        a.recordingTo = a.trackID
-        a.liveTape = (0..<900).map { (i: Int) -> Float in
-            let x = Double(i)
-            let fast = abs(sin(x / 9))
-            let slow = abs(sin(x / 70))
-            return Float(fast * slow * 0.4)
-        }
-        a.recording = .audio
-        await shot("42-singing")
-        a.recording = nil
-        a.liveTape = []
-        a.pane = .steps
-        await page("50-versions", 900, 520, VersionsView())
-        await page("51-export", 560, 520, ExportView())
-        await page("52-settings", 540, 700, SettingsView())
-        await page("53-tempo", 320, 440, SongSettings())
-        atOnce { a.assistant.open = true }
-        a.assistant.chat.ask("slow")
-        await wait(5.4)
-        await shot("55-working")
-        a.assistant.chat.cancel()
-        atOnce { a.assistant.open = false }
-        if let u = a.song.placed.first(where: { a.song.section($0.use.section)?.name == "Producer Tag" }) {
-            let f = await a.saveSample(block: u.use.id)
-            let x = f.flatMap { try? AudioFiles.read($0) }
-            print("tag", f?.lastPathComponent ?? "-", x?.seconds ?? 0)
-        }
-        atOnce { a.browsing = true }
-        a.browser.kind = .samples
-        await wait(1)
-        await shot("60-samples")
-        a.browser.kind = .sounds
-        await shot("61-sounds")
-        if let w = main {
-            w.setContentSize(NSSize(width: 960, height: 600))
-            await shot("62-small")
-            atOnce { a.assistant.open = true }
-            await shot("63-small-claude")
-        }
-        exit(0)
-    }
     static func shots(_ a: AppModel) async {
         let dir = AppModel.home.appendingPathComponent("shots")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1289,9 +1151,9 @@ import Synchronization
                 [
                     "why": "Test", "sure": true,
                     "do": [
-                        ["op": "song", "tempo": 144, "key": "E minor"], ["op": "edit_pattern", "bars": 2, "name": "Drums"],
+                        ["op": "song", "tempo": 144, "key": "E minor"], ["op": "add_pattern", "bars": 2, "name": "Drums"],
                         [
-                            "op": "drums", "track": "Drums",
+                            "op": "drums", "track": "Drums", "pattern": "Drums",
                             "lines": [
                                 "Kick": "X.........x.....|X..x......x.....", "Clap": "........X.......",
                                 "Closed hat": "x.o.x.o.x.o.x.o.|x.o.x.3.x.o.x...",
@@ -1312,8 +1174,7 @@ import Synchronization
                         [
                             "op": "playlist",
                             "blocks": [
-                                ["pattern": "Melody", "bar": 1, "bars": 16, "row": 1], ["pattern": "Drums", "bar": 5, "bars": 8, "row": 2],
-                                ["pattern": "Melody", "bar": 9, "bars": 4, "row": 3, "transpose": 12],
+                                ["pattern": "Melody", "bar": 1, "bars": 16], ["pattern": "Drums", "bar": 5, "bars": 8],
                             ],
                         ],
                     ],
@@ -1326,19 +1187,11 @@ import Synchronization
                 a.loop(16...48)
                 a.solo(t, pad: 42)
                 a.solo(t, pad: 36)
-                a.edit {
-                    $0.pin()
-                    if let id = $0.arrangement.first?.id { $0.pullFront(of: id, to: 8) }
-                }
                 await shot("12-loop-solo")
                 a.loop(nil)
                 a.edit { $0 = was }
-                a.loopSection = true
-                a.reload(jump: 0)
             }
-            a.open(pattern: a.song.sections[1].id)
             a.trackID = a.song.parts.first { $0.name == "Guitar" }!.id
-            await shot("4-rack-melody")
             a.pane = .roll
             await shot("5-roll")
             a.keysOpen = true
@@ -1379,7 +1232,6 @@ import Synchronization
                 a.singing = false
                 await shot("26-timed")
                 a.singing = true
-                a.loopSection = false
                 a.reload(jump: 9)
                 a.play(from: 9)
                 await wait(0.6)
@@ -1388,7 +1240,6 @@ import Synchronization
                 a.singing = false
                 a.writing = w
                 a.edit { $0.lyrics = l }
-                a.loopSection = true
             }
             a.browser.kind = .samples
             await wait(0.3)

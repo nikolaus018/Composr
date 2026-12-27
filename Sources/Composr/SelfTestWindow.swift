@@ -15,7 +15,6 @@ extension SelfTest {
         case "byhand": await byHand(a)
         case "drive": await drive(a)
         case "shots": await shots(a)
-        case "look": await look(a)
         case "hands": await hands(a)
         case "tracks": await tracks(a)
         case "assist": await assist(a)

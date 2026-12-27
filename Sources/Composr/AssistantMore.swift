@@ -47,45 +47,24 @@ extension Assistant {
             return "Added \(p) to the browser."
         case "save":
             guard app.isOpen else { throw AssistError("No song is open.") }
-            if app.isTracked, a["pattern"].text == nil {
-                // A region is meant by its track and a bar inside it.
-                let t = try a["track"].text.map { _ in try track(a) } ?? app.track ?? { throw AssistError("Say which track.") }()
-                let L = app.song.barLength
-                let all = app.song.regions(on: t.id)
-                let b = a["bar"].number.map { ($0 - 1) * L }
-                guard
-                    let q = b.map({ b in all.first { $0.start <= b + 0.01 && $0.end > b + 0.01 } }) ?? all.first(where: {
-                        $0.use.id == app.useID
-                    }) ?? (all.count == 1 ? all[0] : nil)
-                else {
-                    throw AssistError(
-                        "Say which region of \(t.name), with bar. It has regions at bars \(all.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", "))."
-                    )
-                }
-                app.notice = nil
-                guard let u = await app.saveSample(block: q.use.id, named: a["name"].text ?? t.name) else {
-                    throw AssistError(app.notice ?? "That couldn't be saved.")
-                }
-                return
-                    "Saved as the sample \"\(u.deletingPathExtension().lastPathComponent)\". It's under My Samples in the browser, for every song."
-            }
-            let p = try app.song.find(section: a["pattern"].text, focus)
-            let n = a["name"].text
-            let all = app.song.placed.filter { $0.use.section == p.section }
+            // A region is meant by its track and a bar inside it.
+            let t = try a["track"].text.map { _ in try track(a) } ?? app.track ?? { throw AssistError("Say which track.") }()
             let L = app.song.barLength
-            var u: URL?
-            app.notice = nil
-            if let b = a["bar"].number {
-                guard let q = all.first(where: { $0.start <= (b - 1) * L + 0.01 && $0.end > (b - 1) * L + 0.01 }) else {
-                    throw AssistError("That isn't in the song at bar \(Notation.short(b)).")
-                }
-                u = await app.saveSample(block: q.use.id, named: n)
-            } else if let q = all.first(where: { $0.use.id == p.use }) ?? all.first {
-                u = await app.saveSample(block: q.use.id, named: n)
-            } else {
-                u = await app.saveSample(pattern: p.section, named: n)
+            let all = app.song.regions(on: t.id)
+            let b = a["bar"].number.map { ($0 - 1) * L }
+            guard
+                let q = b.map({ b in all.first { $0.start <= b + 0.01 && $0.end > b + 0.01 } }) ?? all.first(where: {
+                    $0.use.id == app.useID
+                }) ?? (all.count == 1 ? all[0] : nil)
+            else {
+                throw AssistError(
+                    "Say which region of \(t.name), with bar. It has regions at bars \(all.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", "))."
+                )
             }
-            guard let u else { throw AssistError(app.notice ?? "That couldn't be saved.") }
+            app.notice = nil
+            guard let u = await app.saveSample(block: q.use.id, named: a["name"].text ?? t.name) else {
+                throw AssistError(app.notice ?? "That couldn't be saved.")
+            }
             return
                 "Saved as the sample \"\(u.deletingPathExtension().lastPathComponent)\". It's under My Samples in the browser, for every song."
         case "find":
@@ -108,14 +87,13 @@ extension Assistant {
                 throw AssistError("That isn't a sound file, a MIDI file or a folder with a drum kit.")
             }
             try await quiet()
-            let was = (app.trackID, app.laneID, app.pane, app.useID, app.sectionID)
+            let was = (app.trackID, app.laneID, app.pane, app.useID)
             let old = app.song
             let n = app.stepMark
             let name = p.deletingPathExtension().lastPathComponent
             let how = midi ? "midi" : a["as"].text ?? (kit != nil ? "kit" : SampleTags.read(p).isLoop ? "loop" : "channel")
             app.notice = nil
             var said = ""
-            if !app.isTracked, let q = a["pattern"].text { app.loose(try app.song.find(section: q, focus).section) }
             switch how {
             case "kit":
                 guard let kit else { throw AssistError("\(name) isn't a folder of drums. Look for one with find and kind kit.") }
@@ -138,7 +116,7 @@ extension Assistant {
                     throw AssistError(
                         "\(name) isn't a loop: it doesn't say how many beats it has. Use it as a track, an instrument or a recording.")
                 }
-                if app.isTracked, let b = a["bar"].number { app.seek((max(1, b) - 1) * app.song.barLength) }
+                if let b = a["bar"].number { app.seek((max(1, b) - 1) * app.song.barLength) }
                 said =
                     app.addLoop(p, t, leads: a["song_follows"].bool ?? false).map {
                         "\($0). It's on the track \(app.track?.name ?? name)."
@@ -164,7 +142,7 @@ extension Assistant {
                 app.trackID = t.id
                 app.usePad(p, d.pitch, d.name)
                 said = "\(d.name) on \(t.name) now plays \(name)."
-            case "recording" where app.isTracked, "playlist" where app.isTracked:
+            case "recording", "playlist":
                 let L = app.song.barLength
                 if let b = a["bar"].number { guard (1...2000).contains(b) else { throw AssistError("\"bar\" goes from 1 to 2000.") } }
                 let at = a["bar"].number.map { ($0 - 1) * L } ?? (max(0, app.engine.beat()) / L).rounded(.down) * L
@@ -174,22 +152,12 @@ extension Assistant {
                 }
                 app.drop(p, at: at, on: on?.id)
                 said = "\(name) is on the track \(app.track?.name ?? name) from bar \(Int(at / L) + 1)."
-            case "playlist":
-                guard (1...2000).contains(a["bar"].number ?? 1), (1...200).contains(a["row"].number ?? 1) else {
-                    throw AssistError("\"bar\" goes from 1 to 2000 and \"row\" from 1 to 200.")
-                }
-                app.placeAudio(p, at: ((a["bar"].number ?? 1) - 1) * app.song.barLength, row: Int(a["row"].number ?? 1) - 1)
-                said = "\(name) is in the playlist at bar \(Int(a["bar"].number ?? 1))."
-            case "recording":
-                app.importAudio(p)
-                said = "\(name) is a recording in \(app.section?.name ?? "the song")."
-            default: throw AssistError("\"as\" is kit, loop, chops, track, instrument, drum, playlist or recording.")
+            default: throw AssistError("\"as\" is kit, loop, chops, channel, instrument, drum or recording.")
             }
             guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }
             app.markSteps(from: n, by: who, label: "Added \(name)")
             wrote(who, "Added \(name)", old, app.song)
             // What the musician was looking at stays where it was.
-            if let s = was.4 { app.loose(s) }
             app.useID = was.3
             if let t = was.0, app.song.track(t) != nil {
                 app.trackID = t
@@ -198,7 +166,7 @@ extension Assistant {
             app.pane = was.2
             return said
         case "split", "bounce":
-            guard app.isOpen, app.isTracked else { throw AssistError("No song is open.") }
+            guard app.isOpen else { throw AssistError("No song is open.") }
             let t = try app.song.find(track: a["track"].text, focus)
             let L = app.song.barLength
             let all = app.song.regions(on: t.id)
@@ -269,24 +237,16 @@ extension Assistant {
         if app.showStart { app.showStart = false }
         switch w {
         case "song":
-            app.loopSection = false
             app.reload(jump: at ?? 0)
             app.play(from: at ?? 0)
             return "Playing the song\(at == nil ? "" : " from bar \(Int(a["bar"].number!))")."
         case "pattern", "part":
-            if app.isTracked {
-                guard let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, app.song) else {
-                    throw AssistError("Say which part, or which bars.")
-                }
-                app.loop(r.from...r.to)
-                app.play(from: r.from)
-                return "Playing \(r.title) on repeat."
+            guard let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, app.song) else {
+                throw AssistError("Say which part, or which bars.")
             }
-            if a["pattern"].text != nil { app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section) }
-            app.loopSection = true
-            app.reload(jump: at ?? 0)
-            app.play(from: at ?? 0)
-            return "Playing \(app.section?.name ?? "it") on repeat."
+            app.loop(r.from...r.to)
+            app.play(from: r.from)
+            return "Playing \(r.title) on repeat."
         case "loop":
             guard let at, at >= 0 else { throw AssistError("Say which bars: bar and to_bar.") }
             let to = (a["to_bar"].number ?? a["bar"].number!) * bar
@@ -301,7 +261,7 @@ extension Assistant {
             if a["track"].text != nil { app.trackID = try track(a).id }
             guard let t = app.track, t.kind != .bus, t.kind != .master else { throw AssistError("Say which track to record on.") }
             app.screen = .song
-            if app.isTracked, let r = try Changes.stretch(part: a["part"].text, bars: a["bars"].text, app.song) {
+            if let r = try Changes.stretch(part: a["part"].text, bars: a["bars"].text, app.song) {
                 app.regionsPicked = []
                 app.span = TimeSpan(a: r.from, b: r.to, tracks: [t.id])
             }
@@ -320,24 +280,19 @@ extension Assistant {
     }
 
     func show(_ a: JSON) throws -> String {
-        if app.isTracked {
-            if a["track"].text != nil { app.trackID = try track(a).id }
-            if let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, app.song) {
-                if a["track"].text != nil, let t = app.trackID,
-                    let p = app.song.regions(on: t).first(where: { $0.start < r.to - 0.01 && $0.end > r.from + 0.01 })
-                {
-                    app.open(region: p.use.id)
-                    app.regionsPicked = [p.use.id]
-                    app.span = nil
-                } else {
-                    app.regionsPicked = []
-                    app.span = TimeSpan(a: r.from, b: r.to, tracks: Set(app.song.parts.map(\.id)))
-                }
-            }
-        } else if a["pattern"].text != nil {
-            app.open(pattern: try app.song.find(section: a["pattern"].text, focus).section)
-        }
         if a["track"].text != nil { app.trackID = try track(a).id }
+        if let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text, app.song) {
+            if a["track"].text != nil, let t = app.trackID,
+                let p = app.song.regions(on: t).first(where: { $0.start < r.to - 0.01 && $0.end > r.from + 0.01 })
+            {
+                app.open(region: p.use.id)
+                app.regionsPicked = [p.use.id]
+                app.span = nil
+            } else {
+                app.regionsPicked = []
+                app.span = TimeSpan(a: r.from, b: r.to, tracks: Set(app.song.parts.map(\.id)))
+            }
+        }
         if app.showStart, !["start", "songs"].contains(a["view"].text) { app.showStart = false }
         func song() {
             app.screen = .song
