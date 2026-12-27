@@ -514,7 +514,7 @@ public enum Tools {
             "Listen to my song in Composr, tell me in plain words what's wrong with the mix, and fix it without changing any notes."
         ),
         (
-            "variation", "Vary This Pattern",
+            "variation", "Vary This Region",
             "Suggest three variations of the part I have open in Composr: one subtle, one with more space, one surprising."
         ),
     ]

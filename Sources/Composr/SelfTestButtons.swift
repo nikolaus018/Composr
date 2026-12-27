@@ -343,6 +343,34 @@ extension SelfTest {
         case "who":
             return
                 "cursor in \(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing"), key window \(NSApp.keyWindow.map { $0 === w ? "this one" : "another" } ?? "none")"
+        case "nameless":
+            // Every control VoiceOver would stop at without a name to say.
+            var o: [String] = []
+            func go(_ x: Any, _ depth: Int, _ path: String) {
+                guard depth < 60, o.count < 200, let e = x as? NSAccessibilityProtocol else { return }
+                let r = e.accessibilityRole()
+                let t =
+                    [
+                        e.accessibilityLabel(), e.accessibilityTitle(),
+                        (e.accessibilityTitleUIElement() as? NSAccessibilityProtocol)?.accessibilityLabel(),
+                    ]
+                    .compactMap { $0 }.first { !$0.isEmpty } ?? ""
+                let q = path + (t.isEmpty ? "" : "/" + t.prefix(24))
+                let kinds: [NSAccessibility.Role] = [
+                    .button, .checkBox, .radioButton, .slider, .popUpButton, .menuButton, .textField, .comboBox, .incrementor, .image,
+                ]
+                if let r, kinds.contains(r), t.isEmpty, e.accessibilityFrame().width > 0 {
+                    let f = e.accessibilityFrame()
+                    o.append(
+                        "\(r.rawValue) \(Int(f.width))x\(Int(f.height)) at \(Int(f.minX - w.frame.minX)),\(Int(w.frame.maxY - f.maxY)) in \(q) value \(e.accessibilityValue() ?? "-") help \(e.accessibilityHelp() ?? "-")"
+                    )
+                }
+                (e.accessibilityChildren() ?? []).forEach { go($0, depth + 1, q) }
+            }
+            NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+            await wait(0.3)
+            for x in NSApp.windows where x.isVisible { go(x, 0, x.title) }
+            return "\(o.count) nameless\n" + o.joined(separator: "\n")
         case "size": w.setContentSize(NSSize(width: f(1), height: f(2)))
         case "wait": await wait(f(1))
         case "open":
