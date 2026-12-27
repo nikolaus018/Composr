@@ -29,6 +29,8 @@ enum PartTab: String, CaseIterable {
     /// What the window's frame shows of the song. It changes far less often than the song, so typing a note doesn't rebuild the toolbar and the menus.
     struct Head: Equatable {
         var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0, unit = 1.0, lines = BarLines(bar: 4)
+        /// Where the last region ends.
+        var end = 0.0
         init(_ s: Song) {
             name = s.name
             tempo = s.tempo
@@ -36,6 +38,7 @@ enum PartTab: String, CaseIterable {
             bar = s.barLength
             unit = s.beatUnit
             lines = s.barLines
+            end = s.totalBeats
         }
     }
     private(set) var head = Head(Song(name: "Untitled"))
@@ -1237,7 +1240,7 @@ enum PartTab: String, CaseIterable {
         // Nothing is there yet to go round, so the first notes can take as long as they like.
         if recording == .notes, isBlank { return nil }
         // While a song is only a few bars long it goes round by itself: that's how a beat gets made.
-        let end = song.totalBeats
+        let end = head.end
         return end > 0.1 && song.bar(end) <= 9.003 ? 0...max(song.barLength, song.barLines.up(end - 0.04)) : nil
     }
     /// Turned off by hand, a short song plays to its end like any other.
@@ -1372,7 +1375,7 @@ enum PartTab: String, CaseIterable {
         var out: [SIMD2<Float>] = []
         while let v = engine.renderer.master.pop() { out.append(v) }
         loudness.feed(out)
-        if playing, engine.beat() > max(song.totalBeats, loopRange?.upperBound ?? 0) + 2, recording == nil {
+        if playing, engine.beat() > max(head.end, loopRange?.upperBound ?? 0) + 2, recording == nil {
             stop()
             let was = again
             seek(0)

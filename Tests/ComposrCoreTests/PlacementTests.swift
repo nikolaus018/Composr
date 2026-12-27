@@ -155,4 +155,24 @@ import Testing
             }
         }
     }
+
+    /// The quick ways to the end of a song and to the region that's playing find what the slow one does.
+    @Test func quickLookupsAgreeWithAllRegions() {
+        var s = Song(name: "t", tempo: 120)
+        s.sections = (1...4).map { Section(id: "s\($0)", name: "s", bars: $0) }
+        var at = 0.0
+        for i in 0..<40 {
+            at += Double((i * 7) % 5)
+            s.arrangement.append(
+                SectionUse(section: "s\(i % 4 + 1)", at: at, span: i % 3 == 0 ? Double(i % 9 + 1) : nil, skip: i % 4 == 1 ? 1.5 : nil))
+        }
+        #expect(s.totalBeats == s.placed.map(\.end).max())
+        for b in stride(from: 0.0, to: at + 10, by: 0.75) {
+            for x in s.sections {
+                #expect(s.playing(x.id, at: b)?.use.id == s.placed.first { $0.use.section == x.id && b >= $0.start && b < $0.end }?.use.id)
+            }
+        }
+        s.arrangement[5].at = nil
+        #expect(s.totalBeats == s.placed.map(\.end).max())
+    }
 }

@@ -1059,7 +1059,31 @@ public struct Song: Codable, Hashable, Sendable {
             return p
         }
     }
-    public var totalBeats: Double { max(placed.map(\.end).max() ?? 0, end ?? 0) }
+    /// Asked for many times a second, so it's worked out without copying every region.
+    public var totalBeats: Double {
+        guard !arrangement.contains(where: { $0.at == nil }) else { return max(placed.map(\.end).max() ?? 0, end ?? 0) }
+        var long: [ID: Double] = [:]
+        for s in sections { long[s.id] = length(of: s) }
+        var most = end ?? 0
+        for i in arrangement.indices {
+            guard let n = long[arrangement[i].section] else { continue }
+            let k = n > 0 ? (arrangement[i].skip ?? 0).truncatingRemainder(dividingBy: n) : 0
+            most = max(most, arrangement[i].at! + (arrangement[i].span ?? n - k))
+        }
+        return most
+    }
+    /// Where a region is that plays this content at a beat.
+    public func playing(_ s: ID, at b: Double) -> Placed? {
+        guard let x = section(s) else { return nil }
+        let n = length(of: x)
+        for i in arrangement.indices where arrangement[i].section == s {
+            guard let at = arrangement[i].at else { return placed.first { $0.use.section == s && b >= $0.start && b < $0.end } }
+            let k = n > 0 ? (arrangement[i].skip ?? 0).truncatingRemainder(dividingBy: n) : 0
+            let long = arrangement[i].span ?? n - k
+            if b >= at, b < at + long { return Placed(use: arrangement[i], start: at, length: long, natural: n, skip: k) }
+        }
+        return nil
+    }
     public func startBeat(of use: ID) -> Double? { placed.first { $0.use.id == use }?.start }
     /// Where the pattern in a block would begin if its front weren't cut off: beat 0 of the pattern, as a place in the song.
     public func origin(of use: ID) -> Double? { placed.first { $0.use.id == use }?.origin }

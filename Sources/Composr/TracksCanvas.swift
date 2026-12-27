@@ -61,7 +61,9 @@ final class TracksCanvas: TimeCanvas {
 
     func show(_ n: TracksState) {
         let other = n.track != s.track
+        let old = s
         s = n
+        rowOf = Dictionary(n.lanes.enumerated().flatMap { i, l in l.tracks.map { ($0, i) } }) { a, _ in a }
         bar = n.bar
         snap = n.snap
         playing = n.playing
@@ -70,11 +72,26 @@ final class TracksCanvas: TimeCanvas {
         }
         // Always room to go on after the last region.
         length = max(n.lines.beat(16), n.lines.moved(n.lines.up(n.end), by: 8))
+        // A changed note is seen in one region. The others, and there can be a thousand, needn't be drawn again.
+        if !held, n.blocks.count == old.blocks.count {
+            var same = old
+            same.blocks = n.blocks
+            guard same == n else { return }
+            var changed: [NSRect] = []
+            for (a, b) in zip(old.blocks, n.blocks) where a != b {
+                changed += [rect(a), rect(b)]
+                if changed.count > 16 { return }
+            }
+            guard !changed.isEmpty else { return }
+            partial = true
+            for r in changed { setNeedsDisplay(r.insetBy(dx: -3, dy: -3)) }
+        }
     }
     private func y(_ i: Int) -> CGFloat { Self.top + CGFloat(i) * s.tall }
     private func row(_ y: CGFloat) -> Int { Int(((y - Self.top) / s.tall).rounded(.down)) }
     /// The row a track is in, also inside a folded group.
-    private func row(of t: ID?) -> Int? { t.flatMap { t in s.lanes.firstIndex { $0.tracks.contains(t) } } }
+    private func row(of t: ID?) -> Int? { t.flatMap { rowOf[$0] } }
+    private var rowOf: [ID: Int] = [:]
     /// The tracks of some rows. When it's all of them, those out of sight belong to it too, or the song would fall apart behind your back.
     private func tracks(_ r: ClosedRange<Int>? = nil) -> Set<ID> {
         guard let r, r.count < s.lanes.count else { return s.every }

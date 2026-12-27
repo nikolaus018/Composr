@@ -49,7 +49,7 @@ struct TracksView: View {
         o.markers = s.markers ?? []
         o.tempos = s.tempoTrack ?? []
         o.keys = s.keyTrack ?? []
-        o.end = s.totalBeats
+        o.end = app.head.end
         o.open = app.useID
         o.track = app.trackID
         o.picked = app.regionsPicked
