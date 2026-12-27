@@ -145,7 +145,8 @@ struct TrackHeaders: View {
         VStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.1.id) { i, t in
                 TrackHeader(
-                    t: t, on: app.trackID == t.id, number: i + 1, tall: app.trackHeight, empty: kinds[t.id] == nil,
+                    t: t, on: app.trackID == t.id, also: app.tracksPicked.contains(t.id), number: i + 1, tall: app.trackHeight,
+                    empty: kinds[t.id] == nil,
                     armed: app.armed.contains(t.id)
                 ).equatable()
             }
@@ -158,25 +159,26 @@ struct TrackHeaders: View {
 /// Name, record, mute, solo and volume, always in the same places.
 struct TrackHeader: View, @MainActor Equatable {
     @Environment(AppModel.self) private var app
-    var t: Track, on: Bool, number: Int, tall: CGFloat, empty: Bool, armed = false
+    var t: Track, on: Bool, also = false, number: Int, tall: CGFloat, empty: Bool, armed = false
     @State private var naming = false
     @State private var over = false
     static func == (a: Self, b: Self) -> Bool {
-        a.on == b.on && a.number == b.number && a.tall == b.tall && a.empty == b.empty && a.armed == b.armed && a.t == b.t
+        a.on == b.on && a.also == b.also && a.number == b.number && a.tall == b.tall && a.empty == b.empty && a.armed == b.armed
+            && a.t == b.t
     }
     var body: some View {
         framed.contentShape(Rectangle())
             .onTapGesture(count: 2) { naming = true }.simultaneousGesture(
-                TapGesture().onEnded { if app.trackID != t.id { app.trackID = t.id } }
+                TapGesture().onEnded { app.pick(track: t.id, NSEvent.modifierFlags) }
             )
             .onDrag { NSItemProvider(object: "composr-channel:\(t.id)" as NSString) }
             .onDrop(of: [.fileURL, .plainText], isTargeted: $over) { take($0) }
             .contextMenu { menu }.accessibilityElement(children: .contain).accessibilityLabel(t.name).accessibilityAddTraits(
-                on ? .isSelected : [])
+                on || also ? .isSelected : [])
     }
     private var framed: some View {
         controls.padding(.horizontal, 8).frame(width: 232, height: tall).background(
-            on ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear)
+            on || also ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear)
         ).overlay(alignment: .bottom) { Divider() }.overlay { if over { Rectangle().strokeBorder(.tint, lineWidth: 2) } }
     }
     private var controls: some View {
@@ -199,9 +201,14 @@ struct TrackHeader: View, @MainActor Equatable {
                     }
                     record
                     LetterToggle(letter: "M", name: "Mute", on: t.mute, tint: .red) {
-                        app.editTrack(t.id, label: "Mute") { $0.mute.toggle() }
+                        let v = !t.mute
+                        app.editTracks(t.id, label: "Mute") { $0.mute = v }
                     }
-                    LetterToggle(letter: "S", name: "Solo", on: t.solo, tint: .yellow) { app.solo(t.id) }
+                    LetterToggle(letter: "S", name: "Solo", on: t.solo, tint: .yellow) {
+                        let all = app.together(t.id)
+                        let v = !t.solo
+                        app.asOne("Solo") { for x in all where app.song.track(x)?.solo != v { app.solo(x) } }
+                    }
                 }
                 if tall >= 54 {
                     HStack(spacing: 8) {
@@ -253,7 +260,10 @@ struct TrackHeader: View, @MainActor Equatable {
             get: { () -> Double in (max(-48.0, t.volume) + 48.0) / 60.0 },
             set: { (x: Double) in
                 let db: Double = abs(x - 0.8) < 0.012 ? 0 : x < 0.005 ? -60 : x * 60 - 48
-                app.editTrack(t.id, "vol", label: "Change Volume") { $0.volume = db }
+                // Together they keep their balance: each moves by as much as the one in hand.
+                let by = db - (app.song.track(t.id)?.volume ?? db)
+                let id = t.id
+                app.editTracks(id, "vol", label: "Change Volume") { $0.volume = $0.id == id ? db : min(12, max(-60, $0.volume + by)) }
             })
     }
     private var volume: some View {
@@ -315,12 +325,17 @@ struct TrackHeader: View, @MainActor Equatable {
         Button("Move Up") { app.moveTrack(t.id, by: -1) }
         Button("Move Down") { app.moveTrack(t.id, by: 1) }
         Menu("Color") {
-            ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.color(track: t.id, i) } }
+            ForEach(0..<10, id: \.self) { i in
+                Button(Look.hueNames[i]) { app.asOne("Change Color") { for x in app.together(t.id) { app.color(track: x, i) } } }
+            }
         }
         Divider()
         GroupMenu(track: t)
         Divider()
-        Button("Delete Track", role: .destructive) { app.deleteTrack(t.id) }
+        let n = app.together(t.id).count
+        Button(n > 1 ? "Delete \(n) Tracks" : "Delete Track", role: .destructive) {
+            app.asOne(n > 1 ? "Delete Tracks" : "Delete Track") { for x in app.together(t.id) { app.deleteTrack(x) } }
+        }
     }
 }
 

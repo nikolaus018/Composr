@@ -194,6 +194,38 @@ enum PartTab: String, CaseIterable {
             span!.tracks.formUnion(away)
         }
     }
+    /// Tracks chosen together, by their names. What's done to one of them is done to all.
+    var tracksPicked: Set<ID> = []
+    /// The tracks a control on this one speaks for, itself first.
+    func together(_ id: ID) -> [ID] {
+        guard tracksPicked.count > 1, tracksPicked.contains(id) else { return [id] }
+        return [id] + song.parts.map(\.id).filter { $0 != id && tracksPicked.contains($0) }
+    }
+    /// Chooses a track: alone, with ⌘ besides the others, with ⇧ all up to it.
+    func pick(track id: ID, _ m: NSEvent.ModifierFlags) {
+        let all = rows.map(\.id)
+        if m.contains(.command) {
+            var p = tracksPicked.isEmpty ? Set([trackID].compactMap { $0 }) : tracksPicked
+            p.formSymmetricDifference([id])
+            tracksPicked = p.count > 1 ? p : []
+            if p.contains(id) {
+                if trackID != id { trackID = id }
+            } else if trackID == id, let o = all.first(where: p.contains) {
+                trackID = o
+            }
+        } else if m.contains(.shift), let a = all.firstIndex(where: { $0 == trackID }), let b = all.firstIndex(of: id), a != b {
+            tracksPicked = Set(all[min(a, b)...max(a, b)])
+        } else {
+            if !tracksPicked.isEmpty { tracksPicked = [] }
+            if trackID != id { trackID = id }
+        }
+    }
+    /// The same change on every track chosen together.
+    func editTracks(_ id: ID, _ key: String? = nil, label: String, _ f: @escaping (inout Track) -> Void) {
+        let all = together(id)
+        guard all.count > 1 else { return editTrack(id, key, label: label, f) }
+        edit(key.map { $0 + "all" }, label: label) { s in for i in s.tracks.indices where all.contains(s.tracks[i].id) { f(&s.tracks[i]) } }
+    }
     var showsHidden = false
     /// Draws what changes over time across the regions of each track.
     var showsCurves = UserDefaults.standard.object(forKey: "showsCurves") as? Bool ?? true {
@@ -921,6 +953,10 @@ enum PartTab: String, CaseIterable {
             if !regionsPicked.isSubset(of: there) { regionsPicked.formIntersection(there) }
         }
         if let l = laneID, part?.lanes.contains(where: { $0.id == l }) != true { laneID = nil }
+        if !tracksPicked.isEmpty {
+            tracksPicked.formIntersection(song.parts.map(\.id))
+            if tracksPicked.count < 2 { tracksPicked = [] }
+        }
     }
 
     var use: SectionUse? { song.arrangement.first { $0.id == useID } }

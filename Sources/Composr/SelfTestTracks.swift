@@ -293,6 +293,30 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        // Several tracks at once: ⌘ adds one, ⇧ all in between, and what's done to one is done to all.
+        do {
+            let was = a.song
+            let steps = a.stepMark
+            let p = a.song.parts.map(\.id)
+            let chosen = a.trackID
+            a.pick(track: p[0], [])
+            a.pick(track: p[1], .command)
+            check(a.tracksPicked == Set(p.prefix(2)) && a.trackID == p[1], "⌘-click chooses a second track")
+            a.pick(track: p[0], [])
+            a.pick(track: p.last!, .shift)
+            check(a.tracksPicked == Set(p), "⇧-click chooses all up to it", "\(a.tracksPicked.count) of \(p.count)")
+            let v = a.song.parts.map(\.volume)
+            a.editTracks(p[0], label: "Mute") { $0.mute = true }
+            check(a.song.parts.allSatisfy(\.mute) && a.stepMark == steps + 1, "muting one mutes all, in one step")
+            a.group(p[0], "All")
+            check(a.song.parts.allSatisfy { $0.group == "All" }, "and they can become a group")
+            a.undo()
+            a.undo()
+            check(a.song == was && a.song.parts.map(\.volume) == v, "and back")
+            a.pick(track: p[0], [])
+            check(a.tracksPicked.isEmpty && a.trackID == p[0], "a plain click chooses just one again")
+            if let chosen { a.trackID = chosen }
+        }
         // What changes over time is seen on the lane, and can be hidden.
         if let id = a.song.parts.first?.id {
             let curves = a.showsCurves

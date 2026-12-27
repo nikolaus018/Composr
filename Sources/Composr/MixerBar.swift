@@ -262,6 +262,9 @@ struct GroupMenu: View {
 }
 extension AppModel {
     func group(_ t: ID, _ name: String?) {
-        edit(label: name == nil ? "Leave Group" : "Group Tracks") { s in if let i = s.trackIndex(t) { s.tracks[i].group = name } }
+        let all = together(t)
+        edit(label: name == nil ? "Leave Group" : "Group Tracks") { s in
+            for i in s.tracks.indices where all.contains(s.tracks[i].id) { s.tracks[i].group = name }
+        }
     }
 }
