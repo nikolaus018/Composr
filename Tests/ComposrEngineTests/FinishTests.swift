@@ -51,6 +51,35 @@ import Testing
         #expect(
             try FileManager.default.contentsOfDirectory(atPath: d.path).allSatisfy { !$0.hasPrefix(".") }, "nothing is left lying around")
     }
+    /// The cover is found by macOS itself, and the sound is as long as before.
+    @Test func theCoverIsInside() async throws {
+        let d = dir()
+        defer { try? FileManager.default.removeItem(at: d) }
+        // The smallest picture there is that's still whole.
+        let c = CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let j = NSMutableData()
+        let to = CGImageDestinationCreateWithData(j, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(to, c.makeImage()!, nil)
+        CGImageDestinationFinalize(to)
+        for f in AudioFiles.Format.here where [.m4a, .flac, .mp3].contains(f) {
+            var o = ExportOptions()
+            o.format = f
+            o.tags = SongTags(title: "A")
+            o.tags.cover = j as Data
+            let u = d.appendingPathComponent("c.\(f.ext)")
+            try AudioFiles.finish(Self.sound, to: u, o)
+            #expect(abs(try AudioFiles.read(u).seconds - 2) < 0.08, "\(f)")
+            if f == .flac {
+                #expect(try Data(contentsOf: u).range(of: j as Data) != nil)
+            } else {
+                let m = try await AVURLAsset(url: u).load(.commonMetadata)
+                let art = try await m.first { $0.commonKey == .commonKeyArtwork }?.load(.dataValue)
+                #expect(art == j as Data, "\(f)")
+            }
+        }
+    }
     /// Going to 44.1 kHz lets nothing above hearing fold down into the sound.
     @Test func convertingIsClean() throws {
         let x = (0..<96000).map { Float(sin(2 * .pi * 23000 * Double($0) / 48000)) * 0.5 }

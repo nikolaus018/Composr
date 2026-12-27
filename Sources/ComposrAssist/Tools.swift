@@ -391,6 +391,7 @@ public enum Tools {
                 ("effects", b("For tracks: false leaves out all effects, for somebody else to mix")),
                 ("title", t("Written into the file. Default: the song's name")), ("artist", t("Written into the file")),
                 ("album", t("Written into the file")),
+                ("cover", t("Path of a picture for the song's cover, or none. It stays with the song and goes into m4a, flac and mp3")),
                 ("loudness", n("Target LUFS, like -14 for streaming. Leave out to keep the mix as it is")),
             ]), reads: false),
     ]
@@ -445,6 +446,7 @@ public enum Tools {
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"),
+        ("Cover art", "export cover"),
         ("List of the song's recordings and samples", "songs audio"),
         ("MIDI out to a synthesizer", "change edit_track"),
         ("Granular sampler", "change sound"),

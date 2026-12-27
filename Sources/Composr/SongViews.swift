@@ -510,6 +510,7 @@ struct ExportView: View {
                         TextField("Title", text: $o.tags.title, prompt: Text(app.song.name))
                         TextField("Artist", text: $artist, prompt: Text("Your name"))
                         TextField("Album", text: $o.tags.album, prompt: Text("Optional"))
+                        if [.m4a, .flac, .mp3].contains(o.format) { CoverWell() }
                     } footer: {
                         Text("Written into the file, for music apps to show.")
                     }
@@ -578,6 +579,7 @@ struct ExportView: View {
         x.loudness = loud.target
         x.tags.artist = artist
         if x.tags.title.isEmpty { x.tags.title = song.name }
+        x.tags.cover = app.cover
         busy = true
         progress = 0
         let tick: @Sendable (Double) -> Bool = { v in

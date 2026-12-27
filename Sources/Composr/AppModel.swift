@@ -441,6 +441,8 @@ enum PartTab: String, CaseIterable {
     var bringing = false
     /// How many bytes of unused recordings wait for a yes.
     var cleaning: Int?
+    /// Counts changes of the cover, which is a file and not part of the song itself.
+    var covers = 0
     /// The list of everything this song's folder holds.
     var listingAudio = false
     /// Counts saved templates, so menus show them.

@@ -803,6 +803,12 @@ import SwiftUI
         o.tags = SongTags(
             title: a["title"].text ?? s.name, artist: a["artist"].text ?? UserDefaults.standard.string(forKey: "exportArtist") ?? "",
             album: a["album"].text ?? "")
+        if let c = a["cover"].text {
+            guard app.setCover(c.lowercased() == "none" ? nil : URL(fileURLWithPath: (c as NSString).expandingTildeInPath)) else {
+                throw AssistError(app.notice ?? "That picture can't be used.")
+            }
+        }
+        o.tags.cover = app.cover
         if let l = a["loudness"].number {
             guard (-30 ... -6).contains(l) else { throw AssistError("\"loudness\" goes from -30 to -6 LUFS.") }
             o.loudness = l

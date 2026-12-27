@@ -5,12 +5,14 @@ import Foundation
 /// What's written into a finished file besides the sound.
 public struct SongTags: Sendable, Equatable {
     public var title = "", artist = "", album = ""
+    /// The cover, as a JPEG.
+    public var cover: Data?
     public init(title: String = "", artist: String = "", album: String = "") {
         self.title = title
         self.artist = artist
         self.album = album
     }
-    var isEmpty: Bool { title.isEmpty && artist.isEmpty && album.isEmpty }
+    var isEmpty: Bool { title.isEmpty && artist.isEmpty && album.isEmpty && cover == nil }
 }
 
 extension AudioFiles {
@@ -99,6 +101,10 @@ extension AudioFiles {
             frames += [0, 0]
             frames += b
         }
+        if let c = t.cover {
+            let b = [0] + Array("image/jpeg".utf8) + [0, 3, 0] + [UInt8](c)
+            frames += Array("APIC".utf8) + four(b.count, 8) + [0, 0] + b
+        }
         var head = Array("ID3".utf8)
         head += [3, 0, 0]
         head += four(frames.count, 7)
@@ -149,6 +155,13 @@ extension AudioFiles {
             at += n
         }
         out += rest
+        if let c = t.cover, c.count < 1 << 24 - 64 {
+            func be(_ v: Int) -> [UInt8] { (0..<4).reversed().map { UInt8(truncatingIfNeeded: v >> ($0 * 8)) } }
+            let kind = Array("image/jpeg".utf8)
+            // Its size in pixels may be left at 0, for the picture itself to say.
+            let p = be(3) + be(kind.count) + kind + be(0) + be(0) + be(0) + be(0) + be(0) + be(c.count) + [UInt8](c)
+            out += [6, UInt8(p.count >> 16 & 255), UInt8(p.count >> 8 & 255), UInt8(p.count & 255)] + p
+        }
         out += [0x84] + [UInt8(body.count >> 16 & 255), UInt8(body.count >> 8 & 255), UInt8(body.count & 255)] + body
         try Data(out + d[at...]).write(to: u, options: .atomic)
     }
@@ -166,6 +179,13 @@ extension AudioFiles {
             i.value = v as NSString
             i.extendedLanguageTag = "und"
             return i
+        }
+        if let c = t.cover {
+            let i = AVMutableMetadataItem()
+            i.identifier = .commonIdentifierArtwork
+            i.value = c as NSData
+            i.dataType = kCMMetadataBaseDataType_JPEG as String
+            s.metadata = (s.metadata ?? []) + [i]
         }
         let done = DispatchSemaphore(value: 0)
         nonisolated(unsafe) let x = s
