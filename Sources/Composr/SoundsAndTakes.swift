@@ -231,6 +231,9 @@ extension AppModel {
             let r = try AudioFiles.read(url)
             let id = newID()
             let cut = r.channels.map { Array($0.prefix(Int(60 * engineRate))) }
+            if r.seconds > 60.05 {
+                notice = "Only the first minute of \(url.lastPathComponent) plays as a drum. Drag it onto the tracks to use all of it."
+            }
             try AudioFiles.write(cut, to: folder.appendingPathComponent(id + ".wav"))
             engine.store.insert(id, cut)
             let name = url.deletingPathExtension().lastPathComponent

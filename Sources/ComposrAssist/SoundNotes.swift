@@ -177,6 +177,12 @@ public enum SoundNotes {
             Afro Kit|round kick, rim for a snare, congas, crisp shaker; afrobeats, amapiano, dancehall
             Latin Percussion|timbales, bongos, guiro; layer over another kit
             DnB Kit|snappy high-tuned break sounds
+            Drill Kit|short hard kick, sharp snare, woodblocks for the counter rhythm; drill, dark trap
+            R&B Kit|soft round kick, finger snaps, quiet dark hats; R&B, neo soul
+            Hyperpop Kit|distorted kick, snare and clap with blips; hyperpop, loud pop
+            Jersey Club Kit|punchy kick for fast doubles, wide claps
+            Reggaeton Kit|timbale snare for the dembow, guiro
+            Trip-Hop Kit|slow heavy driven drums with vinyl; trip-hop, dark downtempo
             """.split(separator: "\n").compactMap { l in
                 let p = l.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                 return p.count == 2 ? (p[0], p[1]) : nil

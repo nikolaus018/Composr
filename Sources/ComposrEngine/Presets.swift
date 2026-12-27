@@ -1039,6 +1039,63 @@ enum Presets {
                 36: DrumHit(.zap, tune: -12, decay: 0.8, level: 0), 38: DrumHit(.snare808, tune: 5, decay: 0.6, drive: 0.6, level: -2),
                 42: DrumHit(.hatMetal, tune: 7, decay: 0.3, level: -9, choke: 1), 39: DrumHit(.blip, level: -6),
             ], base: e808),
+        kit(
+            "Drill Kit", ["drill", "trap", "hiphop", "dark"],
+            [
+                36: DrumHit(.kick909, tune: -3, decay: 0.3, tone: 0.5, snap: 1, drive: 0.2, level: 2),
+                38: DrumHit(.snareTrap, tune: 2, decay: 0.7, tone: 0.8, snap: 1, level: 0),
+                40: DrumHit(.rim, tune: 2, decay: 0.8, level: -3),
+                39: DrumHit(.clap, tune: 1, decay: 0.6, tone: 0.5, level: -4),
+                42: DrumHit(.hatMetal, tune: 4, decay: 0.35, tone: 0.6, snap: 1, level: -9, choke: 1),
+                46: DrumHit(.hatMetal, tune: 4, decay: 2.2, tone: 0.6, level: -10, choke: 1),
+                63: DrumHit(.woodblock, tune: -4, decay: 0.7, level: -7, pan: -0.25),
+                64: DrumHit(.woodblock, tune: 3, decay: 0.6, level: -8, pan: 0.25),
+            ], base: e808),
+        kit(
+            "R&B Kit", ["rnb", "neosoul", "soul", "soft"],
+            [
+                36: DrumHit(.kickSoft, tune: 1, decay: 0.55, snap: 0.8, drive: 0.15, level: 3),
+                38: DrumHit(.fingerSnap, tune: -1, level: -1),
+                40: DrumHit(.snareAcoustic, tune: -2, decay: 0.55, tone: 0.35, snap: 0.6, level: -2),
+                39: DrumHit(.clap, tune: -1, decay: 1.1, tone: 0.35, level: -4), 37: DrumHit(.rim, tune: -1, level: -4),
+                42: DrumHit(.hatMetal, tune: 1, decay: 0.4, tone: 0.25, level: -11, choke: 1),
+                46: DrumHit(.hatMetal, tune: 1, decay: 3, tone: 0.25, level: -12, choke: 1),
+                70: DrumHit(.shaker, decay: 0.8, level: -10, pan: -0.35),
+            ], base: e808),
+        kit(
+            "Hyperpop Kit", ["hyperpop", "pop", "electro", "loud"],
+            [
+                36: DrumHit(.kickHard, tune: 2, decay: 0.5, snap: 1, drive: 0.7, level: 0),
+                38: DrumHit(.snare909, tune: 4, decay: 0.7, tone: 0.9, snap: 1, drive: 0.7, level: -1),
+                39: DrumHit(.clap, tune: 5, decay: 0.6, tone: 0.9, drive: 0.6, level: -3),
+                42: DrumHit(.hatMetal, tune: 5, decay: 0.3, snap: 1, drive: 0.4, level: -9, choke: 1),
+                63: DrumHit(.blip, tune: 9, decay: 0.7, level: -7, pan: -0.3), 64: DrumHit(.zap, tune: 4, decay: 0.7, level: -7, pan: 0.3),
+            ], base: e909),
+        kit(
+            "Jersey Club Kit", ["jersey", "club", "dance", "baltimore"],
+            [
+                36: DrumHit(.kick909, tune: 2, decay: 0.45, tone: 0.8, snap: 0.9, drive: 0.35, level: 2),
+                38: DrumHit(.snare909, tune: 2, decay: 0.5, tone: 0.7, level: -2),
+                39: DrumHit(.clap, tune: 2, decay: 0.9, tone: 0.7, drive: 0.2, level: -2),
+                63: DrumHit(.blip, tune: -3, decay: 0.8, level: -7), 64: DrumHit(.conga, tune: 6, decay: 0.6, level: -5, pan: 0.25),
+            ], base: e909),
+        kit(
+            "Reggaeton Kit", ["reggaeton", "latin", "dembow", "dance"],
+            [
+                36: DrumHit(.kick909, tune: -1, decay: 0.5, snap: 0.8, drive: 0.2, level: 2),
+                38: DrumHit(.timbale, tune: -3, decay: 0.5, snap: 0.9, drive: 0.25, level: -1),
+                40: DrumHit(.snare909, tune: 3, decay: 0.45, tone: 0.7, level: -2), 39: DrumHit(.clap, tune: 2, decay: 0.7, level: -5),
+                42: DrumHit(.hatMetal, tune: 1, decay: 0.45, level: -10, choke: 1), 51: DrumHit(.guiro, decay: 0.8, level: -10, pan: 0.3),
+            ], base: e909),
+        kit(
+            "Trip-Hop Kit", ["triphop", "downtempo", "dark", "sampled"],
+            [
+                36: DrumHit(.kickAcoustic, tune: -4, decay: 0.8, snap: 0.6, drive: 0.5, level: 3),
+                38: DrumHit(.snareAcoustic, tune: -5, decay: 1.1, tone: 0.4, snap: 0.8, drive: 0.5, level: 0),
+                40: DrumHit(.snareBrush, tune: -2, drive: 0.3, level: -4),
+                42: DrumHit(.hatAcoustic, tune: -6, decay: 0.7, drive: 0.35, level: -10, pan: 0.2, choke: 1),
+                46: DrumHit(.hatAcoustic, tune: -6, decay: 5, drive: 0.35, level: -11, pan: 0.2, choke: 1), 49: DrumHit(.vinyl, level: -7),
+            ]),
     ]
     static func kitPreset(_ k: DrumKit) -> Preset {
         Preset(

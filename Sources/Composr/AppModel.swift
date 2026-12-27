@@ -1965,6 +1965,7 @@ enum PartTab: String, CaseIterable {
             let r = try AudioFiles.read(url)
             let id = newID()
             let cut = r.channels.map { Array($0.prefix(Int(12 * engineRate))) }
+            if r.seconds > 12.05 { notice = "\(url.lastPathComponent) is long for a drum, so its first 12 seconds are used." }
             try AudioFiles.write(cut, to: folder.appendingPathComponent(id + ".wav"))
             engine.store.insert(id, cut)
             edit(label: "Use Own \(name)") { s in

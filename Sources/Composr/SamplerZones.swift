@@ -7,24 +7,7 @@ import UniformTypeIdentifiers
 extension AppModel {
     /// Copies sound files into the song. Those that can't be read are left out, and it's said.
     func takeIn(_ urls: [URL]) -> [(file: AudioFile, x: [[Float]])] {
-        guard let folder = store?.audio else { return [] }
-        var out: [(AudioFile, [[Float]])] = []
-        var bad: [String] = []
-        for u in urls {
-            do {
-                let r = try AudioFiles.read(u)
-                let id = newID()
-                let cut = r.channels.map { Array($0.prefix(Int(120 * engineRate))) }
-                try AudioFiles.write(cut, to: folder.appendingPathComponent(id + ".wav"))
-                engine.store.insert(id, cut)
-                let name = u.deletingPathExtension().lastPathComponent
-                out.append((AudioFile(id: id, name: name, seconds: Double(cut[0].count) / engineRate, channels: cut.count), cut))
-            } catch { bad.append(u.lastPathComponent) }
-        }
-        if !bad.isEmpty {
-            notice = "Couldn\u{2019}t read \(bad.prefix(3).joined(separator: ", "))\(bad.count > 3 ? " and \(bad.count - 3) more" : "")."
-        }
-        return out
+        urls.compactMap { bring($0, seconds: 120) }.map { ($0.file, $0.channels) }
     }
     /// One instrument from several recordings of it, laid out over the keys by the notes they play.
     func instrument(from urls: [URL]) {

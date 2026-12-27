@@ -214,5 +214,11 @@ enum Trims {
         "Cinematic Drums": -4.0,
         "Tabla & World": -1.0,
         "8-bit Kit": 4.3,
+        "Drill Kit": 1.7,
+        "R&B Kit": 0.4,
+        "Hyperpop Kit": 6.5,
+        "Jersey Club Kit": 2.7,
+        "Reggaeton Kit": 1.7,
+        "Trip-Hop Kit": 2.5,
     ]
 }
