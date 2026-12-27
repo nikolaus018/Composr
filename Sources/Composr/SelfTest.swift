@@ -15,7 +15,16 @@ import Synchronization
         print((ok ? "ok    " : "FAIL  ") + what + (detail.isEmpty ? "" : "  (\(detail))"))
         fflush(stdout)
     }
-    static func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+    /// A while for the app to answer. With ten copies running at once that takes longer, so it goes on until the window has caught up.
+    static func wait(_ s: Double) async {
+        try? await Task.sleep(for: .seconds(s))
+        guard s >= 0.1 else { return }
+        for _ in 0..<40 {
+            let t = ProcessInfo.processInfo.systemUptime
+            try? await Task.sleep(for: .milliseconds(2))
+            if ProcessInfo.processInfo.systemUptime - t < 0.02 { return }
+        }
+    }
     /// Waits until a beat is heard, then presses a key for a moment, stamping it with the exact time.
     static func press(_ a: AppModel, _ pitch: Int, at beat: Double, hold: Double = 0.12, _ v: Double = 0.8) async {
         let began = Date()

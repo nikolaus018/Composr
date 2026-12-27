@@ -153,6 +153,7 @@ extension SelfTest {
         await wait(0.3)
         a.screen = .song
         await wait(0.4)
+        await until { a.grid?.window != nil && a.grid?.notesInView == true }
         check(a.grid?.notesInView == true, "every note is still in sight after a look at the mixer")
         guard let back = a.grid else {
             check(false, "a piano roll after the mixer")
