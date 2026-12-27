@@ -565,20 +565,26 @@ import Synchronization
         }
         print("gestures")
         a.create(Starter.all.first { $0.name == "Pop" }!)
-        // Opened on a longer pattern, the ruler counts all of its bars from the first moment on.
-        a.trackID = a.song.parts.first { $0.kind == .instrument }!.id
+        // Opened on a longer region, the ruler counts all of its bars from the first moment on.
+        let first = a.song.parts.first { $0.kind == .instrument }!.id
+        a.edit { s in
+            s.delete(regions: s.regions(on: first).map(\.use.id))
+            _ = s.newRegion(on: first, at: 0, length: 32)
+        }
         a.pane = .steps
-        a.setBars(8)
         await wait(0.2)
+        a.open(region: a.song.regions(on: first)[0].use.id)
         a.pane = .roll
         await wait(0.4)
         check(
             a.grid?.ruler?.length == a.sectionLength && a.sectionLength == 32, "the ruler counts every bar",
-            "\(a.grid?.ruler?.length ?? 0) of \(a.sectionLength)")
+            "\(a.grid?.ruler?.length ?? 0) of \(a.sectionLength), \(a.song.regions(on: first).map { "\($0.start) \($0.length)" }), open: \(a.useID == a.song.regions(on: first).first?.use.id), \(a.section?.bars ?? 0) \(String(describing: a.section?.beats))"
+        )
         a.pane = .steps
         a.undo()
         await wait(0.2)
         a.addTrack(.instrument, preset: "Grand Piano")
+        a.newRegion(on: a.trackID!, at: 0)
         a.pane = .roll
         await wait(0.4)
         guard let g = a.grid, let w = g.window else {
@@ -707,14 +713,13 @@ import Synchronization
         } else {
             check(false, "the grid has a menu")
         }
-        a.loopSection = false
-        a.reload(jump: 0)
+        a.edit { $0.markers = [Marker(name: "Verse", at: 0, length: 16, color: 0), Marker(name: "Hook", at: 16, length: 16, color: 1)] }
         a.play(from: 0)
         await wait(0.1)
         a.skipAhead()
         await wait(0.1)
-        let second = a.song.placed[1].start
-        check(a.engine.beat() >= second, "next goes to where the next block starts", "\(a.engine.beat())")
+        let second = 16.0
+        check(a.engine.beat() >= second, "next goes to where the next part starts", "\(a.engine.beat())")
         a.skipBack()
         await wait(0.1)
         check(a.engine.beat() < 1 && a.playing, "previous goes back one while playing")
@@ -728,8 +733,6 @@ import Synchronization
             a.playing && a.engine.beat() < 0.6, "previous while paused starts from the top",
             String(format: "from %.2f to %.2f", was, a.engine.beat()))
         a.stop()
-        a.loopSection = true
-        a.reload(jump: 0)
         // The keyboard sliding in and out must not push the notes out of sight.
         a.setNotes([
             GridNote(lane: a.lane?.id ?? newID(), time: 1, pitch: 40, length: 1, exact: true),
@@ -817,9 +820,8 @@ import Synchronization
         a.pane = .steps
         for t in a.song.parts where t.kind == .drums { a.deleteTrack(t.id) }
         a.addTrack(.drums)
+        a.newRegion(on: a.trackID!, at: 0)
         await wait(0.2)
-        a.addDrum(36, "Kick")
-        a.addDrum(42, "Closed hat")
         await wait(0.4)
         if let g = a.surface as? RackCanvas, let r0 = g.s.rows.firstIndex(where: { $0.pitch == 36 && $0.kind == .steps }) {
             let one = RackView.row + RackView.gap
@@ -862,78 +864,6 @@ import Synchronization
             check(false, "the drum grid is on screen")
         }
 
-        // Playlist
-        a.edit {
-            $0.pin()
-            $0.arrangement = []
-        }
-        await wait(0.3)
-        func canvas(_ v: NSView) -> PlaylistCanvas? { (v as? PlaylistCanvas) ?? v.subviews.lazy.compactMap { canvas($0) }.first }
-        if let g = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.contentView.flatMap(canvas) {
-            func at(_ bar: Double, _ row: Int) -> CGPoint {
-                CGPoint(x: (bar - 1 + 0.4) * 4 * g.beatW, y: PlaylistCanvas.ruler + (CGFloat(row) + 0.5) * PlaylistCanvas.row)
-            }
-            func list() -> [String] { a.song.placed.map { "\(Int($0.start / 4) + 1)r\($0.use.row ?? 0)x\(Int($0.length / 4))" }.sorted() }
-            let L = a.section!.bars
-            await click(g, at(2, 0))
-            check(list().isEmpty, "playlist: a click on nothing places nothing")
-            await double(g, at(1, 0))
-            check(list() == ["1r0x\(L)"], "playlist: a double-click places the pattern", "\(list())")
-            shows(g, "playlist: blocks are drawn")
-            await drag(g, at(1, 0), at(3, 1))
-            check(list() == ["3r1x\(L)"], "playlist: drag moves it", "\(list())")
-            await drag(g, at(3, 1), at(3, 0), [.option])
-            check(list() == ["3r0x\(L)", "3r1x\(L)"], "playlist: Option-drag copies, also on top of each other", "\(list())")
-            a.undo()
-            await wait(0.06)
-            check(list() == ["3r1x\(L)"], "playlist: one drag is one undo", "\(list())")
-            let end = CGPoint(x: Double(2 + L) * 4 * g.beatW - 3, y: at(1, 1).y)
-            await drag(g, end, CGPoint(x: end.x + 8 * g.beatW, y: end.y))
-            check(list() == ["3r1x\(L + 2)"], "playlist: the right edge repeats it", "\(list())")
-            a.change(blocks: g.picked, label: "x") {
-                $0.variation.transpose = 3
-                $0.muted = true
-            }
-            await wait(0.06)
-            _ = g.copyOut()
-            _ = g.pasteIn()
-            await wait(0.06)
-            check(
-                a.song.arrangement.count == 2
-                    && a.song.arrangement.allSatisfy { $0.variation.transpose == 3 && $0.muted == true && $0.span != nil },
-                "playlist: a pasted block is the same block")
-            _ = g.pickEverything()
-            check(g.dropSelection() && a.song.arrangement.isEmpty, "playlist: Delete removes it")
-        } else {
-            check(false, "the playlist is on screen")
-        }
-        if let g = a.playlist, let id = a.sectionID {  // the front edge and the loop
-            func at(_ bar: Double, _ row: Int) -> CGPoint {
-                CGPoint(
-                    x: (bar - 1) * 4 * g.beatW,
-                    y: row < 0 ? g.visibleRect.minY + 8 : PlaylistCanvas.ruler + (CGFloat(row) + 0.5) * PlaylistCanvas.row)
-            }
-            a.edit { $0.arrangement = [SectionUse(section: id, at: 0, row: 0, span: 32)] }
-            await wait(0.1)
-            let from = CGPoint(x: 2, y: at(1, 0).y)
-            await drag(g, from, CGPoint(x: from.x + 12 * g.beatW, y: from.y))
-            let b = a.song.placed[0]
-            check(
-                b.start == 12 && b.end == 32 && b.origin <= 12, "playlist: the left edge cuts the front, the music stays",
-                "\(b.start) \(b.end) \(b.skip)")
-            await drag(g, at(2.2, -1), at(3.6, -1))
-            check(a.loopRange == 4...12, "playlist: a drag across the bar numbers loops", "\(String(describing: a.loopRange))")
-            await drag(g, at(4, -1), at(5, -1))
-            check(a.loopRange == 4...16, "playlist: pull the end of the loop", "\(String(describing: a.loopRange))")
-            await click(g, at(6.3, -1))
-            await wait(0.1)
-            check(
-                abs(a.engine.beat() - 20) < 0.01 && a.loopRange == 4...16, "playlist: a click there moves the playhead",
-                "\(a.engine.beat())")
-            a.loop(nil)
-            a.loopSection = true
-            a.reload(jump: 0)
-        }
         a.trackID = a.song.parts.first { $0.kind == .instrument }!.id
 
         // Automation
@@ -961,6 +891,8 @@ import Synchronization
             a.undo()
             await wait(0.06)
             check(pts().count == 2, "automation: and it comes back")
+            g.zoom(3, at: at(8, 0.5))
+            await wait(0.06)
             await click(g, at(9, 0.1))
             g.mouseDown(with: ev(g, .leftMouseDown, at(8, 0.2), 2, []))
             for i in 1...60 {
@@ -994,10 +926,7 @@ import Synchronization
         let wav = AppModel.home.appendingPathComponent("hands.wav")
         try? AudioFiles.write([vox], to: wav)
         a.importAudio(wav)
-        a.editPart { p, _ in
-            p.clips[0].start = 1
-            p.clips[0].length = 8
-        }
+        a.editPart { p, _ in p.clips[0].length = 8 }
         await wait(0.8)
         if let g = a.surface as? ClipCanvas, let c0 = a.part?.clips.first {
             func x(_ b: Double) -> CGFloat { b * g.beatW }
@@ -1005,28 +934,18 @@ import Synchronization
             let y: CGFloat = 80
             shows(g, "takes: the sound is drawn")
             await drag(g, CGPoint(x: x(4), y: 10), CGPoint(x: x(6), y: 10))
-            check(c().start == 3 && c().length == 8, "takes: drag the bar to move", "\(c().start)")
-            a.undo()
-            await wait(0.06)
-            await drag(g, CGPoint(x: x(1) + 3, y: 10), CGPoint(x: x(3) + 3, y: 10))
             check(
-                c().start == 3 && c().length == 6 && abs(c().takes[0].offset - 2 * 60 / c0.tempo) < 0.001,
-                "takes: trim the start, the sound stays put", String(format: "%.2f", c().takes[0].offset))
-            a.undo()
-            await wait(0.06)
-            await drag(g, CGPoint(x: x(9) - 3, y: 10), CGPoint(x: x(7) - 3, y: 10))
-            check(c().length == 6, "takes: trim the end")
-            a.undo()
-            await wait(0.06)
-            await drag(g, CGPoint(x: x(3), y: y + 40), CGPoint(x: x(5), y: y + 40))
+                c() == c0 && a.song.regions(on: a.trackID!)[0].start == 0,
+                "takes: its place belongs to the region above, so nothing moves here")
+            await drag(g, CGPoint(x: x(2), y: y + 40), CGPoint(x: x(4), y: y + 40))
             check(g.range == 2...4, "takes: drag across selects a stretch", "\(String(describing: g.range))")
             check(
-                g.dropSelection() && a.part?.clips.count == 2 && a.part?.clips.map(\.start) == [1, 5], "takes: Delete cuts it out",
-                "\(a.part?.clips.map(\.start) ?? [])")
+                g.dropSelection() && a.song.regions(on: a.trackID!).map(\.start) == [0, 4], "takes: Delete cuts it out",
+                "\(a.song.regions(on: a.trackID!).map(\.start))")
             a.undo()
             await wait(0.06)
-            g.mouseMoved(with: ev(g, .mouseMoved, CGPoint(x: x(1) + 20, y: 40), 0, []))
-            await drag(g, CGPoint(x: x(1) + 11, y: 36), CGPoint(x: x(2) + 11, y: 36))
+            g.mouseMoved(with: ev(g, .mouseMoved, CGPoint(x: x(0) + 20, y: 40), 0, []))
+            await drag(g, CGPoint(x: x(0) + 11, y: 36), CGPoint(x: x(1) + 11, y: 36))
             check(abs(c().fadeIn - 60 / c0.tempo) < 0.05, "takes: drag the corner to fade in", String(format: "%.2f s", c().fadeIn))
             a.undo()
             a.editPart { p, _ in
@@ -1037,9 +956,9 @@ import Synchronization
             }
             await wait(0.2)
             let h = (g.view.height - 27) / 2
-            await drag(g, CGPoint(x: x(4), y: 27 + h * 1.5), CGPoint(x: x(6), y: 27 + h * 1.5))
+            await drag(g, CGPoint(x: x(3), y: 27 + h * 1.5), CGPoint(x: x(5), y: 27 + h * 1.5))
             check(c().comp.map(\.start) == [0, 3, 5], "takes: drag across a take to use it there", "\(c().comp.map(\.start))")
-            await drag(g, CGPoint(x: x(4), y: 27 + h * 0.5), CGPoint(x: x(3), y: 27 + h * 0.5))
+            await drag(g, CGPoint(x: x(3), y: 27 + h * 0.5), CGPoint(x: x(2), y: 27 + h * 0.5))
             check(c().comp.map(\.start) == [0, 2, 5], "takes: drag the join between takes", "\(c().comp.map(\.start))")
             _ = g.dropSelection()
             check(a.part?.clips.count == 1, "takes: Delete never drops a recording you didn't select")
@@ -1086,6 +1005,8 @@ import Synchronization
         a.create(Starter.all[0])
         if was.path.hasPrefix(AppModel.home.path) { try? FileManager.default.removeItem(at: was) }
         a.addTrack(.instrument, preset: "Grand Piano")
+        let empty = a.trackID!
+        a.seek(0)
         a.edit { $0.tempo = 240 }
         a.countIn = false
         a.record()
@@ -1098,10 +1019,10 @@ import Synchronization
         }
         a.stop()
         await wait(0.2)
+        let made = a.song.regions(on: empty)
         check(
-            a.gridNotes.count == 4 && (a.gridNotes.first?.time ?? 9) < 1 && (a.section?.bars ?? 9) <= 2,
-            "recording: bars spent getting ready aren't kept",
-            String(format: "starts at %.2f, %d bars", a.gridNotes.first?.time ?? -1, a.section?.bars ?? 0))
+            a.gridNotes.count == 4 && made.count == 1 && made[0].start == 8, "recording: bars spent getting ready aren't kept",
+            "\(a.gridNotes.count) notes, \(made.map { "\($0.start)–\($0.end)" })")
     }
 
     /// How quickly the busiest songs answer while you drag, playing at the same time.

@@ -1051,21 +1051,25 @@ extension SelfTest {
         r = await h.tool("songs", ["action": "new", "name": "Robot Beat"])
         check(!r.failed && a.isOpen && a.song.name == "Robot Beat" && !a.showStart && a.part?.lanes.count == 4, "it starts a song")
         let ops: JSON = [
-            ["op": "song", "tempo": 92, "key": "D minor"], ["op": "edit_pattern", "bars": 4],
-            ["op": "chords", "chords": "Dm9 | Bbmaj7 | Gm9 | A7"], ["op": "add_track", "name": "Bass", "sound": "Upright Bass"],
+            ["op": "song", "tempo": 92, "key": "D minor"],
+            ["op": "add_pattern", "name": "Verse", "bars": 4, "chords": "Dm9 | Bbmaj7 | Gm9 | A7"],
+            ["op": "add_track", "name": "Bass", "sound": "Upright Bass"],
             ["op": "add_track", "name": "Keys", "sound": "Suitcase EP"],
             [
-                "op": "drums", "track": "Drums",
+                "op": "drums", "track": "Drums", "pattern": "Verse",
                 "lines": ["Kick": "X..x......X..x..", "Snare": "....X..o....X...", "Closed hat": "X.x.x.x.X.x.x.xo"], "groove": "MPC swing",
             ],
         ]
+        let put: JSON = ["op": "playlist", "blocks": [["pattern": "Verse", "bar": 1]]]
         let empty = a.song
-        r = await h.tool("change", ["why": "x", "do": .array(ops.list! + [["op": "notes", "track": "Bass", "notes": "1:1 D2 3"]])])
+        r = await h.tool(
+            "change",
+            ["why": "x", "do": .array(ops.list! + [["op": "notes", "track": "Bass", "pattern": "Verse", "notes": "1:1 D2 3"], put])])
         check(r.failed && a.song == empty && r.text.contains("reference"), "a beat built on nothing is asked to listen first", r.text)
         _ = await h.tool("reference", ["song": "/nowhere/at all.wav"])
         _ = await h.tool("find", ["kind": "craft", "query": "trap"])
         var bad = ops.list!
-        bad += [["op": "notes", "track": "Bass", "notes": "1:1 Eb2 3, 2:1 B1 3, 3:1 Ab1 3, 4:1 Bb1 3"]]
+        bad += [["op": "notes", "track": "Bass", "pattern": "Verse", "notes": "1:1 Eb2 3, 2:1 B1 3, 3:1 Ab1 3, 4:1 Bb1 3"], put]
         let blank = a.song
         r = await h.tool("change", ["why": "x", "do": .array(bad)])
         check(
@@ -1073,13 +1077,19 @@ extension SelfTest {
             r.text)
         var good = ops.list!
         good += [
-            ["op": "drums", "track": "Drums", "bars": [4], "lines": ["Kick": "X..x..x...X.....", "Closed hat": "X.x.x.x.X...x.3."]],
-            ["op": "notes", "track": "Bass", "notes": "1:1 D2 1.5, 1:3.5 A1 0.5, 2:1 Bb1 2, 3:1 G1 1.5, 3:3.5 D2 1, 4:1 A1 2, 4:4 C#2 1"],
             [
-                "op": "notes", "track": "Keys",
+                "op": "drums", "track": "Drums", "pattern": "Verse", "bars": [4],
+                "lines": ["Kick": "X..x..x...X.....", "Closed hat": "X.x.x.x.X...x.3."],
+            ],
+            [
+                "op": "notes", "track": "Bass", "pattern": "Verse",
+                "notes": "1:1 D2 1.5, 1:3.5 A1 0.5, 2:1 Bb1 2, 3:1 G1 1.5, 3:3.5 D2 1, 4:1 A1 2, 4:4 C#2 1",
+            ],
+            [
+                "op": "notes", "track": "Keys", "pattern": "Verse",
                 "notes":
                     "1:1.5 [F4 A4 E5] 1.5 v89, 1:4 D5 1.5 v112, 2:3 C5 0.5 v76, 2:3.5 A4 2 v102, 3:2 [F4 Bb4] 1 v83, 3:3.5 D5 2 v114, 4:2.5 C#5 1 v99",
-            ],
+            ], put,
         ]
         r = await h.tool("change", ["why": "Built a beat", "do": .array(good)])
         check(!r.failed && a.song.parts.count == 3 && a.song.tempo == 92, "one request makes a whole beat", r.text)
@@ -1097,12 +1107,16 @@ extension SelfTest {
             !r.failed && a.playing && a.trackID == t && a.useID == s && a.engine.beat() > at,
             "music and selection carry on through a change")
         r = await h.tool("look")
-        check(r.text.contains("track Bass") && r.text.contains("playing this pattern"), "it sees what's open")
+        check(r.text.contains("track Bass") && r.text.contains("playing, at bar"), "it sees what's open")
         r = await h.tool("look", ["track": "drums"])
         check(r.text.contains("X..x .... ..X. .x.."), "it reads the beat back", r.text)
         let before = a.song
         r = await h.tool(
-            "change", ["why": "x", "do": [["op": "song", "tempo": 120], ["op": "drums", "track": "Drums", "lines": ["Kick": "x!"]]]])
+            "change",
+            [
+                "why": "x",
+                "do": [["op": "song", "tempo": 120], ["op": "drums", "track": "Drums", "bar": 1, "bars": 4, "lines": ["Kick": "x!"]]],
+            ])
         check(r.failed && a.song == before, "a mistake changes nothing", r.text)
         r = await h.tool("listen")
         check(!r.failed && r.text.contains("LUFS") && r.text.contains("Bass"), "it can listen")
@@ -1112,8 +1126,14 @@ extension SelfTest {
             [
                 "title": "Hats",
                 "options": [
-                    ["name": "Busy", "do": [["op": "drums", "track": "Drums", "lines": ["Closed hat": "xxxxxxxxxxxxxxxx"]]]],
-                    ["name": "Sparse", "do": [["op": "drums", "track": "Drums", "lines": ["Closed hat": "x...x...x...x..."]]]],
+                    [
+                        "name": "Busy",
+                        "do": [["op": "drums", "track": "Drums", "bar": 1, "bars": 4, "lines": ["Closed hat": "xxxxxxxxxxxxxxxx"]]],
+                    ],
+                    [
+                        "name": "Sparse",
+                        "do": [["op": "drums", "track": "Drums", "bar": 1, "bars": 4, "lines": ["Closed hat": "x...x...x...x..."]]],
+                    ],
                 ],
             ])
         check(!r.failed && a.song == before && a.assistant.offer?.options.count == 2, "ideas wait without changing anything")
@@ -1185,29 +1205,6 @@ extension SelfTest {
         r = await w.value
         check(!r.failed && a.song.tempo == 111, "and goes ahead afterwards", r.text)
         // The rest
-        // One block played differently: changing it by hand must not touch the pattern or its other blocks.
-        let pat = a.song.sections[0].name
-        let first = a.song.arrangement.first { $0.section == a.song.sections[0].id }
-        r = await h.tool(
-            "change",
-            [
-                "sure": true, "why": "Second time",
-                "do": [
-                    ["op": "playlist", "blocks": [["pattern": .string(pat), "bar": 1], ["pattern": .string(pat), "bar": 9]]],
-                    ["op": "notes", "track": "Keys", "pattern": .string(pat + "@2"), "notes": "1:1 C5 1"],
-                ],
-            ])
-        _ = first
-        let two = a.song.arrangement.last!
-        let keys = a.song.parts.first { $0.name == "Keys" }!.id
-        let whole = a.song.sections[0]
-        a.select(use: two.id)
-        a.trackID = keys
-        check(!r.failed && a.blockDiffers && a.gridNotes.map(\.pitch) == [72], "a block can differ from its pattern", r.text)
-        a.addNote(at: 2, 74)
-        check(a.gridNotes.count == 2 && a.song.sections[0] == whole, "changing it leaves the pattern alone")
-        a.resetBlock()
-        check(!a.blockDiffers && a.section?.parts[keys] == whole.parts[keys], "and it can go back to the pattern")
         r = await h.tool("change", ["why": "Arrange", "do": [["op": "balance"]]])
         check(!r.failed, "it balances", r.text)
         r = await h.tool("versions", ["action": "save", "name": "Robot mix"])
@@ -1215,10 +1212,10 @@ extension SelfTest {
         _ = await h.tool("change", ["why": "Break it", "do": [["op": "delete_track", "track": "Bass"]]])
         r = await h.tool("versions", ["action": "restore", "name": "Robot mix"])
         check(!r.failed && a.song.parts.count == 3, "and goes back to it")
-        r = await h.tool("export", ["what": "pattern", "format": "wav"])
+        r = await h.tool("export", ["part": "Verse", "format": "wav"])
         let path = r.text.components(separatedBy: "Saved ").last?.components(separatedBy: " (").first ?? ""
         check(!r.failed && FileManager.default.fileExists(atPath: path), "it exports a file", r.text)
-        r = await h.tool("export", ["what": "pattern", "format": "wav"])
+        r = await h.tool("export", ["part": "Verse", "format": "wav"])
         check(!r.failed && !r.text.contains(path + " ("), "a second export doesn't replace the first", r.text)
         a.edit("seed") { $0.lyrics = "walking through the night\neverything is alright" }
         r = await h.tool("lyrics", ["action": "read"])
@@ -1233,7 +1230,7 @@ extension SelfTest {
         a.writing = false
         r = await h.tool("play", ["action": "song"])
         await wait(0.4)
-        check(a.playing && !a.loopSection, "it plays when asked")
+        check(a.playing, "it plays when asked")
         r = await h.tool("play", ["action": "stop"])
         check(!a.playing, "and stops")
         for k in Catalog.kinds {
@@ -1275,7 +1272,7 @@ extension SelfTest {
         for (k, v) in ownKeys { if let x = Action.all(a).first(where: { $0.id == k }) { Shortcuts.shared.set(x, Shortcut(v)) } }
         r = await h.tool("show", ["view": "mixer"])
         check(a.screen == .mix, "it opens the mixer")
-        r = await h.tool("show", ["view": "piano roll", "track": "Keys", "notes": "1:4 D5 1"])
+        r = await h.tool("show", ["view": "piano roll", "track": "Keys", "bars": "1", "notes": "1:4 D5 1"])
         check(!r.failed && a.pane == .roll && a.picked.count == 1, "it selects notes", r.text)
         let wav = AppModel.home.appendingPathComponent("ping.wav")
         try? AudioFiles.write([(0..<24000).map { sin(Float($0) * 0.05) * exp(-Float($0) / 4000) }], to: wav)
@@ -1299,21 +1296,25 @@ extension SelfTest {
             check(!r.failed && r.text.contains("- "), "it finds loops by mood", String(r.text.prefix(200)))
             let loop = r.text.components(separatedBy: "\n- ").dropFirst().first?.components(separatedBy: ": ").first ?? ""
             let k1 = a.undoStack.count
-            let beat0 = a.song.sections[0].parts[a.song.parts[0].id]
+            func beatNow() -> [Part?] {
+                a.song.regions(on: a.song.parts[0].id).map { a.song.section($0.use.section)?.parts[a.song.parts[0].id] }
+            }
+            let beat0 = beatNow()
             r = await h.tool("samples", ["action": "use", "path": .string(loop), "as": "loop"])
-            let cs = a.song.parts.last.flatMap { a.section?.parts[$0.id]?.clips } ?? []
+            let l = a.song.parts.last.map { a.song.regions(on: $0.id) } ?? []
+            let clip = l.first.flatMap { a.song.clip(in: $0.use.id) }
             check(
-                !r.failed && !cs.isEmpty && abs(cs.map(\.length).reduce(0, +) - a.sectionLength) < 0.1, "a loop fills the pattern in time",
-                r.text)
+                !r.failed && clip != nil && abs((clip!.length / a.song.barLength).rounded() - clip!.length / a.song.barLength) < 0.02,
+                "a loop comes in at whole bars", "\(clip?.length ?? 0) \(r.text)")
             r = await h.tool("samples", ["action": "find", "kind": "kit", "query": "trap"])
             let kit = r.text.components(separatedBy: "): ").last?.components(separatedBy: ", ").first ?? ""
             r = await h.tool("samples", ["action": "use", "path": .string(kit), "track": .string(a.song.parts[0].name)])
             check(
-                !r.failed && (a.song.parts[0].sound?.pads?.count ?? 0) > 5 && a.song.sections[0].parts[a.song.parts[0].id] == beat0,
+                !r.failed && (a.song.parts[0].sound?.pads?.count ?? 0) > 5 && beatNow() == beat0,
                 "a real kit takes over the drums, and the beat stays", r.text)
             check(a.undoStack.count == k1 + 2, "each is one step")
-            let heard = await Task.detached { [s = a.song, st = a.engine.store, id = a.sectionID!] in
-                Exporter.measure(Exporter.render(s, store: st, scope: .section(id, use: nil), tail: 0)).integrated
+            let heard = await Task.detached { [s = a.song, st = a.engine.store] in
+                Exporter.measure(Exporter.render(s, store: st, scope: .song, tail: 0)).integrated
             }.value
             check(heard > -30, "and they're heard", "\(heard)")
             _ = await h.tool("undo", ["steps": 2])

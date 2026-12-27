@@ -505,7 +505,8 @@ enum PartTab: String, CaseIterable {
         }
         do {
             let st = try ProjectStore(url: AppModel.home.appendingPathComponent(name + ".composr"))
-            let song = Library.song(s, named: name)
+            let new = Library.song(s, named: name)
+            let song = fill == nil ? AppModel.asTracks(new) : new
             var h = History()
             try h.commit(song, message: "Started")
             try st.save(song, h)
