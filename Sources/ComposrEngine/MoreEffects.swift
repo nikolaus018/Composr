@@ -25,7 +25,8 @@ enum MoreEffects {
             ]
         ) { LiveTuner($0) },
         EffectKind(
-            id: "clip", name: "Clipper", category: "Dynamics", about: "Cuts off peaks for loud drums and 808s, without harsh side effects. A limiter after it catches the last bit",
+            id: "clip", name: "Clipper", category: "Dynamics",
+            about: "Cuts off peaks for loud drums and 808s, without harsh side effects. A limiter after it catches the last bit",
             specs: [
                 ParamSpec("drive", "Drive", 0, 24, 3, .linear, "dB"), ParamSpec("ceiling", "Clip level", -12, 0, -1, .linear, "dB"),
                 ParamSpec("soft", "Softness", 0, 1, 0.3, .linear, "%"), mixed(1),

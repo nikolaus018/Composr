@@ -8,7 +8,7 @@ correction. It starts empty, and nothing is written for you unless you ask.
 If you do ask, Claude works in the song you have open, with the same features you have. Every change is one step you can undo.
 **It never makes voices.** Every vocal is a person at a microphone.
 
-- **Everything included:** 187 sounds and 30 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
+- **Everything included:** 187 sounds and 40 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
 - **Made for the Mac:** SwiftUI and AppKit, light and dark, trackpad gestures, VoiceOver.
 - **An audio engine of its own,** in Swift: sample-accurate, with no locks and no memory allocated while it plays.
 

@@ -660,7 +660,10 @@ struct SettingsMenu: View {
     var kind: EffectKind, now: [String: Double], use: ([String: Double]) -> Void
     var body: some View {
         let names = Shelf.now.names(kind.id)
-        Menu("My Settings") {
+        Menu("Settings") {
+            let ready = ReadySettings.of(kind.id)
+            ForEach(ready, id: \.name) { r in Button(r.name) { use(r.params) } }
+            if !ready.isEmpty { Divider() }
             ForEach(names, id: \.self) { n in Button(n) { use(Shelf.now.settings[kind.id]?[n] ?? [:]) } }
             if !names.isEmpty { Divider() }
             Button("Save These Settings\u{2026}") {

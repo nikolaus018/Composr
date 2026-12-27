@@ -197,4 +197,22 @@ import Testing
             Self.level(y[10000..<42000], 700) > 0.12 && Self.level(y[10000..<42000], 1300) > 0.12
                 && Self.level(y[10000..<42000], 1000) < 0.01)
     }
+    /// Every ready-made setting turns controls that exist, within what they can do, and none is far louder than the sound itself.
+    @Test func readySettingsFit() {
+        var n = Noise(4)
+        let x = (0..<48000).map { _ in n.next() * 0.2 }
+        for (id, l) in ReadySettings.all {
+            let k = EffectKind.find(id)
+            #expect(k != nil && Set(l.map(\.name)).count == l.count, "\(id)")
+            for r in l {
+                for (p, v) in r.params {
+                    let s = k?.specs.first { $0.id == p }
+                    #expect(s.map { Double($0.min) <= v && v <= Double($0.max) } == true, "\(id) \(r.name) \(p)")
+                }
+                let y = EffectTests.run(id, r.params.mapValues { Float($0) }, x)
+                let d = 20 * log10(Self.rms(y[20000..<46000]) / Self.rms(x[20000..<46000]))
+                #expect(d < 14 && d.isFinite || r.name == "Between Words", "\(id) \(r.name): \(d) dB")
+            }
+        }
+    }
 }

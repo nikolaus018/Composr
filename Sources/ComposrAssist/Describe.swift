@@ -323,7 +323,9 @@ public enum Catalog {
                                     ? ""
                                     : ". Controls: "
                                         + $0.specs.map { "\($0.name) [\(Value.range($0)), normally \($0.text($0.def))]" }.joined(
-                                            separator: "; "))
+                                            separator: "; ")
+                                        + (ReadySettings.of($0.id).isEmpty
+                                            ? "" : ". Ready settings: " + ReadySettings.of($0.id).map(\.name).joined(separator: ", ")))
                         }, "effects")
         case "controls":
             guard let track, let s else { throw AssistError("Say which track's controls you want.") }

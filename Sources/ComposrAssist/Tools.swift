@@ -97,7 +97,7 @@ public enum Tools {
         CHANNELS AND MIX
         - add_track {name, sound: exact name from find (or kind: "voice" for someone to sing on, which starts with a clean basic vocal chain or like the voice that's there, "audio" for other recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} (10 is a touch, 25 clearly there, 45 deep, more is washed out; drums and bass little or none) · edit_track {track, name?, sound?, volume?, pan?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?, group?: name or none (faders, mute and solo of a group move together when the musician moves one), sends_before_fader?: [buses]} · add_track {name, like: a voice} makes another voice with the same effects, level and input and nothing sung on it · duplicate_track {track, name?} (with everything recorded and played on it) · delete_track {track}
         - sound {track, set: {"Brightness": 60}} controls from find
-        - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second, settings?: name of saved ones, save_settings?: name} · chain {track, from?: another track, use?: saved name, save?: name, add?: true keeps what's there} copies or keeps a whole row of effects
+        - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second, settings?: name of ready or saved ones, save_settings?: name} · chain {track, from?: another track, use?: saved name, save?: name, add?: true keeps what's there} copies or keeps a whole row of effects
         - note_effect {track, effect: Arpeggiator | Chord Trigger | Transpose | Velocity, set?: {"Rate": "1/16", "Order": "Up & Down", "Octaves": 2, "Chord": "Seventh"}, on?, remove?, write_notes?: true turns what they play into real notes} changes notes before the instrument plays them
         - automate {track, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "9:1 -20, 12:1 0", in bars of the song} · balance {} sets every fader from measured loudness
         - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
@@ -460,7 +460,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "4.4"
+    static let version = "4.5"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

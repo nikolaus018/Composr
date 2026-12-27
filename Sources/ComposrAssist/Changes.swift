@@ -864,13 +864,14 @@ public enum Changes {
                 did.append("reset")
             }
             if let q = c.text("settings") {
-                let all = Shelf.now.names(k.id)
+                let ready = ReadySettings.of(k.id)
+                let all = Shelf.now.names(k.id) + ready.map(\.name)
                 guard let n = all.first(where: { $0.lowercased() == q.lowercased() }) else {
                     throw AssistError(
-                        "There are no saved \(k.name) settings called \"\(q)\". "
-                            + (all.isEmpty ? "None are saved yet." : "Saved: \(all.joined(separator: ", "))."))
+                        "There are no \(k.name) settings called \"\(q)\". "
+                            + (all.isEmpty ? "None are saved yet." : "There are: \(all.joined(separator: ", "))."))
                 }
-                e.params = Shelf.now.settings[k.id]?[n] ?? [:]
+                e.params = Shelf.now.settings[k.id]?[n] ?? ready.first { $0.name == n }?.params ?? [:]
                 did.append("settings \(n)")
             }
             for (n, v) in (c.o["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) {
