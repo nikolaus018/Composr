@@ -165,9 +165,24 @@ public final class Compiler: @unchecked Sendable {
         let feeding = Set(order.filter { t in !heard.contains(t.id) && t.sends.keys.contains { picked.contains($0) } }.map(\.id))
         for t in order where heard.contains(t.id) { for e in targets(t) { heard.insert(order[e.to].id) } }
 
+        // For one track alone, only it, the buses, and what their effects listen to have anything to do. The others keep their place, so everything stays in time.
+        // The same goes for what's muted, when it isn't played live but written to a file.
+        var needed = Set(order.map(\.id))
+        if o.stem != nil || o.wait {
+            let on = order.filter { t in
+                t.kind == .bus || t.kind == .master
+                    || (o.stem.map { $0 == t.id } ?? (!t.mute && (!soloing || heard.contains(t.id) || feeding.contains(t.id))))
+            }
+            needed = Set(on.map(\.id))
+            var todo = Array(needed)
+            while let x = todo.popLast() {
+                for s in song.track(x)?.effects.compactMap(\.sidechain) ?? [] where needed.insert(s).inserted { todo.append(s) }
+            }
+        }
         let offsets = song.tuning?.offsets(tonic: song.key.tonic) ?? []
         var out: [PlanTrack] = []
         for (i, t) in order.enumerated() {
+            let idle = !needed.contains(t.id)
             let key = prefix + t.id
             let preset = t.sound.map { Library.preset($0.preset) }
             var ins: Instrument?
@@ -208,7 +223,7 @@ public final class Compiler: @unchecked Sendable {
                 instruments[key]!.node.tune(offsets)
                 return instruments[key]!.node
             }
-            if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums { ins = node(s, p, key) }
+            if !idle, let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums { ins = node(s, p, key) }
             live.insert(key + "/strip")
             let sk = buses.joined()
             if strips[key]?.kind != sk { strips[key] = Held(kind: sk, node: Strip(buses: buses)) }
@@ -226,7 +241,7 @@ public final class Compiler: @unchecked Sendable {
                 // Each region is in the key the song is in by then.
                 let keyed = song.isTracked && o.scope == .song ? song.key(at: pl.start + pl.skip) : song.key
                 if song.keyTrack != nil, noteFX != nil { noteFX = NoteEffects(t.noteEffects, key: keyed) }
-                guard let part = pl.section.parts[t.id] else { continue }
+                guard !idle, let part = pl.section.parts[t.id] else { continue }
                 var cx = SectionContext(song: song, section: pl.section, transpose: song.transposes(t.id) ? pl.transpose : 0)
                 cx.key = keyed
                 var sounding = Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
@@ -459,6 +474,7 @@ public final class Compiler: @unchecked Sendable {
             var audible = !t.mute && (!soloing || heard.contains(t.id) || feeding.contains(t.id) || t.kind == .master)
             if let stem = o.stem { audible = t.id == stem || t.kind == .bus || t.kind == .master }
             let side = chains[i].map { $0.0.sidechain.flatMap { index[$0] }.flatMap { $0 == i ? nil : $0 } ?? -1 }
+            if idle { autos = [] }
             var held: KeyEffects?
             if ins != nil, t.kind == .instrument {
                 if keyStates[key] == nil { keyStates[key] = KeyState() }
@@ -466,8 +482,10 @@ public final class Compiler: @unchecked Sendable {
             }
             out.append(
                 PlanTrack(
-                    id: t.id, kind: t.kind, instrument: playing, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
-                    side: side, sidePads: chains[i].map { Int32($0.0.sidechain != nil ? $0.0.sidechainPad ?? -1 : -1) }, notes: notes,
+                    id: t.id, kind: t.kind, instrument: playing, strip: strip, effects: idle ? [] : chains[i].map(\.1),
+                    slots: idle ? [] : chains[i].map(\.0.id),
+                    side: idle ? [] : side,
+                    sidePads: idle ? [] : chains[i].map { Int32($0.0.sidechain != nil ? $0.0.sidechainPad ?? -1 : -1) }, notes: notes,
                     controls: wheels, keys: held,
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio,

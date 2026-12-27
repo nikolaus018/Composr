@@ -223,21 +223,23 @@ public enum Balancer {
             return x == y ? a.0.volume > b.0.volume : x > y
         }
         var led: [(Track, [ClosedRange<Double>])] = []
+        var with: [(Track, Track)] = []
         for (t, mine) in voices {
             let along = led.first { _, theirs in
                 mine.reduce(0) { n, r in
                     n + theirs.reduce(0) { $0 + max(0, min($1.upperBound, r.upperBound) - max($1.lowerBound, r.lowerBound)) }
                 } > long(mine) * 0.5
             }
-            if let (lead, _) = along, let v = out[lead.id] {
-                out[t.id] = tidy(v + t.volume - lead.volume)
-                continue
-            }
-            if let d = Exporter.placing(voice: t.id, from: 0, to: song.totalBeats, in: beat, store: store) {
-                out[t.id] = tidy(t.volume + d)
-            }
-            led.append((t, mine))
+            if let (lead, _) = along { with.append((t, lead)) } else { led.append((t, mine)) }
         }
+        guard !led.isEmpty else { return out }
+        // The beat is the same under all of them, so it's played through once.
+        let whole = Exporter.render(Exporter.backing(beat), store: store, tail: 0)
+        let by = parallel(led) { t, _ in
+            Exporter.placing(voice: t.id, from: 0, to: song.totalBeats, in: beat, store: store, against: whole)
+        }
+        for ((t, _), d) in zip(led, by) { if let d { out[t.id] = tidy(t.volume + d) } }
+        for (t, lead) in with { if let v = out[lead.id] { out[t.id] = tidy(v + t.volume - lead.volume) } }
         return out
     }
 }

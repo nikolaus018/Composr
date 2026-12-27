@@ -332,25 +332,35 @@ extension Exporter {
     }
 }
 extension Exporter {
-    /// Decibels that would put a voice where it's usually mixed: about as loud as everything else while it's singing. Renders the song, so call it off the main thread.
-    public static func placing(voice t: ID, from a: Double, to b: Double, in song: Song, store: AudioStore, target: Double = -0.5)
-        -> Double?
-    {
+    /// Everything but the voices, without the master's effects: what a voice is set against.
+    public static func backing(_ song: Song) -> Song {
         var beat = song
         for i in beat.tracks.indices where beat.isVoice(beat.tracks[i]) { beat.tracks[i].mute = true }
         for i in beat.tracks.indices { beat.tracks[i].solo = false }
-        var solo = song
-        for i in solo.tracks.indices where solo.tracks[i].id == t { solo.tracks[i].mute = false }
-        // The master's effects lift everything together, so they're left out on both sides.
         for i in beat.tracks.indices where beat.tracks[i].kind == .master {
             beat.tracks[i].effects = []
             beat.tracks[i].volume = 0
+        }
+        return beat
+    }
+    /// - Parameter against: the backing, when it was rendered already.
+    /// Decibels that would put a voice where it's usually mixed: about as loud as everything else while it's singing. Renders the song, so call it off the main thread.
+    public static func placing(
+        voice t: ID, from a: Double, to b: Double, in song: Song, store: AudioStore, target: Double = -0.5, against: [[Float]]? = nil
+    )
+        -> Double?
+    {
+        let beat = backing(song)
+        var solo = song
+        for i in solo.tracks.indices where solo.tracks[i].id == t { solo.tracks[i].mute = false }
+        // The master's effects lift everything together, so they're left out on both sides.
+        for i in solo.tracks.indices where solo.tracks[i].kind == .master {
             solo.tracks[i].effects = []
             solo.tracks[i].volume = 0
         }
         guard beat.tracks.contains(where: { !$0.mute && $0.kind != .bus && $0.kind != .master }) else { return nil }
         let v = render(solo, store: store, stem: t, tail: 0)
-        let m = render(beat, store: store, tail: 0)
+        let m = against ?? render(beat, store: store, tail: 0)
         // Where the beats are, also when the tempo changes on the way.
         let map = Compiler.tempoMap(song, Compiler.placements(song, .song))
         let i0 = max(0, Int(map.sample(a)))
