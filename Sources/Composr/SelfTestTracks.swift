@@ -293,6 +293,43 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        // A group folded into one row: seen as one, moved as one, and nothing of a hidden track is left in sight.
+        do {
+            let was = a.song
+            let before = (a.trackID, a.useID, a.regionsPicked)
+            let p = a.song.parts.map(\.id)
+            let rows = c.s.lanes.count
+            a.edit(label: "Group Tracks") { s in
+                for i in s.tracks.indices where p.prefix(2).contains(s.tracks[i].id) { s.tracks[i].group = "Band" }
+            }
+            a.fold("Band", true)
+            await wait(0.3)
+            check(c.s.lanes.count == rows - 1 && c.s.lanes[0].stack == Array(p.prefix(2)), "a folded group is one row")
+            let inside = Set(p.prefix(2).flatMap { a.song.regions(on: $0).map(\.use.id) })
+            let shown = c.s.blocks.filter { !$0.of.isEmpty }
+            check(
+                Set(shown.flatMap(\.of)) == inside && shown.reduce(0) { $0 + $1.of.count } == inside.count,
+                "and shows every region in it once")
+            if let b = shown.first {
+                let r = c.rect(b)
+                let at = b.of.compactMap { a.song.region($0)?.start }
+                await drag(CGPoint(x: r.midX, y: r.midY + 6), CGPoint(x: r.midX + 8 * c.beatW, y: r.midY + 6))
+                let now = b.of.compactMap { a.song.region($0)?.start }
+                check(zip(at, now).allSatisfy { abs($1 - $0 - 8) < 0.01 }, "dragging it moves all of them", "\(at) \(now)")
+            }
+            a.song = was
+            a.pick(track: p[0], [])
+            a.hide(p[1])
+            await wait(0.3)
+            check(c.s.blocks.allSatisfy { $0.track != p[1] }, "regions of a hidden track aren't drawn")
+            check(c.pickEverything() && c.s.every.contains(p[1]), "but it's still known")
+            a.song = was
+            a.reload()
+            a.trackID = before.0
+            a.useID = before.1
+            a.regionsPicked = before.2
+            await wait(0.3)
+        }
         // Another version of one track, and back.
         if let u = a.song.placed.first, let id = a.song.track(of: u.use) {
             let was = a.song

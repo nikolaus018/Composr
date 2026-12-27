@@ -4,6 +4,17 @@ import Foundation
 extension Song {
     /// Names of the groups in this song, in the order of their first tracks.
     public var groups: [String] { tracks.compactMap(\.group).reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
+    /// Shows a group as one row, or all its tracks again.
+    public mutating func fold(_ g: String, _ on: Bool) {
+        var f = (folded ?? []).filter { $0 != g && groups.contains($0) }
+        if on, groups.contains(g) { f.append(g) }
+        folded = f.isEmpty ? nil : f
+    }
+    public mutating func rename(group g: String, to n: String) {
+        guard !n.isEmpty, n != g else { return }
+        for i in tracks.indices where tracks[i].group == g { tracks[i].group = n }
+        folded = folded.map { f in f.map { $0 == g ? n : $0 } }
+    }
     /// The other tracks of a track's group.
     public func linked(to id: ID) -> [ID] {
         guard let g = track(id)?.group else { return [] }

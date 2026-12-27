@@ -234,7 +234,23 @@ enum PartTab: String, CaseIterable {
     /// The open region's notes as a list instead of the piano roll.
     var listing = false
     /// The tracks as they're listed.
-    var rows: [Track] { showsHidden ? song.parts : song.parts.filter { $0.hidden != true } }
+    var rows: [Track] {
+        let shown = showsHidden ? song.parts : song.parts.filter { $0.hidden != true }
+        guard let f = song.folded else { return shown }
+        // A folded group is there once, where its first track is.
+        var seen = Set<String>()
+        return shown.filter { t in t.group.map { !f.contains($0) || seen.insert($0).inserted } ?? true }
+    }
+    /// The tracks a row stands for: more than one when its group is folded.
+    func stack(_ t: Track) -> [Track] {
+        guard let g = t.group, song.folded?.contains(g) == true else { return [t] }
+        return song.parts.filter { $0.group == g && (showsHidden || $0.hidden != true) }
+    }
+    func fold(_ g: String, _ on: Bool) {
+        edit(label: on ? "Fold Group" : "Unfold Group") { $0.fold(g, on) }
+        // What's chosen stays in sight.
+        if on, let t = track, t.group == g, let r = rows.first(where: { $0.group == g }), r.id != t.id { trackID = r.id }
+    }
     func hide(_ t: ID) {
         editTrack(t, label: "Hide Track") { $0.hidden = $0.hidden == true ? nil : true }
         if trackID == t, !showsHidden, let o = rows.first { trackID = o.id }

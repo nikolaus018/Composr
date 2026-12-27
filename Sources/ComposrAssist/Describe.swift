@@ -82,7 +82,7 @@ public enum Describe {
         if abs(t.pan) > 0.01 { d.append("\(Int((abs(t.pan) * 100).rounded())) \(t.pan < 0 ? "left" : "right")") }
         if t.mute { d.append("MUTED") }
         if t.solo { d.append("SOLO") }
-        if let g = t.group { d.append("group \(g)") }
+        if let g = t.group { d.append("group \(g)\(s.folded?.contains(g) == true ? " (folded into one row)" : "")") }
         if t.hidden == true { d.append("hidden from view") }
         if t.locked == true { d.append("LOCKED: its regions can't be changed") }
         if let l = t.alternatives {

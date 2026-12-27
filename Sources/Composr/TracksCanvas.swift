@@ -10,11 +10,19 @@ struct TimeSpan: Equatable {
     var length: Double { b - a }
 }
 struct TracksState: Equatable {
-    struct Lane: Equatable { var id: ID, kind: TrackKind, hue: Int, off: Bool, curves: [AutomationLane] = [] }
+    struct Lane: Equatable {
+        var id: ID, kind: TrackKind, hue: Int, off: Bool, curves: [AutomationLane] = []
+        /// All tracks of a folded group, which this one row stands for.
+        var stack: [ID] = []
+        var tracks: [ID] { stack.isEmpty ? [id] : stack }
+    }
     struct Block: Equatable {
         var id: ID, track: ID, content: ID, name: String, hue: Int, start: Double, length: Double, natural: Double, skip: Double,
             muted: Bool,
             linked: Bool, transpose: Int, art: PatternArt, fadeIn: Double, fadeOut: Double, sound: Bool
+        /// The regions of a folded group that are shown as this one. Whatever happens to it happens to all of them.
+        var of: [ID] = []
+        var real: [ID] { of.isEmpty ? [id] : of }
         var end: Double { start + length }
         var loops: Bool { length > natural - skip + 0.001 }
     }
@@ -22,6 +30,8 @@ struct TracksState: Equatable {
         lines = BarLines(bar: 4), bar = 4.0,
         snap = 1.0,
         playing = false, end = 0.0
+    /// Every track of the song, also those that aren't in sight.
+    var every: Set<ID> = []
     var open: ID?, track: ID?, picked: Set<ID> = [], span: TimeSpan?, cycle: ClosedRange<Double>?, cycling = false, tall: CGFloat = 60
 }
 
@@ -55,7 +65,7 @@ final class TracksCanvas: TimeCanvas {
         bar = n.bar
         snap = n.snap
         playing = n.playing
-        if other, !held, let i = n.lanes.firstIndex(where: { $0.id == n.track }) {
+        if other, !held, let i = n.lanes.firstIndex(where: { l in n.track.map(l.tracks.contains) ?? false }) {
             DispatchQueue.main.async { [weak self] in self?.scrollRow(i) }
         }
         // Always room to go on after the last region.
@@ -63,12 +73,21 @@ final class TracksCanvas: TimeCanvas {
     }
     private func y(_ i: Int) -> CGFloat { Self.top + CGFloat(i) * s.tall }
     private func row(_ y: CGFloat) -> Int { Int(((y - Self.top) / s.tall).rounded(.down)) }
+    /// The row a track is in, also inside a folded group.
+    private func row(of t: ID?) -> Int? { t.flatMap { t in s.lanes.firstIndex { $0.tracks.contains(t) } } }
+    /// The tracks of some rows. When it's all of them, those out of sight belong to it too, or the song would fall apart behind your back.
+    private func tracks(_ r: ClosedRange<Int>? = nil) -> Set<ID> {
+        guard let r, r.count < s.lanes.count else { return s.every }
+        return Set(s.lanes[r].flatMap(\.tracks))
+    }
+    private func isOn(_ b: TracksState.Block) -> Bool { b.real.allSatisfy(s.picked.contains) }
+    private func block(holding id: ID?) -> TracksState.Block? { id.flatMap { i in s.blocks.first { $0.real.contains(i) } } }
     private func lane(_ p: CGPoint) -> TracksState.Lane? {
         let i = row(p.y)
         return s.lanes.indices.contains(i) ? s.lanes[i] : nil
     }
     func rect(_ b: TracksState.Block) -> NSRect {
-        let i = s.lanes.firstIndex { $0.id == b.track } ?? 0
+        let i = row(of: b.track) ?? 0
         return NSRect(x: b.start * beatW + 0.5, y: y(i) + 1.5, width: max(3, b.length * beatW - 1), height: s.tall - 3)
     }
     private func block(_ p: CGPoint) -> TracksState.Block? { s.blocks.last { rect($0).contains(p) } }
@@ -83,6 +102,8 @@ final class TracksCanvas: TimeCanvas {
         }
         guard let b = block(p) else { return (nil, .span) }
         let r = rect(b)
+        // A folded group moves as a whole. Its regions are trimmed one by one, with the group open.
+        if !b.of.isEmpty { return (b, .body) }
         let edge = min(8, r.width / 4)
         if b.sound, r.width > 40, s.picked.contains(b.id) {
             let (i, o) = fades(b)
@@ -167,7 +188,7 @@ final class TracksCanvas: TimeCanvas {
                 return
             }
             // Choosing a part chooses everything in it.
-            pick([], span: TimeSpan(a: m.at, b: m.end, tracks: Set(s.lanes.map(\.id))))
+            pick([], span: TimeSpan(a: m.at, b: m.end, tracks: tracks()))
             mark = (m.at, nil)
         case .markerEnd(let id): part = s.markers.first { $0.id == id }
         case .newMarker: break
@@ -185,20 +206,25 @@ final class TracksCanvas: TimeCanvas {
             if f.contains(.command), case .body = z {
                 // ⌘-drag chooses time also through the middle of regions.
                 zone = .span
-                grab = b.id
+                grab = b.real[0]
                 return
             }
-            grab = b.id
-            wasPicked = s.picked.contains(b.id)
+            if clicks == 2, !b.of.isEmpty, let g = app.song.track(b.track)?.group {
+                zone = .none
+                app.fold(g, false)
+                return
+            }
+            grab = b.real[0]
+            wasPicked = isOn(b)
             if f.contains(.shift) {
-                pick(wasPicked ? s.picked.subtracting([b.id]) : s.picked.union([b.id]))
+                pick(wasPicked ? s.picked.subtracting(b.real) : s.picked.union(b.real))
             } else if !wasPicked {
-                pick([b.id])
+                pick(Set(b.real))
             } else if s.span != nil {
                 pick(s.picked)
             }
             mark = (b.start, b.track)
-            app.open(region: b.id)
+            if b.of.isEmpty { app.open(region: b.id) } else if app.trackID != b.track { app.trackID = b.track }
             if clicks == 2 { app.showEditor() }
         }
     }
@@ -240,20 +266,20 @@ final class TracksCanvas: TimeCanvas {
             let i = max(0, min(row(from.y), row(p.y)))
             let j = min(s.lanes.count - 1, max(row(from.y), row(p.y)))
             guard i <= j else { return }
-            let t = TimeSpan(a: max(0, a), b: b, tracks: Set(s.lanes[i...j].map(\.id)))
+            let t = TimeSpan(a: max(0, a), b: b, tracks: tracks(i...j))
             onStep("\(t.a) \(t.b) \(i) \(j)") {
                 pick([], span: t)
                 says = "\(place(t.a)) to \(place(t.b))"
             }
         case .body:
-            guard let b = s.blocks.first(where: { $0.id == grab }) ?? nil, let start = was.region(b.id)?.start else { return }
+            guard let b = block(holding: grab), let start = was.region(grab!)?.start else { return }
             let copy = f.contains(.option)
             let linked = copy && f.contains(.shift)
             // The region that was taken hold of falls on the grid, or keeps its distance to it when it was off.
             let to = f.contains(.control) ? start + d : step(start + d, f)
             let by = max(
                 -(was.placed.filter { s.picked.contains($0.use.id) || going.contains($0.use.id) }.map(\.start).min() ?? start), to - start)
-            let down = row(p.y) - row(from.y)
+            let down = b.of.isEmpty ? row(p.y) - row(from.y) : 0
             (copy ? NSCursor.dragCopy : .closedHand).set()
             onStep("\(by) \(down) \(copy) \(linked)") {
                 let mine = Array(copying ? Set(originals) : s.picked)
@@ -337,13 +363,13 @@ final class TracksCanvas: TimeCanvas {
             }
         case .span:
             // Without a drag it was a click: the region under it is what was meant.
-            if !moved, let id = grab, let b = s.blocks.first(where: { $0.id == id }) {
-                pick(s.picked.contains(id) ? s.picked.subtracting([id]) : s.picked.union([id]))
-                app.open(region: b.id)
+            if !moved, let b = block(holding: grab) {
+                pick(isOn(b) ? s.picked.subtracting(b.real) : s.picked.union(b.real))
+                if b.of.isEmpty { app.open(region: b.id) }
             } else if let t = s.span {
                 mark = (t.a, s.lanes.first { t.tracks.contains($0.id) }?.id)
             }
-        case .body where !moved && wasPicked && !f.contains(.shift): if let id = grab { pick([id]) }
+        case .body where !moved && wasPicked && !f.contains(.shift): if let b = block(holding: grab) { pick(Set(b.real)) }
         default: break
         }
         zone = .none
@@ -369,7 +395,7 @@ final class TracksCanvas: TimeCanvas {
     override func pasteIn() -> Bool { app?.paste(at: mark?.beat, on: mark?.track) ?? false }
     override func duplicateSelection() -> Bool { app?.repeatSelection(1) ?? false }
     override func pickEverything() -> Bool {
-        pick(Set(s.blocks.map(\.id)))
+        pick(Set(s.blocks.flatMap(\.real)))
         needsDisplay = true
         return true
     }
@@ -382,7 +408,7 @@ final class TracksCanvas: TimeCanvas {
     override func beginErase() -> Bool { false }
     override func nudge(_ dx: Int, _ dy: Int, fine: Bool) -> Bool {
         guard let app else { return false }
-        if dy != 0, let i = s.lanes.firstIndex(where: { $0.id == app.trackID }) {
+        if dy != 0, let i = row(of: app.trackID) {
             let j = min(s.lanes.count - 1, max(0, i - dy))
             app.trackID = s.lanes[j].id
             scrollRow(j)
@@ -453,7 +479,7 @@ final class TracksCanvas: TimeCanvas {
             return
         case .marker(let id), .markerEnd(let id):
             guard let k = s.markers.first(where: { $0.id == id }) else { return }
-            pick([], span: TimeSpan(a: k.at, b: k.end, tracks: Set(s.lanes.map(\.id))))
+            pick([], span: TimeSpan(a: k.at, b: k.end, tracks: tracks()))
             m.add("Rename…") { app.rename(marker: id) }
             m.add("Repeat") { app.repeatPart(id) }
             m.add("Loop") { app.loop(k.at...k.end) }
@@ -470,14 +496,19 @@ final class TracksCanvas: TimeCanvas {
         default: break
         }
         if let b {
-            if !s.picked.contains(b.id), s.span.map({ !($0.tracks.contains(b.track) && $0.a <= at && $0.b >= at) }) ?? true { pick([b.id]) }
-            app.open(region: b.id)
+            if !isOn(b), s.span.map({ !($0.tracks.contains(b.track) && $0.a <= at && $0.b >= at) }) ?? true { pick(Set(b.real)) }
+            if b.of.isEmpty {
+                app.open(region: b.id)
+            } else if let g = app.song.track(b.track)?.group {
+                m.add("Unfold \(g)") { app.fold(g, false) }
+                m.line()
+            }
         } else if s.span.map({ $0.a > at || $0.b < at }) ?? true {
             mark = (at, lane(p)?.id)
             pick([])
             if let l = lane(p) { app.trackID = l.id }
         }
-        app.regionMenu(m, at: at, on: b?.track ?? lane(p)?.id, region: b?.id)
+        app.regionMenu(m, at: at, on: b?.track ?? lane(p)?.id, region: b?.real[0])
     }
     // Sounds and files can be dropped on a track, or below them for a new one.
     override func draggingEntered(_ d: NSDraggingInfo) -> NSDragOperation { .copy }
@@ -511,7 +542,7 @@ final class TracksCanvas: TimeCanvas {
     private let live = CALayer()
     override func headMoved(_ b: Double?) {
         guard let a = app, a.recording != nil, let b, b > a.recordingFrom,
-            let i = s.lanes.firstIndex(where: { $0.id == (a.recordingTo ?? a.trackID) })
+            let i = row(of: a.recordingTo ?? a.trackID)
         else {
             live.isHidden = true
             return
@@ -532,7 +563,7 @@ final class TracksCanvas: TimeCanvas {
         for (i, l) in s.lanes.enumerated() {
             let r = NSRect(x: dirty.minX, y: y(i), width: dirty.width, height: s.tall)
             guard r.intersects(dirty) else { continue }
-            if l.id == s.track {
+            if s.track.map(l.tracks.contains) == true {
                 ink.withAlphaComponent(0.05).setFill()
                 r.fill(using: .sourceOver)
             }
@@ -548,7 +579,7 @@ final class TracksCanvas: TimeCanvas {
         if let t = s.span { draw(t) }
         if let m = mark, !busy, app?.canPasteRegions == true {
             NSColor.controlAccentColor.withAlphaComponent(0.8).setFill()
-            let i = m.track.flatMap { t in s.lanes.firstIndex { $0.id == t } }
+            let i = row(of: m.track)
             NSRect(x: m.beat * beatW - 0.5, y: i.map(y) ?? Self.top, width: 1.5, height: i == nil ? bounds.height : s.tall).fill(
                 using: .sourceOver)
         }
@@ -578,7 +609,7 @@ final class TracksCanvas: TimeCanvas {
         path.stroke()
     }
     private func draw(_ t: TimeSpan) {
-        let on = s.lanes.indices.filter { t.tracks.contains(s.lanes[$0].id) }
+        let on = s.lanes.indices.filter { !t.tracks.isDisjoint(with: s.lanes[$0].tracks) }
         for i in on {
             let r = NSRect(x: t.a * beatW, y: y(i), width: t.length * beatW, height: s.tall)
             NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
@@ -594,9 +625,9 @@ final class TracksCanvas: TimeCanvas {
         let r = rect(b)
         guard r.intersects(dirty) else { return }
         let c = NSColor(Look.hue(b.hue))
-        let off = b.muted || s.lanes.first { $0.id == b.track }?.off == true
+        let off = b.muted || row(of: b.track).map { s.lanes[$0].off } == true
         let dim: CGFloat = off ? 0.35 : 1
-        let on = s.picked.contains(b.id)
+        let on = isOn(b)
         let path = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
         NSColor.windowBackgroundColor.withAlphaComponent(0.6).setFill()
         path.fill()
@@ -791,7 +822,7 @@ final class TracksCanvas: TimeCanvas {
             ) {
                 [weak self] in
                 guard let self else { return }
-                self.pick([], span: TimeSpan(a: m.at, b: m.end, tracks: Set(self.s.lanes.map(\.id))))
+                self.pick([], span: TimeSpan(a: m.at, b: m.end, tracks: self.tracks()))
                 self.needsDisplay = true
             }
         }
@@ -799,10 +830,10 @@ final class TracksCanvas: TimeCanvas {
                 Spot(
                     rect(b),
                     "\(b.name) on \(app?.song.track(b.track)?.name ?? ""), \(placed(b.start))\(b.muted ? ", muted" : "")\(b.linked ? ", linked" : "")",
-                    s.picked.contains(b.id)
+                    isOn(b)
                 ) { [weak self] in
-                    self?.pick([b.id])
-                    self?.app?.open(region: b.id)
+                    self?.pick(Set(b.real))
+                    if b.of.isEmpty { self?.app?.open(region: b.id) }
                     self?.needsDisplay = true
                 }
             }

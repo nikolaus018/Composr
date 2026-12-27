@@ -395,7 +395,7 @@ public enum Changes {
         },
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "mute", "solo", "reverb", "echo", "sends", "output", "position", "color", "input",
-            "stereo_input", "hear_input", "group", "sends_before_fader", "hidden", "locked", "notes",
+            "stereo_input", "hear_input", "group", "folded", "sends_before_fader", "hidden", "locked", "notes",
         ]) { c in
             let t = try c.track(any: true)
             var did: [String] = []
@@ -1113,6 +1113,11 @@ public enum Changes {
             let off = n.isEmpty || n.lowercased() == "none"
             try c.edit(id) { $0.group = off ? nil : old ?? n }
             did.append(off ? "in no group" : "in the group \(old ?? n)")
+        }
+        if let b = c.o["folded"].bool {
+            guard let g = c.song.track(id)?.group else { throw AssistError("Only a group can be folded, and this track isn't in one.") }
+            c.song.fold(g, b)
+            did.append(b ? "\(g) shown as one row" : "all tracks of \(g) shown")
         }
         if let l = c.o["sends_before_fader"].list {
             let b = try l.map { j -> ID in

@@ -35,10 +35,13 @@ struct TracksView: View {
         let lanes = app.rows
         let soloing = s.tracks.contains { $0.solo }
         o.lanes = lanes.map { t in
-            TracksState.Lane(
-                id: t.id, kind: t.kind, hue: t.color, off: t.mute || soloing && !t.solo,
-                curves: app.showsCurves ? (t.automation ?? []).filter { !$0.points.isEmpty } : [])
+            let all = app.stack(t)
+            return TracksState.Lane(
+                id: t.id, kind: t.kind, hue: t.color, off: all.allSatisfy { $0.mute || soloing && !$0.solo },
+                curves: app.showsCurves && all.count == 1 ? (t.automation ?? []).filter { !$0.points.isEmpty } : [],
+                stack: all.count > 1 ? all.map(\.id) : [])
         }
+        o.every = Set(s.parts.map(\.id))
         o.bar = s.barLength
         o.lines = s.barLines
         o.snap = app.regionSnap
@@ -55,7 +58,7 @@ struct TracksView: View {
         o.cycling = app.loopRange != nil
         o.tall = app.trackHeight
         // Volume, sounds and effects don't change what's drawn here, so the regions are only worked out again when their music did.
-        let hues = lanes.map { "\($0.id)\($0.color)\($0.kind)" }
+        let hues = zip(lanes, o.lanes).map { "\($0.id)\($0.color)\($0.kind)\($0.group ?? "")\($1.stack)" }
         if let m = Self.memo, m.sections.same(s.sections), m.arrangement.same(s.arrangement), m.rhythms.same(s.rhythms), m.hues == hues,
             m.bar == o.bar
         {
@@ -77,7 +80,60 @@ struct TracksView: View {
                 fadeOut: c.map { $0.fadeOut < 0.025 ? 0 : $0.fadeOut / k } ?? 0,
                 sound: c != nil)
         }
+        o.blocks = Self.inSight(o.blocks, o.lanes) { t in s.track(t)?.group ?? "" }
         if NSEvent.pressedMouseButtons == 0 { Self.memo = (s.sections, s.arrangement, s.rhythms, hues, o.bar, o.blocks) }
+        return o
+    }
+}
+extension TracksView {
+    /// Leaves out what's on hidden tracks, and draws the regions of a folded group as one wherever they sound together.
+    static func inSight(_ b: [TracksState.Block], _ lanes: [TracksState.Lane], name: (ID) -> String) -> [TracksState.Block] {
+        let seen = Set(lanes.filter(\.stack.isEmpty).map(\.id))
+        var o = b.filter { seen.contains($0.track) }
+        for l in lanes where !l.stack.isEmpty {
+            let place = Dictionary(l.stack.enumerated().map { ($1, Double($0)) }) { a, _ in a }
+            let n = Double(l.stack.count)
+            var open: TracksState.Block?
+            for x in b.filter({ place[$0.track] != nil }).sorted(by: { $0.start < $1.start }) {
+                if open == nil || x.start > open!.end - 0.01 {
+                    if let open { o.append(open) }
+                    open = TracksState.Block(
+                        id: "fold " + x.id, track: l.id, content: "", name: name(l.id), hue: l.hue, start: x.start, length: 0, natural: 0,
+                        skip: 0,
+                        muted: true, linked: false, transpose: 0, art: PatternArt(), fadeIn: 0, fadeOut: 0, sound: false)
+                }
+                open!.of.append(x.id)
+                open!.length = max(open!.end, x.end) - open!.start
+                open!.natural = open!.length
+                if !x.muted { open!.muted = false }
+                // Each track keeps a strip of its own, from top to bottom.
+                let row = place[x.track]!
+                let d = x.start - open!.start
+                for k in stride(from: -x.skip, to: x.length - 0.001, by: max(0.25, x.natural)) {
+                    for var m in x.art.marks {
+                        let a = max(0, m.x + k)
+                        let z = min(x.length, m.x + k + m.w)
+                        guard z > a else { continue }
+                        m.x = a + d
+                        m.w = z - a
+                        m.y = (row + m.y * 0.8 + 0.1) / n
+                        open!.art.marks.append(m)
+                    }
+                    for var w in x.art.waves {
+                        let a = max(0, w.x + k)
+                        let z = min(x.length, w.x + k + w.w)
+                        guard z > a else { continue }
+                        w.from += (a - w.x - k) * 60 / w.tempo * (w.back ? -1 : 1)
+                        w.x = a + d
+                        w.w = z - a
+                        w.y = (row + w.y) / n
+                        w.h /= n
+                        open!.art.waves.append(w)
+                    }
+                }
+            }
+            if let open { o.append(open) }
+        }
         return o
     }
 }
@@ -145,8 +201,10 @@ struct TrackHeaders: View {
         let kinds = Dictionary(app.song.sections.compactMap { x in x.track.map { ($0, 1) } }) { a, _ in a }
         VStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.1.id) { i, t in
+                let of = app.stack(t).count
                 TrackHeader(
-                    t: t, on: app.trackID == t.id, also: app.tracksPicked.contains(t.id), number: i + 1, tall: app.trackHeight,
+                    t: t, folded: of > 1 ? of : 0, first: of > 1 || app.leads(t), on: app.trackID == t.id,
+                    also: app.tracksPicked.contains(t.id), number: i + 1, tall: app.trackHeight,
                     empty: kinds[t.id] == nil,
                     armed: app.armed.contains(t.id)
                 ).equatable()
@@ -160,16 +218,20 @@ struct TrackHeaders: View {
 /// Name, record, mute, solo and volume, always in the same places.
 struct TrackHeader: View, @MainActor Equatable {
     @Environment(AppModel.self) private var app
-    var t: Track, on: Bool, also = false, number: Int, tall: CGFloat, empty: Bool, armed = false
+    var t: Track
+    /// How many tracks this row stands for, when its group is folded. And whether it's the first of a group, which can be folded.
+    var folded = 0, first = false
+    var on: Bool, also = false, number: Int, tall: CGFloat, empty: Bool, armed = false
     @State private var naming = false
     @State private var over = false
     static func == (a: Self, b: Self) -> Bool {
-        a.on == b.on && a.also == b.also && a.number == b.number && a.tall == b.tall && a.empty == b.empty && a.armed == b.armed
+        a.on == b.on && a.folded == b.folded && a.first == b.first && a.also == b.also && a.number == b.number && a.tall == b.tall
+            && a.empty == b.empty && a.armed == b.armed
             && a.t == b.t
     }
     var body: some View {
         framed.contentShape(Rectangle())
-            .onTapGesture(count: 2) { naming = true }.simultaneousGesture(
+            .onTapGesture(count: 2) { if folded > 0, let g = t.group { app.fold(g, false) } else { naming = true } }.simultaneousGesture(
                 TapGesture().onEnded { app.pick(track: t.id, NSEvent.modifierFlags) }
             )
             .onDrag { NSItemProvider(object: "composr-channel:\(t.id)" as NSString) }
@@ -187,7 +249,18 @@ struct TrackHeader: View, @MainActor Equatable {
             RoundedRectangle(cornerRadius: 2).fill(Look.hue(t.color)).frame(width: 4).padding(.vertical, 5)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
-                    Image(systemName: icon).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 18)
+                    if first, let g = t.group {
+                        Button(
+                            folded > 0 ? "Show the Tracks of \(g)" : "Fold \(g)", systemImage: folded > 0 ? "chevron.right" : "chevron.down"
+                        ) {
+                            app.fold(g, folded == 0)
+                        }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.system(size: 10, weight: .semibold)).foregroundStyle(
+                            .secondary
+                        )
+                        .frame(width: 18).help(folded > 0 ? "Show the tracks of \(g)" : "Show \(g) as one row")
+                    } else {
+                        Image(systemName: icon).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 18)
+                    }
                     if naming {
                         Field(value: t.name, small: true, first: true) { n in
                             naming = false
@@ -226,6 +299,7 @@ struct TrackHeader: View, @MainActor Equatable {
     }
     /// With several versions of what's on it, also which one plays.
     private var title: Text {
+        if folded > 0 { return Text("\(t.group ?? "") \(Text("\(folded) tracks").foregroundStyle(.secondary).fontWeight(.regular))") }
         guard let a = t.alternatives?.first(where: { $0.id == t.alternative }) else { return Text(t.name) }
         return Text("\(t.name) \(Text(a.name).foregroundStyle(.secondary).fontWeight(.regular))")
     }
@@ -239,7 +313,7 @@ struct TrackHeader: View, @MainActor Equatable {
     @ViewBuilder private var record: some View {
         let live = app.recording != nil && ((app.recordingTo ?? app.trackID) == t.id || app.recording == .audio && app.armed.contains(t.id))
         let armed = app.armed.contains(t.id)
-        if on || live || t.kind == .audio {
+        if folded == 0, on || live || t.kind == .audio {
             Button(
                 live ? "Stop" : "Record on \(t.name)",
                 systemImage: live ? "stop.circle.fill" : armed ? "record.circle.fill" : "record.circle"
@@ -308,6 +382,32 @@ struct TrackHeader: View, @MainActor Equatable {
         return true
     }
     @ViewBuilder private var menu: some View {
+        if folded > 0, let g = t.group { groupMenu(g) } else { trackMenu }
+    }
+    /// A folded group is one thing: what's here is for all its tracks.
+    @ViewBuilder private func groupMenu(_ g: String) -> some View {
+        let all = app.stack(t).map(\.id)
+        Button("Unfold \(g)") { app.fold(g, false) }
+        Button("Rename Group…") {
+            app.named = g
+            app.naming = AppModel.Naming(title: "Rename Group", ask: "A name for this group, like Drums") { n in
+                app.edit(label: "Rename Group") { $0.rename(group: g, to: n) }
+            }
+        }
+        Button("Select All Regions") {
+            app.regionsPicked = Set(all.flatMap { app.song.regions(on: $0).map(\.use.id) })
+            app.span = nil
+        }
+        Divider()
+        Menu("Color") {
+            ForEach(0..<10, id: \.self) { i in
+                Button(Look.hueNames[i]) { app.asOne("Change Color") { for x in all { app.color(track: x, i) } } }
+            }
+        }
+        Divider()
+        Button("Delete \(all.count) Tracks", role: .destructive) { app.asOne("Delete Tracks") { for x in all { app.deleteTrack(x) } } }
+    }
+    @ViewBuilder private var trackMenu: some View {
         Button("Rename…") { naming = true }
         Button("Sound and Effects…") {
             app.trackID = t.id
@@ -386,6 +486,12 @@ struct AlternativesMenu: View {
 }
 
 extension AppModel {
+    /// The first track in sight of a group with more than one.
+    func leads(_ t: Track) -> Bool {
+        guard let g = t.group else { return false }
+        let l = song.parts.filter { $0.group == g && (showsHidden || $0.hidden != true) }
+        return l.count > 1 && l[0].id == t.id
+    }
     func newAlternative(_ t: ID, copy: Bool) {
         edit(label: copy ? "Duplicate Alternative" : "New Alternative") { $0.addAlternative(to: t, copy: copy) }
     }

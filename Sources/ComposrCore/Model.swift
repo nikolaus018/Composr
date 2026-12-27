@@ -983,6 +983,8 @@ public struct Song: Codable, Hashable, Sendable {
     public var markers: [Marker]?
     /// The chords of the whole song.
     public var harmony: [ChordEvent]?
+    /// Groups of tracks shown as a single row.
+    public var folded: [String]?
     /// Where the tempo changes. Without any, `tempo` counts everywhere.
     public var tempoTrack: [TempoChange]?
     /// Where the key changes. Before the first change it's the song's own.
