@@ -106,6 +106,33 @@ import Testing
                 && real > f("Shook Ones, Part II", "Mobb Deep", 30))
         #expect(f("Another Song", "Nobody", 200) < 0.3)
     }
+    /// "Boss Orange" came back as "Boss Green", because that one had been heard before.
+    @Test func aSongHeardBeforeIsntTakenForAnother() {
+        func f(_ i: String, _ t: String) -> Found { Found(id: i, title: t, artist: "Pashanim", seconds: 100, official: true) }
+        let l = [f("o", "Boss Orange (Bonus)"), f("g", "Boss Green"), f("o2", "Boss Orange Audio")]
+        #expect(Finder.known(l, "Boss Orange Pashanim") { $0 == "g" } == nil)
+        #expect(Finder.known(l, "Boss Orange Pashanim") { $0 == "o2" }?.id == "o2")
+        #expect(Finder.known(l, "Boss Green Pashanim") { $0 == "g" }?.id == "g")
+    }
+    /// A sound playing the loop has to be found again among all of Composr's sounds.
+    @Test func findsASoundAgain() throws {
+        let notes = try Notation.notes("1:1 [E4 G4 B4] 1, 1:2.5 D5 0.5, 1:3 B4 1, 1:4 G4 0.75", lane: "", bar: 4, length: 4)
+        for n in ["Grand Piano", "Nylon Guitar", "Super Saw"] {
+            var s = Song(name: "x", tempo: 90, key: Key(4, .minor))
+            s.tracks = [
+                Track(id: "t", name: "t", kind: .instrument, sound: Sound(preset: n), effects: Library.preset(n).effects),
+                Track(id: Song.masterID, name: "Master", kind: .master),
+            ]
+            s.sections = [Section(name: "Loop", bars: 1)]
+            s.arrangement = [SectionUse(section: s.sections[0].id), SectionUse(section: s.sections[0].id)]
+            _ = try Changes.apply(
+                [["op": "notes", "track": "t", "notes": "1:1 [E4 G4 B4] 1, 1:2.5 D5 0.5, 1:3 B4 1, 1:4 G4 0.75"]], to: &s,
+                Focus(section: s.sections[0].id))
+            let t = try #require(Timbre(Exporter.render(s, store: AudioStore(), tail: 0.5)))
+            let near = Alike.sounds(t, notes: notes, bars: 1, meter: 4, tempo: 90)
+            #expect(near.prefix(5).contains { $0.name == n }, "\(n): \(near.map(\.name))")
+        }
+    }
     @Test func twoSongsInOneArentTheSong() {
         func f(_ t: String) -> Double {
             Finder.fit(Found(id: "x", title: t, artist: "someone", seconds: 200, official: false), "shape of you ed sheeran")

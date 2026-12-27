@@ -39,13 +39,31 @@ public enum Craft {
                 "afro trap", "afrotrap", "night drive",
             ],
             text: """
-                Measured from Ohne mein Team, All Night, Risiko, 500 PS and 2CB. 123–150 bpm. Always dark: driving through the city at night. Cool and forward, never sunny, never spooky.
+                RAF Camora, Bonez MC, 187. Other German rappers often sound nothing like it. Measured from Ohne mein Team, All Night, Risiko, 500 PS and 2CB. 123–150 bpm. Always dark: driving through the city at night. Cool and forward, never sunny, never spooky.
                 - Drums: a dry kick on every beat, all the way. Over it the snare or clap on steps 4, 7, 12, 15, the same every bar, or on 1, 4, 7, 11, 13. No plain backbeat on 2 and 4. Hats sparse and off the beat, open hats and percussion fill. The verse starts with the kick alone or a softer clap; the kick drops out for the last beat or two of a phrase. Drums are the loudest thing in the mix and mono; use a real dembow or dancehall kit.
                 - Bass: pure sub or a slightly gritty one, on the roots, long notes that slide, often starting on 1 and 3.5, or bouncing between the kicks. It stops where the kick stops.
                 - Chords: natural minor, two to four, open: i – VII – VI, i – sus2 – VI – iv, VI – iv – i. Sus2 and add9 rather than plain triads, no major V. Soft dark synth or pad, wide, everything bright filtered off.
                 - The tune is small and far back, 8–10 dB under the drums: a muffled pluck, a dark guitar, a flute or a voice-like synth, C4 to C6, with gaps. In the hook a few single high piano or bell notes answer, two to four in four bars, never a whole melody in octaves.
                 - Layout: hook or chords first without drums, 8 to 12 bars. Verse 16 with the bass entering halfway or a part missing. Two bars without drums before a hook. Hook 16, second verse, long last hook, drums or chords alone at the end. 2:30 to 3:00.
                 - The voice: low, half spoken, on the beat; hooks sung with hard tuning. Leave A2 to F4 free.
+                """),
+        Style(
+            name: "Berlin rap",
+            also: [
+                "pashanim", "pasha", "stickle", "lounge musik", "airwaves", "ceren", "rb030", "berlin", "deutschrap", "german rap", "sample rap",
+                "sampled rap",
+            ],
+            text: """
+                Measured from ten Pashanim songs: Boss Green, Boss Orange, Goldrichtig, Lounge City, Augenblick, Gucci Tom Ford, Mittelmeer, Ms. Jackson, Shababs im VIP. Easy, nostalgic, a little dreamy, never menacing. It's the opposite of RAF Camora and 187: no dembow, no night pads, no bells that answer in the hook.
+                - One loop is the song, and it sounds taken from a record: a well-known song sampled or played again, a guitar, or a trance-like synth figure. The sound of that loop is most of the style, so find it first and spend the most time on it. A stock synth playing the right chords is what makes it generic.
+                - The loop is wide, a third to half of its energy at the sides, over mono drums and bass. Warm, lightly muffled, 10–18 dB under the mix. It plays from the first second to the last, hardly changed.
+                - Two kinds of figure. Busy: sixteenths over a held low note and its fifth, while the top note walks slowly by steps. Or bare: one high note after each beat, the same four or five all the way.
+                - Harmony: two chords, a bar or two each, nearly always i and VI, coloured: i7 – VIsus2, i5 – VImaj7, i7 – VIadd9.
+                - Every song takes its groove from its loop, so pick a lane from the song they mean. 82–90 bpm, plain hip-hop: Boss Green, Goldrichtig, Mittelmeer, Ms. Jackson. 100–111, closer to a club: Boss Orange, Gucci Tom Ford, and Augenblick with a kick on every beat and light swing. 130–135: Lounge City in half-time, Shababs im VIP with the clap on 2 and 4.
+                - Drums: few, dry, the loudest thing. Clap or snare on 2 and 4, no tricks. Kick on steps 1 and 11, with 4 or 14 added. Hats in short groups with holes between them, few open hats, no rolls to show off.
+                - Bass: pure sub on the roots, two to four long notes a bar that slide.
+                - Layout: 1:25 to 2:20. The loop alone for 2 to 4 bars, then everything at once. Verse and hook run over the same beat; what changes is that the drums, or drums and bass, drop out for 2 to 4 bars. No risers, no big hook, no second melody. The loop ends it.
+                - The voice: low and calm, nearly spoken. Leave A2 to F3 free.
                 """),
         Style(
             name: "Vocals",
@@ -237,7 +255,7 @@ public enum Craft {
         let hit = styles.map { ($0, score($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(2)
         return basics + "\n\n"
             + (hit.isEmpty
-                ? "No notes for \"\(q!)\" as such. Look it up on the web if you can: tempo, where the drums fall, which instruments. Closest styles here: \(styles.map(\.name).joined(separator: ", "))."
+                ? "No notes for \"\(q!)\" as such. Don't take the nearest style for it. Hear two or three of their songs with reference, and look up on the web who produces them and what they sample. Styles with notes: \(styles.map(\.name).joined(separator: ", "))."
                 : hit.map { "\($0.0.name.uppercased())\n\($0.0.text)" }.joined(separator: "\n\n"))
     }
 }

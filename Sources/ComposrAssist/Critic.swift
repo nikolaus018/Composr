@@ -13,12 +13,12 @@ public enum Critic {
     static let creative: Set<String> = ["drums", "notes", "chords", "move_notes"]
 
     /// Compares a song before and after some requests and judges the parts they wrote.
-    public static func review(_ ops: [JSON], from old: Song, to new: Song, habits: Habits = Habits()) -> Verdict {
+    public static func review(_ ops: [JSON], from old: Song, to new: Song) -> Verdict {
         var v = Verdict()
         if new.isTracked {
             // Judged as it sounds together: the patterns that were just written, or the parts of the song.
             let loose = new.sections.contains { $0.track == nil }
-            return review(ops, from: old.isTracked ? old.asPatterns(loose: loose) : old, to: new.asPatterns(loose: loose), habits: habits)
+            return review(ops, from: old.isTracked ? old.asPatterns(loose: loose) : old, to: new.asPatterns(loose: loose))
         }
         if ops.contains(where: { $0["op"].text == "playlist" }), let x = stuck(new) { v.serious.append(x) }
         guard ops.contains(where: { creative.contains($0["op"].text ?? "") }) else { return v }
@@ -41,7 +41,7 @@ public enum Critic {
             for x in one.serious { add(x, &v.serious) }
             for x in one.minor { add(x, &v.minor) }
             for l in lines(new, sec) where mine.contains(l.track.id) && !l.bass {
-                if let x = habits.again(l.notes, bars: sec.bars, bar: new.barLength, not: new.name) {
+                if let x = Habits.stale(l.notes, bars: sec.bars, bar: new.barLength) {
                     add("\(l.track.name) \(x)", &v.serious)
                 }
             }

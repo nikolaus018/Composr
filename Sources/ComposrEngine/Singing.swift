@@ -77,7 +77,7 @@ public struct Singing: Sendable {
         var held = 0
         for n in all where n.end - n.start >= 0.13 {
             // The pitch someone was aiming for is where the note settles, not the slide into it or the fall at its end.
-            let a = Int(n.start / h)
+            let a = min(track.midi.count, max(0, Int(n.start / h)))
             let b = min(track.midi.count, Int(n.end / h))
             let f = Array(track.midi[a..<max(a, b)])
             let core = f[(f.count / 5)..<max(f.count / 5 + 1, f.count * 17 / 20)].filter { $0 > 0 }.sorted()
@@ -145,8 +145,9 @@ public struct Singing: Sendable {
         if clip.denoise ?? 0 == 0, clip.repair?.isolate ?? 0 == 0, let f = clip.heard.first?.take.file, let c = store.channels(f) {
             room = Denoiser.room(c[0])
         }
-        let i0 = min(one.count, Int(from * engineRate))
-        let i1 = max(i0, Int(to * engineRate))
+        // The end of a take, worked out in seconds or in beats, can differ by one sample. One in three takes asked for one that isn't there, and the app went down.
+        let i0 = min(one.count, max(0, Int(from * engineRate)))
+        let i1 = min(one.count, max(i0, Int(to * engineRate)))
         let m = Exporter.measure([Array(one[i0..<i1]), Array(x.last![i0..<i1])])
         loudness = m.integrated
         peak = m.peak

@@ -536,7 +536,7 @@ struct AssistantSettings: View {
                 Text("What Claude Knows About You")
             } footer: {
                 Text(
-                    "One note per line. Claude reads this in every song and adds what it learns about your voice, your taste and your gear."
+                    "One note per line. Claude reads this in every song and adds facts about your voice and your gear. It doesn't keep what you liked: every song starts fresh."
                 )
             }
             SwiftUI.Section {

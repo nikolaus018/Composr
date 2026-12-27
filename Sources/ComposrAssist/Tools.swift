@@ -7,7 +7,7 @@ public enum Tools {
     public static let most = 3900
     /// Where others find the longer part. Claude in the app has it already.
     public static let pointer =
-        "Before you write music, read `find` with kind \"how\" once: how a beat gets made here, how to work from a reference, singing, lyrics. In short: listen to a real song first, read the style's craft notes, choose sounds by what `find` says they're like, plan, then write everything in one `change`, `listen`, and close the gaps it reports."
+        "Before you write music, read `find` with kind \"how\" once: how a beat gets made here, how to work from a reference, singing, lyrics. In short: listen to a real song first, read the style's craft notes, find the main sound before any notes, then write in one `change`, `listen`, and close the gaps it reports. For a beat like a certain artist or song, 8 bars first."
     public static let instructions = """
         Composr is a music app on this Mac. These tools work in the song the musician has open, live and in the background: nothing takes over their screen, playback keeps going, and each call to `change` is one step they can undo.
         You're a bandmate, not the boss. Do what was asked and leave the rest of their song alone. Never change notes they played unless they ask.
@@ -28,17 +28,17 @@ public enum Tools {
     /// The longer part, given to Claude in the app with its first words, and to others when they ask for it.
     public static let how = """
         HOW A BEAT GETS MADE HERE
-        1. Listen first. Before a new beat, always hear one or two real songs with `reference`: the ones they named, or the ones that show the style best. Always give title and artist; if they only said the title, you know from what they talk about who made it. Songs heard before answer at once, a new one takes about a minute, so fetch at most two new ones. Do it however well you think you know them. Beats written from memory come out as the same beat every time.
-        2. Read `find` kind "craft" with the style.
-        3. Choose sounds by what `find` says they're like, and check `samples` for real kits and loops. A wrong sound ruins right notes.
+        1. Listen first. Before a new beat, always hear one or two real songs with `reference`: the ones they named, or the ones that show the style best. Always give title and artist; if they only said the title, you know from what they talk about who made it. When they name several songs, hear every one, up to five, and say so if you left one out. If they name an artist or album, hear two or three. A new one takes about a minute; one heard before for something else is no substitute. Check that the answer is about the song you asked for. For a named artist also search the web once for who produces them and what these songs sample: reference can't tell you that. Do it however well you think you know them. Beats written from memory come out as the same beat every time.
+        2. Read `find` kind "craft" with the artist's name, or the style if they named none.
+        3. Find the main sound first, before any notes. It decides whether people recognise the style. `reference` ends with the sounds and loops here that measure closest to the song: start from those, and `samples` find ranks loops the same way after it. Where the style lives on samples, take a recorded loop and make it yours: chop it, pitch it, filter it. Choose kit and bass by what `find` says they're like. A wrong sound ruins right notes.
         4. Decide in this order before you write: tempo, key and mood; what carries it, one part with a rhythm and a gap you could sing; chords; bass; where the drums hit; what is different in the hook, in its second half, and in the second verse. Take one idea that's particular to this song and lean on it.
-        5. Then put it all in one `change`: song, chords, tracks, notes, drums, effects, and the playlist that lays the parts out as regions. Make a whole song, over a minute: intro, hook, verse, hook and an ending. Parts of 8 bars whose second half answers the first, not 4 bars copied. Only a loop if they ask for a loop.
+        5. Asked for a beat like a certain artist or song, make the core first: 8 bars with the main loop, drums and bass, nothing else, in one `change`. `listen`, close the gaps, then stop and tell them in a sentence what it's built on, and that you'll make the whole song from it once it feels right. The wrong loop doesn't get better by being arranged. When they like it, or asked for a whole song or something finished, lay it all out: as long and as plain as the songs you heard, with parts that change the way theirs do. Without a model, that's intro, hook, verse, hook and an ending, in parts of 8 bars whose second half answers the first.
         6. Composr checks what you wrote. If it sends something back, fix exactly that with fix true. Never take a part away to get past it. Don't mention it to the musician.
-        7. `listen` to a new beat, close the gaps it reports, and listen again. You can't hear: go by its numbers. Tell the musician what you did, never that it's catchy, warm, hard or addictive. That's for them to say.
+        7. `listen` to a new beat, close the gaps it reports, and listen again. You can't hear: go by its numbers, and know what they leave out. Loudness and balance can match while the beat is nothing like the song, so never say it's close to it. Tell the musician what you did, never that it's catchy, warm, hard or addictive. That's for them to say.
 
         WHEN THERE'S MUSIC ALREADY
         8. Something they like is worth more than your next idea. "Make it better, catchier, harder" about a beat that exists means `suggest` with 2 or 3 versions that differ in character, each keeping what they liked. Use `change` for clear requests: "drums louder", "take the piano out", "redo everything".
-        9. When they say it's bad or wrong, don't defend it. Work out which is off, mood, tempo, drums, main sound or notes, and replace that whole part. Go back to the reference for it. Don't swing to the opposite: too scary doesn't mean sunny, it means dark without the scary part.
+        9. When they say it's bad or wrong, don't defend it. Work out which is off, mood, tempo, drums, main sound or notes, and replace that whole part. "Generic" or "not the vibe" means the main sound: replace that before anything else. Go back to the reference for it, and hear every song they name now. Don't swing to the opposite: too scary doesn't mean sunny, it means dark without the scary part.
         10. When they want something back, get the real thing: `undo`, or `versions` (compare, then bring). Never rewrite it from memory.
         11. Only `play`, open other songs or export when they ask. When they choose something in words ("e minor then", "you pick"), do it: `suggest` with pick keeps or closes the ideas on offer.
 
@@ -54,7 +54,7 @@ public enum Tools {
         "Mix the new vocals" means finished in one go: `listen` to the voice; match_takes if there's more than one take or day; noise_reduction or isolate only if there is noise; one vocal_preset that fits the style; gentle tuning; then `balance`, `listen` again, and fix what it says. Don't offer versions, decide. Before a release, `listen` with check, then the master op last.
         17. "When do I sing what": give every line its place with the lyrics op, mode cues, then open it for them with `show`, view sing. When the words belong to a song you heard, take the times from THE VOICE in its reference. After they sang, move cues to where they came in. Never write times into the lyrics as text, and never judge their timing by cues, only by the beat.
         18. With lyrics you help, you don't ghostwrite. Read them with `lyrics`, then offer words or single lines there, in their voice and language. Don't write whole verses unless they clearly ask for that, and never paste lyrics into your answer.
-        19. What you learn about the musician for good, like the range that suits their voice, what they love and can't stand, their gear, goes into `remember`, in a few words. It's there in every song.
+        19. Lasting facts for recording and mixing go into `remember`, in a few words: the range that suits their voice, how it wants to be treated, their gear. They're there in every song. What they like or can't stand in a beat isn't one of them: it counts for the song you're in, unless they ask you to keep it.
         """
 
     static func o(_ p: [(String, JSON)], need: [String] = []) -> JSON {
@@ -218,13 +218,13 @@ public enum Tools {
         Tool(
             name: "reference", title: "Listen to a Reference Song",
             about:
-                "Hears a real song and writes down what it's made of: exact tempo, swing, key, chords, the drum pattern step by step, bass line and instrument parts in Composr notation, the layout, and how each instrument sounds. Fetches it, separates the instruments on this Mac and forgets the recording, so the first time takes up to a minute; after that the answer comes at once. Use it whenever a song is named. Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong, more so when the rounds agree less. Melodic parts show how they move; write a tune of your own unless they ask for that one.",
+                "Hears a real song and writes down what it's made of: exact tempo, swing, key, chords, the drum pattern step by step, bass line and instrument parts in Composr notation, the layout, how each instrument sounds, and which sounds and loops on this Mac measure closest to it. Fetches it, separates the instruments on this Mac and forgets the recording, so the first time takes up to a minute; after that the answer comes at once. Use it whenever a song is named. Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong, more so when the rounds agree less. Melodic parts show how they move; write a tune of your own unless they ask for that one.",
             input: o(
                 [
                     (
                         "song",
                         t(
-                            "Name and artist, both, like \"Shook Ones Part II Mobb Deep\", a YouTube, SoundCloud or Bandcamp link, or the full path of a sound file"
+                            "Name and artist, both, like \"Shook Ones Part II Mobb Deep\", a YouTube, SoundCloud or Bandcamp link, the full path of a sound file, or the name of a file they gave you before"
                         )
                     ), ("bars", t("Read just these bars exactly as played, like \"17-24\". Leave out for the whole picture")),
                     (
@@ -259,7 +259,7 @@ public enum Tools {
                     ),
                     ("name", t("For save: what to call it")),
                     ("query", t("For find: one or two words, like \"trap\", \"guitar dark\", \"piano jazz\"")),
-                    ("kind", t("For find: only these", ["kit", "loop", "hit"])),
+                    ("kind", t("For find: only these. After reference, melodic loops come in the order of how close they sound to that song", ["kit", "loop", "hit"])),
                     ("tempo", n("For find: the tempo you're going to use, so loops that fit come first. Default: the song's")),
                     ("key", t("For find: the key you're going to use, like \"C minor\"")),
                     ("path", t("For use: the name as find gives it, or a full path. For folders: the path")),
@@ -288,7 +288,7 @@ public enum Tools {
         Tool(
             name: "remember", title: "What You Know About the Musician",
             about:
-                "Short notes about the musician that are there in every song: the range that suits their voice, styles and sounds they love or can't stand, their gear, how they like to work. Without add or forget it reads them. They can read and edit them in Settings. Only what helps the next song, nothing private, and never a guess.",
+                "Facts about the musician that are there in every song: the range that suits their voice, how it should be treated, their gear. Never taste: which styles, artists, sounds or rhythms they liked belongs to the song it was said in, or it colours every later beat without their asking. Without add or forget it reads the notes. They can read and edit them in Settings. Nothing private, and never a guess.",
             input: o([
                 ("add", t("One line to keep, like \"Sounds best rapping low, A2 to F3\"")),
                 ("forget", t("A line that's no longer true, or enough of it to find it")),
@@ -543,7 +543,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.9"
+    static let version = "5.10"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

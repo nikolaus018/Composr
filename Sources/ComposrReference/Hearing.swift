@@ -20,7 +20,11 @@ public struct Heard: Codable, Sendable {
     var hits: [Hit], clap: Bool, parts: [String: Part], turns: [Turn], glides: Double
     /// How the voice in it is coloured, for a Match EQ. Songs heard before 3.1 don't have it.
     public var voice: [Double]?
+    /// How everything between bass and voice sounds together. The separation spreads one instrument over several parts, so they're measured as one. Songs heard before 5.10 don't have it.
+    public var tune: Timbre?
     public var sung: Bool { parts["vocals"] != nil }
+    /// Whether it's known how what carries the tune sounds.
+    public var measured: Bool { tune != nil || !["guitar", "piano", "other"].contains { parts[$0] != nil } }
     public var name: String { artist.isEmpty ? title : "\(title) by \(artist)" }
 }
 
@@ -76,21 +80,20 @@ enum Hearing {
             title: title, artist: artist, link: link, seconds: seconds, loud: whole.integrated, peak: whole.peak, cut: cut,
             bands: VoiceAnalysis.bands(mono), width: width(mix), grid: grid, cents: cents, hits: drums.0, clap: drums.1, parts: parts,
             turns: turns(layout, grid, seconds), glides: glides,
-            voice: parts["vocals"] == nil ? nil : VoiceTone.spectrum(m("vocals"), rate: listenRate))
+            voice: parts["vocals"] == nil ? nil : VoiceTone.spectrum(m("vocals"), rate: listenRate),
+            tune: tune(sounds.compactMap { stems[$0] }))
     }
 
     // MARK: How it sounds
 
-    private static func width(_ x: Stereo) -> Double {
-        var a = 0.0
-        var b = 0.0
-        for i in stride(from: 0, to: x.count, by: 3) {
-            let m = Double(x.left[i] + x.right[i])
-            let s = Double(x.left[i] - x.right[i])
-            a += m * m
-            b += s * s
+    private static func width(_ x: Stereo) -> Double { Timbre.width(x.left, x.right) }
+    private static func tune(_ x: [Stereo]) -> Timbre? {
+        guard var l = x.first?.left, var r = x.first?.right else { return nil }
+        for y in x.dropFirst() {
+            vDSP_vadd(l, 1, y.left, 1, &l, 1, vDSP_Length(l.count))
+            vDSP_vadd(r, 1, y.right, 1, &r, 1, vDSP_Length(r.count))
         }
-        return b / max(1e-12, a + b)
+        return Timbre([l, r], rate: listenRate)
     }
     private static func part(_ x: Stereo) -> Heard.Part {
         let y = x.mono

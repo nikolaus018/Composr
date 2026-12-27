@@ -760,33 +760,9 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
     @Test func noticesTheSameOldRhythm() throws {
         let crutch = (1...4).flatMap { b in ["1", "1.75", "2.5", "3", "3.75", "4.5"].map { "\(b):\($0) C4 0.5" } }.joined(separator: ", ")
         #expect(try tune(crutch, chords: "Cm", key: Key(0, .minor)).contains { $0.contains("nobody has thought of one") })
-        func song(_ n: String, _ notes: String) throws -> (Song, [JSON], Song) {
-            var s = Library.song(Starter.all[0], named: n)
-            s.sections[0].bars = 4
-            let was = s
-            let ops: [JSON] = [
-                ["op": "add_track", "name": "Pluck", "sound": "Bell Pluck"], ["op": "notes", "track": "Pluck", "notes": .string(notes)],
-            ]
-            try Changes.apply(ops, to: &s, Focus(section: s.sections[0].id))
-            return (s, ops, was)
-        }
-        func line(_ p: [String]) -> String {
-            (1...4).flatMap { b in ["1", "1.75", "2.25", "3.5", "4.25"].enumerated().map { "\(b):\($1) \(p[$0 % p.count]) 0.5" } }.joined(
-                separator: ", ")
-        }
-        let a = try song("First", line(["C4", "Eb4"]))
-        let b = try song("Second", line(["G4", "F4", "C4"]))
-        var h = Habits()
-        h.note(a.0)
-        #expect(h.songs.count == 1 && h.text!.contains("First"))
-        #expect(Critic.review(b.1, from: b.2, to: b.0, habits: h).serious.contains { $0.contains("First") })
-        #expect(Critic.review(a.1, from: a.2, to: a.0, habits: h).serious.isEmpty)
         // Eighths belong to everybody.
-        let e = try song("Third", (1...4).flatMap { b in (0..<8).map { "\(b):\(Double($0) / 2 + 1) C4 0.5" } }.joined(separator: ", "))
-        h.note(e.0)
-        let f = try song("Fourth", (1...4).flatMap { b in (0..<8).map { "\(b):\(Double($0) / 2 + 1) G4 0.5" } }.joined(separator: ", "))
-        #expect(Critic.review(f.1, from: f.2, to: f.0, habits: h).serious.isEmpty)
-        #expect(try JSONDecoder().decode(Habits.self, from: JSONEncoder().encode(h)) == h)
+        let eighths = (1...4).flatMap { b in (0..<8).map { "\(b):\(Double($0) / 2 + 1) C4 0.5" } }.joined(separator: ", ")
+        #expect(try !tune(eighths, chords: "Cm", key: Key(0, .minor)).contains { $0.contains("nobody has thought of one") })
     }
     @Test func wantsASongToMove() throws {
         var s = ComposrAssistTests.beat()
@@ -832,6 +808,21 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
             "\(bright)")
         #expect(!Ear.listen(s, store: AudioStore(), scope: at, title: "it").contains("Against"))
     }
+    /// Loudness and balance matched once, and a beat with the wrong sound was called close to the song.
+    @Test func holdsTheMelodicSoundAgainstARecord() throws {
+        let s = ComposrAssistTests.beat()
+        let at = PlayScope.section(s.sections[0].id, use: nil)
+        let real = Timbre(tone: (0..<22).map { Double($0) * 2 - 20 }, fade: -1, pace: 9, width: 0.95)
+        let t = Target(
+            name: "Real", loud: -8, bands: [-20, -20, -20, -14, -14], width: 0.3, drums: 0, bass: -20, tunes: -20, tune: real,
+            tempo: s.tempo * 1.25)
+        let said = Ear.listen(s, store: AudioStore(), scope: at, title: "it", like: t)
+        #expect(said.contains("Melodic parts are") && said.contains("Tempo:") && said.contains("Colour"), "\(said)")
+        #expect(real.gaps(to: real).isEmpty)
+        var twice = t
+        twice.tempo = s.tempo * 2
+        #expect(!Ear.listen(s, store: AudioStore(), scope: at, title: "it", like: twice).contains("Tempo:"))
+    }
     @Test func chordsMayHoldTheirOwnSemitones() throws {
         let v = try verdict(
             [
@@ -868,13 +859,15 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
             ("Lil Peep", "EMO RAP"), ("sad guitar beat", "EMO RAP"), ("24kGoldn 3, 2, 1", "POP RAP"), ("dancehall", "DANCEHALL"),
             ("all night raf camora", "GERMAN DANCEHALL RAP"), ("like 187 and Bonez MC", "GERMAN DANCEHALL RAP"),
             ("something like Sean Paul", "DANCEHALL"), ("afrobeats", "AFROBEATS"), ("dark trap", "TRAP"), ("uk drill", "DRILL"),
-            ("dance", "HOUSE"),
+            ("dance", "HOUSE"), ("Pashanim", "BERLIN RAP"), ("pashanim lounge musik type beat", "BERLIN RAP"),
         ] {
             let t = Craft.find(q).components(separatedBy: "\n\n").dropFirst().joined(separator: "\n\n")
             #expect(t.hasPrefix(n), "\(q): \(t.prefix(20))")
         }
         #expect(Craft.find(nil).contains("Trap"))
         #expect(Craft.find("zydeco").contains("No notes"))
+        // A country isn't a style: asked only for German rap, both kinds are told.
+        #expect(Craft.find("german rap lounge").contains("BERLIN RAP") && Craft.find("german rap lounge").contains("GERMAN DANCEHALL RAP"))
     }
     /// Every sound a note names has to exist, or the advice sends people looking for nothing.
     @Test func notesNameRealSounds() {
@@ -1208,7 +1201,7 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
                 ["op": "playlist", "blocks": [["pattern": "A", "bar": 1]]],
             ]
             _ = try Changes.apply(ops, to: &b, Focus())
-            return Critic.review(ops, from: s, to: b, habits: Habits())
+            return Critic.review(ops, from: s, to: b)
         }
         let walk = try look(
             "1:1 A2 1, 1:2 C3 1, 1:3 E3 1, 1:4 Eb3 1, 2:1 D3 1, 2:2 F#3 1, 2:3 A3 1, 2:4 G#3 1, 3:1 G3 1, 3:2 B2 1, 3:3 D3 1, 3:4 Db3 1, 4:1 C3 1, 4:2 E3 1, 4:3 G3 1, 4:4 E3 1"

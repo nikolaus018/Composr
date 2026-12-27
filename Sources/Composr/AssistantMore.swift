@@ -73,10 +73,16 @@ extension Assistant {
             let kind = a["kind"].text.flatMap(SampleIndex.Kind.init)
             let tempo = a["tempo"].number ?? (app.isOpen ? app.song.tempo : nil)
             let key = a["key"].text.flatMap(Key.parse) ?? (app.isOpen ? app.song.key : nil)
+            let like = target
             return await Task.detached {
-                SampleWords.list(
-                    SampleIndex.shared.search(q, kind: kind, tempo: tempo, key: key, roots), q, kind, tempo: tempo, key: key,
-                    all: SampleIndex.shared.entries(roots))
+                var hit = SampleIndex.shared.search(q, kind: kind, tempo: tempo, key: key, roots)
+                var by: String?
+                // After listening to a song, what sounds like it comes first. A loop used to be chosen for being in the right key.
+                if let like, let t = like.tune, let near = Alike.sorted(hit, by: t, tempo: tempo ?? like.tempo ?? 120, key: key) {
+                    hit = near
+                    by = like.name
+                }
+                return SampleWords.list(hit, q, kind, tempo: tempo, key: key, all: SampleIndex.shared.entries(roots), like: by)
             }.value
         case "use":
             guard app.isOpen else { throw AssistError("No song is open.") }

@@ -58,7 +58,7 @@ import SwiftUI
     @ObservationIgnored private var heardAt: Date?
     @ObservationIgnored private var readAt: Date?
     /// The song a beat is modelled on.
-    @ObservationIgnored private var target: Target?
+    @ObservationIgnored private(set) var target: Target?
     /// The song as it was when the musician last asked for something. What's been written since is Claude's own draft.
     @ObservationIgnored var asked: Song?
     var app: AppModel { AppModel.shared! }
@@ -221,12 +221,7 @@ import SwiftUI
         if readAt == nil { need.append("Read find, kind craft, for the style.") }
         return need.isEmpty
             ? nil
-            : need.joined(separator: " ") + " Beats written from memory all come out the same." + (heardAt == nil ? Assistant.known : "")
-    }
-    /// Songs that answer at once, because they were heard before.
-    private static var known: String {
-        let l = References.recent().prefix(12).map(\.name)
-        return l.isEmpty ? "" : " Heard before, so they answer at once: \(l.joined(separator: "; "))."
+            : need.joined(separator: " ") + " Beats written from memory all come out the same."
     }
     /// Melodic parts and drums the musician already had that would be gone afterwards.
     private func replaced(_ ops: [JSON], _ new: Song) -> [String] {
@@ -462,7 +457,7 @@ import SwiftUI
                     "Nothing was changed yet. This would replace what the musician has: \(lost.joined(separator: ", ")). If they asked for exactly that, send fix true, sure true and an empty do. If they only want it better, keep what they like and offer 2 or 3 versions with suggest."
                 )
             }
-            let v2 = Critic.review(ops, from: app.song, to: s, habits: Remembered.habits)
+            let v2 = Critic.review(ops, from: app.song, to: s)
             if !sure, let no = sendBack(v2, ops) {
                 waiting = (ops, ops.count, [])
                 throw AssistError("Nothing was changed yet, because of this:\n" + no + Assistant.again)
@@ -475,11 +470,6 @@ import SwiftUI
             app.edit(label: why, by: who) { $0 = s }
             app.picked = app.picked.intersection(app.gridNotes.map(NoteKey.init))
             note(who, why, old, s)
-            if ops.contains(where: { $0["op"].text == "notes" }) {
-                var h = Remembered.habits
-                h.note(s)
-                Remembered.habits = h
-            }
             if blank, !app.isBlank {
                 heardAt = nil
                 readAt = nil
@@ -526,7 +516,7 @@ import SwiftUI
                     throw AssistError("Option \"\(n)\": \(e.message) Nothing was offered.")
                 }
                 guard s != app.song else { throw AssistError("Option \"\(n)\" wouldn't change anything.") }
-                if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s, habits: Remembered.habits), ops) {
+                if a["sure"].bool != true, let no = sendBack(Critic.review(ops, from: app.song, to: s), ops) {
                     throw AssistError("Nothing was offered yet, because of this in \"\(n)\":\n\(no)\nChange that and offer them again.")
                 }
                 opts.append((n, ops))
@@ -586,9 +576,11 @@ import SwiftUI
             }
             target = await Task.detached { Score(r.heard, count: count).target }.value
             YouTube.shared.wanted = false
+            let roots = app.sampleRoots
             return await Task.detached {
                 let s = Score(r.heard, count: count)
                 return bars.map { s.exactly($0) } ?? s.text
+                    + "\n" + Alike.text(s, roots)
                     + (r.others.isEmpty
                         ? ""
                         : "\n\nIf this was the wrong song, call again with one of these links: "
@@ -826,13 +818,12 @@ import SwiftUI
     }
     /// What to do before writing into an empty song.
     private var ready: String {
-        (heardAt == nil || readAt == nil
+        heardAt == nil || readAt == nil
             ? "Before the first beat in it: "
                 + [
-                    heardAt == nil ? "hear one or two real songs with reference" : nil,
-                    readAt == nil ? "read find, kind craft, for the style" : nil,
-                ].compactMap { $0 }.joined(separator: ", ") + "." + (heardAt == nil ? Assistant.known : "") + "\n" : "")
-            + (Remembered.habits.text ?? "")
+                    heardAt == nil ? "hear the songs they name, or two that show the style, with reference" : nil,
+                    readAt == nil ? "read find, kind craft, for the artist or style" : nil,
+                ].compactMap { $0 }.joined(separator: ", ") + "." : ""
     }
     private func export(_ a: JSON) async throws -> String {
         try need()

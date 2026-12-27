@@ -79,12 +79,16 @@ Each line: the choice, then why.
 - **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
 - **Claude may search the web and read pages, nothing else outside Composr.** Asked about a song it could only guess.
 - **Claude listens to the song you name instead of reading about it.** Asked for a beat like a song it knew, it searched five times, found no chords and guessed. Tempo websites were its best source; the recording is a better one.
+- **How a song sounds is measured, and sounds are ranked by it.** Told only "warm, wide, notes ring on", Claude picked a stock synth by its description, and the beat had nothing of the song. The measure finds a loop again from its other half among 229 loops, in the first ten 94 times out of 100.
+- **Matching loudness never counts as sounding like the song.** A beat was called close to its reference while its loop was a quarter as wide and half as busy.
 - **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
 - **The drums overrule the beat tracker.** Programmed drums lie on an even grid. The tracker heard 97 bpm in 3/4 where the drums say 130 in 4/4.
 - **The recording is thrown away, and its voice and main tune aren't handed over as parts to use.** A reference is there to learn from. The beat stays yours.
 - **You can sign in to YouTube yourself.** YouTube stopped handing some songs out without. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
 - **A new beat starts from a real song.** Written from memory, they all came out the same.
 - **Only what's broken is written again.** A rejected request waits, and Claude sends the correction. The critic never counts rests, builds, drops and fills as a groove, and small remarks never block.
+- **Facts carry over from song to song, taste doesn't.** Range, microphone and how a voice wants to be treated help every song. Sounds someone once liked, and the list of the last beats, shaped new songs without anybody asking: a sound from dark dancehall beats turned up in one that should have been the opposite.
+- **A beat like a certain artist starts with eight bars.** A whole song on the wrong loop is wasted work, and arranging it doesn't help.
 - **Every song has a Claude of its own,** with short notes about you that carry over. One conversation ran through six songs and half a million tokens.
 - **Claude reaches for recorded loops and kits where a style is built on them,** says which it used, and writes the rest itself.
 - **No tool writes music by itself.** Automatic chords and stock patterns were the easy way out, so assistants took it.

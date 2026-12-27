@@ -123,7 +123,24 @@ public struct Score {
         }
         return Target(
             name: h.title, loud: h.loud, bands: (0..<5).map { i in sum(p.values.map { $0.bands[i] }) }, width: h.width,
-            drums: share(["drums"]), bass: share(["bass"]), tunes: share(Score.sounds))
+            drums: share(["drums"]), bass: share(["bass"]), tunes: share(Score.sounds), tune: h.tune, tempo: tempo)
+    }
+    var meter: Int { g.meter }
+    /// The loop's melodic parts together, at most four bars, for other sounds to play.
+    var loopNotes: (notes: [GridNote], bars: Int) {
+        let r = heart
+        let l = min(4, loop(in: r).length)
+        let at = Double(r.lowerBound) * bar
+        // One round as it was played: laying rounds over each other leaves out what differs, and here only the sound matters.
+        let end = at + Double(l) * bar
+        let played: [Tone] = Score.sounds.flatMap { tones[$0] ?? [] }.filter { $0.at >= at && $0.at < end && $0.v > 0.3 }
+        var n: [GridNote] = played.map { x in
+            let v = min(1.0, 0.3 + x.v * 0.7)
+            return GridNote(lane: "", time: x.at - at, pitch: x.pitch, velocity: v, length: min(x.len, end - x.at), exact: true)
+        }
+        n.sort { ($0.time, $0.pitch) < ($1.time, $1.pitch) }
+        var seen = Set<Int>()
+        return (n.filter { seen.insert(Int(($0.time * 12).rounded()) * 200 + $0.pitch).inserted }, l)
     }
 
     // MARK: Harmony

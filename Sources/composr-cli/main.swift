@@ -297,6 +297,24 @@ case "reference":
     }.first
     print(r.map { score.exactly($0) } ?? score.text)
     if !h.others.isEmpty { print("\nOther matches: " + h.others.map { "\($0.name) (\($0.id))" }.joined(separator: "; ")) }
+case "alike":
+    // What on this Mac sounds closest to a song: alike <name, link or file>. Without one: does the measure find a sound again among all others?
+    let roots = SampleIndex.onThisMac.map(\.path)
+    let t0 = Date()
+    if let q = args.dropFirst().first {
+        let h = try await References.shared.listen(to: q) { _, _ in }.heard
+        print(h.name, h.tune.map { "\($0)" } ?? "no tune")
+        let t1 = Date()
+        print(Alike.text(Score(h), roots), String(format: "\n%.1f s", Date().timeIntervalSince(t1)))
+        // alike <song> <beat.composr>: what listen says when a beat is held against it.
+        if let b = args.dropFirst(2).first {
+            let at = URL(fileURLWithPath: b)
+            let beat = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json")))
+            print(Ear.listen(beat, store: AudioStore(folder: at.appendingPathComponent("audio")), scope: .song, title: beat.name, like: Score(h).target))
+        }
+    } else {
+        print(Alike.check(roots), String(format: "%.1f s", Date().timeIntervalSince(t0)))
+    }
 case "read":
     // Everything a song plays, in the words an assistant sees: read <song.composr>
     let s = try JSONDecoder().decode(

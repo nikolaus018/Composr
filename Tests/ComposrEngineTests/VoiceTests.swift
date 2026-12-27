@@ -47,6 +47,18 @@ import Testing
             #expect(abs((r.timing?.late ?? 999) - ms) < 12 && r.timing!.tight > 0.8, "\(String(describing: r.timing)) for \(ms)")
         }
     }
+    /// At 140.3 bpm the end of a take came out one sample past the last one there is, and listening to it took the app down.
+    @Test func aTakeOfAnyLengthCanBeJudged() {
+        let x = voice(Array(tune.prefix(4)))
+        for (tempo, cut) in [140.3, 97.7, 120, 133.3].flatMap({ t in (0..<40).map { (t, $0 * 37) } }) {
+            let st = AudioStore()
+            st.insert("f", [Array(x.dropLast(cut))])
+            let c = AudioClip(
+                name: "v", start: 0, length: Double(x.count - cut) / engineRate * tempo / 60,
+                takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: tempo, stretch: .voice)
+            #expect(Singing(c, at: 0, song: Song(name: "t", tempo: tempo, key: Key(0, .major)), store: st).peak > -40)
+        }
+    }
     @Test func onlyWhatCanBeHeardIsJudged() {
         // The second half is out of tune, and cut away in the playlist.
         let x = voice(tune.enumerated().map { $0 < 10 ? $1 : $1 - 0.48 })

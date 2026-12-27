@@ -4,8 +4,22 @@ import Foundation
 
 /// What a search for samples found, short enough to read and with what's needed to choose.
 public enum SampleWords {
+    /// What a loop is, and how far it has to bend.
+    public static func fit(_ e: SampleIndex.Entry, tempo: Double?, key: Key?) -> String {
+        let f = LoopFit(e.tags, tempo: tempo ?? e.tags.bpm ?? 120, key: key)
+        let bend = [
+            abs(f.speed - 1) > 0.02 ? "plays at \(Int((f.speed * 100).rounded()))%" : "",
+            f.semitones == 0 ? "" : "\(f.semitones > 0 ? "+" : "")\(f.semitones) semitones",
+        ].filter { !$0.isEmpty }.joined(separator: ", ")
+        return [
+            e.tags.instrument, e.tags.line, e.tags.genre,
+            e.tags.moods.filter { !["Single", "Part", "Electric", "Ensemble"].contains($0) }.joined(separator: " ").lowercased(),
+            bend.isEmpty ? "fits as it is" : bend,
+        ].filter { !$0.isEmpty }.joined(separator: "; ")
+    }
     public static func list(
-        _ hit: [SampleIndex.Entry], _ q: String, _ kind: SampleIndex.Kind?, tempo: Double?, key: Key?, all: [SampleIndex.Entry]
+        _ hit: [SampleIndex.Entry], _ q: String, _ kind: SampleIndex.Kind?, tempo: Double?, key: Key?, all: [SampleIndex.Entry],
+        like: String? = nil
     ) -> String {
         func count(_ k: SampleIndex.Kind, _ f: (SampleIndex.Entry) -> String) -> String {
             var n: [String: Int] = [:]
@@ -28,20 +42,9 @@ public enum SampleWords {
             case .kit: o.append("Drum kits (real recordings, use as: kit): " + l.prefix(most).map(\.name).joined(separator: ", "))
             case .loop:
                 o.append(
-                    "Loops, those that bend least to fit \(tempo.map { "\(Notation.short($0)) bpm" } ?? "")\(key.map { " in \($0.name)" } ?? "") first:"
+                    "Loops, those \(like.map { "closest in sound to what carries \($0)" } ?? "that bend least") to fit \(tempo.map { "\(Notation.short($0)) bpm" } ?? "")\(key.map { " in \($0.name)" } ?? "") first:"
                 )
-                o += l.prefix(most).map { e in
-                    let f = LoopFit(e.tags, tempo: tempo ?? e.tags.bpm ?? 120, key: key)
-                    let bend = [
-                        abs(f.speed - 1) > 0.02 ? "plays at \(Int((f.speed * 100).rounded()))%" : "",
-                        f.semitones == 0 ? "" : "\(f.semitones > 0 ? "+" : "")\(f.semitones) semitones",
-                    ].filter { !$0.isEmpty }.joined(separator: ", ")
-                    return "- \(e.name): "
-                        + [
-                            e.tags.instrument, e.tags.line, e.tags.genre,
-                            e.tags.moods.filter { !["Single", "Part", "Electric", "Ensemble"].contains($0) }.joined(separator: " ")
-                                .lowercased(), bend.isEmpty ? "fits as it is" : bend,
-                        ].filter { !$0.isEmpty }.joined(separator: "; ")
+                o += l.prefix(most).map { e in "- \(e.name): " + fit(e, tempo: tempo, key: key)
                 }
             case .hit: o.append("Single sounds: " + l.prefix(most).map(\.name).joined(separator: "; "))
             }

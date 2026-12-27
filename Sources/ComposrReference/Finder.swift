@@ -158,6 +158,16 @@ public enum Finder {
         ])
         return told.isEmpty ? all : told
     }
+    /// One that was heard before is taken again only when it's the song that was asked for. "Boss Orange" once came back as "Boss Green", without a word about it.
+    static func known(_ l: [Found], _ q: String, _ kept: (String) -> Bool) -> Found? {
+        func share(_ f: Found) -> Double {
+            let want = words(q)
+            let got = words(f.title + " " + f.artist)
+            return Double(want.intersection(got).count) / Double(max(1, want.count))
+        }
+        let top = l.map(share).max() ?? 0
+        return l.first { kept($0.id) && share($0) > top - 0.01 }
+    }
     static func fit(_ f: Found, _ q: String) -> Double {
         let want = words(q)
         let got = words(f.title + " " + f.artist)
@@ -365,6 +375,13 @@ public actor References {
             let all = n.union(Finder.words(h.artist))
             return want.isSubset(of: all) && !want.isDisjoint(with: n) || n.count > 1 && n.isSubset(of: want)
         }) {
+            // Heard before its sound was measured: once more, if it can still be had.
+            if !k.measured, let l = k.link {
+                let f = Found(
+                    id: l.components(separatedBy: "youtube.com/watch?v=").dropFirst().first ?? l, title: k.title, artist: k.artist,
+                    seconds: k.seconds, official: false)
+                return ((try? await hearing(f, voice, say)) ?? k, [])
+            }
             return (k, [])
         }
         let all = try await Finder.search(t)
@@ -376,7 +393,7 @@ public actor References {
         var why: Refused?
         var closed = Set<String>()
         var left = 5
-        for x in good.first(where: { Self.kept($0.id) != nil }).map({ [$0] }) ?? good
+        for x in Finder.known(good, t, { Self.kept($0) != nil }).map({ [$0] }) ?? good
         where left > 0 && !closed.contains(x.site.replacingOccurrences(of: " Music", with: "")) {
             left -= 1
             do { return (try await hearing(x, voice, say), Array(all.filter { $0.id != x.id }.prefix(4))) } catch let e as Refused {
@@ -406,9 +423,13 @@ public actor References {
     /// One song at a time takes the graphics chip, and the same song is never listened to twice.
     private var last: Task<Heard, Error>?
     private func hear(_ id: String, _ voice: Bool, _ f: @escaping @Sendable () throws -> Heard) async throws -> Heard {
-        if let k = Self.kept(id), !voice || k.voice != nil || !k.sung { return k }
+        let old = Self.kept(id).flatMap { !voice || $0.voice != nil || !$0.sung ? $0 : nil }
+        if let old, old.measured { return old }
         if let b = busy[id] { return try await b.value }
-        guard Models.ready else { throw Models.missing }
+        guard Models.ready else {
+            if let old { return old }
+            throw Models.missing
+        }
         let before = last
         let t = Task.detached(priority: .userInitiated) {
             _ = try? await before?.value
@@ -420,6 +441,10 @@ public actor References {
         busy[id] = t
         last = t
         defer { busy[id] = nil }
-        return try await t.value
+        do { return try await t.value } catch {
+            // What was heard back then is better than nothing.
+            if let old { return old }
+            throw error
+        }
     }
 }

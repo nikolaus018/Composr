@@ -374,7 +374,12 @@ public enum Catalog {
 /// The measurements of a real record, to hold a beat against. Loudness of the groups is against all instruments together.
 public struct Target: Sendable, Equatable {
     public var name: String, loud: Double, bands: [Double], width: Double, drums: Double?, bass: Double?, tunes: Double?
-    public init(name: String, loud: Double, bands: [Double], width: Double, drums: Double?, bass: Double?, tunes: Double?) {
+    /// How what carries the tune sounds, and how fast the song is.
+    public var tune: Timbre?, tempo: Double?
+    public init(
+        name: String, loud: Double, bands: [Double], width: Double, drums: Double?, bass: Double?, tunes: Double?, tune: Timbre? = nil,
+        tempo: Double? = nil
+    ) {
         self.name = name
         self.loud = loud
         self.bands = bands
@@ -382,6 +387,8 @@ public struct Target: Sendable, Equatable {
         self.drums = drums
         self.bass = bass
         self.tunes = tunes
+        self.tune = tune
+        self.tempo = tempo
     }
 }
 /// Renders music and says how it sounds, since a language model can't hear it.
@@ -402,7 +409,10 @@ public enum Ear {
     }
     static func sum(_ x: [Double]) -> Double { 10 * log10(max(1e-12, x.reduce(0) { $0 + pow(10, $1 / 10) })) }
     /// How a beat differs from the record it's modelled on, and which knob closes the gap.
-    static func against(_ r: Target, _ loud: Double, _ width: Double, _ bands: [Double], _ parts: [(Track, Double)]) -> [String] {
+    static func against(
+        _ r: Target, _ loud: Double, _ width: Double, _ bands: [Double], _ parts: [(Track, Double)],
+        tune: Timbre? = nil, tempo: Double? = nil
+    ) -> [String] {
         var gaps: [String] = []
         func db(_ x: Double) -> String { "\(Int(abs(x).rounded())) dB" }
         let all = sum(parts.map(\.1))
@@ -434,6 +444,10 @@ public enum Ear {
                 gaps.append("\(n): \(db(d)) more than theirs.")
             }
         }
+        if let a = tempo, let b = r.tempo, let d = [0.5, 1, 2].map({ abs(a * $0 / b - 1) }).min(), d > 0.08 {
+            gaps.append("Tempo: \(Notation.short(a, 1)) bpm against \(Notation.short(b, 1)).")
+        }
+        if let tune, let real = r.tune { gaps += tune.gaps(to: real) }
         if width < r.width * 0.5, r.width > 0.04 {
             gaps.append(
                 String(
@@ -446,7 +460,9 @@ public enum Ear {
             )
         }
         return gaps.isEmpty
-            ? ["Against \"\(r.name)\": balance, brightness, width and loudness are all close."]
+            ? [
+                "Against \"\(r.name)\": loudness and balance are close\(tune != nil && r.tune != nil ? ", and so are colour, width and density of the melodic parts" : ""). That says nothing about whether the tune, the groove or the character fit, so don't tell them it sounds like that song. They decide."
+            ]
             : ["Against \"\(r.name)\", without its voice. Close these before you answer, unless they asked for a different sound:"]
                 + gaps.map { "- " + $0 }
     }
@@ -454,8 +470,12 @@ public enum Ear {
     public static func listen(_ s: Song, store: AudioStore, scope: PlayScope, title: String, only: Track? = nil, like: Target? = nil)
         -> String
     {
-        struct Heard { var name: String, loud: Loudness, bands: [Double], width: Double, full: Double, power: [Double], tone: [Double]? }
-        func hear(_ n: String, _ x: [[Float]], _ sung: Bool) -> Heard {
+        struct Heard {
+            var name: String, loud: Loudness, bands: [Double], width: Double, full: Double, power: [Double], tone: [Double]?
+            /// The sound itself, only of what carries the tune, to be measured together.
+            var wave: [[Float]]?
+        }
+        func hear(_ n: String, _ x: [[Float]], _ sung: Bool, keep: Bool) -> Heard {
             // Bass belongs in the middle, so width is measured above it.
             var m = 0.0
             var d = 0.0
@@ -478,7 +498,11 @@ public enum Ear {
                 width: d / max(1e-12, m + d), full: ad / max(1e-12, am + ad),
                 power: stride(from: 0, to: x[0].count, by: 9600).map { a in
                     (a..<min(x[0].count, a + 9600)).reduce(0.0) { $0 + Double(x[0][$1] * x[0][$1] + x[1][$1] * x[1][$1]) }
-                }, tone: sung ? VoiceTone.spectrum(zip(x[0], x[1]).map { ($0 + $1) / 2 }) : nil)
+                }, tone: sung ? VoiceTone.spectrum(zip(x[0], x[1]).map { ($0 + $1) / 2 }) : nil, wave: keep ? x : nil)
+        }
+        /// Neither drums nor bass nor a voice.
+        func carries(_ t: Track) -> Bool {
+            t.kind != .drums && !s.isVoice(t) && Library.preset(t.sound?.preset ?? "").category != "Bass"
         }
         let secs: Set<ID> =
             switch scope {
@@ -492,7 +516,9 @@ public enum Ear {
         // The whole mix and every track at once.
         let jobs: [Track?] = only == nil ? [nil] + list : list
         let got = parallel(jobs) { t in
-            hear(t?.name ?? "Mix", Exporter.render(s, store: store, scope: scope, stem: t?.id, tail: 0), t.map(s.isVoice) == true)
+            hear(
+                t?.name ?? "Mix", Exporter.render(s, store: store, scope: scope, stem: t?.id, tail: 0), t.map(s.isVoice) == true,
+                keep: like?.tune != nil && only == nil && t.map { q in carries(q) } == true)
         }
         func shape(_ h: Heard) -> String {
             let top = h.bands.max() ?? 0
@@ -614,7 +640,10 @@ public enum Ear {
                     : (0..<5).map { i in Ear.sum(tracks.filter { h in !voices.contains { $0.name == h.name } }.map { $0.bands[i] }) },
                 tracks.filter { h in !voices.contains { $0.name == h.name } && h.loud.integrated > -70 }.compactMap { h in
                     list.first { $0.name == h.name }.map { ($0, h.loud.integrated) }
-                })
+                },
+                tune: tracks.compactMap(\.wave).reduce(into: [[Float]]?.none) { o, x in
+                    o = o.map { a in zip(a, x).map { p, q in zip(p, q).map(+) } } ?? x
+                }.flatMap { Timbre($0) }, tempo: s.tempo)
         }
         if !tips.isEmpty {
             o.append("Worth a look:")
