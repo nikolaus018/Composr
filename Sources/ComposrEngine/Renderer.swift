@@ -97,7 +97,11 @@ public final class Renderer: @unchecked Sendable {
     ///   - out: host time when its first sample will be heard; 0 when offline.
     public func render(_ outL: Buf, _ outR: Buf, _ frames: Int, now: UInt64 = 0, out: UInt64 = 0) {
         adopt()
-        while let c = commands.pop() { run(c) }
+        while let c = commands.pop() {
+            // The song a command was meant for was sent before it. It may have arrived since the look above, and "play" without a song was lost.
+            adopt()
+            run(c)
+        }
         seq.add(1, ordering: .acquiringAndReleasing)
         aHost.store(out, ordering: .releasing)
         aPos.store(Int64(pos), ordering: .releasing)

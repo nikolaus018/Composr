@@ -32,4 +32,41 @@ import Testing
         #expect(peak(3) < open * 0.05)
         #expect(abs(peak(4) - open) < open * 0.1, "\(peak(4)) vs \(open)")
     }
+
+    /// The song and the command to play it arrive while the audio thread is anywhere. Once in a while it had looked for the song just before, and nothing ever played.
+    @Test func playIsNeverLost() {
+        var s = Song(name: "t", tempo: 120)
+        s.tracks = [Track(id: Song.masterID, name: "M", kind: .master)]
+        let c = Compiler(store: AudioStore())
+        var lost = 0
+        for _ in 0..<12000 {
+            let r = Renderer()
+            let p = c.compile(s, CompileOptions())
+            let stop = Flag()
+            let runs = Flag()
+            let done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                var l = [Float](repeating: 0, count: 8)
+                var q = l
+                while !stop.on {
+                    r.render(&l, &q, 8)
+                    runs.on = true
+                }
+                done.signal()
+            }
+            while !runs.on { usleep(1) }
+            r.publish(p)
+            r.commands.push(Command(.play, 0))
+            usleep(20)
+            stop.on = true
+            done.wait()
+            var l = [Float](repeating: 0, count: 8)
+            var q = l
+            r.render(&l, &q, 8)
+            r.render(&l, &q, 8)
+            if !r.clock.playing { lost += 1 }
+        }
+        #expect(lost == 0, "\(lost) of 12000")
+    }
+    private final class Flag: @unchecked Sendable { nonisolated(unsafe) var on = false }
 }
