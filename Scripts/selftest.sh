@@ -3,7 +3,8 @@
 # `mic` tests recording (it has to hear itself), `shots` photographs every screen. Everything else is silent.
 cd "$(dirname "$0")/.."
 # Where somebody works on the same Mac, a script of their own can say no.
-[ "$1" != copy ] && [ -x overnight/away ] && { overnight/away || exit 1; overnight/guard > /dev/null 2>&1 &! }
+# With COMPOSR_HIDDEN no window ever opens, so nobody is disturbed.
+[ "$1" != copy ] && [ -z "$COMPOSR_HIDDEN" ] && [ -x overnight/away ] && { overnight/away || exit 1; overnight/guard > /dev/null 2>&1 &! }
 # Tests run a copy with a name of its own, so they never touch the settings of the real app.
 T=build/Test.app
 # Several runs may start at once: the first one makes the copy, the others wait for it.

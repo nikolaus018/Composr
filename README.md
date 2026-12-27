@@ -108,7 +108,9 @@ speak MCP work too: Settings › AI has Connect buttons and a setup to copy.
 Ask in your own words: "drums that answer my piano", "three darker basslines", "why does the mix sound muddy?"
 
 - **It knows what you're looking at,** so "this part" and "these notes" work.
-- **Ideas are offered.** You hear each one over your music and keep one, or none.
+- **It decides, unless you ask for ideas.** Then you hear each one over your music and keep one, or none.
+- **It adds nothing you didn't ask for.** Told that something is bad, it repairs it, swaps it or takes it out. Whatever it does add has a
+  switch in the chat, and it notices what you turn off, mute or change yourself.
 - **Wrong notes are sent back.** Before you hear anything, Composr checks what was written for clashes, a bass that doesn't fit the chord, or a
   groove that never settles.
 - **It can't hear, but it can measure:** loudness, tonal balance, and what gets in the way of what.

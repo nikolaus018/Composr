@@ -576,6 +576,18 @@ case "envelope":
         stride(from: 0, to: min(x.count - 4800, 240_000), by: 4800).map { k in
             String(format: "%.0f", 10 * log10(max(1e-12, x[k..<k + 4800].reduce(0) { $0 + $1 * $1 } / 4800)))
         }.joined(separator: " "))
+case "render":
+    // render <song.composr> <version id, or now> <out.wav>: the beat of a song without its voice, as it is or as an earlier version had it.
+    let a = Array(args.dropFirst())
+    guard a.count == 3 else {
+        print("render <song.composr> <version|now> <out.wav>")
+        break
+    }
+    let at = URL(fileURLWithPath: a[0])
+    let (now, past) = try ProjectStore(url: at).load()
+    var s = a[1] == "now" ? now : try past.song(at: a[1])
+    for i in s.tracks.indices where s.isVoice(s.tracks[i]) { s.tracks[i].mute = true }
+    try AudioFiles.write(Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio"))), to: URL(fileURLWithPath: a[2]), format: .wav24)
 case "dump":
     // The last moments of a sound, to see why it isn't silent.
     let p = Library.preset(args.last!)

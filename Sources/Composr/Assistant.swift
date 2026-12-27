@@ -13,6 +13,8 @@ import SwiftUI
         var by: String, what: String, at = Date(), place: Place? = nil, track: ID? = nil, here = false
         /// Whether the change was undone, and whether this only says that something was.
         var undone = false, back = false
+        /// What it put into the song that wasn't there before. Each has a switch beside it.
+        var added: [Added] = []
     }
     /// Ideas on offer. The song keeps playing while you flip between them.
     struct Offer: Identifiable {
@@ -61,6 +63,14 @@ import SwiftUI
     @ObservationIgnored private(set) var target: Target?
     /// The song as it was when the musician last asked for something. What's been written since is Claude's own draft.
     @ObservationIgnored var asked: Song?
+    /// The song as an assistant left it. Whatever is different by the next message was done by hand.
+    @ObservationIgnored private var left: Song?
+    /// What an assistant added to this song, also what's gone again. Kept with the conversation, and only for this song.
+    @ObservationIgnored var added: [Added] = []
+    /// The musician's words that Claude gave as the reason for something new, since their last message.
+    @ObservationIgnored private var given: [String] = []
+    /// A beat was begun since the musician's last message, so it's still about the core.
+    @ObservationIgnored private var begun = false
     var app: AppModel { AppModel.shared! }
 
     @ObservationIgnored private var watching = false
@@ -108,7 +118,11 @@ import SwiftUI
         outcome = nil
         guarded = false
         waiting = nil
-        asked = nil
+        // One Claude opened itself, on the way to what was asked for.
+        asked = chat.busy && leading ? app.song : nil
+        begun = chat.busy && leading && app.isBlank
+        left = nil
+        added = []
         sentBack = 0
         if working == nil {
             target = nil
@@ -393,7 +407,7 @@ import SwiftUI
                 } else if let x = outcome {
                     o += "\n\n" + x
                 }
-                return o
+                return o + byHand
             }
             let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s)
             let one = tq.flatMap { $0.lowercased() == "all" ? nil : $0 }
@@ -454,13 +468,17 @@ import SwiftUI
             if !sure, lost.count > 1 {
                 waiting = (ops, ops.count, [])
                 throw AssistError(
-                    "Nothing was changed yet. This would replace what the musician has: \(lost.joined(separator: ", ")). If they asked for exactly that, send fix true, sure true and an empty do. If they only want it better, keep what they like and offer 2 or 3 versions with suggest."
+                    "Nothing was changed yet. This would replace several parts at once: \(lost.joined(separator: ", ")). If they turned the beat down or asked for that, send fix true, sure true and an empty do. If they like it, change only the part they meant."
                 )
             }
             let v2 = Critic.review(ops, from: app.song, to: s)
             if !sure, let no = sendBack(v2, ops) {
                 waiting = (ops, ops.count, [])
                 throw AssistError("Nothing was changed yet, because of this:\n" + no + Assistant.again)
+            }
+            if let no = extra(a, who, s, blank) {
+                waiting = (ops, ops.count, [])
+                throw AssistError("Nothing was changed yet. " + no)
             }
             waiting = nil
             guardFirst(who)
@@ -933,13 +951,27 @@ import SwiftUI
         guarded = true
         if !app.history.isClean(app.song) { app.saveVersion("Before \(who)") }
     }
-    private func note(_ who: String, _ what: String, _ a: Song, _ b: Song) {
+    /// `back` when an earlier state was brought back, which puts in nothing new.
+    private func note(_ who: String, _ what: String, _ a: Song, _ b: Song, back: Bool = false) {
         let hit = changed(a, b)
-        log.append(Entry(by: who, what: what, place: hit.first.map { Place($0.section) }, track: hit.first?.track, here: chat.busy))
+        let new = back ? [] : Additions.find(from: a, to: b)
+        log.append(
+            Entry(by: who, what: what, place: hit.first.map { Place($0.section) }, track: hit.first?.track, here: chat.busy, added: new))
+        added.removeAll { x in new.contains { $0.id == x.id } }
+        added += new
+        // It may have been given another sound or name since.
+        for i in added.indices where added[i].effect == nil {
+            if let t = b.track(added[i].track) ?? a.track(added[i].track) { added[i].name = Additions.name(t) }
+        }
+        // Taking its own idea out again, because of what the musician said about it, is a verdict too.
+        for i in added.indices where added[i].out == nil && added[i].plays(in: b) != true {
+            added[i].out = chat.busy ? "you took it out when they said \"\(chat.said.prefix(90))\"" : "you took it out"
+        }
+        left = b
         if log.count > 60 { log.removeFirst() }
         light(hit)
     }
-    func wrote(_ who: String, _ what: String, _ a: Song, _ b: Song) { note(who, what, a, b) }
+    func wrote(_ who: String, _ what: String, _ a: Song, _ b: Song, back: Bool = false) { note(who, what, a, b, back: back) }
     private func light(_ hit: [(track: ID, section: ID)]) {
         glow = Set(hit.map { "\($0.track)|\($0.section)" })
         glowing?.cancel()
@@ -964,6 +996,7 @@ import SwiftUI
     var glance: String {
         let s = app.song
         let f = focus
+        let hands = byHand
         var o = Describe.overview(s, f)
         if let t = f.track.flatMap({ s.track($0) }), let x = f.section, t.kind != .bus, t.kind != .master {
             o += "\n\nOpen track: " + Describe.part(t, Place(x, use: f.use), s)
@@ -978,7 +1011,52 @@ import SwiftUI
             o += "\n" + x
         }
         if app.isBlank { o += "\n" + ready }
-        return String(o.prefix(9000))
+        // What they did themselves is the last thing to be cut off.
+        return String(o.prefix(9000 - min(hands.count, 3000))) + hands.prefix(3000)
+    }
+    /// What the musician did to the song since an assistant last touched it, and what became of the things it added.
+    private var byHand: String {
+        let s = app.song
+        var o = ""
+        let undid = log.filter { $0.undone }.suffix(4).map { "\"\($0.what)\"" }
+        if !undid.isEmpty { o += "\nThe musician undid: \(undid.joined(separator: ", "))" }
+        if let left {
+            for i in added.indices {
+                let was = added[i].plays(in: left)
+                let now = added[i].plays(in: s)
+                if was == true, now != true { added[i].out = now == nil ? "they deleted it" : "they switched it off" }
+                if now == true { added[i].out = nil }
+            }
+            let l = HandEdits.text(from: left, to: s)
+            if !l.isEmpty {
+                o += "\nSince your last change, the musician: " + l.prefix(14).joined(separator: "; ")
+                    + (l.count > 14 ? "; and \(l.count - 14) more" : "")
+            }
+        }
+        let bad = added.filter { $0.out != nil }.suffix(12)
+        if !bad.isEmpty {
+            o += "\nThings you added to this song that didn't last. Don't bring them back, or anything close to them, unless they ask: "
+                + bad.map { "\($0.name) (\($0.out!))" }.joined(separator: "; ")
+        }
+        return o
+    }
+    /// The musician sent a new message.
+    func hears() {
+        asked = app.song
+        begun = false
+        given = []
+    }
+    /// The answer is finished. From here on, changes are the musician's.
+    func rests() { left = app.song }
+    /// Whether a request puts in more than was asked for. Only for the Claude in the panel: what's said to others isn't known here.
+    /// `plus` names a loop or sample that would come in.
+    func extra(_ a: JSON, _ who: String, _ new: Song, _ blank: Bool, plus: String? = nil) -> String? {
+        guard chat.busy, who == "Claude" else { return nil }
+        let quotes = (a["asked"].list?.compactMap(\.text) ?? []) + [a["asked"].text].compactMap { $0 }
+        for q in quotes where !given.contains(q) { given.append(q) }
+        if blank { begun = true }
+        if begun { return plus == nil ? Additions.tooMuch(new, quotes: given, said: chat.said) : nil }
+        return Additions.unasked(from: asked ?? app.song, to: new, plus: plus, quotes: given, said: chat.said)
     }
     /// Points Claude at something and puts the cursor in the box.
     /// Opens the chat with the cursor in the box, or closes it when you're already typing in it.

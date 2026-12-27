@@ -38,6 +38,51 @@ extension SelfTest {
             return (r["content"].list?.first?["text"].text ?? "", r["isError"].bool ?? true)
         }
     }
+    /// What Claude puts in needs the musician's words, can be switched off beside the message, and Claude hears about that.
+    private static func holdsBack(_ a: AppModel, _ done: (Double) async -> Void) async {
+        let h = a.assistant
+        let c = h.chat
+        func keys(_ more: [String: JSON] = [:]) -> JSON {
+            var o: [String: JSON] = [
+                "why": "Keys",
+                "do": [
+                    ["op": "add_track", "name": "Extra Keys", "sound": "Grand Piano"],
+                    ["op": "notes", "track": "Extra Keys", "bar": 1, "bars": 2, "notes": "1:1 C3 1, 1:3 Eb3 1"],
+                ],
+            ]
+            for (k, v) in more { o[k] = v }
+            return .object(o)
+        }
+        _ = await h.handle(
+            "change",
+            [
+                "why": "Lead",
+                "do": [
+                    ["op": "add_track", "name": "Old Lead", "sound": "Dark Pluck"],
+                    ["op": "notes", "track": "Old Lead", "bar": 1, "bars": 2, "notes": "1:1 C3 1, 1:3 Eb3 1"],
+                ], "sure": true,
+            ], "Claude")
+        check(a.song.parts.contains { $0.name == "Old Lead" }, "a song with something in it")
+        c.ask("slow, the lead is weak, you decide")
+        let no = await h.handle("change", keys(), "Claude")
+        check(no.failed && no.text.contains("Extra Keys") && !a.song.parts.contains { $0.name == "Extra Keys" }, "something extra is sent back", no.text)
+        let lie = await h.handle("change", ["why": "Keys", "do": [], "fix": true, "asked": ["add a piano"]], "Claude")
+        check(lie.failed, "also with words nobody said", lie.text)
+        let yes = await h.handle("change", ["why": "Keys", "do": [], "fix": true, "asked": ["you decide"]], "Claude")
+        check(!yes.failed && a.song.parts.contains { $0.name == "Extra Keys" }, "with the musician's own words it goes in", yes.text)
+        let e = h.log.last
+        check(e?.added.count == 1 && e?.added.first?.plays(in: a.song) == true, "and has a switch in the chat", "\(e?.added ?? [])")
+        await done(15)
+        if let x = e?.added.first {
+            a.edit(label: "Switched Off") { x.turn(false, in: &$0) }
+            let g = h.glance
+            check(
+                g.contains("the musician: muted Extra Keys") && g.contains("Extra Keys (Grand Piano) (they switched it off)"),
+                "Claude is told what was switched off", String(g.suffix(400)))
+            a.undo()
+            check(!h.glance.contains("they switched it off"), "and that it's back on", String(h.glance.suffix(300)))
+        }
+    }
     /// The Claude window with a stand-in for Claude: streaming, waiting, stopping, crashing and coming back.
     static func window(_ a: AppModel) async {
         a.singing = false
@@ -92,6 +137,7 @@ extension SelfTest {
         check(
             c.lines.last?.text.hasSuffix("next") == true && !c.lines.contains { $0.text.contains("LATE") },
             "a stopped answer never turns up later", c.lines.last?.text ?? "")
+        await holdsBack(a, done)
         c.ask("crash")
         await done()
         check(c.lines.last?.failed == true, "a crash is said plainly", c.lines.last?.text ?? "")

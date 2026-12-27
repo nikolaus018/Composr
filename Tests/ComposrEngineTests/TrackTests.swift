@@ -97,6 +97,28 @@ import Testing
         let v = s.tracks[0].automation![0]
         #expect(abs(v.value(at: 20)! - 0.7) < 0.01 && abs(v.value(at: 40)! - 0.9) < 0.01, "\(v.points)")
     }
+    /// A fade-out at the end of a song once made every stretch before it nearly silent, when it was listened to or exported alone.
+    @Test func aFadeAtTheEndLeavesWhatComesBeforeAlone() {
+        var s = Self.song
+        let end = s.totalBeats
+        let fade = [AutomationPoint(end - 8, 0.8), AutomationPoint(end - 1, 0.1)]
+        for i in s.tracks.indices { s.tracks[i].automation = [AutomationLane(target: "volume", points: fade)] }
+        for (a, b) in [(0.0, 16.0), (8, 24), (end - 12, end - 4)] {
+            let l = s.excerptForBounce(a, b).tracks[0].automation![0]
+            for x in stride(from: 0.5, to: b - a, by: 1) {
+                #expect(abs(l.value(at: x)! - s.tracks[0].automation![0].value(at: a + x)!) < 0.01, "\(a)–\(b) at \(x): \(l.points)")
+            }
+            let q = s.excerpt(a, b).tracks[0].automation![0]
+            #expect(abs(q.value(at: 1)! - s.tracks[0].automation![0].value(at: a + 1)!) < 0.01, "\(q.points)")
+        }
+        // Cutting the ending off, or only emptying it, doesn't reach back either.
+        var cut = s
+        cut.deleteTime(end - 10, end)
+        #expect(abs(cut.tracks[0].automation![0].value(at: 4)! - 0.8) < 0.01)
+        cut = s
+        cut.clear(end - 10, end - 2, tracks: s.everything)
+        #expect(abs(cut.tracks[0].automation![0].value(at: 4)! - 0.8) < 0.01)
+    }
     /// The four bars from bar 3 on, three more times: what everybody means by repeating a part.
     @Test func aStretchRepeatsExactly() {
         var s = Self.song

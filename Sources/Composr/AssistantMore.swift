@@ -99,6 +99,9 @@ extension Assistant {
             let name = p.deletingPathExtension().lastPathComponent
             let how = midi ? "midi" : a["as"].text ?? (kit != nil ? "kit" : SampleTags.read(p).isLoop ? "loop" : "channel")
             app.notice = nil
+            if ["loop", "chops", "channel", "instrument"].contains(how), let no = extra(a, who, app.song, app.isBlank, plus: name) {
+                throw AssistError("Nothing was changed yet. " + no)
+            }
             var said = ""
             switch how {
             case "kit":
@@ -196,7 +199,7 @@ extension Assistant {
                     await job.value
                 else { throw AssistError(app.notice ?? "It couldn't be bounced.") }
                 app.markSteps(from: n, by: who, label: "Bounced \(t.name)")
-                wrote(who, "Bounced \(t.name)", old, app.song)
+                wrote(who, "Bounced \(t.name)", old, app.song, back: true)
                 return
                     "\(t.name), bars \(Int(app.song.bar(first.start) + 0.001)) to \(Int((app.song.bar(last.end) - 1.001).rounded(.up))), is a recording on \(app.track?.name ?? "a new track") now. The original is still there."
             }
@@ -215,7 +218,7 @@ extension Assistant {
                 chat.step("Listening for notes…")
                 let said = try await app.notes(from: first.use.id, as: kind)
                 app.markSteps(from: n, by: who, label: "Notes from \(t.name)")
-                wrote(who, "Notes from \(t.name)", old, app.song)
+                wrote(who, "Notes from \(t.name)", old, app.song, back: true)
                 return said + ", at the same place. The recording is muted. Read them with look, and give the track a fitting sound."
             }
             chat.step("Taking it apart…")
@@ -224,7 +227,7 @@ extension Assistant {
                 throw AssistError("The musician stopped it, so nothing was split.")
             }
             app.markSteps(from: n, by: who, label: "Split \(t.name)")
-            wrote(who, "Split \(t.name)", old, app.song)
+            wrote(who, "Split \(t.name)", old, app.song, back: true)
             return
                 "\(t.name) is split into \(names.joined(separator: ", ")), each on its own track at the same place. The original is muted."
         default: throw AssistError("\"action\" is find, use, save, split, bounce, to_notes, folders, add_folder or remove_folder.")
@@ -584,7 +587,7 @@ extension Assistant {
             let s = AppModel.asTracks(try app.history.song(at: c.id))
             let old = app.song
             app.edit(label: "Go Back to \(c.message)", by: who) { $0 = s }
-            wrote(who, "Went back to \(c.message)", old, s)
+            wrote(who, "Went back to \(c.message)", old, s, back: true)
             return "The song is back at \"\(c.message)\". What it was before is saved as a version too."
         case "compare":
             let c = try version(n)
@@ -612,7 +615,7 @@ extension Assistant {
             app.bring(x)
             app.compare = nil
             app.markSteps(from: m, by: who, label: "Brought back \(x.what)")
-            wrote(who, "Brought back \(x.what)", old, app.song)
+            wrote(who, "Brought back \(x.what)", old, app.song, back: true)
             return "\(x.what) is back the way it was in \"\(c.message)\"."
         case "hear":
             let c = try version(n)

@@ -259,6 +259,21 @@ struct AssistantPanel: View {
     }
     /// One change, where it happened in the conversation. Click it to see the part.
     private func done(_ e: Assistant.Entry, last: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            line(e, last: last)
+            // What's new can be judged one thing at a time. The switch is the track's mute or the effect's own power button.
+            ForEach(e.added.filter { $0.plays(in: app.song) != nil }.prefix(8)) { x in
+                Toggle(
+                    isOn: Binding(
+                        get: { x.plays(in: app.song) == true },
+                        set: { on in app.edit(label: "\(on ? "Switched On" : "Switched Off") \(x.name)") { x.turn(on, in: &$0) } })
+                ) { Text(x.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading) }
+                .toggleStyle(.switch).controlSize(.mini).padding(.leading, 22)
+                .help("Hear the song with and without this. Claude is told what you switch off.")
+            }
+        }.font(.callout).foregroundStyle(.secondary)
+    }
+    private func line(_ e: Assistant.Entry, last: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Button {
                 app.assistant.show(e)
@@ -272,7 +287,7 @@ struct AssistantPanel: View {
             }.buttonStyle(.plain).help("Show where")
             Spacer(minLength: 0)
             if last, !e.undone, app.undoingBy != nil { Button("Undo") { app.undo() }.buttonStyle(.borderless).help("Take this back") }
-        }.font(.callout).foregroundStyle(.secondary)
+        }
     }
     /// The ideas on offer, to try without leaving the conversation.
     private func offer(_ o: Assistant.Offer) -> some View {

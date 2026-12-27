@@ -463,7 +463,7 @@ public enum Ear {
             ? [
                 "Against \"\(r.name)\": loudness and balance are close\(tune != nil && r.tune != nil ? ", and so are colour, width and density of the melodic parts" : ""). That says nothing about whether the tune, the groove or the character fit, so don't tell them it sounds like that song. They decide."
             ]
-            : ["Against \"\(r.name)\", without its voice. Close these before you answer, unless they asked for a different sound:"]
+            : ["Against \"\(r.name)\", without its voice. These are differences, not faults. Close one only if it's in the way of what the musician asked for, and never by adding a part:"]
                 + gaps.map { "- " + $0 }
     }
     static let names = ["sub and kick (below 120 Hz)", "low mids (120–500)", "mids (500–2k)", "presence (2k–8k)", "air (above 8k)"]

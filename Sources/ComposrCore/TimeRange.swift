@@ -45,7 +45,8 @@ extension AutomationLane {
             return AutomationPoint(x, me.value(at: x) ?? 0, hold: off, off: off)
         }
         var o = p.filter { $0.beat < a - 1e-6 }
-        if let e = edge(a - 1e-4), !o.isEmpty { o.append(e) }
+        // Before its first point a curve holds that point's value. Without one here, everything before would take on what comes after the cut.
+        if a > 1e-3, let e = edge(a - 1e-4) { o.append(e) }
         if let new {
             o += new.points.map {
                 var q = $0
@@ -76,7 +77,11 @@ extension AutomationLane {
             let p = points.sorted { $0.beat < $1.beat }
             let me = AutomationLane(target: target, points: p)
             if let v = me.value(at: a), !p.isEmpty {
-                if !keep.isEmpty, let w = me.value(at: a + d) { keep.append(AutomationPoint(a + d - 1e-4, w)) }
+                // Also when the curve only begins later: a fade at the end once pulled down everything before it.
+                if a + d > 1e-3, let w = me.value(at: a + d) {
+                    let off = p.last { $0.beat <= a + d + 1e-6 }?.off == true
+                    keep.append(AutomationPoint(a + d - 1e-4, w, hold: off, off: off))
+                }
                 let off = p.last { $0.beat <= a + 1e-6 }?.off == true
                 keep.append(AutomationPoint(a + d, v, hold: off, off: off))
             }

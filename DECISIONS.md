@@ -96,7 +96,12 @@ Each line: the choice, then why.
 - **Assistants use the same edits as the interface, over a private socket.** Screen control is slow, breaks easily and takes the Mac away from you. No network port, so no permission dialogs.
 - **The helper only opens Composr when a tool is used.** Assistants start their helpers with every session, and that mustn't open an app.
 - **Few tools, one `change` with many ops.** Related edits become one undo step, and either all happen or none.
-- **Taste goes through `suggest`.** Ideas are heard over the music before anything counts.
+- **Claude decides, and `suggest` is for when you ask for ideas.** Offered choices were answered with "you choose" about every second time. Everything can be undone, so deciding costs nothing.
+- **Something new needs your words.** In 200 messages from real chats, what got thrown out was nearly always something Claude had added: a lead, a flute, a tape effect, a piano. In the panel, a new sound or an effect you hear as one goes in only with a quote from your message, which Composr checks, one for each new thing. A swap is free. Written rules alone had been ignored.
+- **A switch beside everything Claude adds.** It's the track's own mute or the effect's own power button. Turning something off says more than a sentence, and Claude is told, like everything else you changed by hand since its last answer. That stays within the song.
+- **`listen` names differences, not faults.** Told to close every gap, Claude answered "the mood is wrong" with levels and effects.
+- **No model that judges the mood.** Tried with CLAP on saved versions of real songs: it knew a piano ballad from a beat, but called a version somebody liked less dark than the one they had thrown out, and saw no difference between rounds of the same beat. A wrong ear is worse than none.
+- **A curve holds its first value back to the start, also when time is cut out.** A fade at the end of a song once made every stretch before it nearly silent when it was listened to or exported alone, and Claude explained a weak lead with it.
 - **Music is text a musician could read.** `X..x` and `1:2.5 Eb4 0.5` take little space, and what is read can be written back.
 - **Errors say what would have worked,** so an assistant can correct itself without asking.
 - **Edits wait while you record, tap or drag.** Otherwise one of you loses work.

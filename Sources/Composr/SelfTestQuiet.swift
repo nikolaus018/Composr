@@ -3,6 +3,7 @@ import AppKit
 /// Test copies run on a Mac somebody is working on. They stay behind every other window, never take the keyboard, and neither beep nor touch the trackpad.
 @MainActor enum Quiet {
     static let on = ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil
+    private static let hidden = ProcessInfo.processInfo.environment["COMPOSR_HIDDEN"] != nil
     /// Below all ordinary windows, whatever a window asks for.
     private static let floor = Int(CGWindowLevelForKey(.desktopIconWindow)) - 1
     private final class Still: NSObject, NSHapticFeedbackPerformer {
@@ -38,6 +39,8 @@ import AppKit
             typealias F = @convention(c) (AnyObject, Selector, Int, Int) -> Void
             let was = unsafeBitCast(method_getImplementation(m), to: F.self)
             let it: @convention(block) (AnyObject, Int, Int) -> Void = { w, how, other in
+                // Without a window at all, for talking to Claude while somebody works on this Mac.
+                if hidden, how != NSWindow.OrderingMode.out.rawValue { return }
                 MainActor.assumeIsolated { (w as? NSWindow).map(sink) }
                 was(w, s, how, other)
             }

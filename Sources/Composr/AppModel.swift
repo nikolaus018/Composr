@@ -393,7 +393,7 @@ enum PartTab: String, CaseIterable {
     /// You chose an editor yourself, so the keys go there.
     private func toEditor() { if surface is TracksCanvas, let editor { surface = editor } }
     /// How far each editor was zoomed in and what it showed, so a look at the mixer doesn't lose your place.
-    struct Place { var zoomX: CGFloat?, zoomY: CGFloat? = nil, at: CGPoint, notesInView = false }
+    struct Place { var zoomX: CGFloat?, zoomY: CGFloat? = nil, at = CGPoint.zero, notesInView = false }
     @ObservationIgnored var places: [String: Place] = [:]
     /// A copied recording, or the stretch of it that was selected.
     @ObservationIgnored var audioClip: AudioClip?

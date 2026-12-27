@@ -306,6 +306,7 @@ extension Song {
             s.arrangement[i].span = min(p.end, b) - p.start
             s.arrangement[i].at = p.start - a
         }
+        for i in s.tracks.indices { s.tracks[i].automation = s.tracks[i].automation?.compactMap { $0.slice(a, b) } }
         return s
     }
     /// Where the stretch of this many beats begins in which the most channels play. The earliest, if several are as full.
