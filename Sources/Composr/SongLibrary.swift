@@ -75,7 +75,7 @@ extension AppModel {
             if showStart, let there = recents.first(where: { $0.standardizedFileURL == to.standardizedFileURL }) { songsPicked = [there] }
             return to
         } catch {
-            notice = "Couldn't duplicate the song: \(error.localizedDescription)"
+            notice = "Couldn’t duplicate the song: \(error.localizedDescription)"
             return nil
         }
     }
@@ -88,7 +88,7 @@ extension AppModel {
             do {
                 try FileManager.default.trashItem(at: u, resultingItemURL: &to)
                 if let to { gone.append((u, to as URL)) }
-            } catch { notice = "Couldn't move \(u.deletingPathExtension().lastPathComponent) to the Trash: \(error.localizedDescription)" }
+            } catch { notice = "Couldn’t move \(u.deletingPathExtension().lastPathComponent) to the Trash: \(error.localizedDescription)" }
         }
         if !gone.isEmpty {
             trashed = gone
@@ -105,7 +105,7 @@ extension AppModel {
     func putBack() {
         for (from, to) in trashed {
             do { try FileManager.default.moveItem(at: to, to: from) } catch {
-                notice = "Couldn't put \(from.deletingPathExtension().lastPathComponent) back: \(error.localizedDescription)"
+                notice = "Couldn’t put \(from.deletingPathExtension().lastPathComponent) back: \(error.localizedDescription)"
             }
         }
         if !trashed.isEmpty, notice?.hasSuffix("in the Trash.") == true { notice = nil }

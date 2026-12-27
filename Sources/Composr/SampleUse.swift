@@ -99,7 +99,7 @@ extension AppModel {
         var d: ObjCBool = false
         guard FileManager.default.fileExists(atPath: u.path, isDirectory: &d) else { return }
         if d.boolValue {
-            if !use(kit: u) { notice = "\(u.lastPathComponent) doesn't look like a drum kit: it needs files named like Kick and Snare." }
+            if !use(kit: u) { notice = "\(u.lastPathComponent) doesn’t look like a drum kit: it needs files named like Kick and Snare." }
             return
         }
         if MIDIFile.isMIDI(u) {
@@ -125,7 +125,7 @@ extension AppModel {
                     channels: cut.count), cut
             )
         } catch {
-            notice = "Couldn't use \(u.lastPathComponent): \(error.localizedDescription)"
+            notice = "Couldn’t use \(u.lastPathComponent): \(error.localizedDescription)"
             return nil
         }
     }
@@ -188,7 +188,7 @@ extension AppModel {
     /// - Returns: what happened, in words.
     @discardableResult func addLoop(_ u: URL, _ tags: SampleTags, leads: Bool? = nil) -> String? {
         guard let sound = try? AudioFiles.read(u) else {
-            notice = "Couldn't read \(u.lastPathComponent)."
+            notice = "Couldn’t read \(u.lastPathComponent)."
             return nil
         }
         let name = u.deletingPathExtension().lastPathComponent
@@ -238,7 +238,7 @@ extension AppModel {
             + (heard.contains { $0 != nil }
                 ? ". Its chords, bar by bar: \(bars). Keep the bass on these roots"
                 : heard.isEmpty
-                    ? "" : ". Its chords aren't clear, so keep the bass on \(Pitch.className(key.tonic, flats: key.prefersFlats))")
+                    ? "" : ". Its chords aren’t clear, so keep the bass on \(Pitch.className(key.tonic, flats: key.prefersFlats))")
     }
 }
 

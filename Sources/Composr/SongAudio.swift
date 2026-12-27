@@ -70,6 +70,8 @@ struct SongAudioView: View {
         let one = rows.first { $0.id == picked }
         let p = Preview.shared
         VStack(spacing: 0) {
+            Text("Recordings and Samples").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(
+                .vertical, 12)
             Table(rows, selection: $picked, sortOrder: $order) {
                 TableColumn("Name", value: \.name) { r in
                     Label(r.name, systemImage: r.missing ? "exclamationmark.triangle" : "waveform").foregroundStyle(
@@ -109,7 +111,8 @@ struct SongAudioView: View {
                     "Puts it on the tracks once more, at the playhead")
                 Button("Show in Finder") { if let one { show(one) } }.disabled(one?.missing != false)
                 Spacer()
-                Text("\(rows.count) files, \(AppModel.size(rows.reduce(0) { $0 + $1.bytes }))").foregroundStyle(.secondary)
+                Text("\(rows.count) file\(rows.count == 1 ? "" : "s"), \(AppModel.size(rows.reduce(0) { $0 + $1.bytes }))").foregroundStyle(
+                    .secondary)
                 Button("Done") { app.listingAudio = false }.keyboardShortcut(.defaultAction)
             }.padding(16)
         }.frame(width: 760, height: 460).onAppear { rows = app.songSounds() }.onDisappear { p.close() }

@@ -52,12 +52,12 @@ extension AppModel {
                 st.finish()
                 setups += 1
                 notice = "“\(name)” is under File › New from Template."
-            } catch { notice = "Couldn't save the template: \(error.localizedDescription)" }
+            } catch { notice = "Couldn’t save the template: \(error.localizedDescription)" }
         }
         if let n { return keep(n) }
         named = song.name
         naming = Naming(
-            title: "Save as Template", ask: "A name for these tracks, sounds, effects and levels. The music itself isn't in it.", keep: keep
+            title: "Save as Template", ask: "A name for these tracks, sounds, effects and levels. The music itself isn’t in it.", keep: keep
         )
     }
     @discardableResult func newSong(from template: URL, named n: String? = nil) -> Bool {
@@ -75,7 +75,7 @@ extension AppModel {
             showStart = false
             return store?.url.standardizedFileURL == to.standardizedFileURL
         } catch {
-            notice = "Couldn't start from this template: \(error.localizedDescription)"
+            notice = "Couldn’t start from this template: \(error.localizedDescription)"
             return false
         }
     }
@@ -84,7 +84,7 @@ extension AppModel {
     /// - Returns: the names they have here.
     @discardableResult func bring(tracks ids: [ID], from u: URL, content: Bool) -> [String] {
         guard let mine = store?.audio, let st = try? ProjectStore(opening: u), var (o, _) = try? st.load() else {
-            notice = "That song can't be read."
+            notice = "That song can’t be read."
             return []
         }
         o = AppModel.asTracks(o)
@@ -104,7 +104,7 @@ extension AppModel {
                 last = r.track
             }
         } catch {
-            notice = "A recording of that song couldn't be copied: \(error.localizedDescription)"
+            notice = "A recording of that song couldn’t be copied: \(error.localizedDescription)"
             return []
         }
         guard let last else { return [] }
@@ -129,12 +129,15 @@ extension AppModel {
             ($0, (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
     }
-    static func size(_ b: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file) }
+    static func size(_ b: Int) -> String {
+        // With a point, like every other number here.
+        ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file).replacingOccurrences(of: ",", with: ".")
+    }
     /// Moves them to the Trash.
     func cleanUp() {
         let l = leftovers()
         guard !l.isEmpty else {
-            notice = "There's nothing to clean up. Every recording is used by the song or one of its versions."
+            notice = "There’s nothing to clean up. Every recording is used by the song or one of its versions."
             return
         }
         clearClips()

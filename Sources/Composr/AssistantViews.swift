@@ -359,8 +359,10 @@ private struct Sees: View {
     /// What's open, in a few words.
     private var seen: String {
         let n = app.picked.count
-        return [app.section?.name, app.track?.name, n > 0 ? "\(n) note\(n == 1 ? "" : "s") selected" : nil].compactMap { $0 }.joined(
-            separator: ", ")
+        let s = app.section?.name
+        return [s == app.track?.name ? nil : s, app.track?.name, n > 0 ? "\(n) note\(n == 1 ? "" : "s") selected" : nil].compactMap { $0 }
+            .joined(
+                separator: ", ")
     }
 }
 /// Starting points, never the only way in. Ones that end in … go in the box for you to finish.
@@ -697,7 +699,7 @@ struct HelpView: View {
                 [
                     ("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘5", "Versions: hear, compare and bring back"),
                     ("⌘6, ⌘7", "Automation, track settings"), ("⌥⌘S, ⌥⌘I", "Show or hide the browser and the panel"),
-                    ("⌘P", "New region at the playhead"),
+                    ("⌥⌘N", "New region at the playhead"), ("⌘P", "The song as sheet music, to print"),
                     (
                         "⌘B",
                         "Choose a sound: type what you're after, ↓ to hear the next one, Return to keep it. \(Keys.stepKeys) steps through all of them"

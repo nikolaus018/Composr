@@ -207,7 +207,7 @@ extension Assistant {
         for (name, k) in o.sorted(by: { $0.key < $1.key }) {
             let all = Action.all(app)
             guard let a = all.first(where: { plain($0.title) == plain(name) || plain($0.id) == plain(name) }) else {
-                throw AssistError("There's no command called \(name). Commands: \(all.map(\.title).joined(separator: ", ")).")
+                throw AssistError("There’s no command called \(name). Commands: \(all.map(\.title).joined(separator: ", ")).")
             }
             let t = k.text?.lowercased() ?? "none"
             if t == "default" {
@@ -215,7 +215,7 @@ extension Assistant {
             } else if t == "none" || t.isEmpty {
                 keys.set(a, nil)
             } else {
-                guard let s = Shortcut(t) else { throw AssistError("\"\(t)\" isn't a shortcut. Write it like \"cmd shift e\".") }
+                guard let s = Shortcut(t) else { throw AssistError("\"\(t)\" isn’t a shortcut. Write it like \"cmd shift e\".") }
                 if let x = s.trouble { throw AssistError(x) }
                 if let u = keys.user(of: s, besides: a, app) {
                     throw AssistError("\(s.sign) is used by \(u.title). Give that one other keys or none first.")

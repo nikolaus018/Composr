@@ -145,7 +145,7 @@ struct EditorBar: View {
                             if x.id == app.trackID { Label(x.name, systemImage: "checkmark") } else { Text(x.name) }
                         }
                     }
-                }.fontWeight(.semibold).fixedSize().help("Which track you're automating")
+                }.fontWeight(.semibold).fixedSize().help("Which track you’re automating")
                 Spacer()
             } else if app.pane == .steps {
                 ViewThatFits(in: .horizontal) {
@@ -248,15 +248,19 @@ struct RollBar: View {
                                 if x.id == t.id { Label(x.name, systemImage: "checkmark") } else { Text(x.name) }
                             }
                         }
-                    }.fontWeight(.semibold).fixedSize().help("Which track you're writing for")
+                    }.fontWeight(.semibold).fixedSize().help("Which track you’re writing for")
                 }
                 if t.kind == .instrument {
                     Button {
                         app.choosing.toggle()
                     } label: {
                         HStack(spacing: 4) {
-                            Text(less < 1 ? "Sound: \(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "")" : "Sound")
-                                .foregroundStyle(Color.primary).fixedSize()
+                            // A track that's called like its sound doesn't say it twice.
+                            Text(
+                                less < 1 && t.sound?.preset != t.name
+                                    ? "Sound: \(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "")" : "Sound"
+                            )
+                            .foregroundStyle(Color.primary).fixedSize()
                             Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
                         }
                     }.help(Shortcuts.help("Change the sound", "Choose Sound…", "⌘B")).popover(
@@ -374,7 +378,7 @@ struct SelectionBar: View {
         let v = n.map(\.velocity).max() ?? 0.8
         HStack(spacing: 14) {
             if less < 2 {
-                Text(n.count == 1 ? Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats) : "\(n.count) Notes").foregroundStyle(
+                Text(n.count == 1 ? noteName(n[0].pitch, flats: app.song.key.prefersFlats) : "\(n.count) Notes").foregroundStyle(
                     .secondary
                 ).monospacedDigit()
             }

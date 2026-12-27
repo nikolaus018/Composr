@@ -30,7 +30,8 @@ struct AudioEditor: View {
                     ) { $0.show($1) }
                     .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
                 }
-                Text(hint(c)).font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 2)
+                Hint(hint(c), key: app.tuning ? "tune" : c.takes.count > 1 ? "takes" : "clip").font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).padding(.horizontal, 2)
             }.padding(.horizontal, 16).padding(.bottom, 12)
         } else {
             VStack(spacing: 14) {
@@ -419,7 +420,7 @@ final class ClipCanvas: TimeCanvas {
         guard let app, var c = app.audioClip else { return false }
         let at = mark ?? ((c.start + c.length) / snap - 0.01).rounded(.up) * snap
         guard at < length - 0.1 else {
-            app.notice = "There's no room there. Click where the recording should start, then paste."
+            app.notice = "There’s no room there. Click where the recording should start, then paste."
             return true
         }
         serial += 1
@@ -599,7 +600,7 @@ final class ClipCanvas: TimeCanvas {
             let p = await Task.detached { st.phrases(c) }.value
             guard let self else { return }
             guard p.count > 1 else {
-                self.app?.notice = "There's no silence in \(c.name) to cut at."
+                self.app?.notice = "There’s no silence in \(c.name) to cut at."
                 return
             }
             self.serial += 1
@@ -976,7 +977,7 @@ final class TuneCanvas: TimeCanvas {
             ink.withAlphaComponent([1, 3, 6, 8, 10].contains(mod(m, 12)) ? 0.14 : 0.05).setFill()
             NSRect(x: 0, y: y - rowH / 2, width: z.width - 2, height: rowH - 1).fill(using: .sourceOver)
             let t = NSAttributedString(
-                string: Pitch.name(m, flats: s.key.prefersFlats),
+                string: noteName(m, flats: s.key.prefersFlats),
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 10.5, weight: root ? .bold : .medium),
                     .foregroundColor: root ? NSColor.controlAccentColor : ink.withAlphaComponent(s.key.contains(m) ? 0.8 : 0.4),
@@ -1352,7 +1353,7 @@ final class TuneCanvas: TimeCanvas {
                     ? "\(long) ms long"
                     : held && grip == .time
                         ? (d == 0 ? "As sung" : "\(abs(d)) ms \(d < 0 ? "earlier" : "later")")
-                        : Pitch.name(Int(g.rounded()), flats: s.key.prefersFlats) + (c == 0 ? "" : String(format: " %+d cents", c))
+                        : noteName(Int(g.rounded()), flats: s.key.prefersFlats) + (c == 0 ? "" : String(format: " %+d cents", c))
                             + (db == 0 ? "" : db <= LevelEdit.silent ? ", silent" : String(format: ", %+.0f dB", db)),
                 at: CGPoint(x: rect(i).midX, y: rect(i).minY + 8))
         }
@@ -1370,7 +1371,7 @@ final class TuneCanvas: TimeCanvas {
             let n = s.notes[i]
             return Spot(
                 rect(i),
-                "\(Pitch.name(Int(s.goals[i].rounded()), flats: s.key.prefersFlats)), \(placed(beat(n.start)))\(edited(i) || retimed(i) ? ", moved by hand" : "")",
+                "\(noteName(Int(s.goals[i].rounded()), flats: s.key.prefersFlats)), \(placed(beat(n.start)))\(edited(i) || retimed(i) ? ", moved by hand" : "")",
                 picked.contains(n.start)
             ) { [weak self] in
                 self?.picked = [n.start]

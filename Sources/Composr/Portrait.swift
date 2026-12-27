@@ -57,7 +57,8 @@ import SwiftUI
         write(s.name, 40, .bold, CGPoint(x: x, y: 44), size.width - x - 48, 0.1, c)
         let secs = s.duration
         let facts = [
-            secs > 1 ? Duration.seconds(secs).formatted(.time(pattern: .minuteSecond)) : nil, "\(Notation.short(s.tempo)) bpm", s.key.name,
+            secs > 1 ? Duration.seconds(secs).formatted(.time(pattern: .minuteSecond)) : nil, "\(Notation.short(s.tempo)) bpm",
+            printed(s.key.name),
             "\(s.parts.count) track\(s.parts.count == 1 ? "" : "s")",
         ].compactMap { $0 }
         write(facts.joined(separator: "   "), 22, .regular, CGPoint(x: x, y: 98), size.width - x - 48, 0.4, c)

@@ -680,11 +680,19 @@ final class TracksCanvas: TimeCanvas {
             // What's unusual about it comes first: the end is what a short region cuts off.
             string: (b.muted ? "Muted  " : "") + (b.transpose == 0 ? "" : String(format: "%+d  ", b.transpose)) + b.name,
             attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: NSColor.labelColor.withAlphaComponent(dim),
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+                .foregroundColor: Look.ink(b.hue, strong: on && !off).withAlphaComponent(dim),
             ]
         ).draw(
             with: NSRect(x: x, y: r.minY + 0.5, width: max(0, r.maxX - x - 3), height: title),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        // Under what's in it: over it, the frame would hide a hit right on the first beat.
+        if on || b.id == s.open {
+            let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), xRadius: 4.5, yRadius: 4.5)
+            o.lineWidth = on ? 2 : 1
+            (on ? NSColor.controlAccentColor : ink.withAlphaComponent(0.5)).setStroke()
+            o.stroke()
+        }
         let top = r.minY + title + 2
         let h = r.height - title - 4
         for k in stride(from: -b.skip, to: b.length - 0.001, by: max(0.25, b.natural)) {
@@ -709,12 +717,6 @@ final class TracksCanvas: TimeCanvas {
         }
         if b.sound { drawFades(b, r, top, ink, on) }
         NSGraphicsContext.restoreGraphicsState()
-        if on || b.id == s.open {
-            let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), xRadius: 4.5, yRadius: 4.5)
-            o.lineWidth = on ? 2 : 1
-            (on ? NSColor.controlAccentColor : ink.withAlphaComponent(0.5)).setStroke()
-            o.stroke()
-        }
     }
     private static let link = NSImage(systemSymbolName: "link", accessibilityDescription: "Linked")?.withSymbolConfiguration(
         .init(pointSize: 9, weight: .bold).applying(.init(paletteColors: [.labelColor])))
@@ -822,7 +824,7 @@ final class TracksCanvas: TimeCanvas {
         for (i, t) in s.tempos.enumerated() {
             sign(t.beat, (i > 0 && s.tempos[i - 1].glide == true ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1), .systemOrange)
         }
-        for t in s.keys { sign(t.beat, "♯ " + t.key.name, .systemTeal) }
+        for t in s.keys { sign(t.beat, "♯ " + printed(t.key.name), .systemTeal) }
         for m in s.markers + (part.map { q in if case .newMarker = zone, moved { return [q] } else { return [] } } ?? []) {
             let r = NSRect(x: m.at * beatW + 0.5, y: y0 + 1, width: max(3, m.length * beatW - 1.5), height: Self.parts - 3)
             guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }
@@ -840,7 +842,7 @@ final class TracksCanvas: TimeCanvas {
         if s.markers.isEmpty, part == nil {
             NSAttributedString(
                 string: "Drag here to name a part of the song",
-                attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor]
+                attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
             ).draw(at: NSPoint(x: v.minX + 6, y: y0 + 2))
         }
         if case .marker = zone, moved, let d = drop {

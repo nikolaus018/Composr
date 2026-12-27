@@ -133,7 +133,7 @@ private struct SignInPage: View {
                         Menu("Use the Sign-In from a Browser") {
                             ForEach(Login.browsers, id: \.id) { b in Button(b.name) { y.borrow(b.id) } }
                         }.fixedSize().disabled(y.working).help(
-                            "If Google won't let you sign in here. macOS may ask for permission to read that browser's cookies.")
+                            "If Google won’t let you sign in here. macOS may ask for permission to read that browser’s cookies.")
                         if y.working { ProgressView().controlSize(.small) }
                     }
                 }
@@ -178,7 +178,7 @@ private struct SignInPage: View {
         }
         func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
             if (e as NSError).code != NSURLErrorCancelled {
-                YouTube.shared.problem = "The page couldn't be opened. \(e.localizedDescription)"
+                YouTube.shared.problem = "The page couldn’t be opened. \(e.localizedDescription)"
             }
         }
         /// Links that want a window of their own open in this one.

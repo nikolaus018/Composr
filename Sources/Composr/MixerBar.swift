@@ -9,7 +9,7 @@ enum MixFilter: String, CaseIterable {
     case audio = "Audio"
     case instruments = "Instruments and Drums"
     case buses = "Buses"
-    case group = "Selected Track's Group"
+    case group = "Selected Track’s Group"
     func shows(_ t: Track, _ chosen: Track?) -> Bool {
         switch self {
         case .all: true
@@ -30,7 +30,7 @@ struct MixBar: View {
             Picker("Record Automation", selection: $app.autoWrite) {
                 ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.fixedSize().help(
-                "Move any control while the song plays and it's written down. Touch: until you let go. Latch: until the song stops.")
+                "Move any control while the song plays and it’s written down. Touch: until you let go. Latch: until the song stops.")
             ReferenceSwitch()
             Spacer(minLength: 0)
             LoudnessReadout()
@@ -150,7 +150,7 @@ final class LoudnessCanvas: NSView {
             if anew {
                 tip(
                     NSRect(x: x, y: 0, width: w, height: bounds.height),
-                    "Stereo correlation. In red, on the left, parts of the song disappear when it's played in mono")
+                    "Stereo correlation. In red, on the left, parts of the song disappear when it’s played in mono")
             }
         }
         for i in f.items.reversed() {

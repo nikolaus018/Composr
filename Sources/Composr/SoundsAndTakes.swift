@@ -246,7 +246,7 @@ extension AppModel {
             }
             trackID = t.id
             pane = .steps
-        } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t use \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     func samplePanel() {
         let p = NSOpenPanel()
@@ -404,7 +404,7 @@ extension AppModel {
             guard !Task.isCancelled else { return }
             guard let d, let q = try? AVAudioPlayer(data: d) else {
                 close()
-                AppModel.shared?.notice = "There's nothing to hear in \u{201C}\(u.deletingPathExtension().lastPathComponent)\u{201D} yet."
+                AppModel.shared?.notice = "There’s nothing to hear in \u{201C}\(u.deletingPathExtension().lastPathComponent)\u{201D} yet."
                 return
             }
             if had == nil { rendered = Array((rendered + [(k, d)]).suffix(6)) }

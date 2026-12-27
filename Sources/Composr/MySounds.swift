@@ -79,11 +79,11 @@ struct LayerSettings: View {
                 if !layers.isEmpty {
                     Menu("Split Keyboard", systemImage: "rectangle.split.2x1") {
                         ForEach([36, 48, 60, 72], id: \.self) { k in
-                            Button("At \(Pitch.name(k))") { app.split(track.id, at: k) }
+                            Button("At \(noteName(k))") { app.split(track.id, at: k) }
                         }
                         Divider()
                         Button("All on All Keys") { app.split(track.id, at: nil) }
-                    }.fixedSize().help("This track's own sound plays above that key, the first layer below it")
+                    }.fixedSize().help("This track’s own sound plays above that key, the first layer below it")
                 }
             }
             if !layers.isEmpty || track.low != nil || track.high != nil {
@@ -175,7 +175,7 @@ private struct KeyRange: View {
     }
     @ViewBuilder private func notes(_ end: Int) -> some View {
         if end == 0 { Text("Lowest").tag(0) }
-        ForEach(Array(stride(from: 12, through: 108, by: 1)), id: \.self) { Text(Pitch.name($0)).tag($0) }
+        ForEach(Array(stride(from: 12, through: 108, by: 1)), id: \.self) { Text(noteName($0)).tag($0) }
         if end == 127 { Text("Highest").tag(127) }
     }
 }

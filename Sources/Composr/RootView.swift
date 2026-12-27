@@ -52,7 +52,7 @@ struct RootView: View {
                 StartView()
             }
         }
-        .overlay(alignment: .bottom) { if let n = app.notice { Notice(text: n).padding(.bottom, app.keysOpen ? 104 : 16) } }.animation(
+        .overlay(alignment: .top) { if let n = app.notice { Notice(text: n) } }.animation(
             .default, value: app.notice
         )
         .alert(
@@ -135,14 +135,18 @@ struct Notice: View {
     var text: String
     var body: some View {
         HStack(spacing: 10) {
+            Image(systemName: "info.circle").foregroundStyle(.secondary)
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
             if !app.trashed.isEmpty, text.hasSuffix("in the Trash.") {
-                Button("Undo") { app.putBack() }.buttonStyle(.borderless).foregroundStyle(.tint)
+                Button("Undo") { app.putBack() }
             }
             Button("Dismiss", systemImage: "xmark") { app.notice = nil }.labelStyle(.iconOnly).buttonStyle(.borderless)
-        }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 560).fixedSize(horizontal: true, vertical: false).glassEffect(
-            in: .capsule
-        ).transition(.move(edge: .bottom).combined(with: .opacity))
+        }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar).overlay(
+            alignment: .bottom
+        ) {
+            VStack(spacing: 0) { Divider() }
+        }.transition(.move(edge: .top).combined(with: .opacity))
             .task(id: text) {
                 try? await Task.sleep(for: .seconds(7))
                 if app.notice == text { app.notice = nil }
@@ -234,7 +238,7 @@ struct MainToolbar: ToolbarContent {
                 HStack(spacing: 10) {
                     Position()
                     Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit()
-                    if !app.compact { Text(app.head.key.name).foregroundStyle(.secondary) }
+                    if !app.compact { Text(printed(app.head.key.name)).foregroundStyle(.secondary) }
                 }.padding(.horizontal, 6)
             }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) {
                 SongSettings { settings = false }.frame(width: 320)
@@ -270,12 +274,13 @@ struct MainToolbar: ToolbarContent {
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Button(app.panelOpen ? "Hide Panel" : "Show Panel", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.symbolEffect(
-                .pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)
-            ).help(
-                app.panelOpen
-                    ? Shortcuts.help("Hide Claude, lyrics and track settings", "Panel", "⌥⌘I")
-                    : Shortcuts.help("Show Claude, lyrics and track settings", "Panel", "⌥⌘I"))
+            Button(app.panelOpen ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }
+                .symbolEffect(
+                    .pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)
+                ).help(
+                    app.panelOpen
+                        ? Shortcuts.help("Hide Claude, lyrics and track settings", "Panel", "⌥⌘I")
+                        : Shortcuts.help("Show Claude, lyrics and track settings", "Panel", "⌥⌘I"))
         }
     }
 }
@@ -454,7 +459,7 @@ struct KeyStrip: View {
                 pads
             } else {
                 VStack(spacing: 4) {
-                    Text(Pitch.name(app.octave, flats: app.song.key.prefersFlats)).font(.caption.monospacedDigit()).foregroundStyle(
+                    Text(noteName(app.octave, flats: app.song.key.prefersFlats)).font(.caption.monospacedDigit()).foregroundStyle(
                         .secondary)
                     ControlGroup {
                         Button("Octave Down", systemImage: "chevron.left") { app.octave = max(24, app.octave - 12) }
@@ -512,7 +517,7 @@ struct KeyStrip: View {
                             at: CGPoint(x: r.midX, y: h - 10))
                     } else if p % 12 == 0 {
                         c.draw(
-                            Text(Pitch.name(p)).font(.system(size: 9)).foregroundColor(.black.opacity(0.4)),
+                            Text(noteName(p)).font(.system(size: 9)).foregroundColor(.black.opacity(0.4)),
                             at: CGPoint(x: r.midX, y: h - 9))
                     }
                 }

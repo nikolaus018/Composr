@@ -165,7 +165,7 @@ struct ClipSettings: View {
                     }
                 }
                 Toggle("Input Monitoring", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help(
-                    "Hear yourself through this track's effects while you record. Use headphones.")
+                    "Hear yourself through this track’s effects while you record. Use headphones.")
                 Toggle("Count-In", isOn: Bindable(app).countIn)
             }.id(Side.part)
         }
@@ -188,7 +188,7 @@ struct ClipSettings: View {
                                 if v, $0.stretch == .off { $0.stretch = .instrument }
                             }
                         })
-                ).help("Moves each word or strum to the track's groove")
+                ).help("Moves each word or strum to the track’s groove")
                 Slide(name: "Fade In", value: c.fadeIn, range: 0...4, reset: 0.005, text: String(format: "%.2f s", c.fadeIn)) { v in
                     change(c, "fi") { $0.fadeIn = v }
                 }
@@ -225,7 +225,7 @@ struct ClipSettings: View {
             if c.stretch == .voice { SungSection(clip: c) }
             RepairSection(clip: c) { k, f in change(c, k, f) }
             let u = c.tuning
-            SwiftUI.Section("Pitch Correction") {
+            SwiftUI.Section {
                 Toggle(
                     "Pitch Correction",
                     isOn: Binding(

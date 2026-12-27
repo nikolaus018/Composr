@@ -31,7 +31,7 @@ struct EventList: View {
                 }
             }.width(min: 56, ideal: 72)
             TableColumn("Note") { r in
-                cell(Pitch.name(r.note.pitch, flats: flats)) { t in
+                cell(noteName(r.note.pitch, flats: flats)) { t in
                     guard let p = Int(t) ?? Notation.pitch(t), (0...127).contains(p) else { return false }
                     return change(r) { $0.pitch = p }
                 }

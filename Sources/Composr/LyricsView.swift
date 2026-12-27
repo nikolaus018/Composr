@@ -72,7 +72,7 @@ struct LyricsPanel: View {
                             "Offer 4 other ways to say line \(line + 1) of my lyrics (\"\(now)\"): same meaning, same rhyme, about the same syllables, more concrete and less expected. Use the lyrics tool with kind replace."
                         }
                         ask("Flow", "Does this line fit the beat?", now) {
-                            "Check how line \(line + 1) of my lyrics (\"\(now)\") sits on my beat: tempo, bars, syllables against the lines around it. If it's too full or too empty, offer 3 versions that sit better with the lyrics tool and kind replace. Say in one short sentence what was off."
+                            "Check how line \(line + 1) of my lyrics (\"\(now)\") sits on my beat: tempo, bars, syllables against the lines around it. If it’s too full or too empty, offer 3 versions that sit better with the lyrics tool and kind replace. Say in one short sentence what was off."
                         }
                     }.controlSize(.small).disabled(chat.busy || chat.signedIn != true).padding(.horizontal, 14).padding(.vertical, 10)
                     if asked, !chat.busy, let l = chat.lines.last, !l.mine {
@@ -150,7 +150,7 @@ struct LyricsPanel: View {
             let at = x.indices.contains(o.line) && (o.about.isEmpty || x[o.line] == o.about)
                 ? o.line : x.indices.filter({ x[$0] == o.about }).min(by: { abs($0 - o.line) < abs($1 - o.line) })
         else {
-            app.notice = "That line has changed since, so there's nothing to replace."
+            app.notice = "That line has changed since, so there’s nothing to replace."
             a.words.removeAll { $0.id == o.id }
             return
         }

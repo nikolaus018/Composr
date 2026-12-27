@@ -74,11 +74,11 @@ struct ZoneRows: View {
             ZoneMap(zones: l, chosen: chosen) { chosen = $0 }.frame(height: 90)
             let z = l.first { $0.id == chosen } ?? l[0]
             Picker("Recording", selection: Binding(get: { z.id }, set: { chosen = $0 })) {
-                ForEach(l) { q in Text("\(name(q)), \(Pitch.name(q.root))").tag(q.id) }
+                ForEach(l) { q in Text("\(name(q)), \(noteName(q.root))").tag(q.id) }
             }
-            step("Root Note", z.root, 12...108, "root", z.id, { Pitch.name($0) }) { $0.root = $1 }
-            step("Lowest Key", z.low, 0...z.high, "low", z.id, { Pitch.name($0) }) { $0.low = $1 }
-            step("Highest Key", z.high, z.low...127, "high", z.id, { Pitch.name($0) }) { $0.high = $1 }
+            step("Root Note", z.root, 12...108, "root", z.id, { noteName($0) }) { $0.root = $1 }
+            step("Lowest Key", z.low, 0...z.high, "low", z.id, { noteName($0) }) { $0.low = $1 }
+            step("Highest Key", z.high, z.low...127, "high", z.id, { noteName($0) }) { $0.high = $1 }
             step("Softest Velocity", z.soft, 1...z.loud, "soft", z.id, { "\($0)" }) { $0.soft = $1 }
             step("Hardest Velocity", z.loud, z.soft...127, "loud", z.id, { "\($0)" }) { $0.loud = $1 }
             Slide(name: "Recording\u{2019}s Gain", value: z.gain ?? 0, range: -24...12, reset: 0, text: dB(z.gain ?? 0)) { v in
@@ -134,7 +134,7 @@ struct ZoneMap: View {
                     let x = CGFloat((Double(o) - k.from) / (k.to - k.from)) * s.width
                     c.fill(Path(CGRect(x: x, y: 0, width: 1, height: s.height)), with: .color(Look.line))
                     c.draw(
-                        Text(Pitch.name(o)).font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x + 3, y: s.height - 7),
+                        Text(noteName(o)).font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x + 3, y: s.height - 7),
                         anchor: .leading)
                 }
                 for z in zones {

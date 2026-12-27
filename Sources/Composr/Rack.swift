@@ -246,7 +246,7 @@ struct ChannelName: View, @MainActor Equatable {
                 app.pickPad(row.pitch, row.name)
             }
             if own {
-                Button("Back to the Kit's Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } }
+                Button("Back to the Kit’s Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } }
             }
             Button("Move to Its Own Track") {
                 var made: ID?
@@ -424,7 +424,7 @@ struct MicChoice: View {
                     }
                 }.help("Sing a little and see how loud it comes in")
             }
-            Button("Tuner", systemImage: "tuningfork") { app.tuner() }.help("Shows which note comes in, and how far it's off")
+            Button("Tuner", systemImage: "tuningfork") { app.tuner() }.help("Shows which note comes in, and how far it’s off")
         }.disabled(app.recording != nil).onAppear(perform: look).onChange(of: app.recording == nil, look).onChange(of: app.audio, look)
             .onReceive(NotificationCenter.default.publisher(for: AppModel.devicesChanged)) { _ in look() }
     }
@@ -675,8 +675,6 @@ final class RackCanvas: TimeCanvas {
         }
         if let h = index(i, k) {
             let o = r.hits[h]
-            edit("Delete") { $0.remove(at: h) }
-            m.line()
             m.sub("Velocity") { n in
                 for (t, v) in [("Ghost", 0.3), ("Soft", 0.5), ("Normal", 0.8), ("Accent", 1.0)] {
                     edit(t, check: abs(o.velocity - v) < 0.05, to: n) { $0[h].velocity = v }
@@ -710,6 +708,10 @@ final class RackCanvas: TimeCanvas {
                         }
                     }.filter { $0.time < all - 0.01 })
             }
+        }
+        if let h = index(i, k) {
+            m.line()
+            edit("Delete") { $0.remove(at: h) }
         }
     }
     override func draw(_ r: NSRect) {

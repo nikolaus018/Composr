@@ -9,9 +9,13 @@ enum Look {
         well = Color(nsColor: .textBackgroundColor)
     static let line = Color(nsColor: .separatorColor), text = Color.primary, dim = Color.secondary
     static let now = Color.accentColor, head = Color.primary
-    static let hues: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .indigo, .mint, .red, .brown]
-    static let hueNames = ["Blue", "Green", "Orange", "Purple", "Pink", "Teal", "Indigo", "Mint", "Red", "Brown"]
+    static let hues: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .indigo, .mint, .yellow, .brown]
+    static let hueNames = ["Blue", "Green", "Orange", "Purple", "Pink", "Teal", "Indigo", "Mint", "Yellow", "Brown"]
     static func hue(_ i: Int) -> Color { hues[mod(i, hues.count)] }
+    /// Writing on a color: black on the bright ones when they're at full strength, whatever the appearance.
+    static func ink(_ i: Int, strong: Bool) -> NSColor {
+        strong ? [1, 2, 5, 7, 8].contains(mod(i, hues.count)) ? .black : .white : .labelColor
+    }
 }
 
 struct Plain: ButtonStyle {
@@ -303,9 +307,40 @@ struct Wrap: Layout {
 /// A typed number, with a point or a comma.
 func number(_ t: String) -> Double? { Double(t.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) }
 /// Decibels with a sign, except at zero.
-func dB(_ v: Double) -> String { abs(v) < 0.05 ? "0.0 dB" : String(format: "%+.1f dB", v) }
+func dB(_ v: Double) -> String { abs(v) < 0.05 ? "0.0 dB" : String(format: "%+.1f dB", v).replacingOccurrences(of: "-", with: "\u{2212}") }
+/// Names of notes and keys as they're printed: E♭ and F♯, not Eb and F#.
+func noteName(_ p: Int, flats: Bool = false) -> String { printed(Pitch.name(p, flats: flats)) }
+func printed(_ s: String) -> String {
+    s.replacingOccurrences(of: "([A-G])b(?![a-z])", with: "$1\u{266D}", options: .regularExpression).replacingOccurrences(
+        of: "([A-G])#", with: "$1\u{266F}", options: .regularExpression)
+}
+/// Labels of controls in capitals, as on every other Mac: "Low cut" is Low Cut.
+func titled(_ s: String) -> String {
+    let small: Set<String> = ["to", "of", "the", "and", "in", "on", "by"]
+    return s.split(separator: " ").enumerated().map { i, w in
+        let w = w == "freq" ? "frequency" : String(w)
+        return i > 0 && small.contains(w) ? w : w.prefix(1).uppercased() + w.dropFirst()
+    }.joined(separator: " ")
+}
 
 /// A click felt on the trackpad when something snaps into place.
 @MainActor func haptic(_ p: NSHapticFeedbackManager.FeedbackPattern = .alignment) {
     NSHapticFeedbackManager.defaultPerformer.perform(p, performanceTime: .now)
+}
+
+/// Says how something works the first few times it's seen. After that it's in the way, and the help tag still has it.
+struct Hint: View {
+    var text: String, key: String
+    @State private var shows = true
+    init(_ t: String, key: String) {
+        text = t
+        self.key = "hint." + key
+    }
+    var body: some View {
+        Text(shows ? text : " ").help(text).onAppear {
+            let n = UserDefaults.standard.integer(forKey: key)
+            shows = n < 5
+            if shows { UserDefaults.standard.set(n + 1, forKey: key) }
+        }
+    }
 }

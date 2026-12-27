@@ -13,7 +13,7 @@ struct TunerView: View {
         let off = shown.map { ($0 - $0.rounded()) * 100 } ?? 0
         let good = shown != nil && abs(off) < 5
         VStack(spacing: 10) {
-            Text(note.map { Pitch.name($0, flats: app.song.key.prefersFlats) } ?? "–").font(
+            Text(note.map { noteName($0, flats: app.song.key.prefersFlats) } ?? "–").font(
                 .system(size: 54, weight: .semibold, design: .rounded)
             )
             .foregroundStyle(good ? AnyShapeStyle(.green) : AnyShapeStyle(.primary)).contentTransition(.identity)

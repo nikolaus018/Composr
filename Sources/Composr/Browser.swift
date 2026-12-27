@@ -161,7 +161,7 @@ struct BrowserView: View {
         if !b.query.isEmpty {
             let l = SoundNotes.named(b.query)
             let mine = Shelf.now.soundNames.filter { $0.localizedCaseInsensitiveContains(b.query) }
-            if l.isEmpty, mine.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }
+            if l.isEmpty, mine.isEmpty { ContentUnavailableView.search(text: b.query).listRowSeparator(.hidden) }
             ForEach(mine, id: \.self) { own($0) }
             ForEach(l) { sound($0) }
         } else {
@@ -218,7 +218,7 @@ struct BrowserView: View {
             Text("Add the folders where you keep your samples. Click one to hear it, double-click to use it.").foregroundStyle(.secondary)
                 .font(.callout).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         } else if !b.query.isEmpty {
-            if found.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }
+            if found.isEmpty { ContentUnavailableView.search(text: b.query).listRowSeparator(.hidden) }
             ForEach(found) { file($0) }
         } else {
             if !mine.isEmpty { SwiftUI.Section("My Samples") { OutlineGroup(mine, children: \.children) { file($0) } } }
@@ -236,7 +236,8 @@ struct BrowserView: View {
                             OutlineGroup(SampleFile.list(URL(fileURLWithPath: m.path)), children: \.children) { file($0) }
                         } label: {
                             Label(
-                                m.name, systemImage: m.name == "Drum Kits" ? "square.grid.2x2" : m.name == "Loops" ? "repeat" : "waveform")
+                                m.name,
+                                systemImage: m.name == "Drum Kits" ? SoundList.icon("Drums") : m.name == "Loops" ? "repeat" : "waveform")
                         }
                     }
                 } header: {

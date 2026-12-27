@@ -113,11 +113,19 @@ enum PartTab: String, CaseIterable {
     /// How wide the window is. In a small one the browser and the panel take turns, so there's always room to work.
     @ObservationIgnored var room: CGFloat = 1400 {
         didSet {
-            if room < 1080, oldValue >= 1080, browsing, panelOpen { browsing = false }
+            // It makes room by itself in a small window, and comes back by itself when there's room again.
+            if room < 1080, oldValue >= 1080, browsing, panelOpen {
+                browsing = false
+                browserWaits = true
+            } else if room >= 1080, browserWaits {
+                browserWaits = false
+                browsing = true
+            }
             let c = room < 1080
             if c != compact { compact = c }
         }
     }
+    @ObservationIgnored private var browserWaits = false
     /// Little room: labels keep to the essentials.
     private(set) var compact = false
     let browser = Browser()
@@ -303,6 +311,12 @@ enum PartTab: String, CaseIterable {
                 clipID = nil
                 picked = []
                 pasteAt = nil
+                // Regions chosen on other tracks aren't what the next command should be about.
+                if let t = trackID, !regionsPicked.isEmpty,
+                    !song.arrangement.contains(where: { regionsPicked.contains($0.id) && song.track(of: $0) == t })
+                {
+                    regionsPicked = []
+                }
                 review = nil
                 releaseAll()
                 if let o = oldValue {
@@ -620,7 +634,7 @@ enum PartTab: String, CaseIterable {
             }
             undoStack = []
             fresh = named == nil ? self.song : nil
-        } catch { notice = "Couldn't create the song: \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t create the song: \(error.localizedDescription)" }
     }
     /// This song was asked for, so it stays even if nothing is written in it.
     func keepFresh() { fresh = nil }
@@ -671,7 +685,7 @@ enum PartTab: String, CaseIterable {
             adopt(st, s, h)
             marked = false
             opened = when
-        } catch { notice = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
@@ -727,8 +741,8 @@ enum PartTab: String, CaseIterable {
         if !gone.isEmpty {
             notice =
                 gone.count == 1
-                ? "The recording \(gone[0]) is missing from this song's folder, so it stays silent."
-                : "\(gone.count) recordings are missing from this song's folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")"
+                ? "The recording \(gone[0]) is missing from this song’s folder, so it stays silent."
+                : "\(gone.count) recordings are missing from this song’s folder, so they stay silent: \(gone.prefix(4).joined(separator: ", "))\(gone.count > 4 ? "…" : ".")"
         }
     }
     /// Works out which part of every take has singing in it, for songs recorded before that was written down. What you hear stays the same.
@@ -776,7 +790,7 @@ enum PartTab: String, CaseIterable {
         guard let old = store?.url, !n.isEmpty, n != song.name else { return }
         let new = old.deletingLastPathComponent().appendingPathComponent(n + ".composr")
         guard !FileManager.default.fileExists(atPath: new.path) || new.path.lowercased() == old.path.lowercased() else {
-            notice = "There's already a song called \(n)."
+            notice = "There’s already a song called \(n)."
             return
         }
         saveNow()
@@ -788,7 +802,7 @@ enum PartTab: String, CaseIterable {
             edit(label: "Rename") { $0.name = n }
             saveNow()
             findRecents()
-        } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t rename the song: \(error.localizedDescription)" }
     }
     /// Renames a song that isn't open.
     func rename(file u: URL, to: String) {
@@ -800,10 +814,10 @@ enum PartTab: String, CaseIterable {
         let new = u.deletingLastPathComponent().appendingPathComponent(n + ".composr")
         guard !n.isEmpty, new != u else { return }
         guard !FileManager.default.fileExists(atPath: new.path) || new.path.lowercased() == u.path.lowercased() else {
-            notice = "There's already a song called \(n)."
+            notice = "There’s already a song called \(n)."
             return
         }
-        do { try FileManager.default.moveItem(at: u, to: new) } catch { notice = "Couldn't rename the song: \(error.localizedDescription)" }
+        do { try FileManager.default.moveItem(at: u, to: new) } catch { notice = "Couldn’t rename the song: \(error.localizedDescription)" }
         findRecents()
     }
     func duplicateSong() {
@@ -1530,7 +1544,7 @@ enum PartTab: String, CaseIterable {
             if (try? FileManager.default.moveItem(at: f, to: to)) != nil {
                 forgetUnfinished()
                 notice =
-                    "Composr closed while you were recording, and that take can't be read. It's kept in the song's folder as \(to.lastPathComponent)."
+                    "Composr closed while you were recording, and that take can’t be read. It’s kept in the song’s folder as \(to.lastPathComponent)."
             }
             return
         }
@@ -1685,7 +1699,7 @@ enum PartTab: String, CaseIterable {
         let id = newID()
         let file = AudioFile(id: id, name: "\(t.name) take", seconds: Double(r.channels[0].count) / engineRate, channels: r.channels.count)
         do { try AudioFiles.write(r.channels, to: folder.appendingPathComponent(id + ".wav")) } catch {
-            notice = "Couldn't save the recording: \(error.localizedDescription) It comes back when you open the song again."
+            notice = "Couldn’t save the recording: \(error.localizedDescription) It comes back when you open the song again."
             reload()
             return false
         }
@@ -1997,7 +2011,7 @@ enum PartTab: String, CaseIterable {
                 edit { $0.files.append(f) }
                 sampler(f)
             }
-        } catch { notice = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t import \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     /// Puts a sound file on one drum.
     func usePad(_ url: URL, _ pad: Int, _ name: String) {
@@ -2027,7 +2041,7 @@ enum PartTab: String, CaseIterable {
                 engine.flush()
                 engine.audition(t, pad, 0.9)
             }
-        } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t use \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     func pickPad(_ pad: Int, _ name: String) {
         let p = NSOpenPanel()
@@ -2079,7 +2093,7 @@ enum PartTab: String, CaseIterable {
         do {
             try history.commit(song, message: name?.isEmpty == false ? name! : defaultVersionName())
             saveSoon()
-        } catch { notice = "Couldn't save the version: \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t save the version: \(error.localizedDescription)" }
     }
     func defaultVersionName() -> String {
         guard let h = history.headCommit, let old = try? history.song(at: h.id) else { return "First version" }
@@ -2091,7 +2105,7 @@ enum PartTab: String, CaseIterable {
     }
     func branch(_ name: String) {
         if !history.isClean(song) { saveVersion() }
-        if !history.branch(name) { notice = "There's already an alternative called \(name)." }
+        if !history.branch(name) { notice = "There’s already an alternative called \(name)." }
         saveSoon()
     }
     /// Counts changes, for what was measured before one.
@@ -2099,7 +2113,7 @@ enum PartTab: String, CaseIterable {
     func rename(branch b: String, to n: String) {
         let n = n.trimmingCharacters(in: .whitespaces)
         guard n != b, !n.isEmpty else { return }
-        if !history.rename(b, to: n) { notice = "There's already an alternative called \(n)." }
+        if !history.rename(b, to: n) { notice = "There’s already an alternative called \(n)." }
         saveSoon()
     }
     /// Takes an alternative off the list. Its versions stay, so nothing in it is lost.
@@ -2116,14 +2130,14 @@ enum PartTab: String, CaseIterable {
             undoStack.append(Step(song: song, label: "Switch", by: nil))
             redoStack = []
             restore(s)
-        } catch { notice = "Couldn't open that alternative." }
+        } catch { notice = "Couldn’t open that alternative." }
     }
     func startCompare(_ c: Commit) {
         do {
             compare = (c.id, c.message, AppModel.asTracks(try history.song(at: c.id)))
             hearingOther = true
             reload()
-        } catch { notice = "Couldn't open that version." }
+        } catch { notice = "Couldn’t open that version." }
     }
     func endCompare() {
         compare = nil

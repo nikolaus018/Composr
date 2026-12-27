@@ -21,7 +21,10 @@ struct TracksView: View {
             }
         ) { $0.show($1) }.background(Look.desk).overlay {
             if app.song.arrangement.isEmpty, app.recording == nil {
-                Text("Double-click in a track to write something, or press Record").foregroundStyle(.secondary).padding(.leading, 232)
+                Text("Double-click in a track to write something, or press Record").foregroundStyle(.secondary).padding(.horizontal, 12)
+                    .padding(
+                        .vertical, 6
+                    ).background(Look.desk).padding(.leading, 232)
                     .allowsHitTesting(false)
             }
         }
@@ -145,11 +148,11 @@ struct TracksCorner: View {
         HStack(spacing: 6) {
             Menu("Add Track", systemImage: "plus") { AddTrackItems() }.menuStyle(.borderlessButton).labelStyle(.titleAndIcon).fixedSize()
             Spacer()
-            Toggle("Scenes", systemImage: "square.grid.2x2", isOn: $app.scenes).toggleStyle(.button).labelStyle(.iconOnly).controlSize(
+            Toggle("Scenes", systemImage: "play.square.stack", isOn: $app.scenes).toggleStyle(.button).labelStyle(.iconOnly).controlSize(
                 .small
             )
             .buttonStyle(.borderless).help("Play the parts of the song live, in any order and mix")
-            Menu("Snap", systemImage: "square.grid.3x3") {
+            Menu("View Options", systemImage: "slider.horizontal.3") {
                 Picker("Snap", selection: $app.regionSnap) {
                     Text("Automatic").tag(0.0)
                     Text("Bar").tag(app.head.bar)
@@ -181,11 +184,11 @@ struct TracksCorner: View {
 struct AddTrackItems: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        Button("Voice or Microphone", systemImage: "music.mic") { app.addVoice() }
+        Button("Voice", systemImage: "music.mic") { app.addVoice() }
         Button("Drums", systemImage: "circle.grid.2x2") { app.addTrack(sound: Library.preset("808 Kit")) }
         Button("Instrument", systemImage: "pianokeys") { app.addTrack(sound: Library.preset("Grand Piano")) }
         Divider()
-        Button("Choose a Sound…", systemImage: "waveform") {
+        Button("Choose Sound…", systemImage: "waveform") {
             app.browsing = true
             app.browser.kind = .sounds
             app.browser.cursor = .search
@@ -649,7 +652,7 @@ extension AppModel {
         span = nil
         if new.isEmpty, e.regions.count > 0 {
             notice =
-                "That doesn't fit on this track. \(e.kinds.first == .audio ? "Recordings go on voice and audio tracks." : "Notes go on instruments and drums.")"
+                "That doesn’t fit on this track. \(e.kinds.first == .audio ? "Recordings go on voice and audio tracks." : "Notes go on instruments and drums.")"
         }
         return true
     }
@@ -695,7 +698,7 @@ extension AppModel {
             if !new.isEmpty { for u in ids + new { s.crop(u) } }
         }
         if new.isEmpty {
-            notice = "The playhead isn't inside the selected region."
+            notice = "The playhead isn’t inside the selected region."
         } else if span == nil {
             regionsPicked = Set(new)
             open(region: new[0])
@@ -737,7 +740,7 @@ extension AppModel {
                 try AudioFiles.write(y, to: folder.appendingPathComponent(id + ".wav"))
                 st.insert(id, y)
             } catch {
-                notice = "Couldn't write the recording: \(error.localizedDescription)"
+                notice = "Couldn’t write the recording: \(error.localizedDescription)"
                 return false
             }
             asOne(replace ? "Join" : "Bounce in Place") {
@@ -827,7 +830,7 @@ extension AppModel {
         guard store?.url == whole, song.region(u) != nil else {
             throw AssistError("The song changed in the meantime, so nothing was added.")
         }
-        guard got.count > 1 else { throw AssistError("Only one instrument plays in \(k.name), so there's nothing to take apart.") }
+        guard got.count > 1 else { throw AssistError("Only one instrument plays in \(k.name), so there’s nothing to take apart.") }
         var files: [(ID, String, [[Float]])] = []
         for (n, x) in got {
             let id = newID()
@@ -861,7 +864,7 @@ extension AppModel {
             do {
                 let n = try await split(recording: u)
                 notice = "Split into \(n.joined(separator: ", ")). The original is muted."
-            } catch let e as AssistError { notice = e.message } catch { notice = "It couldn't be split: \(error.localizedDescription)" }
+            } catch let e as AssistError { notice = e.message } catch { notice = "It couldn’t be split: \(error.localizedDescription)" }
         }
     }
 
@@ -941,7 +944,7 @@ extension AppModel {
                 as AssistError
             {
                 notice = e.message
-            } catch { notice = "It couldn't be turned into notes: \(error.localizedDescription)" }
+            } catch { notice = "It couldn’t be turned into notes: \(error.localizedDescription)" }
         }
     }
 
@@ -954,7 +957,7 @@ extension AppModel {
         let st = engine.store
         Task {
             guard let f = await Task.detached(operation: { st.groove(of: u, in: s, named: "\(n) Groove") }).value else {
-                notice = "There's too little in this region to hear a groove."
+                notice = "There’s too little in this region to hear a groove."
                 return
             }
             edit(label: "Make Groove") { $0.feels.append(f) }
@@ -1075,7 +1078,7 @@ extension AppModel {
             let tags = SampleTags.read(url)
             let fit = tags.isLoop ? LoopFit(tags, tempo: song.tempo, key: song.key) : nil
             place(AudioFile(id: id, name: name, seconds: r.seconds, channels: r.channels.count), fit, at: b, on: t)
-        } catch { notice = "Couldn't use \(url.lastPathComponent): \(error.localizedDescription)" }
+        } catch { notice = "Couldn’t use \(url.lastPathComponent): \(error.localizedDescription)" }
     }
     /// A sound file that's in the song's folder already, as a region on a track or on a new one.
     func place(_ f: AudioFile, _ fit: LoopFit? = nil, at b: Double, on t: ID?) {

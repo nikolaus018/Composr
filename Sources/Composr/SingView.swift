@@ -80,7 +80,7 @@ struct SingView: View {
             }
             if cues.isEmpty {
                 VStack(spacing: 8) {
-                    Text("These lines don't know yet when they're sung.").foregroundStyle(.secondary)
+                    Text("These lines don’t know yet when they’re sung.").foregroundStyle(.secondary)
                     Button("Tap Them In…") { app.startTiming() }.buttonStyle(.borderedProminent)
                 }.font(.callout).padding(14)
             }
@@ -218,7 +218,7 @@ struct SungSection: View {
     var body: some View {
         SwiftUI.Section("Vocal Feedback") {
             if noisy, clip.denoise ?? 0 == 0 {
-                LabeledContent("There's noise behind your voice.") {
+                LabeledContent("There’s noise behind your voice.") {
                     Button("Reduce Noise") {
                         app.editPart(label: "Reduce Noise") { p, _ in
                             if let i = p.clips.firstIndex(where: { $0.id == clip.id }) { p.clips[i].denoise = 0.6 }

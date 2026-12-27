@@ -634,7 +634,7 @@ final class TimeRuler: NSView {
                             string: "\(number).\(b + 1)",
                             attributes: [
                                 .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular),
-                                .foregroundColor: NSColor.tertiaryLabelColor,
+                                .foregroundColor: NSColor.secondaryLabelColor,
                             ]
                         ).draw(at: NSPoint(x: q + 4, y: 3))
                     }

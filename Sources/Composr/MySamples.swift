@@ -84,13 +84,13 @@ extension AppModel {
                 return f
             }.value
             guard let u else {
-                notice = "Nothing can be heard in there, so there's nothing to save."
+                notice = "Nothing can be heard in there, so there’s nothing to save."
                 return nil
             }
             browser.saved += 1
             return u
         } catch {
-            notice = "Couldn't save the sample: \(error.localizedDescription)"
+            notice = "Couldn’t save the sample: \(error.localizedDescription)"
             return nil
         }
     }

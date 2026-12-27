@@ -55,7 +55,7 @@ public enum Notation {
     // MARK: Pitches
 
     public static func pitch(_ t: String) -> Int? {
-        let c = Array(t)
+        let c = Array(t.replacingOccurrences(of: "\u{266D}", with: "b").replacingOccurrences(of: "\u{266F}", with: "#"))
         guard let f = c.first, let base = ["c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11][f.lowercased()] else {
             return Int(t).flatMap { (0...127).contains($0) ? $0 : nil }
         }

@@ -121,7 +121,7 @@ extension AppModel {
     /// A key went down, from any keyboard. `sounded` when the MIDI thread already played it.
     func down(_ raw: Int, _ velocity: Double, host: UInt64 = HostTime.now, sounded: Bool = false) {
         guard let t = track, isPlayable, held[raw] == nil else { return }
-        if trackMuted { notice = "\(t.name) is muted, so you won't hear it." }
+        if trackMuted { notice = "\(t.name) is muted, so you won’t hear it." }
         let pitch = isDrums ? (track?.sound?.sampler != nil ? 60 : MIDITarget.pad(raw)) : raw
         if !sounded { engine.noteOn(t.id, pitch, velocity, host: host) }
         held[raw] = (host, velocity, pitch, playing ? engine.beat(at: host) : -1, t.id)
@@ -681,7 +681,7 @@ extension AppModel {
         }
         let new = all.filter { $0.time < sectionLength - 0.01 }
         guard !new.isEmpty else {
-            notice = "There's no room there. Click where the notes should start, then paste."
+            notice = "There’s no room there. Click where the notes should start, then paste."
             return
         }
         let k = Set(new.map(NoteKey.init))
@@ -695,7 +695,7 @@ extension AppModel {
     private func left(_ n: Int) {
         if n > 0 {
             notice =
-                "\(n) note\(n == 1 ? "" : "s") didn't fit into the region. Undo, make it longer, then try again."
+                "\(n) note\(n == 1 ? "" : "s") didn’t fit into the region. Undo, make it longer, then try again."
         }
     }
     func duplicatePicked() {
@@ -711,7 +711,7 @@ extension AppModel {
         }
         let new = all.filter { $0.time < sectionLength - 0.01 }
         guard !new.isEmpty else {
-            notice = "There's no room after these notes. Make the region longer first."
+            notice = "There’s no room after these notes. Make the region longer first."
             return
         }
         let k = Set(new.map(NoteKey.init))
@@ -772,7 +772,7 @@ extension AppModel {
             balancing = false
             guard song.tracks.map(\.id) == s.tracks.map(\.id) else { return }
             guard !v.isEmpty else {
-                notice = "Nothing plays yet, so there's nothing to balance."
+                notice = "Nothing plays yet, so there’s nothing to balance."
                 return
             }
             edit(label: "Balance Levels") { d in for (t, x) in v { if let i = d.trackIndex(t) { d.tracks[i].volume = x } } }
@@ -783,7 +783,7 @@ extension AppModel {
     /// Works out the key from everything that's played.
     func findKey() {
         guard let k = Balancer.key(song) else {
-            notice = "There aren't enough different notes yet to tell the key."
+            notice = "There aren’t enough different notes yet to tell the key."
             return
         }
         if k == song.key {

@@ -476,7 +476,7 @@ final class KeyNames: NSView {
             (s.sounding.contains(p) ? tint : .labelColor.withAlphaComponent((black ? 0.14 : 0.05) + (now == i ? 0.12 : 0))).setFill()
             NSRect(x: 0, y: y, width: Self.width - 2, height: h - 1).fill()
             let t = NSAttributedString(
-                string: Pitch.name(p, flats: s.key.prefersFlats),
+                string: noteName(p, flats: s.key.prefersFlats),
                 attributes: [
                     .font: NSFont.systemFont(ofSize: min(13, max(10, h * 0.55)), weight: root ? .bold : .medium),
                     .foregroundColor: root ? NSColor.controlAccentColor : .labelColor.withAlphaComponent(0.8),
@@ -517,7 +517,7 @@ final class KeyNames: NSView {
             }
             guard c || on || h >= 17 && !dark(p) else { continue }
             let t = NSAttributedString(
-                string: Pitch.name(p, flats: s.key.prefersFlats),
+                string: noteName(p, flats: s.key.prefersFlats),
                 attributes: [
                     .font: NSFont.systemFont(ofSize: min(11, max(8.5, h * 0.5)), weight: c ? .bold : .regular),
                     .foregroundColor: dark(p) ? NSColor.white : NSColor.black.withAlphaComponent(c || on ? 0.85 : 0.4),
@@ -1031,8 +1031,6 @@ final class NoteCanvas: NSView {
         m.autoenablesItems = false
         if let h = find(p) {
             if !app.picked.contains(NoteKey(h.note)) { app.picked = [NoteKey(h.note)] }
-            add("Delete", "\u{8}", []) { app.deletePicked() }
-            m.addItem(.separator())
             add("Cut", "x") { app.cutPicked() }
             add("Copy", "c") { app.copyPicked() }
             add("Duplicate", "d") { app.duplicatePicked() }
@@ -1067,13 +1065,15 @@ final class NoteCanvas: NSView {
             ci.submenu = c
             m.addItem(ci)
             add(app.pickedNotes.contains { !$0.muted } ? "Mute" : "Unmute", "m", .control) { app.muteNotes() }
+            m.addItem(.separator())
+            add("Delete", "\u{8}", []) { app.deletePicked() }
         } else {
             let i = Int(p.y / rowH)
             let t = beat(p.x)
             app.pasteAt = t
             if state.rows.indices.contains(i) {
                 let pitch = state.rows[i]
-                add("Add \(Pitch.name(pitch, flats: state.key.prefersFlats)) Here") { app.addNote(at: t, pitch) }
+                add("Add \(noteName(pitch, flats: state.key.prefersFlats)) Here") { app.addNote(at: t, pitch) }
             }
             add("Paste", "v", on: app.canPaste) { app.pasteNotes() }
             m.addItem(.separator())
@@ -1190,10 +1190,11 @@ final class NoteCanvas: NSView {
             }
             if rowH >= 19, r.width > 34 {
                 NSAttributedString(
-                    string: Pitch.name(n.pitch, flats: s.key.prefersFlats),
+                    string: noteName(n.pitch, flats: s.key.prefersFlats),
                     attributes: [
                         .font: NSFont.systemFont(ofSize: min(12, rowH * 0.5), weight: .semibold),
-                        .foregroundColor: a > 0.55 && !n.muted ? NSColor.white : ink.withAlphaComponent(n.muted ? 0.45 : 0.75),
+                        .foregroundColor: a > 0.55 && !n.muted
+                            ? Look.ink(s.hue, strong: true) : ink.withAlphaComponent(n.muted ? 0.45 : 0.75),
                     ]
                 ).draw(at: NSPoint(x: r.minX + 7, y: r.midY - min(12, rowH * 0.5) * 0.62))
             }
@@ -1307,7 +1308,7 @@ final class NoteCanvas: NSView {
             e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height))
             e.setAccessibilitySelected(state.picked.contains(NoteKey(n)))
             e.setAccessibilityLabel(
-                "\(Pitch.name(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) / state.unit * 100).rounded() / 100 + 1))\(n.muted ? ", muted" : "")"
+                "\(noteName(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) / state.unit * 100).rounded() / 100 + 1))\(n.muted ? ", muted" : "")"
             )
             e.press = { [weak self] in self?.app?.picked = [NoteKey(n)] }
             return e

@@ -162,17 +162,24 @@ private struct NotesField: View {
 }
 struct ParamRow: View {
     var spec: ParamSpec, value: Float, def: Float? = nil, over: (track: ID, target: String)? = nil, set: (Double) -> Void
+    /// A cut as far out as it goes does nothing, so it's off.
+    private func text(_ v: Float) -> String {
+        let n = spec.name.lowercased()
+        if n.hasSuffix("low cut"), v <= spec.min * 1.01 || n.hasSuffix("high cut"), v >= spec.max * 0.99 { return "Off" }
+        return spec.text(v)
+    }
     var body: some View {
         switch spec.kind {
         case .choice(let o):
-            Picker(spec.name, selection: Binding(get: { Int(value.rounded()) }, set: { set(Double($0)) })) {
+            Picker(titled(spec.name), selection: Binding(get: { Int(value.rounded()) }, set: { set(Double($0)) })) {
                 ForEach(o.indices, id: \.self) { Text(o[$0]).tag($0) }
             }
-        case .toggle: Toggle(spec.name, isOn: Binding(get: { value > 0.5 }, set: { set($0 ? 1 : 0) }))
+        case .toggle: Toggle(titled(spec.name), isOn: Binding(get: { value > 0.5 }, set: { set($0 ? 1 : 0) }))
         default:
             Slide(
-                name: spec.name, value: Double(spec.normalized(value)), range: 0...1, reset: Double(spec.normalized(def ?? spec.def)),
-                text: spec.text(value), neutral: spec.middle, over: over, say: { spec.text(spec.value(Float($0))) }
+                name: titled(spec.name), value: Double(spec.normalized(value)), range: 0...1,
+                reset: Double(spec.normalized(def ?? spec.def)),
+                text: text(value), neutral: spec.middle, over: over, say: { text(spec.value(Float($0))) }
             ) { set(Double(spec.value(Float($0)))) }
         }
     }
@@ -248,7 +255,7 @@ struct SelectedNotes: View {
             SwiftUI.Section(
                 n.isEmpty
                     ? "No Notes Selected"
-                    : n.count == 1 ? "Note \(Pitch.name(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes"
+                    : n.count == 1 ? "Note \(noteName(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes"
             ) {
                 Slide(name: "Velocity", value: v, range: 0.05...1, reset: 0.8, text: "\(Int((v * 127).rounded()))") { x in
                     let k = x / max(0.02, v)
@@ -388,7 +395,7 @@ struct SamplerRows: View {
         }
         if source.slices.isEmpty {
             Stepper(
-                "Root Note: \(Pitch.name(source.root))",
+                "Root Note: \(noteName(source.root))",
                 value: Binding(get: { source.root }, set: { v in app.editTrack(nil, "root") { $0.sound?.sampler?.root = v } }), in: 12...108
             )
             Button("Detect Root Note") {
@@ -508,6 +515,7 @@ struct EffectSettings: View {
             if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }
             HStack {
                 AddEffect(track: track) { app.effectOpen = $0 }
+                Spacer()
                 ChainMenu(track: track)
             }
         }.id(Side.effects)

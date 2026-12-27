@@ -57,7 +57,7 @@ struct ReferenceView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Reference Song").font(.headline)
                 Text(
-                    "Composr separates the instruments and writes down the tempo, key, chords, drums and layout. The recording isn't kept."
+                    "Composr separates the instruments and writes down the tempo, key, chords, drums and layout. The recording isn’t kept."
                 ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 TextField("Song and artist, or a link", text: $query).textFieldStyle(.roundedBorder).focused($typing).onChange(of: query) {
                     found = []
@@ -72,7 +72,7 @@ struct ReferenceView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let p = problem {
                 ContentUnavailableView {
-                    Label("Couldn't Listen", systemImage: "exclamationmark.triangle")
+                    Label("Couldn’t Listen", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(p).textSelection(.enabled)
                 } actions: {

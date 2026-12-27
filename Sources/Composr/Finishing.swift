@@ -21,7 +21,7 @@ extension AppModel {
             finishing = nil
             Memory.giveBack()
             guard let r, song.master?.id == id else {
-                notice = "Nothing plays yet, so there's nothing to master."
+                notice = "Nothing plays yet, so there’s nothing to master."
                 return
             }
             editTrack(id, label: "Master") {
@@ -93,7 +93,7 @@ struct MasterMenu: View {
         if app.finishing != nil {
             ProgressView().controlSize(.small).frame(height: 22).help(app.finishing ?? "")
         } else {
-            Menu("Master") {
+            Menu("Mastering") {
                 Button("For Streaming, −14 LUFS") { app.master(to: -14) }
                 Button("Loud, −11 LUFS") { app.master(to: -11) }
                 Button("Very Loud, −8 LUFS") { app.master(to: -8) }
@@ -109,6 +109,9 @@ struct CheckView: View {
     @State private var items: [ReleaseCheck.Item]?
     var body: some View {
         VStack(spacing: 0) {
+            Text("Check Before Release").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(
+                .vertical, 12)
+            Divider()
             if let items {
                 List(items) { i in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {

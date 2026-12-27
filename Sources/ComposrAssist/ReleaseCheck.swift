@@ -115,7 +115,7 @@ public enum ReleaseCheck {
         if !hiss.isEmpty {
             add(
                 .look, "\(t.name): noise between the words",
-                "In \(hiss.prefix(4).joined(separator: ", ")). Noise reduction or Isolate takes it out.")
+                "In \(hiss.prefix(4).joined(separator: ", ")). Noise Reduction or Voice Isolation takes it out.")
         }
         if broken.isEmpty, hiss.isEmpty, !seen.isEmpty {
             add(.good, "\(t.name) is recorded cleanly", "No distortion, quiet between the words.")

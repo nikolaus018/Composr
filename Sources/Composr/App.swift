@@ -209,7 +209,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let t = a.track
         return [
             [
-                Action("New Region", "p", ai: "change notes", on: a.isPlayable) {
+                Action("New Region", "n", [.command, .option], ai: "change notes", on: a.isPlayable) {
                     if let t { a.newRegion(on: t.id, at: a.barAtHead) }
                 },
                 Action("Repeat", ai: "change region", on: some) { a.repeatSelection(1) },
@@ -222,7 +222,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
             ],
             [
                 Action("Join Regions", "j", [.command, .option], ai: "change region", on: a.regionsPicked.count > 1) { a.joinRegions() },
-                Action("Mute or Unmute Regions", "m", [.command, .control], ai: "change region", on: one) {
+                Action(
+                    a.song.arrangement.contains { a.regionsPicked.contains($0.id) && $0.muted != true } || a.regionsPicked.isEmpty
+                        ? "Mute Regions" : "Unmute Regions",
+                    id: "Mute Regions", "m", [.command, .control], ai: "change region", on: one
+                ) {
                     let ids = Set(a.chosenRegions)
                     let v = a.song.arrangement.contains { ids.contains($0.id) && $0.muted != true }
                     a.edit(label: v ? "Mute Region" : "Unmute Region") { s in
@@ -355,8 +359,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(a.scenes ? "Show Tracks" : "Show Scenes", id: "Scenes", "g", [.command, .option], ai: "show scenes") {
                     a.scenes.toggle()
                 },
-                Action("Score", ai: "show score", on: a.isOpen) { a.scoring = true },
-                Action("Movie", ai: "songs movie", on: a.isOpen) { a.watching = true },
+                Action("Show Score", id: "Score", "p", ai: "show score", on: a.isOpen) { a.scoring = true },
+                Action("Show Movie", id: "Movie", ai: "songs movie", on: a.isOpen) { a.watching = true },
                 Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
                 Action("Zoom to Selection", ai: "show bars", on: a.span != nil || !a.regionsPicked.isEmpty) { a.zoomToSelection() },
             ],
@@ -367,7 +371,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(a.browsing ? "Hide Browser" : "Show Browser", id: "Browser", "s", [.command, .option], ai: "settings browser") {
                     a.toggleBrowser()
                 },
-                Action(a.panelOpen ? "Hide Panel" : "Show Panel", id: "Panel", "i", [.command, .option], ai: "show sound") {
+                Action(a.panelOpen ? "Hide Inspector" : "Show Inspector", id: "Panel", "i", [.command, .option], ai: "show sound") {
                     a.panelOpen.toggle()
                 },
             ],

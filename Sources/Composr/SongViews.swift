@@ -48,7 +48,7 @@ struct ChannelStrip: View {
                             open(e.id)
                         } label: {
                             Text(EffectKind.find(e.type)?.name ?? "").font(.caption).lineLimit(1).frame(maxWidth: .infinity)
-                        }.buttonStyle(.bordered).controlSize(.small).opacity(e.bypass ? 0.45 : 1).help("Open this effect's controls")
+                        }.buttonStyle(.bordered).controlSize(.small).opacity(e.bypass ? 0.45 : 1).help("Open this effect’s controls")
                             .contextMenu {
                                 Button(e.bypass ? "Turn On" : "Bypass") {
                                     app.editTrack(track.id, label: "Bypass Effect") { t in
@@ -216,7 +216,6 @@ struct ChannelStrip: View {
                         app.trackID = track.id
                         app.assistant.point(at: "\(track.name) in the mix")
                     }
-                    Button("Delete", role: .destructive) { app.deleteTrack(track.id) }
                 }
                 Divider()
                 Button("Copy All Effects") { app.effectsCopied = track.effects }.disabled(track.effects.isEmpty)
@@ -224,6 +223,10 @@ struct ChannelStrip: View {
                 Divider()
                 Button("Add Effects Bus") { app.addTrack(.bus) }
                 Button("Balance Levels") { app.balance() }.disabled(app.balancing)
+                if track.kind != .master {
+                    Divider()
+                    Button("Delete Track", role: .destructive) { app.deleteTrack(track.id) }
+                }
             }
             .accessibilityElement(children: .contain).accessibilityLabel(track.name)
     }
@@ -242,7 +245,7 @@ struct FaderScale: View {
                 let y = (1 - Fader.pos(d)) * (s.height - 24) + 12
                 c.draw(
                     Text(d == 0 ? "0" : "\(Int(abs(d)))").font(.system(size: 8.5, weight: d == 0 ? .bold : .regular)).foregroundStyle(
-                        d == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary)), at: CGPoint(x: s.width / 2, y: y))
+                        AnyShapeStyle(.secondary)), at: CGPoint(x: s.width / 2, y: y))
             }
         }.accessibilityHidden(true)
     }
@@ -478,9 +481,10 @@ struct ExportView: View {
     final class Flag: @unchecked Sendable { var on = false }
     var body: some View {
         VStack(spacing: 0) {
+            Text("Export").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 16)
             Form {
                 SwiftUI.Section {
-                    Picker("Export", selection: $what) {
+                    Picker("What", selection: $what) {
                         Text("Whole Song").tag(What.song)
                         if let c = chosen { Text(c.name).tag(What.section) }
                         Text("Stems (One File per Track)").tag(What.stems)
@@ -706,7 +710,7 @@ struct AudioSettingsView: View {
                         Task {
                             result =
                                 await app.measureDelay().map { String(format: "Done. Recordings are now corrected by %.1f ms.", $0) }
-                                ?? "Couldn't hear the clicks clearly. Turn up the speakers and try again somewhere quiet."
+                                ?? "Couldn’t hear the clicks clearly. Turn up the speakers and try again somewhere quiet."
                         }
                     }.disabled(app.measuring || app.recording != nil)
                 }

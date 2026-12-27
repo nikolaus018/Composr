@@ -55,7 +55,7 @@ struct AutomationEditor: View {
                 Picker("Record", selection: Bindable(app).autoWrite) {
                     ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.fixedSize().help(
-                    "Move any control while the song plays and it's written down. Touch: until you let go. Latch: until the song stops.")
+                    "Move any control while the song plays and it’s written down. Touch: until you let go. Latch: until the song stops.")
                 Menu("Shapes") {
                     Button("Fade In") { put([AutomationPoint(0, 0), AutomationPoint(len, rest())]) }
                     Button("Fade Out") { put([AutomationPoint(0, rest()), AutomationPoint(len, 0)]) }
@@ -401,7 +401,7 @@ final class CurveCanvas: TimeCanvas {
         guard let w = Self.clipboard.last?.beat else { return true }
         let b = mark ?? Self.until
         guard b < length - 0.001 else {
-            app?.notice = "There's no room there. Click where the points should start, then paste."
+            app?.notice = "There’s no room there. Click where the points should start, then paste."
             return true
         }
         mark = nil

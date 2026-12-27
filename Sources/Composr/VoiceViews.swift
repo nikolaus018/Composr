@@ -102,7 +102,7 @@ struct HarmonySection: View {
                 Picker("Notes From", selection: Binding(get: { h.chords }, set: { x in change(nil) { $0.harmonies?.chords = x } })) {
                     Text("Scale").tag(false)
                     Text("Chords").tag(true)
-                }.help("Scale keeps the same distance to your voice. Chords picks the notes of the chord that's playing.")
+                }.help("Scale keeps the same distance to your voice. Chords picks the notes of the chord that’s playing.")
                 LabeledContent("Bars") {
                     Field(prompt: "All", value: h.bars(start: clip.start, bar: bar), width: 120) { t in
                         guard let s = Harmonies.bars(t, start: clip.start, bar: bar) else { return false }
@@ -251,13 +251,13 @@ extension AppModel {
         let eq = s.track(t)?.effects.first { $0.type == "match" }?.id
         let q = to.lowercased().trimmingCharacters(in: .whitespaces)
         guard let mine = await Task.detached(operation: { VoiceTone.of(t, in: s, store: st, before: eq) }).value else {
-            throw AssistError("There isn't enough on \(s.track(t)?.name ?? "this track") to measure yet. Record something first.")
+            throw AssistError("There isn’t enough on \(s.track(t)?.name ?? "this track") to measure yet. Record something first.")
         }
         if ["balanced", "balanced voice"].contains(q) { return ("a balanced voice", VoiceTone.match(mine, to: VoiceTone.balanced)) }
         if let o = s.tracks.first(where: { $0.name.lowercased() == q || $0.id == to }) {
-            guard o.id != t else { throw AssistError("That's the same track.") }
+            guard o.id != t else { throw AssistError("That’s the same track.") }
             guard let theirs = await Task.detached(operation: { VoiceTone.of(o.id, in: s, store: st) }).value else {
-                throw AssistError("There isn't enough on \(o.name) to measure.")
+                throw AssistError("There isn’t enough on \(o.name) to measure.")
             }
             return (o.name, VoiceTone.match(mine, to: theirs))
         }
