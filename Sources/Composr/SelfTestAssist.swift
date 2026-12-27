@@ -540,6 +540,35 @@ extension SelfTest {
             a.open(u)
             await wait(0.2)
             check(a.song.files.count == m + 1 && a.part?.clips.isEmpty == false, "even when nobody knows where it belonged", a.notice ?? "")
+            // Two tracks recorded from inputs 3 and 4: both come back, each with its own sound.
+            a.addVoice()
+            let v2 = a.trackID!
+            a.editTrack(t) { $0.input = 2 }
+            a.editTrack(v2) { $0.input = 3 }
+            a.saveNow()
+            let two = [half[0], half[0].map { $0 * 0.5 }]
+            let both: [String: Any] = ["track": t, "beat": 0.0, "lead": 0.0, "others": [v2], "first": 2]
+            try? AudioFiles.write(two, to: u.appendingPathComponent("unfinished.caf"))
+            try? JSONSerialization.data(withJSONObject: both).write(to: u.appendingPathComponent("unfinished.json"))
+            let had = a.song.files.count
+            a.newSong(named: "Between")
+            a.open(u)
+            await wait(0.2)
+            check(
+                a.song.files.count == had + 2 && a.trackID == t && a.notice?.contains(" and ") == true,
+                "all tracks that recorded together come back", "\(a.song.files.count - had) \(a.notice ?? "")")
+            // The song's own file is broken: its newest version opens, and what was broken stays.
+            a.saveVersion("Before the damage")
+            a.saveNow()
+            let good = a.song.tracks.count
+            try? Data("{ broken".utf8).write(to: u.appendingPathComponent("song.json"))
+            a.newSong(named: "Between")
+            a.open(u)
+            await wait(0.2)
+            check(
+                a.store?.url == u && a.song.tracks.count == good && a.notice?.contains("damaged") == true
+                    && FileManager.default.fileExists(atPath: u.appendingPathComponent("song-damaged.json").path),
+                "a damaged song opens as its newest version", a.notice ?? "")
             // One that can't be read is set aside, never deleted: someone sang it.
             let took = a.song.files.count
             a.saveNow()
@@ -560,6 +589,31 @@ extension SelfTest {
                 "a song that can't be opened leaves the open one alone", a.notice ?? "")
             a.open(u)
             try? FileManager.default.removeItem(at: u)
+            a.open(singer)
+        }
+        // What takes a while belongs to the song it was started in, also when another one is opened meanwhile.
+        do {
+            await beat("Slow", bars: 8)
+            let u = a.store!.url
+            a.master(to: -14)
+            a.newSong(named: "Quick")
+            a.addTrack(.instrument, preset: "Grand Piano")
+            let was = a.song
+            var n = 0
+            while a.finishing != nil, n < 300 {
+                n += 1
+                await wait(0.05)
+            }
+            await wait(0.2)
+            check(a.song == was, "mastering doesn't reach into a song that was opened meanwhile", a.notice ?? "")
+            a.open(u)
+            async let r = a.assistant.handle("change", ["do": [["op": "balance"]], "why": "Balance", "sure": true], "Claude")
+            await Task.yield()
+            let v = a.store!.url
+            a.open(v.deletingLastPathComponent().appendingPathComponent("Quick.composr"))
+            let said = await r
+            check(
+                a.song.tracks == was.tracks && (said.failed || a.store?.url == v), "and neither does what Claude was working on", said.text)
             a.open(singer)
         }
         // A MIDI file made here comes back in with the same notes, and a sound can be renamed or a song's file moved without confusing anyone.

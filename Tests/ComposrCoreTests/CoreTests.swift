@@ -336,6 +336,34 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(try h2.song(at: h2.headCommit!.id) == s)
         #expect(h2.isClean(s2))
     }
+    @Test func aBrokenSongFileOpensAsItsNewestVersion() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent(newID() + ".composr")
+        defer { try? FileManager.default.removeItem(at: u) }
+        var h = History()
+        var s = Starter.all[3].song()
+        try h.commit(s, message: "a", date: Date(timeIntervalSince1970: 1000))
+        s.tempo = 99
+        try h.commit(s, message: "b", date: Date(timeIntervalSince1970: 2000))
+        try ProjectStore(url: u).save(s, h)
+        let file = u.appendingPathComponent("song.json")
+        // Half of it, as after the power went out.
+        let half = try Data(contentsOf: file).prefix(500)
+        try half.write(to: file)
+        let st = try ProjectStore(opening: u)
+        let b = try st.load()
+        #expect(b.0.tempo == 99 && st.damage == .song(Date(timeIntervalSince1970: 2000)))
+        #expect(try Data(contentsOf: u.appendingPathComponent("song-damaged.json")) == half)
+        try st.save(b.0, b.1)
+        #expect(try ProjectStore(opening: u).load().0.tempo == 99)
+        // Versions that can't be read are said and kept, and the song opens.
+        try Data("x".utf8).write(to: u.appendingPathComponent("history.json"))
+        let q = try ProjectStore(opening: u)
+        #expect(try q.load().0.tempo == 99 && q.damage == .versions)
+        #expect(FileManager.default.fileExists(atPath: u.appendingPathComponent("history-damaged.json").path))
+        // With neither there's nothing to open.
+        try Data("x".utf8).write(to: file)
+        #expect(throws: (any Error).self) { try ProjectStore(opening: u).load() }
+    }
     @Test func openingNeverCreatesAnything() throws {
         let fm = FileManager.default
         let d = fm.temporaryDirectory.appendingPathComponent(newID())

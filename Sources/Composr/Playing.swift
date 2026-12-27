@@ -765,12 +765,13 @@ extension AppModel {
     func balance() {
         guard isOpen, !balancing else { return }
         balancing = true
+        let here = sitting
         let s = song
         let st = engine.store
         Task {
             let v = await Task.detached { Balancer.levels(s, store: st) }.value
             balancing = false
-            guard song.tracks.map(\.id) == s.tracks.map(\.id) else { return }
+            guard sitting == here, song.tracks.map(\.id) == s.tracks.map(\.id) else { return }
             guard !v.isEmpty else {
                 notice = "Nothing plays yet, so there’s nothing to balance."
                 return

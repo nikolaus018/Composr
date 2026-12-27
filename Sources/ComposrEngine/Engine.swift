@@ -479,6 +479,8 @@ public final class AudioEngine: @unchecked Sendable {
         startHost.store(0, ordering: .relaxed)
         recStart = (beat, loop, loop > 0)
         keepsafe = nil
+        wanted = channels
+        unkept.store(false, ordering: .relaxed)
         if let u = spool, channels.lowerBound < i.channels {
             let c = channels.lowerBound...min(channels.upperBound, i.channels - 1)
             try? FileManager.default.removeItem(at: u)
@@ -489,6 +491,7 @@ public final class AudioEngine: @unchecked Sendable {
                         AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: i.rate, AVNumberOfChannelsKey: c.count,
                         AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
                     ], commonFormat: .pcmFormatFloat32, interleaved: false)).map { ($0, c) }
+            if keepsafe == nil { unkept.store(true, ordering: .relaxed) }
         }
         writing.store(true, ordering: .releasing)
         i.recording.store(true, ordering: .releasing)
@@ -510,15 +513,24 @@ public final class AudioEngine: @unchecked Sendable {
         let frames = i.tape.count / i.channels
         guard frames > 0 else { return }
         var new = Array(repeating: [Float](), count: i.channels)
-        for c in new.indices { new[c].reserveCapacity(frames) }
-        for _ in 0..<frames { for c in 0..<i.channels { new[c].append(i.tape.pop() ?? 0) } }
+        for c in new.indices where c < 2 || wanted.contains(c) { new[c].reserveCapacity(frames) }
+        // An interface with many inputs would fill the memory with channels nobody asked for.
+        for _ in 0..<frames {
+            for c in 0..<i.channels {
+                let v = i.tape.pop() ?? 0
+                if c < 2 || wanted.contains(c) { new[c].append(v) }
+            }
+        }
         tapeLock.withLock { for c in new.indices where c < tape.count { tape[c] += new[c] } }
         if let (f, ch) = keepsafe, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(frames)) {
             b.frameLength = AVAudioFrameCount(frames)
             for (k, c) in ch.enumerated() {
                 new[c].withUnsafeBufferPointer { b.floatChannelData![k].update(from: $0.baseAddress!, count: frames) }
             }
-            try? f.write(from: b)
+            do { try f.write(from: b) } catch {
+                keepsafe = nil
+                unkept.store(true, ordering: .relaxed)
+            }
         }
         // The clock is read while rolling: it maps the timeline start to when it was heard.
         if startHost.load(ordering: .relaxed) == 0, let r = recStart, let p = currentPlan() {
@@ -545,6 +557,11 @@ public final class AudioEngine: @unchecked Sendable {
     }
     /// The file a take is written to while it's recorded, and the input channels in it. Only the writer's thread uses it.
     private var keepsafe: (file: AVAudioFile, channels: ClosedRange<Int>)?
+    /// The inputs this recording is about.
+    private var wanted = 0...1
+    /// The take is only in memory: the file couldn't be written, most likely because the disk is full.
+    public var takeUnkept: Bool { unkept.load(ordering: .relaxed) }
+    private let unkept = Atomic(false)
     /// Seconds into the take at which the song began to be heard. Known shortly after it starts rolling.
     public var recordingLead: Double? {
         guard let i = taping, recStart != nil, let p = currentPlan() else { return nil }
@@ -598,8 +615,8 @@ public final class AudioEngine: @unchecked Sendable {
         guard first > 0, heard > 0, ch.first?.isEmpty == false, let p = currentPlan() else { return none }
         // Only what somebody wanted is worked on. A single microphone may be on the other input than the one that was chosen.
         let from = want.map { w -> [Int] in
-            guard w.channel < ch.count else { return [] }
-            if w.stereo, w.channel + 1 < ch.count { return [w.channel, w.channel + 1] }
+            guard w.channel < ch.count, !ch[w.channel].isEmpty else { return [] }
+            if w.stereo, w.channel + 1 < ch.count, !ch[w.channel + 1].isEmpty { return [w.channel, w.channel + 1] }
             return [want.count == 1 ? AudioEngine.pick(w.channel, ch) : w.channel]
         }
         let used = Array(Set(from.flatMap { $0 })).sorted()

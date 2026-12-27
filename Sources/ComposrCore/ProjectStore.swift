@@ -31,15 +31,16 @@ public final class ProjectStore: @unchecked Sendable {
         written = Set(try FileManager.default.contentsOfDirectory(atPath: url.appendingPathComponent("objects").path))
     }
     public func load() throws -> (Song, History) {
-        var song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json")))
-        song.repair()
-        song.numberTakes()
         var h = History()
+        damage = nil
         if let d = try? Data(contentsOf: url.appendingPathComponent("history.json")) {
             let dec = JSONDecoder()
             dec.dateDecodingStrategy = .secondsSince1970
             // Damaged versions mustn't keep the song itself from opening. The file is set aside, not thrown away.
-            do { h = try dec.decode(History.self, from: d) } catch { try? d.write(to: url.appendingPathComponent("history-damaged.json")) }
+            do { h = try dec.decode(History.self, from: d) } catch {
+                aside("history")
+                damage = .versions
+            }
             for c in h.commits.values where h.objects[c.object] == nil {
                 if let z = try? Data(contentsOf: objects.appendingPathComponent(c.object)),
                     let raw = try? (z as NSData).decompressed(using: .zlib)
@@ -48,11 +49,43 @@ public final class ProjectStore: @unchecked Sendable {
                 }
             }
         }
+        var song: Song
+        var whole = true
+        do {
+            song = try JSONDecoder().decode(Song.self, from: Data(contentsOf: url.appendingPathComponent("song.json")))
+        } catch {
+            // The working song can't be read: its newest version still can. What was damaged is set aside.
+            let l = h.commits.values.sorted { $0.date > $1.date }
+            guard let (c, s) = l.lazy.compactMap({ c in (try? h.song(at: c.id)).map { (c, $0) } }).first else { throw error }
+            aside("song")
+            damage = .song(c.date)
+            song = s
+            whole = false
+        }
+        song.repair()
+        song.numberTakes()
         queue.sync {
-            saved = song
+            saved = whole ? song : nil
             index = try? ProjectStore.index(h)
         }
         return (song, h)
+    }
+    /// What couldn't be read when the song was opened last.
+    public enum Damage: Equatable, Sendable {
+        case versions
+        case song(Date)
+    }
+    public private(set) var damage: Damage?
+    /// Keeps a damaged file under another name. One that was set aside before stays too.
+    private func aside(_ name: String) {
+        let m = FileManager.default
+        var to = url.appendingPathComponent(name + "-damaged.json")
+        var n = 2
+        while m.fileExists(atPath: to.path) {
+            to = url.appendingPathComponent("\(name)-damaged \(n).json")
+            n += 1
+        }
+        try? m.copyItem(at: url.appendingPathComponent(name + ".json"), to: to)
     }
     /// What's on disk. A song that was only looked at isn't written again, so the date it was last worked on stays true.
     private var saved: Song?, index: Data?

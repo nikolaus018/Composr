@@ -538,6 +538,7 @@ enum PartTab: String, CaseIterable {
 
     init() {
         Shelf.open(References.folder.deletingLastPathComponent().appendingPathComponent("My Effects.json"))
+        Shelf.told = { t in Task { @MainActor in AppModel.shared?.notice = t } }
         if let d = UserDefaults.standard.data(forKey: "audio"), let a = try? JSONDecoder().decode(AudioSettings.self, from: d) { audio = a }
         engine.onError = { m in Task { @MainActor in AppModel.shared?.notice = m } }
         engine.midi.onDevices = { n in
@@ -687,10 +688,20 @@ enum PartTab: String, CaseIterable {
             adopt(st, s, h)
             marked = false
             opened = when
+            switch st.damage {
+            case .song(let d)?:
+                notice =
+                    "This song\u{2019}s file was damaged. You see its version from \(d.formatted(date: .abbreviated, time: .shortened)). The damaged file is kept in the song\u{2019}s folder."
+            case .versions?: notice = "This song\u{2019}s older versions can\u{2019}t be read. The song itself is fine."
+            case nil: break
+            }
         } catch { notice = "Couldn’t open \(url.lastPathComponent): \(error.localizedDescription)" }
     }
+    /// Counts the songs that were opened. What was worked out in the background for one of them mustn't land in the next.
+    @ObservationIgnored private(set) var sitting = 0
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
+        sitting += 1
         if case .part(_, .audio) = rowClip { rowClip = nil }
         marked = true
         store = st
@@ -750,7 +761,7 @@ enum PartTab: String, CaseIterable {
     /// Works out which part of every take has singing in it, for songs recorded before that was written down. What you hear stays the same.
     private func findSinging() {
         let st = engine.store
-        let url = store?.url
+        let here = sitting
         let clips: [AudioClip] = song.sections.flatMap { x in x.parts.values.flatMap(\.clips) }
         let todo: [Take] = clips.filter(\.recorded).flatMap(\.takes).filter { $0.sung == nil }
         guard !todo.isEmpty else { return }
@@ -769,7 +780,7 @@ enum PartTab: String, CaseIterable {
                 }
                 return o
             }.value
-            guard store?.url == url, !found.isEmpty, recording == nil else { return }
+            guard sitting == here, !found.isEmpty, recording == nil else { return }
             let clean = undoStack.isEmpty
             var s = song
             for i in s.sections.indices {
@@ -1450,6 +1461,10 @@ enum PartTab: String, CaseIterable {
                 placed = true
                 note(lead: l)
             }
+            if engine.takeUnkept, !warned {
+                warned = true
+                notice = "This take can\u{2019}t be written to the disk while you record. Make room, and stop now if it matters."
+            }
         }
     }
 
@@ -1512,11 +1527,21 @@ enum PartTab: String, CaseIterable {
         recordingTo = trackID
         playing = true
         placed = false
+        warned = false
+        together = recordsOn.dropFirst().map(\.id)
+        firstInput = recordsOn.count > 1 ? recordsOn.map(\.input).min()! : track?.stereoInput == true || input >= 2 ? input : 0
         recordingFrom = from
         note(lead: nil)
     }
     // While you record, the take is also written to the song's folder, with a note of where it belongs. If Composr or the Mac goes down, it's put back when the song is opened again.
-    private struct Unfinished: Codable { var track: ID, beat: Double, lead: Double? }
+    private struct Unfinished: Codable {
+        var track: ID, beat: Double, lead: Double?
+        /// The tracks that recorded along, and which input the first channel in the file is.
+        var others: [ID]?, first: Int?
+    }
+    @ObservationIgnored private var together: [ID] = [], firstInput = 0
+    /// The disk was full while recording, and that was said.
+    @ObservationIgnored private var warned = false
     private func unfinished(_ ext: String) -> URL? { store?.url.appendingPathComponent("unfinished." + ext) }
     @ObservationIgnored private var placed = false
     @ObservationIgnored var recordingFrom = 0.0
@@ -1527,7 +1552,7 @@ enum PartTab: String, CaseIterable {
     private func note(lead: Double?) {
         guard let t = recordingTo, let u = unfinished("json") else { return }
         try? JSONEncoder().encode(
-            Unfinished(track: t, beat: recordingFrom, lead: lead)
+            Unfinished(track: t, beat: recordingFrom, lead: lead, others: together.isEmpty ? nil : together, first: firstInput)
         ).write(to: u, options: .atomic)
     }
     private func forgetUnfinished() {
@@ -1550,7 +1575,7 @@ enum PartTab: String, CaseIterable {
             }
             return
         }
-        guard r.seconds > 1, r.channels[0].contains(where: { abs($0) > 0.0001 }) else {
+        guard r.seconds > 1, r.channels.contains(where: { $0.contains { abs($0) > 0.0001 } }) else {
             forgetUnfinished()
             return
         }
@@ -1564,15 +1589,33 @@ enum PartTab: String, CaseIterable {
             addVoice()
         }
         let lead = min(max(0, u?.lead ?? 0), r.seconds - 0.5)
-        let one = track?.stereoInput == true || r.channels.count < 2 ? nil : AudioEngine.pick(track?.input ?? 0, r.channels)
-        let chans = one.map { [r.channels[$0]] } ?? r.channels
-        if keepVoice(
-            Recording(channels: chans, passes: [lead], passLength: r.seconds - lead, startBeat: u?.beat ?? 0, dropped: 0), play: false),
-            saveError == nil
-        {
-            forgetUnfinished()
+        // The chosen track comes last, so it's the one that's open afterwards.
+        let main = trackID
+        var all = true
+        var back: [String] = []
+        for id in (u?.others ?? []).filter({ $0 != main && song.track($0)?.kind == .audio }) + [main].compactMap({ $0 }) {
+            guard let t = song.track(id) else { continue }
+            let last = r.channels.count - 1
+            // An interface with other inputs may be connected by now, so what's in the file decides.
+            let at = min(max(0, t.input - (u?.first ?? 0)), last)
+            let chans =
+                last == 0
+                ? r.channels
+                : t.stereoInput && at < last
+                    ? [r.channels[at], r.channels[at + 1]]
+                    : [r.channels[u?.others == nil && last == 1 ? AudioEngine.pick(at, r.channels) : at]]
+            guard id == main || chans[0].contains(where: { abs($0) > 0.0001 }) else { continue }
+            trackID = id
+            all =
+                keepVoice(
+                    Recording(channels: chans, passes: [lead], passLength: r.seconds - lead, startBeat: u?.beat ?? 0, dropped: 0),
+                    play: false)
+                && saveError == nil && all
+            back.append(t.name)
         }
-        notice = "Composr closed while you were recording. The take is back, on \(track?.name ?? "a voice")."
+        if all { forgetUnfinished() }
+        notice =
+            "Composr closed while you were recording. The take is back, on \(back.isEmpty ? "a voice" : back.reversed().formatted(.list(type: .and)))."
     }
     func stopQuietly() {
         engine.stop()
@@ -1795,7 +1838,7 @@ enum PartTab: String, CaseIterable {
     private func place(_ k: Song.Kept, _ t: ID, from a: Double, beats: Double) {
         let s = song
         let st = engine.store
-        let url = store?.url
+        let here = sitting
         Task {
             guard
                 let g = await Task.detached(
@@ -1803,7 +1846,7 @@ enum PartTab: String, CaseIterable {
                 ).value, abs(g) >= 1
             else { return }
             while recording != nil { try? await Task.sleep(for: .milliseconds(200)) }
-            guard store?.url == url, let i = song.sectionIndex(k.section),
+            guard sitting == here, let i = song.sectionIndex(k.section),
                 let c = song.sections[i].parts[t]?.clips.firstIndex(where: { $0.id == k.clip }),
                 song.sections[i].parts[t]!.clips[c].gain == s.section(k.section)?.parts[t]?.clips.first(where: { $0.id == k.clip })?.gain,
                 song.track(t)?.volume == s.track(t)?.volume

@@ -174,7 +174,6 @@ extension Assistant {
         case "split", "bounce", "to_notes":
             guard app.isOpen else { throw AssistError("No song is open.") }
             let t = try app.song.find(track: a["track"].text, focus)
-            let L = app.song.barLength
             let all = app.song.regions(on: t.id)
             let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text ?? a["bar"].text, app.song)
             let hit = all.filter { p in r.map { p.start < $0.to - 0.01 && p.end > $0.from + 0.01 } ?? true }
@@ -193,7 +192,7 @@ extension Assistant {
                 app.markSteps(from: n, by: who, label: "Bounced \(t.name)")
                 wrote(who, "Bounced \(t.name)", old, app.song)
                 return
-                    "\(t.name), bars \(Int(first.start / L) + 1) to \(Int((last.end / L).rounded(.up))), is a recording on \(app.track?.name ?? "a new track") now. The original is still there."
+                    "\(t.name), bars \(Int(app.song.bar(first.start) + 0.001)) to \(Int((app.song.bar(last.end) - 1.001).rounded(.up))), is a recording on \(app.track?.name ?? "a new track") now. The original is still there."
             }
             guard t.kind == .audio else { throw AssistError("\(t.name) isn't a recording, so there's nothing to take apart.") }
             guard hit.count == 1 else {

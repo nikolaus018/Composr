@@ -92,6 +92,14 @@ import SwiftUI
         server = nil
     }
     /// Another song is open now, so everything here belongs to the past.
+    /// Claude itself is opening a song. One you open while it works isn't meant by that.
+    @ObservationIgnored private var leading = false
+    private func still(_ here: Int) throws {
+        guard app.sitting == here else {
+            throw AssistError(
+                "The musician opened another song meanwhile, so nothing was changed. Look first, and ask if it's meant for this one.")
+        }
+    }
     func songChanged() {
         log = []
         words = []
@@ -107,7 +115,7 @@ import SwiftUI
             heardAt = nil
             readAt = nil
         }
-        if chat.busy, working != nil { chat.carry(to: app.store?.url) } else { chat.open(app.store?.url) }
+        if chat.busy, leading { chat.carry(to: app.store?.url) } else { chat.open(app.store?.url) }
     }
 
     // MARK: Requests
@@ -397,6 +405,7 @@ import SwiftUI
                 track: a["kind"].text == "controls" ? try s?.find(track: a["track"].text, focus, any: true) : nil, s)
         case "change":
             try need()
+            let here = app.sitting
             let ops = try await toned(try whole(a))
             let sure = a["sure"].bool == true
             let blank = app.isBlank
@@ -412,6 +421,7 @@ import SwiftUI
                 await findNotes(ops, focus)
                 try await quiet()
                 try need()
+                try still(here)
                 s = app.song
                 said = try Changes.apply(ops, to: &s, focus, volumes: v, store: store)
             } catch let e as AssistError {
@@ -487,6 +497,7 @@ import SwiftUI
             guard let list = a["options"].list, !list.isEmpty, list.count <= 6 else {
                 throw AssistError("Give 2 to 4 options, each with a name and a list called \"do\".")
             }
+            let here = app.sitting
             var opts: [(name: String, what: [JSON])] = []
             var v: [ID: Double]?
             for (i, x) in list.enumerated() {
@@ -504,6 +515,7 @@ import SwiftUI
                 opts.append((n, ops))
             }
             try await quiet()
+            try still(here)
             if let q = offer { q.choice == nil ? (offer = nil) : keep() }
             offer = Offer(
                 title: String((a["title"].text ?? "Ideas").prefix(60)), by: who, options: opts, choice: nil, base: app.song, levels: v)
@@ -593,7 +605,10 @@ import SwiftUI
             }
             log.append(Entry(by: who, what: "Took back: \(back.joined(separator: ", "))", back: true))
             return "Took back: \(back.joined(separator: ", "))."
-        case "songs": return try await songs(a)
+        case "songs":
+            leading = true
+            defer { leading = false }
+            return try await songs(a)
         case "versions":
             try need()
             return try await versions(a, who)

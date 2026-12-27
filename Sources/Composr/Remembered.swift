@@ -17,6 +17,7 @@ import Foundation
     }
     static var habits: Habits {
         get {
+            // Counted anew when it can't be read. Nothing in it was made by hand.
             (try? Data(contentsOf: folder.appendingPathComponent("Habits.json"))).flatMap {
                 try? JSONDecoder().decode(Habits.self, from: $0)
             } ?? Habits()

@@ -25,9 +25,18 @@ public struct Shelf: Codable, Sendable, Equatable {
         }
     }
     public static var now: Shelf {
-        lock.withLock {
+        defer { tell() }
+        return lock.withLock {
             if let kept { return kept }
-            let s = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Shelf.self, from: $0) } ?? Shelf()
+            var s = Shelf()
+            if let file, let d = try? Data(contentsOf: file) {
+                do { s = try JSONDecoder().decode(Shelf.self, from: d) } catch {
+                    // The next thing that's kept would write over it, so it's set aside.
+                    let to = file.deletingPathExtension().appendingPathExtension("damaged.json")
+                    if !FileManager.default.fileExists(atPath: to.path) { try? d.write(to: to) }
+                    trouble = "Your saved sounds and effects can\u{2019}t be read. The file is kept as \(to.lastPathComponent)."
+                }
+            }
             kept = s
             return s
         }
@@ -37,11 +46,24 @@ public struct Shelf: Codable, Sendable, Equatable {
         f(&s)
         lock.withLock {
             kept = s
-            guard let file, let d = try? JSONEncoder().encode(s) else { return }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? d.write(to: file, options: .atomic)
+            guard let file else { return }
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try JSONEncoder().encode(s).write(to: file, options: .atomic)
+            } catch { trouble = "That couldn\u{2019}t be saved for other songs: \(error.localizedDescription)" }
         }
+        tell()
     }
+    private static func tell() {
+        let t = lock.withLock {
+            defer { trouble = nil }
+            return trouble
+        }
+        if let t { told?(t) }
+    }
+    /// What went wrong with the file, until somebody was told.
+    nonisolated(unsafe) private static var trouble: String?
+    nonisolated(unsafe) public static var told: (@Sendable (String) -> Void)?
 }
 
 extension Track {

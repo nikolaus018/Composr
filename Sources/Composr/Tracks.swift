@@ -732,9 +732,11 @@ extension AppModel {
         let st = engine.store
         let id = newID()
         let mono = k.kind == .audio && !effects
+        let here = sitting
         notice = nil
         return Task {
             var y = await Task.detached { Exporter.render(part, store: st, stem: t, tail: effects ? 4 : 0.02) }.value
+            guard sitting == here, song.track(t) != nil else { return false }
             if mono, zip(y[0], y[1]).allSatisfy({ abs($0 - $1) < 1e-5 }) { y = [y[0]] }
             do {
                 try AudioFiles.write(y, to: folder.appendingPathComponent(id + ".wav"))
@@ -820,7 +822,7 @@ extension AppModel {
         defer { finishing = nil }
         let part = alone(p.start, p.end, track: t, only: [u], effects: false)
         let st = engine.store
-        let whole = store?.url
+        let here = sitting
         let got = try await Task.detached { () -> [(name: String, sound: [[Float]])] in
             var y = Exporter.render(part, store: st, stem: t, tail: 0.02)
             if zip(y[0], y[1]).allSatisfy({ abs($0 - $1) < 1e-5 }) { y = [y[0]] }
@@ -829,7 +831,7 @@ extension AppModel {
             }
         }.value
         Memory.giveBack()
-        guard store?.url == whole, song.region(u) != nil else {
+        guard sitting == here, song.region(u) != nil else {
             throw AssistError("The song changed in the meantime, so nothing was added.")
         }
         guard got.count > 1 else { throw AssistError("Only one instrument plays in \(k.name), so there’s nothing to take apart.") }
@@ -881,14 +883,14 @@ extension AppModel {
         finishing = "Listening for notes…"
         defer { finishing = nil }
         let st = engine.store
-        let whole = store?.url
+        let here = sitting
         let key = song.key(at: p.start)
         let (what, got) = try await Task.detached { () -> (AudioToNotes.Kind, [AudioToNotes.Note]) in
             let x = st.flatten(c)
             let what = kind ?? AudioToNotes.kind(x[0])
             return (what, what == .drums ? try AudioToNotes.drums(x) : AudioToNotes.melody(st.sung(c).notes, in: x[0], key: key))
         }.value
-        guard store?.url == whole, song.region(u) != nil else {
+        guard sitting == here, song.region(u) != nil else {
             throw AssistError("The song changed in the meantime, so nothing was added.")
         }
         guard !got.isEmpty else {
@@ -957,8 +959,11 @@ extension AppModel {
         else { return }
         let s = song
         let st = engine.store
+        let here = sitting
         Task {
-            guard let f = await Task.detached(operation: { st.groove(of: u, in: s, named: "\(n) Groove") }).value else {
+            let f = await Task.detached(operation: { st.groove(of: u, in: s, named: "\(n) Groove") }).value
+            guard sitting == here else { return }
+            guard let f else {
                 notice = "There’s too little in this region to hear a groove."
                 return
             }

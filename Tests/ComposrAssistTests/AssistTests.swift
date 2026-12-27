@@ -1145,6 +1145,28 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         fails(["op": "layer", "track": "Keys", "sound": "Trap Kit"], "drum kit", in: s)
         Shelf.open(nil)
     }
+    @Test func aDamagedShelfIsSetAside() throws {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(newID()).json")
+        let aside = f.deletingPathExtension().appendingPathExtension("damaged.json")
+        try Data("{ my sounds".utf8).write(to: f)
+        Shelf.open(f)
+        defer {
+            Shelf.open(nil)
+            Shelf.told = nil
+            for u in [f, aside] { try? FileManager.default.removeItem(at: u) }
+        }
+        nonisolated(unsafe) var said = ""
+        Shelf.told = { said = $0 }
+        Shelf.change { $0.chains["New"] = [] }
+        #expect(try Data(contentsOf: aside) == Data("{ my sounds".utf8) && said.contains("damaged"), "\(said)")
+        Shelf.open(f)
+        #expect(Shelf.now.chainNames == ["New"])
+        // And when it can't be written, that's said.
+        Shelf.open(URL(fileURLWithPath: "/dev/null/shelf.json"))
+        said = ""
+        Shelf.change { $0.chains["New"] = [] }
+        #expect(said.contains("saved"), "\(said)")
+    }
     @Test func chainsAndSettingsAreKeptAndCopied() throws {
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(newID()).json")
         Shelf.open(f)

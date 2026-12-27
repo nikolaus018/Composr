@@ -92,6 +92,7 @@ extension AppModel {
     func movieSound() {
         guard let m = song.movie else { return }
         movie.busy = "Taking Out the Sound"
+        let here = sitting
         Task {
             defer { movie.busy = nil }
             let u = URL(fileURLWithPath: m.path)
@@ -100,6 +101,7 @@ extension AppModel {
             defer { try? FileManager.default.removeItem(at: t) }
             do {
                 try await Movies.sound(of: u, to: t)
+                guard sitting == here else { return }
                 drop(t, at: max(0, -m.offset * song.tempo / 60), on: nil)
             } catch { notice = "There\u{2019}s no sound in this movie that can be read." }
         }

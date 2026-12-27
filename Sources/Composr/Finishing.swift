@@ -14,12 +14,14 @@ extension AppModel {
     func master(to loudness: Double) {
         guard isOpen, finishing == nil, let id = song.master?.id else { return }
         finishing = "Mastering…"
+        let here = sitting
         let s = song
         let st = engine.store
         Task {
             let r = await Task.detached { Mastering.run(s, store: st, loudness: loudness) }.value
             finishing = nil
             Memory.giveBack()
+            guard sitting == here else { return }
             guard let r, song.master?.id == id else {
                 notice = "Nothing plays yet, so there’s nothing to master."
                 return
@@ -35,11 +37,13 @@ extension AppModel {
     func matchTakes(_ t: ID? = nil) {
         guard finishing == nil, let t = t ?? trackID, let k = song.track(t), k.kind == .audio else { return }
         finishing = "Comparing takes…"
+        let here = sitting
         let clips = song.clips(of: t)
         let st = engine.store
         Task {
             let r = await Task.detached { TakeMatch.run(clips, store: st) }.value
             finishing = nil
+            guard sitting == here else { return }
             guard let r, song.track(t) != nil else {
                 notice = "\(k.name) needs at least two takes of a second or more to compare."
                 return
@@ -63,10 +67,12 @@ extension AppModel {
     func findTempo(_ id: ID, follow: Bool) {
         guard finishing == nil, let c = part?.clips.first(where: { $0.id == id }), let sec = sectionID else { return }
         finishing = "Listening for the beat…"
+        let here = sitting
         let st = engine.store
         Task {
             let f = await Task.detached { try? AppModel.tempo(of: c, st) }.value
             finishing = nil
+            guard sitting == here else { return }
             guard let f else {
                 notice = "No steady beat was heard in \(c.name). Type its tempo in if you know it."
                 return

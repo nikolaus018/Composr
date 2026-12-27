@@ -229,7 +229,7 @@ extension AppModel {
             let two = [heard[k], heard[k + 1]].map { $0?.symbol(flats: key.prefersFlats) ?? "unclear" }
             return two[0] == two[1] || two[1] == "unclear" ? two[0] : two.joined(separator: " ")
         }.joined(separator: " | ")
-        return "\(name): \(Notation.short(fit.beats / bar, 2)) bars from bar \(Int(at / bar) + 1)"
+        return "\(name): \(Notation.short(fit.beats / bar, 2)) bars from bar \(Int(song.bar(at) + 0.001))"
             + (abs(fit.speed - 1) > 0.004
                 ? ", played at \(Int((fit.speed * 100).rounded()))% speed to fit \(Notation.short(tempo)) bpm" : ", at its own speed")
             + (fit.semitones == 0
