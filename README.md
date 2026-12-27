@@ -76,13 +76,14 @@ later take has them.
 
 - **Sing a few bars again:** drag across them on the track and record. Everything around them stays.
 - **Over a short beat** you can sing as long as you like: it goes on under your voice.
-- **Split into Instruments** takes a finished recording apart into voice, drums, bass, guitar, piano and the rest, each on its own track. Tempo, key and time signature can change inside a song: two-finger click on the ruler.
+- **Split into Instruments** takes a finished recording apart into voice, drums, bass, guitar, piano and the rest, each on its own track. Tempo, key and time signature can change inside a song: two-finger click on the ruler, and drag a change to move it. Recordings follow every tempo change.
+- **Playback Speed** plays the song slower or faster without changing it. Sing something hard at 80%, and at full speed it fits.
 - **Score** shows any track or the whole song as sheet music, to read along, print or save as a PDF. **Movie** plays a video along with the song and exports it with your music in it.
 - **Scenes** play the parts of your song live, in any order and mix, started on the beat. What you performed can become the song.
 - **The sampler** lays several recordings of an instrument out over the keys by itself, with louder ones for harder playing, or turns one recording into a cloud of grains.
 - **MIDI out** plays synthesizers outside of the Mac, and MIDI files keep tempo changes, time signatures, keys and part names.
 - **Track alternatives** keep several versions of one track to switch between. Groups fold into one row, and a locked track can't be changed by accident.
-- **A reference track** in the mixer switches between your mix and a finished song, equally loud. Every effect can be compared the same way.
+- **A reference track** in the mixer switches between your mix and a finished song, equally loud. Every effect can be compared the same way, *Mono* checks the mix as a phone plays it, and effects can be dragged from track to track.
 - **Audio to Notes** writes a hummed melody down as notes and a beatboxed rhythm as drums. **Repair Selection** takes a bump, click or cough out of a take and leaves the word.
 - **Find Tempo** hears how fast a recording was played, and the song can follow it. **Shortcuts** in Settings lets you change the keys of every command.
 - **Match Takes** makes recordings from different days, distances or microphones equally loud and alike in color. **Master** sets tone, glue and loudness for the whole song, and **Check Before Release** tells you what's still wrong: peaks, noise, distortion, muted tracks.
