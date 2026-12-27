@@ -2,6 +2,7 @@ import AppKit
 import ComposrAssist
 import ComposrCore
 import ComposrEngine
+import ComposrReference
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -505,35 +506,16 @@ extension AppModel {
         bounce(a, b, track: t, only: Set(ids), effects: false, name: song.track(t)?.name ?? "Joined", replace: true)
     }
     /// Plays a stretch of a track into a new recording. Without effects it takes the place of what it was made from.
-    func bounce(_ a: Double, _ b: Double, track t: ID, only: Set<ID>? = nil, effects: Bool, name: String, replace: Bool) {
-        guard let folder = store?.audio, let k = song.track(t) else { return }
-        var s = song
-        if let only { s.arrangement = s.arrangement.filter { only.contains($0.id) } }
-        for i in s.tracks.indices {
-            s.tracks[i].solo = false
-            if s.tracks[i].id == t {
-                s.tracks[i].mute = false
-                if !effects {
-                    s.tracks[i].effects = []
-                    s.tracks[i].automation = nil
-                    s.tracks[i].volume = 0
-                    s.tracks[i].pan = 0
-                }
-                s.tracks[i].sends = [:]
-                s.tracks[i].output = nil
-            }
-        }
-        if let i = s.trackIndex(Song.masterID) {
-            s.tracks[i].effects = []
-            s.tracks[i].volume = 0
-            s.tracks[i].automation = nil
-        }
-        let part = s.excerptForBounce(a, b)
+    @discardableResult func bounce(
+        _ a: Double, _ b: Double, track t: ID, only: Set<ID>? = nil, effects: Bool, name: String, replace: Bool
+    ) -> Task<Bool, Never>? {
+        guard let folder = store?.audio, let k = song.track(t) else { return nil }
+        let part = alone(a, b, track: t, only: only, effects: effects)
         let st = engine.store
         let id = newID()
         let mono = k.kind == .audio && !effects
         notice = nil
-        Task {
+        return Task {
             var y = await Task.detached { Exporter.render(part, store: st, stem: t, tail: effects ? 4 : 0.02) }.value
             if mono, zip(y[0], y[1]).allSatisfy({ abs($0 - $1) < 1e-5 }) { y = [y[0]] }
             do {
@@ -541,7 +523,7 @@ extension AppModel {
                 st.insert(id, y)
             } catch {
                 notice = "Couldn't write the recording: \(error.localizedDescription)"
-                return
+                return false
             }
             asOne(replace ? "Join" : "Bounce in Place") {
                 var made: ID?
@@ -573,6 +555,93 @@ extension AppModel {
                     open(region: made)
                 }
             }
+            return true
+        }
+    }
+    /// Only one stretch of one track, or some of its regions, the way it's played into a new recording.
+    private func alone(_ a: Double, _ b: Double, track t: ID, only: Set<ID>?, effects: Bool) -> Song {
+        var s = song
+        if let only { s.arrangement = s.arrangement.filter { only.contains($0.id) } }
+        for i in s.tracks.indices {
+            s.tracks[i].solo = false
+            if s.tracks[i].id == t {
+                s.tracks[i].mute = false
+                if !effects {
+                    s.tracks[i].effects = []
+                    s.tracks[i].automation = nil
+                    s.tracks[i].volume = 0
+                    s.tracks[i].pan = 0
+                }
+                s.tracks[i].sends = [:]
+                s.tracks[i].output = nil
+            }
+        }
+        if let i = s.trackIndex(Song.masterID) {
+            s.tracks[i].effects = []
+            s.tracks[i].volume = 0
+            s.tracks[i].automation = nil
+        }
+        return s.excerptForBounce(a, b)
+    }
+    /// Takes a recording apart into voice, drums, bass and what else plays in it, each on a track of its own at the same place. The original stays, muted.
+    /// - Returns: the names of the new tracks.
+    func split(recording u: ID) async throws -> [String] {
+        guard let p = song.region(u), let t = song.track(of: p.use), let k = song.track(t), k.kind == .audio, let folder = store?.audio
+        else {
+            throw AssistError("Only a recording can be split into its instruments.")
+        }
+        guard finishing == nil else { throw AssistError("Something else is being worked out right now.") }
+        finishing = "Splitting \(k.name)…"
+        defer { finishing = nil }
+        let part = alone(p.start, p.end, track: t, only: [u], effects: false)
+        let st = engine.store
+        let whole = store?.url
+        let got = try await Task.detached { () -> [(name: String, sound: [[Float]])] in
+            var y = Exporter.render(part, store: st, stem: t, tail: 0.02)
+            if zip(y[0], y[1]).allSatisfy({ abs($0 - $1) < 1e-5 }) { y = [y[0]] }
+            return try Splitting.run(y) { v in
+                Task { @MainActor in if AppModel.shared?.finishing != nil { AppModel.shared?.finishing = "Splitting, \(Int(v * 100))%" } }
+            }
+        }.value
+        Memory.giveBack()
+        guard store?.url == whole, song.region(u) != nil else {
+            throw AssistError("The song changed in the meantime, so nothing was added.")
+        }
+        guard got.count > 1 else { throw AssistError("Only one instrument plays in \(k.name), so there's nothing to take apart.") }
+        var files: [(ID, String, [[Float]])] = []
+        for (n, x) in got {
+            let id = newID()
+            try AudioFiles.write(x, to: folder.appendingPathComponent(id + ".wav"))
+            st.insert(id, x)
+            files.append((id, n, x))
+        }
+        var names: [String] = []
+        let bpm = song.bpm(at: p.start)
+        edit(label: "Split into Instruments") { s in
+            var at = s.trackIndex(t)! + 1
+            for (id, n, x) in files {
+                var new = Track(name: self.freeName(n), kind: .audio, color: (k.color + names.count + 1) % 10, volume: k.volume)
+                new.pan = k.pan
+                names.append(new.name)
+                s.files.append(AudioFile(id: id, name: new.name, seconds: Double(x[0].count) / engineRate, channels: x.count))
+                s.tracks.insert(new, at: at)
+                at += 1
+                let c = AudioClip(
+                    name: new.name, start: 0, length: min(p.end - p.start, Double(x[0].count) / engineRate * bpm / 60),
+                    takes: [Take(name: new.name, file: id, offset: 0)], tempo: bpm)
+                _ = s.newRecording(c, on: new.id, at: p.start, name: new.name)
+            }
+            if let i = s.arrangement.firstIndex(where: { $0.id == u }) { s.arrangement[i].muted = true }
+        }
+        return names
+    }
+    func splitPicked(_ u: ID? = nil) {
+        guard let u = u ?? chosenRegions.first else { return }
+        Task {
+            do {
+                let n = try await split(recording: u)
+                notice = "Split into \(n.joined(separator: ", ")). The original is muted."
+            } catch let e as AssistError { notice = e.message } catch { notice = "It couldn't be split: \(error.localizedDescription)" }
         }
     }
 
@@ -772,6 +841,7 @@ extension AppModel {
                     p.start, p.end, track: t, only: Set(ids), effects: true,
                     name: p.use.id == region ? self.song.section(p.use.section)?.name ?? "Bounce" : "Bounce", replace: false)
             }
+            if song.clip(in: region) != nil { m.add("Split into Instruments") { [weak self] in self?.splitPicked(region) } }
             m.add("Save as Sample") { [weak self] in
                 guard let self else { return }
                 self.keepSample { await self.saveSample(use: region) }

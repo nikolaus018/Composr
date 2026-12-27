@@ -1997,6 +1997,12 @@ enum PartTab: String, CaseIterable {
         }
         guard let folder = store?.audio else { return }
         let tags = SampleTags.read(url)
+        // All of it, from the bar the playhead is in. On the chosen track when that holds recordings, otherwise on one of its own.
+        if !asSampler, isTracked, !tags.isLoop {
+            let bar = song.barLength
+            drop(url, at: (max(0, engine.beat()) / bar).rounded(.down) * bar, on: track?.kind == .audio ? trackID : nil)
+            return
+        }
         if !asSampler, tags.isLoop {
             addLoop(url, tags)
             return

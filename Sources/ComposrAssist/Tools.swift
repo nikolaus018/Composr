@@ -249,10 +249,10 @@ public enum Tools {
         Tool(
             name: "samples", title: "Samples",
             about:
-                "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, then use by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the open pattern in the song's tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes a pattern with a channel for each part. Files stay where they are; the song gets a copy. save keeps a block of the playlist (pattern, and bar if it's there more than once) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off.",
+                "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, then use by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the song in its tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes regions on a track for each part. Files stay where they are; the song gets a copy. save keeps a region (track, bar) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off. split takes a recording in the song (track, bar) apart into voice, drums, bass, guitar, piano and rest, each on a track of its own. bounce plays a track or some bars of it into a new recording, with its effects unless effects is false.",
             input: o(
                 [
-                    ("action", t("What to do", ["find", "use", "save", "folders", "add_folder", "remove_folder"])),
+                    ("action", t("What to do", ["find", "use", "save", "split", "bounce", "folders", "add_folder", "remove_folder"])),
                     ("name", t("For save: what to call it")),
                     ("query", t("For find: one or two words, like \"trap\", \"guitar dark\", \"piano jazz\"")),
                     ("kind", t("For find: only these", ["kit", "loop", "hit"])),
@@ -264,8 +264,12 @@ public enum Tools {
                     (
                         "song_follows",
                         b("For loop: true sets the song to the loop's tempo and key. Good when the loop is the heart of a new beat")
-                    ), ("track", t("For kit and drum: which drum track")), ("drum", t("For drum: which one, like Snare")),
-                    ("bar", n("Where it starts, in bars of the song. For save: the region there")),
+                    ), ("track", t("For kit and drum: which drum track. For split and bounce: which track")),
+                    ("drum", t("For drum: which one, like Snare")),
+                    ("bar", n("Where it starts, in bars of the song. For save, split and bounce: the region there")),
+                    ("bars", t("For bounce: these bars, like \"9-16\"")),
+                    ("part", t("For bounce: this part of the song")),
+                    ("effects", b("For bounce: false leaves the effects on the new track instead of in the sound")),
                 ], need: ["action"]), reads: false),
         Tool(
             name: "remember", title: "What You Know About the Musician",
@@ -419,6 +423,7 @@ public enum Tools {
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
+        ("Split a recording into its instruments", "samples split"), ("Bounce in place", "samples bounce"),
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Record automation by moving controls", "settings record_automation"),

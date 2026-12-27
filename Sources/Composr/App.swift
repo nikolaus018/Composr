@@ -207,6 +207,18 @@ final class Delegate: NSObject, NSApplicationDelegate {
                         for i in s.arrangement.indices where ids.contains(s.arrangement[i].id) { s.arrangement[i].muted = v ? true : nil }
                     }
                 },
+                Action("Bounce in Place", ai: "samples bounce", on: one) {
+                    let ids = a.chosenRegions
+                    let p = a.song.placed.filter { ids.contains($0.use.id) }
+                    guard let x = p.map(\.start).min(), let y = p.map(\.end).max(), let t = p.first.flatMap({ a.song.track(of: $0.use) })
+                    else { return }
+                    let mine = p.filter { a.song.track(of: $0.use) == t }.map(\.use.id)
+                    a.bounce(x, y, track: t, only: Set(mine), effects: true, name: a.song.track(t)?.name ?? "Bounce", replace: false)
+                },
+                Action(
+                    "Split into Instruments", ai: "samples split",
+                    on: a.finishing == nil && a.chosenRegions.count == 1 && a.chosenRegions.first.flatMap { a.song.clip(in: $0) } != nil
+                ) { a.splitPicked() },
                 Action("Move to Playhead", ai: "change region", on: !a.regionsPicked.isEmpty) {
                     let ids = Array(a.regionsPicked)
                     let to = max(0, a.engine.beat())

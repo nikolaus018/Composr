@@ -441,6 +441,27 @@ extension SelfTest {
         a.mixFilter = .all
         a.screen = .song
         await wait(0.2)
+        // A sound file comes in whole, however short the open region is, and a region can be bounced.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("composr-whole-\(newID()).wav")
+        try? AudioFiles.write([(0..<480_000).map { Float(sin(Double($0) * 0.05)) * 0.3 }], to: file)
+        a.trackID = g1
+        a.seek(40)
+        await wait(0.2)
+        a.importAudio(file)
+        await wait(0.2)
+        let whole10 = a.chosenRegions.first.flatMap { a.song.region($0) }
+        check(
+            whole10.map { abs(($0.end - $0.start) - 10 * a.beatsPerSecond) < 0.1 && $0.start == 40 } == true,
+            "a sound file comes in whole, at the playhead",
+            "\(whole10?.start ?? -1) to \(whole10?.end ?? -1)")
+        if let q = whole10, let t = a.song.track(of: q.use) {
+            let had = a.song.tracks.count
+            let ok = await a.bounce(q.start, q.end, track: t, only: [q.use.id], effects: true, name: "B", replace: false)?.value
+            check(ok == true && a.song.tracks.count == had + 1, "bounced in place, it's a track of its own")
+            a.undo()
+        }
+        a.undo()
+        try? FileManager.default.removeItem(at: file)
         // Going back several steps at once, and what a version still needs is never called unused.
         let whole = a.song
         for k in 1...3 { a.editTrack(g1, label: "Step \(k)") { $0.pan = Double(k) / 10 } }

@@ -48,6 +48,28 @@ extension Assistant {
             return "Added \(p) to the browser."
         case "save":
             guard app.isOpen else { throw AssistError("No song is open.") }
+            if app.isTracked, a["pattern"].text == nil {
+                // A region is meant by its track and a bar inside it.
+                let t = try a["track"].text.map { _ in try track(a) } ?? app.track ?? { throw AssistError("Say which track.") }()
+                let L = app.song.barLength
+                let all = app.song.regions(on: t.id)
+                let b = a["bar"].number.map { ($0 - 1) * L }
+                guard
+                    let q = b.map({ b in all.first { $0.start <= b + 0.01 && $0.end > b + 0.01 } }) ?? all.first(where: {
+                        $0.use.id == app.useID
+                    }) ?? (all.count == 1 ? all[0] : nil)
+                else {
+                    throw AssistError(
+                        "Say which region of \(t.name), with bar. It has regions at bars \(all.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", "))."
+                    )
+                }
+                app.notice = nil
+                guard let u = await app.saveSample(block: q.use.id, named: a["name"].text ?? t.name) else {
+                    throw AssistError(app.notice ?? "That couldn't be saved.")
+                }
+                return
+                    "Saved as the sample \"\(u.deletingPathExtension().lastPathComponent)\". It's under My Samples in the browser, for every song."
+            }
             let p = try app.song.find(section: a["pattern"].text, focus)
             let n = a["name"].text
             let all = app.song.placed.filter { $0.use.section == p.section }
@@ -117,6 +139,7 @@ extension Assistant {
                     throw AssistError(
                         "\(name) isn't a loop: it doesn't say how many beats it has. Use it as a track, an instrument or a recording.")
                 }
+                if app.isTracked, let b = a["bar"].number { app.seek((max(1, b) - 1) * app.song.barLength) }
                 said =
                     app.addLoop(p, t, leads: a["song_follows"].bool ?? false).map {
                         "\($0). It's on the track \(app.track?.name ?? name)."
@@ -142,6 +165,16 @@ extension Assistant {
                 app.trackID = t.id
                 app.usePad(p, d.pitch, d.name)
                 said = "\(d.name) on \(t.name) now plays \(name)."
+            case "recording" where app.isTracked, "playlist" where app.isTracked:
+                let L = app.song.barLength
+                if let b = a["bar"].number { guard (1...2000).contains(b) else { throw AssistError("\"bar\" goes from 1 to 2000.") } }
+                let at = a["bar"].number.map { ($0 - 1) * L } ?? (max(0, app.engine.beat()) / L).rounded(.down) * L
+                let on = try a["track"].text.map { _ in try track(a) }
+                if let on, on.kind != .audio {
+                    throw AssistError("\(on.name) plays notes. Recordings go on a track for recordings, or leave track out for a new one.")
+                }
+                app.drop(p, at: at, on: on?.id)
+                said = "\(name) is on the track \(app.track?.name ?? name) from bar \(Int(at / L) + 1)."
             case "playlist":
                 guard (1...2000).contains(a["bar"].number ?? 1), (1...200).contains(a["row"].number ?? 1) else {
                     throw AssistError("\"bar\" goes from 1 to 2000 and \"row\" from 1 to 200.")
@@ -165,7 +198,41 @@ extension Assistant {
             }
             app.pane = was.2
             return said
-        default: throw AssistError("\"action\" is find, use, save, folders, add_folder or remove_folder.")
+        case "split", "bounce":
+            guard app.isOpen, app.isTracked else { throw AssistError("No song is open.") }
+            let t = try app.song.find(track: a["track"].text, focus)
+            let L = app.song.barLength
+            let all = app.song.regions(on: t.id)
+            let r = try Changes.stretch(part: a["part"].text ?? a["pattern"].text, bars: a["bars"].text ?? a["bar"].text, app.song)
+            let hit = all.filter { p in r.map { p.start < $0.to - 0.01 && p.end > $0.from + 0.01 } ?? true }
+            guard let first = hit.first, let last = hit.last else { throw AssistError("There's nothing on \(t.name) there.") }
+            let old = app.song
+            let n = app.stepMark
+            if a["action"].text == "bounce" {
+                let name = "\(t.name) Bounced"
+                app.notice = nil
+                guard
+                    let job = app.bounce(
+                        first.start, last.end, track: t.id, only: Set(hit.map(\.use.id)), effects: a["effects"].bool != false, name: name,
+                        replace: false),
+                    await job.value
+                else { throw AssistError(app.notice ?? "It couldn't be bounced.") }
+                app.markSteps(from: n, by: who, label: "Bounced \(t.name)")
+                wrote(who, "Bounced \(t.name)", old, app.song)
+                return
+                    "\(t.name), bars \(Int(first.start / L) + 1) to \(Int((last.end / L).rounded(.up))), is a recording on \(app.track?.name ?? "a new track") now. The original is still there."
+            }
+            guard t.kind == .audio else { throw AssistError("\(t.name) isn't a recording, so there's nothing to take apart.") }
+            guard hit.count == 1 else {
+                throw AssistError("Say which recording, with bar: \(hit.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", ")).")
+            }
+            chat.step("Taking it apart…")
+            let names = try await app.split(recording: first.use.id)
+            app.markSteps(from: n, by: who, label: "Split \(t.name)")
+            wrote(who, "Split \(t.name)", old, app.song)
+            return
+                "\(t.name) is split into \(names.joined(separator: ", ")), each on its own track at the same place. The original is muted."
+        default: throw AssistError("\"action\" is find, use, save, split, bounce, folders, add_folder or remove_folder.")
         }
     }
 
