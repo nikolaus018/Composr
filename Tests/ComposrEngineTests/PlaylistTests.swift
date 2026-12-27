@@ -383,3 +383,73 @@ import Testing
         #expect(starts(s, "a") == was.0 && starts(s, "b") == was.1)
     }
 }
+
+/// Playing the parts of a song live, and keeping what came of it.
+@Suite struct PerformanceTests {
+    /// Verse (bars 1–2): drums and bass. Hook (bars 3–4): drums and lead, the drums' region one bar long and looped.
+    static func song() -> Song {
+        var s = Song(name: "t", tempo: 120, key: Key(0, .minor))
+        func track(_ id: String, _ kind: TrackKind = .instrument, _ sound: String = "Pure Sub") -> Track {
+            Track(id: id, name: id, kind: kind, sound: Sound(preset: sound), volume: -6)
+        }
+        s.tracks = [track("d", .drums, "808 Kit"), track("b"), track("l"), Track(id: Song.masterID, name: "M", kind: .master)]
+        s.tracked = true
+        func region(_ t: String, _ at: Double, _ bars: Int, _ span: Double, _ pitch: Int, _ steps: String) {
+            let r = Rhythm(name: "r\(t)\(at)", pattern: steps)!
+            s.rhythms.append(r)
+            var x = Section(id: "\(t)\(Int(at))", name: t, bars: bars)
+            x.track = t
+            x.parts[t] = Part(lanes: [Lane(steps: [NoteStep([pitch])], rhythm: r.id, articulation: Articulation(.short), follow: .off)])
+            s.sections.append(x)
+            s.arrangement.append(SectionUse(id: "u\(t)\(Int(at))", section: x.id, at: at, span: span))
+        }
+        region("d", 0, 1, 8, 36, "x...x...x...x...")
+        region("b", 0, 2, 8, 45, "x.......x.......x.......x.......")
+        region("d", 8, 1, 8, 38, "x.x.x.x.x.x.x.x.")
+        region("l", 8, 2, 8, 60, "x...............x...............")
+        s.markers = [Marker(id: "v", name: "Verse", at: 0, length: 8), Marker(id: "h", name: "Hook", at: 8, length: 8)]
+        s.harmony = [ChordEvent(beat: 0, chord: Chord.parse("Cm")!), ChordEvent(beat: 8, chord: Chord.parse("Ab")!)]
+        return s
+    }
+    static func placed(_ s: Song, _ t: String) -> [[Double]] { s.regions(on: t).map { [$0.start, $0.length] } }
+    @Test func partsGoRoundUntilSomethingElseIsStarted() {
+        let s = Self.song()
+        var p = Performance()
+        for t in ["d", "b"] { p.start("v", on: t, at: 0, whole: true) }
+        // Over the verse the lead comes in, then the whole hook, and the bass rests.
+        p.start("h", on: "l", at: 8)
+        for t in ["d", "l"] { p.start("h", on: t, at: 20, whole: true) }
+        p.start(nil, on: "b", at: 20)
+        let o = s.performed(p, until: 32)
+        #expect(Self.placed(o, "b") == [[0, 8], [8, 8], [16, 4]], "\(Self.placed(o, "b"))")
+        #expect(Self.placed(o, "l") == [[8, 8], [16, 4], [20, 8], [28, 4]], "\(Self.placed(o, "l"))")
+        #expect(Self.placed(o, "d") == [[0, 8], [8, 8], [16, 4], [20, 8], [28, 4]])
+        #expect(o.markers?.map { "\($0.name) \($0.at) \($0.length)" } == ["Verse 0.0 20.0", "Hook 20.0 12.0"])
+        #expect(o.harmony?.map(\.beat) == [0, 8, 16, 20, 28])
+        // They're the same regions, so a change to one is a change to all.
+        #expect(Set(o.arrangement.map(\.section)).isSubset(of: Set(s.sections.map(\.id))) && o.sections == s.sections)
+        #expect(Set(o.arrangement.map(\.id)).count == o.arrangement.count)
+    }
+    @Test func theLastWishCounts() {
+        var p = Performance()
+        p.start("v", on: "d", at: 0)
+        p.start("h", on: "d", at: 4)
+        p.start(nil, on: "d", at: 4)
+        #expect(p.now("d", at: 2)?.part == "v" && p.next("d", at: 2)?.part == nil)
+        #expect(p.now("d", at: 5)?.part == nil)
+        p.end(at: 3)
+        #expect(p.turns.count == 1 && p.turns[0].to == 3)
+    }
+    /// Played in order it's the song itself, to the last sample.
+    @Test func performedInOrderItSoundsLikeTheSong() {
+        let s = Self.song()
+        var p = Performance()
+        for t in ["d", "b"] { p.start("v", on: t, at: 0, whole: true) }
+        for t in ["d", "l"] { p.start("h", on: t, at: 8, whole: true) }
+        p.start(nil, on: "b", at: 8)
+        let st = AudioStore()
+        let a = Exporter.render(s, store: st, tail: 0)[0]
+        let b = Exporter.render(s.performed(p, until: 16), store: st, tail: 0)[0]
+        #expect(a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 1e-5 })
+    }
+}

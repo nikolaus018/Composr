@@ -145,6 +145,10 @@ struct TracksCorner: View {
         HStack(spacing: 6) {
             Menu("Add Track", systemImage: "plus") { AddTrackItems() }.menuStyle(.borderlessButton).labelStyle(.titleAndIcon).fixedSize()
             Spacer()
+            Toggle("Scenes", systemImage: "square.grid.2x2", isOn: $app.scenes).toggleStyle(.button).labelStyle(.iconOnly).controlSize(
+                .small
+            )
+            .buttonStyle(.borderless).help("Play the parts of the song live, in any order and mix")
             Menu("Snap", systemImage: "square.grid.3x3") {
                 Picker("Snap", selection: $app.regionSnap) {
                     Text("Automatic").tag(0.0)

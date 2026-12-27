@@ -516,7 +516,7 @@ struct OverlapBar: View {
 /// Beat inside the open region, or nil while the song is elsewhere.
 @MainActor func local(_ app: AppModel) -> Double? {
     let b = app.engine.beat()
-    guard let p = app.sectionID.flatMap({ app.song.playing($0, at: b) }), p.natural > 0 else {
+    guard let p = app.sectionID.flatMap({ (app.live.song ?? app.song).playing($0, at: b) }), p.natural > 0 else {
         return nil
     }
     return (b - p.origin).truncatingRemainder(dividingBy: p.natural)

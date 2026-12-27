@@ -29,6 +29,8 @@ extension SelfTest {
             try? r.representation(using: .png, properties: [:])?.write(
                 to: dir.appendingPathComponent(String(format: "%02d-", n) + s + ".png"))
         }
+        /// On a busy Mac a view comes up later. What counts is that it does.
+        func until(_ f: () -> Bool) async { for _ in 0..<60 where !f() { await wait(0.05) } }
         func find<V: NSView>(_ k: V.Type) -> V? {
             func f(_ v: NSView) -> V? {
                 if let x = v as? V, !v.isHiddenOrHasHiddenAncestor { return x }
@@ -205,6 +207,7 @@ extension SelfTest {
         await wait(0.3)
         a.screen = .song
         await wait(0.4)
+        await until { find(TracksCanvas.self).map { $0.s.blocks.count == a.song.arrangement.count && $0.visibleRect.width > 300 } == true }
         guard let again = find(TracksCanvas.self) else {
             check(false, "tracks after the mixer")
             exit(1)
@@ -217,7 +220,9 @@ extension SelfTest {
         await shortcut("v", .command)
         check(
             a.song.arrangement.count == count + 1 && a.song.regions(on: kit0).map(\.start) == [0, 16, 24],
-            "a copied region survives the mixer and lands where you clicked", "\(a.song.regions(on: kit0).map(\.start))")
+            "a copied region survives the mixer and lands where you clicked",
+            "\(a.song.regions(on: kit0).map(\.start)) mark \(l.mark.map { "\($0.beat) \($0.track == kit0)" } ?? "none") keys here \(a.surface === l) shown \(l.window != nil) beat \(l.beatW) all \(a.song.placed.map { "\($0.start) \(a.song.track(of: $0.use) == kit0)" }) \(a.undoName) \(a.notice ?? "") text \(NSApp.keyWindow?.firstResponder is NSTextView) sheet \(a.sheetUp)"
+        )
         await shot("pasted-region")
         a.undo()
         check(a.song.arrangement.count == count, "one undo takes it back")
@@ -227,7 +232,10 @@ extension SelfTest {
         check(a.useID == a.song.regions(on: piano)[0].use.id && a.pane == .roll, "clicking a region opens it, in its editor")
         await wait(0.3)
         await shortcut("d", .command)
-        check(a.song.regions(on: piano).count == 2, "⌘D copies a region that was just opened", "\(a.song.regions(on: piano).count)")
+        check(
+            a.song.regions(on: piano).count == 2, "⌘D copies a region that was just opened",
+            "\(a.song.regions(on: piano).count) keys here \(a.surface === l) chosen \(a.regionsPicked.count) \(a.undoName) \(a.notice ?? "")"
+        )
         a.undo()
         await wait(0.1)
         await click(l, spot(2, 1))
@@ -260,6 +268,7 @@ extension SelfTest {
         // A row goes to another region by copy and paste.
         open(kit0, 0)
         await wait(0.3)
+        await until { find(RackCanvas.self) != nil }
         if let r = find(RackCanvas.self) {
             a.laneID = a.part?.lanes[3].id
             a.surface = r
@@ -272,7 +281,10 @@ extension SelfTest {
             check(a.rhythm?.hits.count == hats && hats == 16, "and pasted into another region", "\(a.rhythm?.hits.count ?? 0)")
             await shot("pasted")
         } else {
-            check(false, "the steps are back")
+            check(
+                false, "the steps are back",
+                "\(a.tab) \(a.pane) \(a.screen) drums \(a.isDrums) region \(a.useID == a.song.regions(on: kit0).first?.use.id) track \(a.trackID == kit0) lanes \(a.part?.lanes.count ?? -1) \(a.notice ?? "")"
+            )
         }
         w.setContentSize(NSSize(width: 960, height: 600))
         atOnce { a.panelOpen = true }
@@ -311,6 +323,14 @@ extension SelfTest {
         check(
             a.song.rhythms.allSatisfy { $0.hits.isEmpty } && a.song.arrangement.count == 1, "undo goes all the way back", "\(steps) steps")
         while a.canRedo { a.redo() }
+        if a.song != whole {
+            let e = JSONEncoder()
+            e.outputFormatting = [.sortedKeys, .prettyPrinted]
+            let x = (try? e.encode(whole)).map { String(decoding: $0, as: UTF8.self).components(separatedBy: "\n") } ?? []
+            let y = (try? e.encode(a.song)).map { String(decoding: $0, as: UTF8.self).components(separatedBy: "\n") } ?? []
+            print("different after redo: \(x.count) and \(y.count) lines")
+            for (p, q) in zip(x, y) where p != q { print("  \(p)  |  \(q)") }
+        }
         check(a.song == whole, "and redo brings it all back")
         await shot("end")
         // While it plays, the line moves over the tracks and through the region under it.

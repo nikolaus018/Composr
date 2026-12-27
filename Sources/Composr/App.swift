@@ -344,6 +344,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
             [
                 Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) },
                 Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) },
+                Action(a.scenes ? "Show Tracks" : "Show Scenes", id: "Scenes", "g", [.command, .option], ai: "show scenes") {
+                    a.scenes.toggle()
+                },
                 Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
                 Action("Zoom to Selection", ai: "show bars", on: a.span != nil || !a.regionsPicked.isEmpty) { a.zoomToSelection() },
             ],

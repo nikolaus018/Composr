@@ -710,6 +710,37 @@ extension SelfTest {
             await wait(0.1)
         }
         check(c.sideHost.map { $0.frame.width == 232 && $0.frame.height >= c.frame.height - 1 } ?? false, "the headers go along")
+        // The parts of the song played live, as scenes, and kept.
+        do {
+            if a.song.markers?.isEmpty != false {
+                a.edit { $0.markers = [Marker(name: "One", at: 0, length: 16), Marker(name: "Two", at: 16, length: 16)] }
+            }
+            let m = a.song.markers!.first { m in a.song.parts.contains { a.song.plays($0.id, in: m) } }
+            if let m, let t = a.song.parts.first(where: { a.song.plays($0.id, in: m) }) {
+                a.scenes = true
+                await wait(0.4)
+                a.launch(m.id)
+                await wait(0.5)
+                check(a.live.on && a.playing && a.live.show.now(t.id, at: a.engine.beat())?.part == m.id, "a scene plays at once")
+                a.launch(nil, on: t.id)
+                let next = a.live.show.next(t.id, at: a.engine.beat())
+                check(
+                    next != nil && next!.part == nil && next!.from.truncatingRemainder(dividingBy: 4) < 0.001,
+                    "a cell stops on the next bar", "\(next?.from ?? -1)")
+                a.launch(m.id, on: t.id)
+                check(
+                    a.live.show.next(t.id, at: a.engine.beat()) == nil || a.live.show.next(t.id, at: a.engine.beat())?.part == m.id,
+                    "and goes on when it's clicked again")
+                await wait(0.4)
+                a.stop()
+                check(!a.live.on && !a.playing && !a.live.show.isEmpty, "stopped, it can still be kept")
+                let end = a.song.totalBeats
+                a.keepScenes(replace: false)
+                check(a.song.totalBeats > end && !a.scenes, "kept, it's at the end of the song", "\(end) to \(a.song.totalBeats)")
+                a.undo()
+            }
+            a.scenes = false
+        }
         a.regionSnap = 0
         try? FileManager.default.removeItem(at: u)
         print(failures == 0 ? "all fine" : "\(failures) FAILED")

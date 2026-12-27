@@ -301,10 +301,11 @@ public enum Tools {
                     (
                         "action",
                         t(
-                            "part repeats a part of the song or some bars, song plays all of it, loop repeats some bars (bar to to_bar), loop_off lets it play on, record starts recording (with part or bars only those are sung again), keep_last writes down what they just played",
-                            ["part", "song", "loop", "loop_off", "stop", "record", "keep_last"])
+                            "part repeats a part of the song or some bars, song plays all of it, loop repeats some bars (bar to to_bar), loop_off lets it play on, record starts recording (with part or bars only those are sung again), keep_last writes down what they just played, scene starts a named part live on the next bar (with track only that track, over whatever plays), rest lets a track pause, keep_scenes turns the performance into tracks",
+                            ["part", "song", "loop", "loop_off", "scene", "rest", "keep_scenes", "stop", "record", "keep_last"])
                     ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")), ("bar", n("Start here")),
                     ("to_bar", n("For loop: the last bar in it")), ("track", t("For record: on which track")),
+                    ("replace", b("For keep_scenes: in place of the song instead of after it")),
                     ("with", list("For record: other audio tracks that record at the same time, each from its own input", t("A track"))),
                 ], need: ["action"]), reads: false),
         Tool(
@@ -318,7 +319,7 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs", "recordings", "tuner", "event list", "pitch", "waveform",
+                            "versions", "export", "songs", "recordings", "tuner", "scenes", "event list", "pitch", "waveform",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Select this track")),
@@ -446,6 +447,7 @@ public enum Tools {
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"),
+        ("Play scenes and single cells live", "play scene"), ("Keep a performance", "play keep_scenes"),
         ("Cover art", "export cover"),
         ("List of the song's recordings and samples", "songs audio"),
         ("MIDI out to a synthesizer", "change edit_track"),

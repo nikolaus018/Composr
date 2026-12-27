@@ -200,6 +200,8 @@ extension AppModel {
             return
         }
         guard isOpen else { return }
+        // Recording belongs to the song as it's written, not to one that's being performed.
+        if live.on { stop() }
         review = nil
         overlap = nil
         picked = []

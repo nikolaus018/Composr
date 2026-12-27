@@ -290,12 +290,35 @@ extension Assistant {
             }
             app.record()
             return "Recording on \(t.name)\(app.countIn ? " after a count-in" : ""). The musician stops it with Space, or you with stop."
+        case "scene":
+            let l = app.song.markers ?? []
+            guard let q = a["part"].text, let m = l.first(where: { $0.name.lowercased() == q.lowercased() }) else {
+                throw AssistError(
+                    l.isEmpty ? "The song has no named parts yet." : "Say which part: \(l.map(\.name).joined(separator: ", ")).")
+            }
+            let t = try a["track"].text.map { _ in try track(a) }
+            if let t, !app.song.plays(t.id, in: m) { throw AssistError("\(t.name) has nothing in \(m.name).") }
+            app.scenes = true
+            app.launch(m.id, on: t?.id)
+            return
+                "\(t.map { "\($0.name) plays \(m.name)" } ?? "\(m.name) starts on all tracks") \(app.live.show.turns.contains { $0.from > app.engine.beat() } ? "from the \(app.live.wait.rawValue.lowercased())" : "now"). It goes round until something else is started."
+        case "rest":
+            guard app.live.on else { throw AssistError("No scenes are playing.") }
+            let t = try track(a)
+            app.launch(nil, on: t.id)
+            return "\(t.name) rests from the \(app.live.wait.rawValue.lowercased())."
+        case "keep_scenes":
+            guard !app.live.show.isEmpty else { throw AssistError("Nothing has been performed yet. Start scenes first.") }
+            let n = app.stepMark
+            app.keepScenes(replace: a["replace"].bool == true)
+            guard app.stepMark > n else { throw AssistError("That was too short to keep.") }
+            return app.notice ?? "Kept."
         case "keep_last":
             let n = app.stepMark
             app.keepRecent()
             guard app.stepMark > n else { throw AssistError("They haven't played anything to keep.") }
             return "Kept what they just played."
-        default: throw AssistError("\"action\" is pattern, song, loop, loop_off, stop, record or keep_last.")
+        default: throw AssistError("\"action\" is part, song, loop, loop_off, scene, rest, keep_scenes, stop, record or keep_last.")
         }
     }
 
@@ -349,6 +372,7 @@ extension Assistant {
             }
         case "mixer": app.screen = .mix
         case "tuner": app.tuner()
+        case "scenes": app.scenes = true
         case "recordings": app.listingAudio = true
         case "lyrics":
             app.writing = true

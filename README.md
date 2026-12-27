@@ -77,6 +77,7 @@ later take has them.
 - **Sing a few bars again:** drag across them on the track and record. Everything around them stays.
 - **Over a short beat** you can sing as long as you like: it goes on under your voice.
 - **Split into Instruments** takes a finished recording apart into voice, drums, bass, guitar, piano and the rest, each on its own track. Tempo, key and time signature can change inside a song: two-finger click on the ruler.
+- **Scenes** play the parts of your song live, in any order and mix, started on the beat. What you performed can become the song.
 - **The sampler** lays several recordings of an instrument out over the keys by itself, with louder ones for harder playing, or turns one recording into a cloud of grains.
 - **MIDI out** plays synthesizers outside of the Mac, and MIDI files keep tempo changes, time signatures, keys and part names.
 - **Track alternatives** keep several versions of one track to switch between. Groups fold into one row, and a locked track can't be changed by accident.

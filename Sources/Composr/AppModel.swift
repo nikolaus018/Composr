@@ -237,6 +237,11 @@ enum PartTab: String, CaseIterable {
     ]
     /// The effect that's left out for a comparison, by its slot.
     var comparing: ID?
+    /// The parts of the song as scenes, in place of the tracks.
+    var scenes = false {
+        didSet { if scenes, !oldValue { screen = .song } }
+    }
+    let live = LiveSet()
     var showsHidden = false
     /// Draws what changes over time across the regions of each track.
     var showsCurves = UserDefaults.standard.object(forKey: "showsCurves") as? Bool ?? true {
@@ -478,7 +483,7 @@ enum PartTab: String, CaseIterable {
         }
     }
     /// Something in front of the song wants an answer first, so the menus wait, as in every Mac app.
-    var sheetUp: Bool { exporting || referencing || versions || bringing || checking }
+    var sheetUp: Bool { exporting || referencing || versions || bringing || checking || listingAudio || repeating }
     var notice: String?
     var learn: String?
     /// What the lane under the piano roll shows; nil is velocity.
@@ -1234,6 +1239,10 @@ enum PartTab: String, CaseIterable {
 
     func reload(jump: Double? = nil) {
         guard isOpen else { return }
+        if live.on {
+            loadLive(jump: jump)
+            return
+        }
         if hearingOther, let c = compare {
             engine.load(c.song, CompileOptions(scope: .song, loop: loopRange, slot: 1, jump: jump))
         } else {
@@ -1245,8 +1254,8 @@ enum PartTab: String, CaseIterable {
     static func asTracks(_ s: Song) -> Song { s.isTracked ? s : s.toTracks() }
     /// The part of the song that's repeating right now.
     var loopRange: ClosedRange<Double>? {
-        if cycling { return cycle }
-        guard around, recording != .audio else { return nil }
+        if cycling, !live.on { return cycle }
+        guard around, recording != .audio, !live.on else { return nil }
         // Nothing is there yet to go round, so the first notes can take as long as they like.
         if recording == .notes, isBlank { return nil }
         // While a song is only a few bars long it goes round by itself: that's how a beat gets made.
@@ -1315,6 +1324,7 @@ enum PartTab: String, CaseIterable {
         if !playing { engine.silence() }
         playing = false
         Preview.shared.stop()
+        endLive()
     }
     /// Where the letter keys play best for this sound: a bass starts low, a flute high.
     var homeOctave: Int {
@@ -1385,7 +1395,8 @@ enum PartTab: String, CaseIterable {
         var out: [SIMD2<Float>] = []
         while let v = engine.renderer.master.pop() { out.append(v) }
         loudness.feed(out)
-        if playing, engine.beat() > max(head.end, loopRange?.upperBound ?? 0) + 2, recording == nil {
+        tickLive()
+        if playing, !live.on, engine.beat() > max(head.end, loopRange?.upperBound ?? 0) + 2, recording == nil {
             stop()
             let was = again
             seek(0)

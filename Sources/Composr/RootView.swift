@@ -394,7 +394,7 @@ struct WorkView: View {
             let top = min(
                 max(130, dragged ?? g.size.height * 0.52), max(130, g.size.height - 210))
             VStack(spacing: 0) {
-                TracksView().frame(height: top)
+                Group { if app.scenes { ScenesView() } else { TracksView() } }.frame(height: top)
                 Divider().overlay {
                     Color.clear.frame(height: 9).contentShape(Rectangle()).pointerStyle(.rowResize).gesture(
                         DragGesture(coordinateSpace: .global).onChanged { d in

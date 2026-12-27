@@ -127,7 +127,7 @@ class TimeCanvas: NSView, EditSurface {
     func cutOut() -> Bool { copyOut() && dropSelection() }
     /// Shows all of the song and not one region or pattern.
     var wholeSong: Bool { false }
-    var headBeat: Double? { wholeSong ? app?.engine.beat() : app.flatMap { local($0) } }
+    var headBeat: Double? { wholeSong ? app.flatMap { $0.live.on ? nil : $0.engine.beat() } : app.flatMap { local($0) } }
 
     func snapped(_ b: Double, _ f: NSEvent.ModifierFlags) -> Double {
         let s = f.contains(.command) ? 1.0 / 96 : snap
