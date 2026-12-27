@@ -13,7 +13,7 @@ struct NoteGrid: View {
         GridSurface(
             app: app,
             state: GridState(
-                notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.song.key,
+                notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.keyHere,
                 chords: app.context?.chords ?? [],
                 length: open ? max(16, ((app.engine.beat() / 16).rounded(.down) + 1) * 16) : app.sectionLength, bar: app.song.barLength,
                 unit: app.song.beatUnit, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
@@ -28,7 +28,7 @@ struct NoteGrid: View {
     /// The whole keyboard, always: rows must never move under the pointer.
     private func rows(_ notes: [GridNote]) -> [Int] {
         let used = Set(notes.map(\.pitch))
-        let key = app.song.key
+        let key = app.keyHere
         let all = key.scale == .chromatic || !app.onlyKeyNotes
         return (21...108).reversed().filter { all || key.contains($0) || used.contains($0) }
     }

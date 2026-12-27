@@ -72,6 +72,40 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         _ = try Changes.apply([["op": "edit_track", "track": "Bass", "group": "none"]], to: &s, Focus())
         #expect(s.linked(to: d.id).isEmpty)
     }
+    @Test func theKeyChangesInsideASong() throws {
+        var s = beat().toTracks()
+        let k = try s.find(track: "keys", Focus())
+        let end = s.totalBeats
+        _ = try Changes.apply(
+            [
+                ["op": "key_track", "changes": [["bar": 3, "key": "D minor"]]],
+                ["op": "note_effect", "track": "Keys", "effect": "Chord Trigger"],
+            ], to: &s, Focus())
+        #expect(s.key(at: 0).name == "C minor" && s.key(at: 8).name == "D minor" && s.key(at: end + 50).name == "D minor")
+        #expect(TrackWordsProbe.says(s, "Key changes: D minor from bar 3"))
+        // The same key plays another chord after the change: D minor's own on D, not C minor's.
+        for id in s.regions(on: k.id).map(\.use.id) { s.delete(regions: [id]) }
+        _ = try Changes.apply(
+            [
+                ["op": "notes", "track": "Keys", "bar": 1, "bars": 1, "notes": "1:1 D4 1"],
+                ["op": "notes", "track": "Keys", "bar": 3, "bars": 1, "notes": "3:1 D4 1"],
+            ], to: &s, Focus())
+        let m = MIDIFile.read(MIDIFile.data(s))!.parts.first { $0.name.lowercased().hasPrefix("keys") }!.notes
+        #expect(m.filter { $0.start < 4 }.map(\.pitch) == [62, 65, 68] && m.filter { $0.start >= 8 }.map(\.pitch) == [62, 65, 69])
+        // It goes along when time is put in or taken out, and with a copied part.
+        var t = s
+        t.insertTime(at: 4, 4)
+        #expect(t.key(at: 11.9).name == "C minor" && t.key(at: 12).name == "D minor")
+        t = s
+        t.deleteTime(6, 10)
+        #expect(t.key(at: 5.9).name == "C minor" && t.key(at: 6).name == "D minor")
+        t = s
+        t.transpose(2)
+        #expect(t.key(at: 0).name == "D minor" && t.key(at: 8).name == "E minor")
+        _ = try Changes.apply([["op": "key_track", "changes": []]], to: &s, Focus())
+        #expect(s.keyTrack == nil)
+        fails(["op": "key_track", "changes": [["bar": 3, "key": "H"]]], "look like", in: s)
+    }
     @Test func noteEffectsAreSetAndWrittenOut() throws {
         var s = beat().toTracks()
         let k = try s.find(track: "keys", Focus())
@@ -1153,4 +1187,8 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         let v = Critic.review([["op": "notes"], ["op": "drums"]], from: Song(name: ""), to: s)
         #expect(!v.serious.contains { $0.contains("nothing") }, "\(v.serious)")
     }
+}
+
+private enum TrackWordsProbe {
+    static func says(_ s: Song, _ t: String) -> Bool { Describe.overview(s, Focus()).contains(t) }
 }

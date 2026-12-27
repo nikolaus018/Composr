@@ -14,7 +14,7 @@ public struct Excerpt: Codable, Sendable, Hashable {
     public var files: [AudioFile]
     public var automation: [ID: [AutomationLane]]
     /// Only when all tracks were taken.
-    public var harmony: [ChordEvent]?, markers: [Marker]?, tempo: [TempoChange]?
+    public var harmony: [ChordEvent]?, markers: [Marker]?, tempo: [TempoChange]?, keys: [KeyChange]?
     /// Where it was.
     public var from: Double
 }
@@ -150,7 +150,11 @@ extension Song {
                         + t.filter { $0.beat > a + 1e-6 && $0.beat < b - 1e-6 }.map {
                             TempoChange(beat: $0.beat - a, bpm: $0.bpm, glide: $0.glide == true)
                         }
-                } : nil, from: a)
+                } : nil,
+            keys: whole && keyTrack != nil
+                ? [KeyChange(beat: 0, key: key(at: a))]
+                    + keyTrack!.filter { $0.beat > a + 0.01 && $0.beat < b - 0.01 }.map { KeyChange(beat: $0.beat - a, key: $0.key) }
+                : nil, from: a)
     }
     /// Takes everything out between two beats. What comes after stays where it is.
     public mutating func clear(_ a: Double, _ b: Double, tracks ts: Set<ID>, automation: Bool = true) {
@@ -245,6 +249,13 @@ extension Song {
                 all.sort { $0.beat < $1.beat }
                 harmony = all.isEmpty ? nil : all.reduce(into: []) { if $0.last?.chord != $1.chord { $0.append($1) } }
             }
+            if let k = e.keys {
+                // The copy is in the key it was in, and what follows stays in its own.
+                let after = key(at: b + e.length)
+                keyTrack = keyTrack?.filter { $0.beat < b - 0.01 || $0.beat > b + e.length + 0.01 }
+                for c in k { setKey(c.key, from: b + c.beat) }
+                setKey(after, from: b + e.length)
+            }
             if let m = e.markers, !m.isEmpty {
                 place(m.map { Marker(name: $0.name, at: $0.at + b, length: $0.length, color: $0.color) })
             }
@@ -298,6 +309,7 @@ extension Song {
             if let now, !o.contains(where: { abs($0.beat - gap) < 1e-6 }) { o.append(ChordEvent(beat: gap, chord: now.chord)) }
             harmony = o.sorted { $0.beat < $1.beat }.reduce(into: []) { if $0.last?.chord != $1.chord { $0.append($1) } }
         }
+        moveKeys(from: a, by: d)
         if let t = tempoTrack {
             let now = d < 0 ? bpm(at: a) : nil
             var o =

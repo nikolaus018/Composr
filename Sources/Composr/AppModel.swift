@@ -913,6 +913,8 @@ enum PartTab: String, CaseIterable {
     var part: Part? { trackID.flatMap { section?.parts[$0] } }
     var lane: Lane? { part?.lanes.first { $0.id == laneID } ?? part?.lanes.first }
     var rhythm: Rhythm? { lane.flatMap { song.rhythm($0.rhythm) } }
+    /// The key where the open region begins.
+    var keyHere: Key { song.keyTrack == nil ? song.key : useID.flatMap { song.region($0) }.map { song.key(at: $0.start) } ?? song.key }
     var sectionLength: Double { section.map { song.length(of: $0) } ?? 4 }
     var context: SectionContext? {
         if song.isTracked, let u = useID, var c = song.regionContext(u) {

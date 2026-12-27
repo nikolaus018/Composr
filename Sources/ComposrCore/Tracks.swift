@@ -26,6 +26,55 @@ public struct TempoChange: Codable, Hashable, Sendable {
     }
 }
 
+public struct KeyChange: Codable, Hashable, Sendable {
+    public var beat: Double, key: Key
+    public init(beat: Double, key: Key) {
+        self.beat = beat
+        self.key = key
+    }
+}
+extension Song {
+    /// The key at a beat of the song.
+    public func key(at b: Double) -> Key { keyTrack?.last { $0.beat <= b + 0.01 }?.key ?? key }
+    public mutating func setKey(_ k: Key, from b: Double) {
+        if b < 0.01 {
+            key = k
+            return
+        }
+        var t = (keyTrack ?? []).filter { abs($0.beat - b) > 0.01 }
+        t.append(KeyChange(beat: b, key: k))
+        t.sort { $0.beat < $1.beat }
+        keyTrack = t
+        tidyKeys()
+    }
+    /// A change to the key that's there already is none.
+    mutating func tidyKeys() {
+        var now = key
+        let t = (keyTrack ?? []).filter { c in
+            defer { now = c.key }
+            return c.beat > 0.01 && c.key != now
+        }
+        keyTrack = t.isEmpty ? nil : t
+    }
+    /// Key changes go along when time is put in or taken out. With a negative number the stretch before `a` disappears.
+    mutating func moveKeys(from a: Double, by d: Double) {
+        guard keyTrack != nil else { return }
+        let there = key(at: a)
+        var t: [KeyChange] = []
+        for c in keyTrack! {
+            if c.beat < (d < 0 ? a + d : a) - 0.01 {
+                t.append(c)
+            } else if c.beat >= a - 0.01 {
+                t.append(KeyChange(beat: c.beat + d, key: c.key))
+            }
+        }
+        // What begins after a cut is in the key it was in.
+        if d < 0, a + d < 0.01 { key = there } else if d < 0 { t.append(KeyChange(beat: a + d, key: there)) }
+        keyTrack = t.sorted { $0.beat < $1.beat }
+        tidyKeys()
+    }
+}
+
 /// Songs made of tracks. Every region is one block (`SectionUse`) whose content (`Section`) belongs to a single track; linked copies share their content.
 /// Automation, chords, tempo and the parts of the song run through the whole song and belong to no region.
 extension Song {

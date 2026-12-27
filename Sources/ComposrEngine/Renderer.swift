@@ -334,7 +334,8 @@ public final class Renderer: @unchecked Sendable {
         }
         let s = p.seg(sample: Double(pos))
         var cx = FXContext(
-            tempo: Float(s.bpm), beat: p.beat(Double(pos)), playing: playing, bar: Float(p.bar), chord: p.chord(Double(pos)), scale: p.scale
+            tempo: Float(s.bpm), beat: p.beat(Double(pos)), playing: playing, bar: Float(p.bar), chord: p.chord(Double(pos)),
+            scale: p.scale(Double(pos))
         )
         input?.read(n)
         let last = p.tracks.count - 1

@@ -213,10 +213,14 @@ public final class Compiler: @unchecked Sendable {
             var wheels: [TimedControl] = []
             var keep: [AnyObject] = []
             var points: [String: [AutoPoint]] = [:]
-            let noteFX = t.kind == .instrument ? NoteEffects(t.noteEffects, key: song.key) : nil
+            var noteFX = t.kind == .instrument ? NoteEffects(t.noteEffects, key: song.key) : nil
             for pl in places {
+                // Each region is in the key the song is in by then.
+                let keyed = song.isTracked && o.scope == .song ? song.key(at: pl.start + pl.skip) : song.key
+                if song.keyTrack != nil, noteFX != nil { noteFX = NoteEffects(t.noteEffects, key: keyed) }
                 guard let part = pl.section.parts[t.id] else { continue }
-                let cx = SectionContext(song: song, section: pl.section, transpose: song.transposes(t.id) ? pl.transpose : 0)
+                var cx = SectionContext(song: song, section: pl.section, transpose: song.transposes(t.id) ? pl.transpose : 0)
+                cx.key = keyed
                 var sounding = Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
                 if let noteFX {
                     var feel = song.feel(part.feel)
@@ -250,7 +254,7 @@ public final class Compiler: @unchecked Sendable {
                     for c in part.clips where !c.takes.isEmpty && c.start < pl.limit - 0.001 && c.start + c.length > pl.skip + 0.001 {
                         let bpm = pl.section.tempo ?? song.tempo
                         var job = AudioStore.Job(
-                            clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: song.key, startInSection: c.start)
+                            clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: keyed, startInSection: c.start)
                         if c.harmonies?.chords == true {
                             job.around = Compiler.chords(around: pl.section, in: song, at: o.scope == .song ? pl.start : nil, pl.transpose)
                         }
@@ -464,7 +468,9 @@ public final class Compiler: @unchecked Sendable {
         return Plan(
             tracks: out, tempo: tempo, bar: song.barLength, unit: song.beatUnit, lengthBeats: Compiler.length(song, o.scope), loop: o.loop,
             slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo),
-            scale: Compiler.bits(song.key.scale.steps.map { $0 + song.key.tonic }))
+            scales: ([KeyChange(beat: 0, key: song.key)] + (o.scope == .song ? song.keyTrack ?? [] : [])).map { k in
+                ChordMark(at: tempo.sample(k.beat), notes: Compiler.bits(k.key.scale.steps.map { $0 + k.key.tonic }))
+            })
     }
 
     private static func bits(_ pcs: [Int], _ up: Int = 0) -> UInt16 { pcs.reduce(0) { $0 | 1 << UInt16(mod($1 + up, 12)) } }

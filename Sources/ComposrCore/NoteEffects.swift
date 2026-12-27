@@ -240,6 +240,7 @@ extension Song {
             return
         }
         func written(_ p: Part, _ x: Section, at: Double) -> Part {
+            let fx = keyTrack == nil ? fx : NoteEffects(tracks[i].noteEffects, key: key(at: at)) ?? fx
             guard var l = p.lanes.first(where: { !$0.muted }) ?? p.lanes.first else { return p }
             var q = p
             q.push = 0

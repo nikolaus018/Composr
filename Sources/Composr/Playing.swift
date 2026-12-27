@@ -660,7 +660,7 @@ extension AppModel {
         let k = picked
         let all = solidNotes
         let mine = all.filter { k.isEmpty || k.contains(NoteKey($0)) }
-        let new = tool.apply(mine, key: song.key, tempo: section?.tempo ?? song.tempo, length: sectionLength)
+        let new = tool.apply(mine, key: keyHere, tempo: section?.tempo ?? song.tempo, length: sectionLength)
         asOne(tool.title) { setNotes(k.isEmpty ? new : all.filter { !k.contains(NoteKey($0)) } + new, select: k.isEmpty ? [] : new) }
         if tool == .half { left(mine.count - new.count) }
     }

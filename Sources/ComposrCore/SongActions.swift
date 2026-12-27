@@ -100,6 +100,7 @@ extension Song {
         }
         let fixed = Set(tracks.filter { $0.kind == .drums || $0.sound?.sampler?.slices.isEmpty == false }.map(\.id))
         key = Key(key.tonic + n, key.scale)
+        keyTrack = keyTrack?.map { KeyChange(beat: $0.beat, key: Key($0.key.tonic + n, $0.key.scale)) }
         for i in sections.indices {
             sections[i].chords = sections[i].chords.map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n)) }
             for (t, var p) in sections[i].parts where !fixed.contains(t) {

@@ -18,7 +18,8 @@ struct TracksState: Equatable {
         var end: Double { start + length }
         var loops: Bool { length > natural - skip + 0.001 }
     }
-    var lanes: [Lane] = [], blocks: [Block] = [], markers: [Marker] = [], tempos: [TempoChange] = [], bar = 4.0, snap = 1.0,
+    var lanes: [Lane] = [], blocks: [Block] = [], markers: [Marker] = [], tempos: [TempoChange] = [], keys: [KeyChange] = [], bar = 4.0,
+        snap = 1.0,
         playing = false, end = 0.0
     var open: ID?, track: ID?, picked: Set<ID> = [], span: TimeSpan?, cycle: ClosedRange<Double>?, cycling = false, tall: CGFloat = 60
 }
@@ -396,6 +397,25 @@ final class TracksCanvas: TimeCanvas {
                 m.add("Even Change up to \(place(t.beat))", check: app.glides(to: t.beat)) { app.glide(to: t.beat) }
                 m.add("Remove the Tempo Change at \(place(t.beat))") { app.removeTempo(at: t.beat) }
             }
+            let there = (at / self.bar).rounded(.down) * self.bar
+            m.sub("Change Key Here") { n in
+                let now = app.song.key(at: there)
+                for (title, scale) in [("Major", Scale.major), ("Minor", .minor)] {
+                    n.sub(title) { q in
+                        for t in 0..<12 {
+                            let k = Key(t, scale)
+                            q.add(k.name, check: k == now) { app.edit(label: "Change Key") { $0.setKey(k, from: there) } }
+                        }
+                    }
+                }
+            }
+            if let k = s.keys.last(where: { $0.beat <= at + 0.01 }) {
+                m.add("Remove the Key Change at \(place(k.beat))") {
+                    app.edit(label: "Remove Key Change") { s in
+                        s.keyTrack = s.keyTrack.flatMap { t in t.count > 1 ? t.filter { $0 != k } : nil }
+                    }
+                }
+            }
             m.line()
             m.add("Insert a Bar Here") { app.insertBars(1, at: (at / self.bar).rounded(.down) * self.bar) }
             return
@@ -663,6 +683,21 @@ final class TracksCanvas: TimeCanvas {
             NSColor.windowBackgroundColor.setFill()
             r.fill()
             NSColor.systemOrange.withAlphaComponent(0.3).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
+            q.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
+        }
+        // The same for the key, further right when both change at once.
+        for t in s.keys {
+            let q = NSAttributedString(
+                string: "♯ " + t.key.name,
+                attributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
+            let z = q.size()
+            let both = s.tempos.contains { abs($0.beat - t.beat) < 0.01 }
+            let r = NSRect(x: t.beat * beatW + (both ? 76 : 24), y: v.minY + 5, width: z.width + 8, height: 13)
+            guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }
+            NSColor.windowBackgroundColor.setFill()
+            r.fill()
+            NSColor.systemTeal.withAlphaComponent(0.3).setFill()
             NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
             q.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
         }

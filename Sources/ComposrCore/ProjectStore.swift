@@ -199,7 +199,8 @@ public enum MIDIFile {
                         }
                     }
                     var sounding = Resolver.resolve(part, in: cx, rhythms: song.rhythms, feels: song.feels)
-                    if song.track(id)?.kind == .instrument, let fx = NoteEffects(song.track(id)?.noteEffects, key: song.key) {
+                    if song.track(id)?.kind == .instrument, let fx = NoteEffects(song.track(id)?.noteEffects, key: song.key(at: at + skip))
+                    {
                         var feel = song.feel(part.feel)
                         feel?.push += part.push
                         sounding = fx.apply(sounding, at: at, length: cx.length, feel: feel, tempo: cx.tempo)

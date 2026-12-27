@@ -252,15 +252,16 @@ public final class Plan: @unchecked Sendable {
     let latency: Int
     /// Which version this is. A different slot means a different set of instruments.
     let slot: Int
-    let scale: UInt16
+    /// The notes of the key, from each moment it changes.
+    let scales: Block<ChordMark>
     let chords: Block<ChordMark>
     /// Move here when adopted (beats).
     var jump: Double?
     init(
         tracks: [PlanTrack], tempo: TempoMap, bar: Double, unit: Double = 1, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int,
-        jump: Double?, latency: Int = 0, chords: [ChordMark] = [], scale: UInt16 = 0xFFF
+        jump: Double?, latency: Int = 0, chords: [ChordMark] = [], scales: [ChordMark] = []
     ) {
-        self.scale = scale
+        self.scales = Block(scales)
         self.chords = Block(chords)
         self.tracks = ContiguousArray(tracks)
         self.tempo = tempo
@@ -284,6 +285,11 @@ public final class Plan: @unchecked Sendable {
         var i = chords.count - 1
         while i > 0, chords.p[i].at > sample { i -= 1 }
         return i < 0 ? 0 : chords.p[i].notes
+    }
+    @inline(__always) func scale(_ sample: Double) -> UInt16 {
+        var i = scales.count - 1
+        while i > 0, scales.p[i].at > sample { i -= 1 }
+        return i < 0 ? 0xFFF : scales.p[i].notes
     }
     @inline(__always) func beat(_ sample: Double) -> Double {
         let s = seg(sample: sample)

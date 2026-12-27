@@ -26,6 +26,9 @@ extension Describe {
             "Parts (bars, the end is where the next begins): "
                 + ((s.markers ?? []).isEmpty
                     ? "not named yet" : s.markers!.map { "\($0.name) \(bar($0.at))–\(bar($0.end))" }.joined(separator: ", ")))
+        if let t = s.keyTrack {
+            o.append("Key changes: " + t.map { "\($0.key.name) from bar \(bar($0.beat))" }.joined(separator: ", "))
+        }
         if let t = s.tempoTrack {
             o.append(
                 "Tempo changes: "

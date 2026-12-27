@@ -969,6 +969,8 @@ public struct Song: Codable, Hashable, Sendable {
     public var harmony: [ChordEvent]?
     /// Where the tempo changes. Without any, `tempo` counts everywhere.
     public var tempoTrack: [TempoChange]?
+    /// Where the key changes. Before the first change it's the song's own.
+    public var keyTrack: [KeyChange]?
     /// Where the song ends, if that's later than its last region.
     public var end: Double?
 

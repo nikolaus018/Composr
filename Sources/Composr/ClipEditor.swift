@@ -857,7 +857,7 @@ struct TuningView: View {
         Timeline(
             app: app,
             state: TuneState(
-                clip: clip, voice: voice, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.song.key,
+                clip: clip, voice: voice, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.keyHere,
                 length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing),
             make: { TuneCanvas(app: $0) }
         ) { $0.show($1) }
@@ -885,7 +885,7 @@ struct TuningView: View {
         if let e = clip.pins(in: voice).first(where: { abs($0.time - n.start) < 0.05 }) { return e.pitch }
         if !clip.tuning.on { return n.pitch }
         let b = clip.start + clip.bend(in: voice).heard((n.start + n.end) / 2) * clip.tempo / 60
-        return n.pitch + (Tuner.target(n.pitch, clip.tuning.target, app.song.key, app.context?.chord(at: b)) - n.pitch)
+        return n.pitch + (Tuner.target(n.pitch, clip.tuning.target, app.keyHere, app.context?.chord(at: b)) - n.pitch)
             * clip.tuning.strength
     }
 }

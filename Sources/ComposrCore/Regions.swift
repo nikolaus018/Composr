@@ -11,6 +11,7 @@ extension Song {
     public func regionContext(_ u: ID) -> SectionContext? {
         guard let p = region(u), let s = effective(p.use) else { return nil }
         var c = SectionContext(song: self, section: s)
+        c.key = key(at: p.start)
         if c.chords.isEmpty { c.chords = chords(from: p.origin, to: p.origin + p.natural) }
         return c
     }

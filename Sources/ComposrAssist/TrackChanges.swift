@@ -338,6 +338,25 @@ extension Changes {
             guard !did.isEmpty else { throw AssistError("Say what to do with the parts: set, add, rename, move, copy or remove.") }
             c.said = did.joined(separator: ", ")
         },
+        "key_track": Op(keys: ["changes"]) { c in
+            guard c.song.isTracked else { throw AssistError("Only songs made of tracks can change key.") }
+            let L = c.song.barLength
+            let t = try (c.o["changes"].list ?? []).map { j -> KeyChange in
+                guard let b = j["bar"].number, b >= 1, let k = j["key"].text.flatMap(Key.parse) else {
+                    throw AssistError(
+                        "Key changes look like [{\"bar\": 33, \"key\": \"B minor\"}]. The key at the beginning is set with the song op.")
+                }
+                return KeyChange(beat: (b - 1) * L, key: k)
+            }
+            c.song.keyTrack = nil
+            for k in t { c.song.setKey(k.key, from: k.beat) }
+            let l = c.song.keyTrack ?? []
+            c.said =
+                l.isEmpty
+                ? "One key all through, \(c.song.key.name)"
+                : "Key: \(c.song.key.name), then "
+                    + l.map { "\($0.key.name) from bar \(Notation.short($0.beat / L + 1))" }.joined(separator: ", ")
+        },
         "tempo_track": Op(keys: ["changes"]) { c in
             guard c.song.isTracked else {
                 throw AssistError("This song is made of patterns. Give a pattern its own tempo with edit_pattern.")
