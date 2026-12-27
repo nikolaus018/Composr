@@ -354,13 +354,15 @@ public enum Tools {
                             "What to do",
                             [
                                 "list", "open", "new", "rename", "duplicate", "trash", "templates", "save_template", "bring_tracks",
-                                "clean_up", "audio",
+                                "clean_up", "audio", "movie",
                             ])
                     ),
                     ("name", t("The song, or its new name")),
                     ("song", t("For rename: which song, if not the open one. For bring_tracks: the song they come from")),
                     ("template", t("For new: start with the tracks of this template")),
                     ("tracks", list("For bring_tracks: which tracks", t("A track"))),
+                    ("path", t("For movie: a movie file that plays along with the song, or none")),
+                    ("offset", n("For movie: seconds into it where the song begins")),
                     ("content", b("For bring_tracks: also everything on them, at the same bars")),
                 ], need: ["action"]), reads: false),
         Tool(
@@ -385,7 +387,12 @@ public enum Tools {
             about:
                 "Writes an audio or MIDI file into Music/Composr/Exports and says where. Never replaces an existing file. Only when asked.",
             input: o([
-                ("what", t("Default: song. score is sheet music as a PDF", ["song", "part", "tracks", "midi", "score"])),
+                (
+                    "what",
+                    t(
+                        "Default: song. score is sheet music as a PDF, movie the song's movie with the song as its sound",
+                        ["song", "part", "tracks", "midi", "score", "movie"])
+                ),
                 ("track", t("For score: only this track")), ("part", t("This part of the song, like Hook")),
                 ("bars", t("These bars, like \"9-16\"")),
                 ("format", t("Default: wav", ["wav", "wav16", "m4a", "flac", "aiff", "mp3"])),
@@ -448,6 +455,7 @@ public enum Tools {
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"),
+        ("Write to a movie and export it", "export movie"),
         ("Concert pitch and temperament", "change song"),
         ("Read, print and save sheet music", "export score"),
         ("Play scenes and single cells live", "play scene"), ("Keep a performance", "play keep_scenes"),
@@ -531,7 +539,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.3"
+    static let version = "5.4"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

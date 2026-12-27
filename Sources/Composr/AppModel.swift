@@ -242,6 +242,9 @@ enum PartTab: String, CaseIterable {
         didSet { if scenes, !oldValue { screen = .song } }
     }
     let live = LiveSet()
+    /// The window with the movie is wanted.
+    var watching = false
+    let movie = MoviePlayer()
     /// The window with the sheet music is wanted.
     var scoring = false
     var showsHidden = false

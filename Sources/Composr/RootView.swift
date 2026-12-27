@@ -92,6 +92,7 @@ struct RootView: View {
         } message: {
             Text("Neither the song nor any of its versions uses them. Undo steps from before stay whole too.")
         }
+        .onChange(of: app.watching) { if app.watching { openWindow(id: "movie") } else { dismissWindow(id: "movie") } }
         .onChange(of: app.scoring) { if app.scoring { openWindow(id: "score") } else { dismissWindow(id: "score") } }
         .sheet(isPresented: $app.listingAudio) { SongAudioView().environment(app) }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }

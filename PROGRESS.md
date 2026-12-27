@@ -4,6 +4,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 5.4, 2026-12-27: sheet music to read, print and save; a movie that plays along and is exported with the song; concert pitch and temperaments.
 Version 5.3, 2026-12-27: the song's parts as scenes, played live and kept as an arrangement; sampler with several recordings over keys and velocities, granular; six more kits; MIDI files with tempo, time signatures, keys and part names; MIDI out; a list of the song's recordings; cover art; songs with a picture in Finder and Quick Look.
 Version 5.2, 2026-12-27: automation on the tracks; several tracks chosen at once, locked, folded into groups, and with alternatives; held keys that repeat; one drum on its own track; a reference track in the mixer; Multipressor; any effect compared at equal loudness.
 Version 5.1, 2026-12-27: hum a melody and get notes, beatbox and get drums; sung notes split, joined and sized; repairing one spot; tape stretching; grooves taken from any region; quantize strength, humanize, drawn chords; time signatures inside a song.

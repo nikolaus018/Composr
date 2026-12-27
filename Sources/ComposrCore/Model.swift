@@ -778,6 +778,14 @@ public struct SectionUse: Codable, Hashable, Identifiable, Sendable {
 
 // MARK: - Tracks
 
+/// A movie file somewhere on this Mac, and how many seconds into it the song begins.
+public struct SongMovie: Codable, Hashable, Sendable {
+    public var path: String, offset: Double
+    public init(path: String, offset: Double = 0) {
+        self.path = path
+        self.offset = offset
+    }
+}
 /// An instrument outside of the Mac that plays a track's notes.
 public struct MIDIOut: Codable, Hashable, Sendable {
     /// Its name in Audio MIDI Setup, and the channel from 1 to 16.
@@ -1027,6 +1035,8 @@ public struct Song: Codable, Hashable, Sendable {
     public var keyTrack: [KeyChange]?
     /// Another concert pitch than 440 Hz, or notes that aren't evenly spaced.
     public var tuning: SongTuning?
+    /// The movie it's written for.
+    public var movie: SongMovie?
     /// Where the time signature changes. Before the first change it's the song's own.
     public var meterTrack: [MeterChange]?
     /// Where the song ends, if that's later than its last region.

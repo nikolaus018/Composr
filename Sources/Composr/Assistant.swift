@@ -690,6 +690,26 @@ import SwiftUI
             guard !names.isEmpty else { throw AssistError(app.notice ?? "They couldn't be copied.") }
             return
                 "Added \(names.joined(separator: ", ")) from \(u.deletingPathExtension().lastPathComponent)\(a["content"].bool == true ? ", with what's on them" : "")."
+        case "movie":
+            try need()
+            if let p = a["path"].text {
+                if p.lowercased() == "none" {
+                    app.setMovie(nil)
+                    return "The song has no movie any more."
+                }
+                let u = URL(fileURLWithPath: (p as NSString).expandingTildeInPath)
+                guard FileManager.default.fileExists(atPath: u.path) else { throw AssistError("There's no file at \(p).") }
+                let f: Movies.Facts
+                do { f = try await Movies.look(u) } catch { throw AssistError(error.localizedDescription) }
+                app.setMovie(u, offset: a["offset"].number)
+                app.watching = true
+                return
+                    "\(u.lastPathComponent) plays along with the song now: \(Movies.timecode(f.seconds, rate: f.rate)) long, \(Notation.short(f.rate)) frames a second."
+            }
+            guard let m = app.song.movie else { return "The song has no movie. path adds one." }
+            if let v = a["offset"].number { app.edit(label: "Move Movie") { $0.movie?.offset = v } }
+            return
+                "The movie is \((m.path as NSString).lastPathComponent). The song begins \(Notation.short(app.song.movie?.offset ?? 0)) seconds into it."
         case "audio":
             try need()
             let l = app.songSounds()
@@ -780,8 +800,20 @@ import SwiftUI
         var s = app.song
         let st = app.engine.store
         let what = a["what"].text ?? "song"
-        guard ["song", "pattern", "part", "tracks", "midi", "score"].contains(what) else {
-            throw AssistError("\"what\" is song, part, tracks, midi or score.")
+        guard ["song", "pattern", "part", "tracks", "midi", "score", "movie"].contains(what) else {
+            throw AssistError("\"what\" is song, part, tracks, midi, score or movie.")
+        }
+        if what == "movie" {
+            let dir = AppModel.home.appendingPathComponent("Exports")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            var u = dir.appendingPathComponent(s.name + ".mov")
+            var k = 2
+            while FileManager.default.fileExists(atPath: u.path) {
+                u = dir.appendingPathComponent("\(s.name) \(k).mov")
+                k += 1
+            }
+            if let bad = await app.exportMovie(to: u) { throw AssistError(bad) }
+            return "Saved \(u.path)"
         }
         if what == "score" {
             let t = try a["track"].text.map { try s.find(track: $0, focus) }

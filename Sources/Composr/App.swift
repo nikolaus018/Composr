@@ -19,6 +19,10 @@ import SwiftUI
             width: 760, height: 900
         )
         .restorationBehavior(.disabled).commandsRemoved()
+        Window("Movie", id: "movie") { MovieView().environment(app).frame(minWidth: 520, minHeight: 300) }.defaultSize(
+            width: 720, height: 450
+        )
+        .restorationBehavior(.disabled).commandsRemoved()
         Window("Composr Help", id: "help") { HelpView() }.windowResizability(.contentSize).defaultPosition(.center).restorationBehavior(
             .disabled
         ).commandsRemoved()
@@ -352,6 +356,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.scenes.toggle()
                 },
                 Action("Score", ai: "show score", on: a.isOpen) { a.scoring = true },
+                Action("Movie", ai: "songs movie", on: a.isOpen) { a.watching = true },
                 Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
                 Action("Zoom to Selection", ai: "show bars", on: a.span != nil || !a.regionsPicked.isEmpty) { a.zoomToSelection() },
             ],
