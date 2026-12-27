@@ -147,6 +147,31 @@ extension SelfTest {
         await click(CGPoint(x: 6 * c.beatW, y: y))
         check(a.span?.a == 0 && a.span?.b == 16 && a.span?.tracks.count == 2, "a click on it chooses all of it")
         _ = c.letGo()
+        // The signs on the ruler are taken hold of like anything else.
+        do {
+            let n = a.stepMark
+            a.edit(label: "Signs") {
+                $0.setTempo(90, from: 8)
+                $0.setKey(Key(4, .minor), from: 8)
+                $0.setMeter(3, 4, from: 16)
+            }
+            await wait(0.3)
+            for (w, from, to) in [(Song.Sign.tempo, 8.0, 12.0), (.key, 8, 4), (.meter, 16, 8)] {
+                guard let q = c.spot(of: w, at: from) else {
+                    check(false, "a sign for the \(w.rawValue) stands on the ruler")
+                    continue
+                }
+                await drag(q, CGPoint(x: q.x + (to - from) * c.beatW, y: q.y))
+                await wait(0.2)
+            }
+            check(
+                a.song.tempoTrack?.map(\.beat) == [0, 12] && a.song.keyTrack?.map(\.beat) == [4] && a.song.meterTrack?.map(\.beat) == [8]
+                    && a.stepMark == n + 4, "tempo, key and time signature changes can be dragged, each one step",
+                "\(a.song.tempoTrack ?? []) \(a.song.keyTrack ?? []) \(a.song.meterTrack ?? []) \(a.stepMark - n)")
+            for _ in 0..<4 { a.undo() }
+            await wait(0.2)
+            check(a.song.tempoTrack == nil && a.song.keyTrack == nil && a.song.meterTrack == nil, "and undone")
+        }
         // Singing.
         a.addVoice()
         await wait(0.2)

@@ -48,21 +48,36 @@ struct ChannelStrip: View {
                             open(e.id)
                         } label: {
                             Text(EffectKind.find(e.type)?.name ?? "").font(.caption).lineLimit(1).frame(maxWidth: .infinity)
-                        }.buttonStyle(.bordered).controlSize(.small).opacity(e.bypass ? 0.45 : 1).help("Open this effect’s controls")
-                            .contextMenu {
-                                Button(e.bypass ? "Turn On" : "Bypass") {
-                                    app.editTrack(track.id, label: "Bypass Effect") { t in
-                                        if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() }
-                                    }
-                                }
-                                Button("Copy Effect") { app.effectsCopied = [e] }
-                                Button("Copy All Effects") { app.effectsCopied = track.effects }
-                                Button("Paste Effects") { app.pasteEffects(on: track.id, after: e.id) }.disabled(app.effectsCopied.isEmpty)
-                                Divider()
-                                Button("Remove", role: .destructive) {
-                                    app.editTrack(track.id, label: "Remove Effect") { $0.effects.removeAll { $0.id == e.id } }
+                        }.buttonStyle(.bordered).controlSize(.small).opacity(e.bypass ? 0.45 : 1).help(
+                            "Open this effect’s controls. Drag it to another place or track"
+                        )
+                        .onDrag { NSItemProvider(object: "composr-effect:\(e.id)" as NSString) }
+                        .onDrop(of: [.plainText], isTargeted: nil) { take($0, before: e.id) }
+                        .contextMenu {
+                            Button(e.bypass ? "Turn On" : "Bypass") {
+                                app.editTrack(track.id, label: "Bypass Effect") { t in
+                                    if let i = t.effects.firstIndex(where: { $0.id == e.id }) { t.effects[i].bypass.toggle() }
                                 }
                             }
+                            Button("Copy Effect") { app.effectsCopied = [e] }
+                            Button("Copy All Effects") { app.effectsCopied = track.effects }
+                            Button("Paste Effects") { app.pasteEffects(on: track.id, after: e.id) }.disabled(app.effectsCopied.isEmpty)
+                            Divider()
+                            let i = track.effects.firstIndex { $0.id == e.id } ?? 0
+                            Button("Move Up") {
+                                app.edit(label: "Move Effect") { $0.move(effect: e.id, to: track.id, before: track.effects[i - 1].id) }
+                            }.disabled(i == 0)
+                            Button("Move Down") {
+                                app.edit(label: "Move Effect") {
+                                    $0.move(
+                                        effect: e.id, to: track.id, before: i + 2 < track.effects.count ? track.effects[i + 2].id : nil)
+                                }
+                            }.disabled(i >= track.effects.count - 1)
+                            Divider()
+                            Button("Remove", role: .destructive) {
+                                app.editTrack(track.id, label: "Remove Effect") { $0.effects.removeAll { $0.id == e.id } }
+                            }
+                        }
                     }
                     AddEffect(track: track, compact: true) { open($0) }
                 }
@@ -190,7 +205,8 @@ struct ChannelStrip: View {
             }
         }.padding(.horizontal, 10).padding(.vertical, 12).frame(width: 118).background(
             on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)
-        ).contentShape(Rectangle()).simultaneousGesture(TapGesture().onEnded { if app.trackID != track.id { app.trackID = track.id } })
+        ).contentShape(Rectangle()).onDrop(of: [.plainText], isTargeted: nil) { take($0) }
+            .simultaneousGesture(TapGesture().onEnded { if app.trackID != track.id { app.trackID = track.id } })
             .contextMenu {
                 if track.kind != .master {
                     Button("Rename…") { naming = true }
@@ -229,6 +245,19 @@ struct ChannelStrip: View {
                 }
             }
             .accessibilityElement(children: .contain).accessibilityLabel(track.name)
+    }
+    /// An effect dropped here moves here. With ⌥ it's a copy.
+    private func take(_ l: [NSItemProvider], before: ID? = nil) -> Bool {
+        guard let p = l.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+        let copy = NSEvent.modifierFlags.contains(.option)
+        _ = p.loadObject(ofClass: NSString.self) { x, _ in
+            guard let x = x as? String, x.hasPrefix("composr-effect:") else { return }
+            let e = String(x.dropFirst(15))
+            Task { @MainActor in
+                app.edit(label: copy ? "Copy Effect" : "Move Effect") { $0.move(effect: e, to: track.id, before: before, copy: copy) }
+            }
+        }
+        return true
     }
     private func open(_ e: ID? = nil) {
         app.trackID = track.id

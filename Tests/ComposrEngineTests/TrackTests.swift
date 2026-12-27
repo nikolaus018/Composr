@@ -34,6 +34,26 @@ import Testing
             #expect((b.markers?.isEmpty == false || b.arrangement.isEmpty) && abs(b.totalBeats - a.totalBeats) < 0.01)
         }
     }
+    @Test func changesOnTheRulerMoveAndGo() {
+        var s = Self.song
+        s.setMeter(3, 4, from: 16)
+        s.setMeter(4, 4, from: 28)
+        s.setTempo(90, from: 8)
+        s.setTempo(140, from: 16)
+        s.setKey(Key(4, .minor), from: 8)
+        s.move(.tempo, from: 8, to: 16.4)
+        #expect(s.tempoTrack?.map(\.beat) == [0, 16] && s.tempoTrack?[1].bpm == 90)
+        s.move(.key, from: 8, to: 0)
+        #expect(s.keyTrack?.map(\.beat) == [4], "the beginning keeps its own")
+        // Before it lie bars of four beats, whatever it makes of those after it.
+        s.move(.meter, from: 16, to: 21)
+        #expect(s.meterTrack?.map(\.beat) == [20, 28] && s.barLines.beat(6) == 23)
+        s.remove(.meter, at: 20)
+        #expect(s.meterTrack == nil, "four after four is no change")
+        s.remove(.key, at: 4)
+        s.remove(.tempo, at: 16)
+        #expect(s.keyTrack == nil && s.tempoTrack == nil)
+    }
     @Test func aSplitIsNeverHeardAndCanBeJoined() {
         var s = Self.song
         let was = Self.levels(s)

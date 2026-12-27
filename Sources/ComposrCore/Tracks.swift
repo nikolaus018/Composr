@@ -136,6 +136,52 @@ extension Song {
         if b < 0.01 { tempo = v }
         tempoTrack = t.count > 1 ? t : nil
     }
+    /// What can change along the ruler.
+    public enum Sign: String, Sendable {
+        case tempo = "Tempo"
+        case key = "Key"
+        case meter = "Time Signature"
+    }
+    /// Moves a change of tempo, key or time signature to the bar nearest to a beat. One that's there already gives way. The beginning of the song keeps its own.
+    public mutating func move(_ s: Sign, from a: Double, to b: Double) {
+        guard a > 0.01 else { return }
+        // Bars are counted without the time signature that moves.
+        var bare = self
+        if s == .meter { bare.meterTrack?.removeAll { abs($0.beat - a) < 0.01 } }
+        let l = bare.barLines
+        let b = max(l.beat(1), l.nearest(b))
+        func put<T>(_ t: [T]?, _ at: WritableKeyPath<T, Double>) -> [T]? {
+            guard var t, let i = t.firstIndex(where: { abs($0[keyPath: at] - a) < 0.01 }) else { return t }
+            var c = t.remove(at: i)
+            t.removeAll { abs($0[keyPath: at] - b) < 0.01 }
+            c[keyPath: at] = b
+            return (t + [c]).sorted { $0[keyPath: at] < $1[keyPath: at] }
+        }
+        switch s {
+        case .tempo: tempoTrack = put(tempoTrack, \.beat)
+        case .key:
+            keyTrack = put(keyTrack, \.beat)
+            tidyKeys()
+        case .meter:
+            meterTrack = put(meterTrack, \.beat)
+            tidyMeters()
+        }
+    }
+    /// Takes a change away: what was before goes on.
+    public mutating func remove(_ s: Sign, at b: Double) {
+        guard b > 0.01 else { return }
+        switch s {
+        case .tempo:
+            let t = (tempoTrack ?? []).filter { abs($0.beat - b) > 0.01 }
+            tempoTrack = t.count > 1 || t.first.map({ $0.bpm != tempo }) == true ? t : nil
+        case .key:
+            keyTrack?.removeAll { abs($0.beat - b) < 0.01 }
+            tidyKeys()
+        case .meter:
+            meterTrack?.removeAll { abs($0.beat - b) < 0.01 }
+            tidyMeters()
+        }
+    }
     /// The chords between two beats, counted from the first of them. What already sounds there counts from the start.
     public func chords(from a: Double, to b: Double) -> [ChordEvent] {
         guard let h = harmony, !h.isEmpty else { return [] }

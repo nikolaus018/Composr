@@ -1145,6 +1145,26 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         fails(["op": "layer", "track": "Keys", "sound": "Trap Kit"], "drum kit", in: s)
         Shelf.open(nil)
     }
+    @Test func anEffectMovesWithItsAutomation() throws {
+        var s = beat()
+        let keys = try s.find(track: "Keys", Focus()).id
+        let bass = try s.find(track: "Bass", Focus()).id
+        s.tracks[s.trackIndex(keys)!].effects = [EffectSlot(id: "a", "eq"), EffectSlot(id: "b", "comp", sidechain: bass, sidechainPad: 36)]
+        s.tracks[s.trackIndex(bass)!].effects = [EffectSlot(id: "c", "delay")]
+        s.tracks[s.trackIndex(keys)!].automation = [
+            AutomationLane(target: "volume", points: [AutomationPoint(0, 1)]),
+            AutomationLane(target: "fx.b.threshold", points: [AutomationPoint(0, 0.5)]),
+        ]
+        s.move(effect: "b", to: bass, before: "c")
+        #expect(s.track(bass)!.effects.map(\.id) == ["b", "c"] && s.track(keys)!.effects.map(\.id) == ["a"])
+        #expect(s.track(bass)!.effects[0].sidechain == nil && s.track(bass)!.automation?.map(\.target) == ["fx.b.threshold"])
+        #expect(s.track(keys)!.automation?.map(\.target) == ["volume"])
+        s.move(effect: "b", to: keys, copy: true)
+        let k = s.track(keys)!
+        #expect(k.effects.count == 2 && k.effects[1].id != "b" && k.automation?.last?.target == "fx.\(k.effects[1].id).threshold")
+        s.move(effect: "a", to: keys)
+        #expect(s.track(keys)!.effects.last?.id == "a")
+    }
     @Test func aDamagedShelfIsSetAside() throws {
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(newID()).json")
         let aside = f.deletingPathExtension().appendingPathExtension("damaged.json")

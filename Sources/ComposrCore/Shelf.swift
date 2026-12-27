@@ -84,3 +84,37 @@ extension Track {
         }
     }
 }
+extension Song {
+    /// Takes one effect to another track, or to another place on its own, with the automation of its controls. A copy leaves the first one there.
+    /// - Parameter before: the effect it goes in front of; nil is the end.
+    public mutating func move(effect e: ID, to t: ID, before: ID? = nil, copy: Bool = false) {
+        guard e != before, let a = tracks.firstIndex(where: { $0.effects.contains { $0.id == e } }), let b = trackIndex(t),
+            let i = tracks[a].effects.firstIndex(where: { $0.id == e })
+        else { return }
+        var x = tracks[a].effects[i]
+        var lanes = (tracks[a].automation ?? []).filter { $0.target.hasPrefix("fx.\(e).") }
+        if copy {
+            x.id = newID()
+            for k in lanes.indices {
+                lanes[k] = AutomationLane(
+                    target: lanes[k].target.replacingOccurrences(of: "fx.\(e).", with: "fx.\(x.id)."), points: lanes[k].points)
+            }
+        } else {
+            tracks[a].effects.remove(at: i)
+            tracks[a].automation?.removeAll { $0.target.hasPrefix("fx.\(e).") }
+            if tracks[a].automation?.isEmpty == true { tracks[a].automation = nil }
+        }
+        if x.sidechain == t {
+            x.sidechain = nil
+            x.sidechainPad = nil
+        }
+        if let k = tracks[b].effects.firstIndex(where: { $0.id == before }) {
+            tracks[b].effects.insert(x, at: k)
+        } else if tracks[b].kind == .master, let k = tracks[b].effects.lastIndex(where: { $0.type == "limiter" }), x.type != "limiter" {
+            tracks[b].effects.insert(x, at: k)
+        } else {
+            tracks[b].effects.append(x)
+        }
+        if !lanes.isEmpty { tracks[b].automation = (tracks[b].automation ?? []) + lanes }
+    }
+}

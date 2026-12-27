@@ -1008,10 +1008,7 @@ extension AppModel {
         }
     }
     func removeTempo(at b: Double) {
-        edit(label: "Remove Tempo Change") { s in
-            let t = (s.tempoTrack ?? []).filter { abs($0.beat - b) > 0.01 }
-            s.tempoTrack = t.count > 1 || t.first.map({ $0.bpm != s.tempo }) == true ? t : nil
-        }
+        edit(label: "Remove Tempo Change") { $0.remove(.tempo, at: b) }
     }
 
     // MARK: Parts of the song

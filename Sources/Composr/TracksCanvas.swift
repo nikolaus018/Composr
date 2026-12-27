@@ -47,7 +47,10 @@ final class TracksCanvas: TimeCanvas {
         case marker(ID)
         case markerEnd(ID)
         case newMarker
+        case sign(Song.Sign, Double)
     }
+    /// Where the signs on the ruler were drawn, from the left and from the top of what's visible.
+    private var signs: [(r: NSRect, what: Song.Sign, beat: Double)] = []
     private var zone = Zone.none, grab: ID?, was: Song?, going: [ID] = [], copying = false, wasPicked = false, says: String?, part: Marker?
     /// Where the next paste goes: where you clicked last.
     private(set) var mark: (beat: Double, track: ID?)?
@@ -111,7 +114,13 @@ final class TracksCanvas: TimeCanvas {
     private func inRuler(_ p: CGPoint) -> Bool { p.y < visibleRect.minY + Self.ruler }
     private func inParts(_ p: CGPoint) -> Bool { !inRuler(p) && p.y < visibleRect.minY + Self.top }
     private func find(_ p: CGPoint) -> (TracksState.Block?, Zone) {
-        if inRuler(p) { return (nil, .ruler) }
+        if inRuler(p) {
+            let top = visibleRect.minY
+            if let g = signs.last(where: { $0.r.insetBy(dx: -1, dy: -4).contains(CGPoint(x: p.x, y: p.y - top)) }) {
+                return (nil, .sign(g.what, g.beat))
+            }
+            return (nil, .ruler)
+        }
         if inParts(p) {
             if let m = s.markers.last(where: { abs($0.end * beatW - p.x) < 5 }) { return (nil, .markerEnd(m.id)) }
             if let m = s.markers.last(where: { p.x >= $0.at * beatW && p.x < $0.end * beatW }) { return (nil, .marker(m.id)) }
@@ -143,6 +152,7 @@ final class TracksCanvas: TimeCanvas {
         case .loop: return TracksCanvas.loopCursor
         case .span: return .crosshair
         case .marker: return .openHand
+        case .sign(_, let b): return b < 0.01 ? .arrow : held ? .closedHand : .openHand
         default: return .arrow
         }
     }
@@ -196,6 +206,18 @@ final class TracksCanvas: TimeCanvas {
         copying = false
         switch z {
         case .ruler: break
+        case .sign(let what, let b):
+            guard clicks == 2 else { return }
+            zone = .none
+            if what == .tempo {
+                app.askTempo(at: b)
+            } else {
+                // Keys and time signatures are chosen from a list.
+                let m = NSMenu()
+                m.autoenablesItems = false
+                what == .key ? keys(m, from: b) : meters(m, from: b)
+                m.popUp(positioning: nil, at: p, in: self)
+            }
         case .marker(let id):
             guard let m = s.markers.first(where: { $0.id == id }) else { return }
             part = m
@@ -254,6 +276,16 @@ final class TracksCanvas: TimeCanvas {
             let a = step(min(from.x, p.x) / beatW, f, down: true)
             let b = round(max(from.x, p.x) / beatW, grain, .up)
             onStep("\(a) \(b)") { app.loop(max(0, a)...max(a + grain, b)) }
+        case .sign(let what, let b):
+            guard b > 0.01 else { return }
+            let to = max(0, lines.nearest(max(0, b + d)))
+            onStep("\(to)") {
+                app.edit("grid-sign-\(serial)", label: "Move \(what.rawValue) Change") { q in
+                    q = was
+                    q.move(what, from: b, to: to)
+                }
+                says = "\(what.rawValue) change at \(place(to))"
+            }
         case .newMarker:
             let a = step(min(from.x, p.x) / beatW, f, down: true)
             let b = lines.up(max(from.x, p.x) / beatW)
@@ -456,9 +488,47 @@ final class TracksCanvas: TimeCanvas {
         let v = visibleRect
         if y(i) < v.minY + Self.top { scrollTo(y: y(i) - Self.top) } else if y(i + 1) > v.maxY { scrollTo(y: y(i + 1) - v.height) }
     }
+    /// The middle of a sign, for tests that take hold of it.
+    func spot(of w: Song.Sign, at b: Double) -> CGPoint? {
+        signs.first { $0.what == w && abs($0.beat - b) < 0.01 }.map { CGPoint(x: $0.r.midX, y: visibleRect.minY + $0.r.midY) }
+    }
+    private func keys(_ m: NSMenu, from b: Double) {
+        guard let app else { return }
+        let now = app.song.key(at: b)
+        for (title, scale) in [("Major", Scale.major), ("Minor", .minor)] {
+            m.sub(title) { q in
+                for t in 0..<12 {
+                    let k = Key(t, scale)
+                    q.add(printed(k.name), check: k == now) { app.edit(label: "Change Key") { $0.setKey(k, from: b) } }
+                }
+            }
+        }
+    }
+    private func meters(_ m: NSMenu, from b: Double) {
+        guard let app else { return }
+        let now = lines.run(at: b).name
+        for v in ["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"] {
+            let p = v.split(separator: "/").compactMap { Int($0) }
+            m.add(v, check: v == now) { app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1], from: b) } }
+        }
+    }
     override func fill(_ m: NSMenu, at p: CGPoint) {
         guard let app else { return }
         let (b, z) = find(p)
+        if case .sign(let what, let b) = z {
+            // A sign's own menu: to something else, or away.
+            switch what {
+            case .tempo:
+                m.add("Change Tempo…") { app.askTempo(at: b) }
+                if b > 0.01 { m.add("Even Change up to Here", check: app.glides(to: b)) { app.glide(to: b) } }
+            case .key: m.sub("Change Key") { self.keys($0, from: b) }
+            case .meter: m.sub("Change Time Signature") { self.meters($0, from: b) }
+            }
+            guard b > 0.01 else { return }
+            m.line()
+            m.add("Delete") { app.edit(label: "Remove \(what.rawValue) Change") { $0.remove(what, at: b) } }
+            return
+        }
         let at = max(0, step(p.x / beatW, []))
         switch z {
         case .ruler:
@@ -475,36 +545,16 @@ final class TracksCanvas: TimeCanvas {
                 m.add("Remove the Tempo Change at \(place(t.beat))") { app.removeTempo(at: t.beat) }
             }
             let there = self.lines.down(max(0, at))
-            m.sub("Change Key Here") { n in
-                let now = app.song.key(at: there)
-                for (title, scale) in [("Major", Scale.major), ("Minor", .minor)] {
-                    n.sub(title) { q in
-                        for t in 0..<12 {
-                            let k = Key(t, scale)
-                            q.add(k.name, check: k == now) { app.edit(label: "Change Key") { $0.setKey(k, from: there) } }
-                        }
-                    }
-                }
-            }
+            m.sub("Change Key Here") { self.keys($0, from: there) }
             if let k = s.keys.last(where: { $0.beat <= at + 0.01 }) {
                 m.add("Remove the Key Change at \(place(k.beat))") {
-                    app.edit(label: "Remove Key Change") { s in
-                        s.keyTrack = s.keyTrack.flatMap { t in t.count > 1 ? t.filter { $0 != k } : nil }
-                    }
+                    app.edit(label: "Remove Key Change") { $0.remove(.key, at: k.beat) }
                 }
             }
-            m.sub("Change Time Signature Here") { n in
-                let now = self.lines.run(at: there).name
-                for v in ["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"] {
-                    let p = v.split(separator: "/").compactMap { Int($0) }
-                    n.add(v, check: v == now) { app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1], from: there) } }
-                }
-            }
+            m.sub("Change Time Signature Here") { self.meters($0, from: there) }
             if let k = self.lines.runs.dropFirst().last(where: { $0.beat <= at + 0.01 }) {
                 m.add("Remove the Time Signature at \(place(k.beat))") {
-                    app.edit(label: "Remove Time Signature") { s in
-                        s.meterTrack = s.meterTrack.flatMap { t in t.count > 1 ? t.filter { abs($0.beat - k.beat) > 0.01 } : nil }
-                    }
+                    app.edit(label: "Remove Time Signature") { $0.remove(.meter, at: k.beat) }
                 }
             }
             m.line()
@@ -806,13 +856,15 @@ final class TracksCanvas: TimeCanvas {
         let y0 = v.minY + Self.ruler
         // Where the tempo, the key or the time signature changes, small signs beside each other say to what.
         var next: [Int: CGFloat] = [:]
-        func sign(_ beat: Double, _ t: String, _ c: NSColor) {
+        signs = []
+        func sign(_ what: Song.Sign, _ beat: Double, _ t: String, _ c: NSColor) {
             let q = NSAttributedString(
                 string: t,
                 attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
             let k = Int((beat * 100).rounded())
             let r = NSRect(x: next[k] ?? beat * beatW + 24, y: v.minY + 5, width: q.size().width + 8, height: 13)
             next[k] = r.maxX + 3
+            signs.append((r.offsetBy(dx: 0, dy: -v.minY), what, beat))
             guard r.maxX > dirty.minX, r.minX < dirty.maxX else { return }
             NSColor.windowBackgroundColor.setFill()
             r.fill()
@@ -820,11 +872,11 @@ final class TracksCanvas: TimeCanvas {
             NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
             q.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
         }
-        for m in lines.runs.dropFirst() { sign(m.beat, m.name, .systemPurple) }
+        for m in lines.runs.dropFirst() { sign(.meter, m.beat, m.name, .systemPurple) }
         for (i, t) in s.tempos.enumerated() {
-            sign(t.beat, (i > 0 && s.tempos[i - 1].glide == true ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1), .systemOrange)
+            sign(.tempo, t.beat, (i > 0 && s.tempos[i - 1].glide == true ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1), .systemOrange)
         }
-        for t in s.keys { sign(t.beat, "♯ " + printed(t.key.name), .systemTeal) }
+        for t in s.keys { sign(.key, t.beat, "♯ " + printed(t.key.name), .systemTeal) }
         for m in s.markers + (part.map { q in if case .newMarker = zone, moved { return [q] } else { return [] } } ?? []) {
             let r = NSRect(x: m.at * beatW + 0.5, y: y0 + 1, width: max(3, m.length * beatW - 1.5), height: Self.parts - 3)
             guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }
