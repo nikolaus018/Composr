@@ -2,6 +2,8 @@
 # Plays the real app through its features on throwaway folders: the walkthrough, the gestures, an AI assistant and the Claude window, side by side.
 # `mic` tests recording (it has to hear itself), `shots` photographs every screen. Everything else is silent.
 cd "$(dirname "$0")/.."
+# Where somebody works on the same Mac, a script of their own can say no.
+[ "$1" != copy ] && [ -x overnight/away ] && { overnight/away || exit 1; overnight/guard > /dev/null 2>&1 &! }
 # Tests run a copy with a name of its own, so they never touch the settings of the real app.
 T=build/Test.app
 # Several runs may start at once: the first one makes the copy, the others wait for it.
@@ -17,6 +19,7 @@ run() {
   if [ ! -e $A ] || [ $T/Contents/MacOS/Composr -nt $A/Contents/MacOS/Composr ]; then
     mkdir -p build/copies; rm -rf $A; cp -Rc $T $A; plutil -replace CFBundleIdentifier -string $id $A/Contents/Info.plist; codesign -f -s - $A 2> /dev/null; touch $A/Contents/MacOS/Composr
   fi
+  [ "$(plutil -extract LSUIElement raw $A/Contents/Info.plist 2> /dev/null)" = true ] || { echo "FAIL  $A is an old copy"; return 1 }
   defaults delete $id > /dev/null 2>&1
   COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $A/Contents/MacOS/Composr -ApplePersistenceIgnoreState YES; c=$?
   # Nothing of it stays on this Mac.
