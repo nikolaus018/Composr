@@ -436,6 +436,17 @@ final class TracksCanvas: TimeCanvas {
         app.edit("regionnudge", label: "Move") { $0.move(ids, by: Double(dx) * (fine ? 1.0 / 24 : self.grain)) }
         return true
     }
+    private var high: CGFloat = 0
+    /// When the keyboard or a taller editor takes room away, the chosen track stays in sight if it was.
+    override func resize() {
+        super.resize()
+        let v = enclosingScrollView?.contentView.bounds ?? visibleRect
+        if high > 1, abs(high - v.height) > 1, let i = row(of: s.track) {
+            let mid = y(i) + s.tall / 2
+            if mid > v.minY + Self.top, mid < v.minY + high { scrollRow(i) }
+        }
+        high = v.height
+    }
     private func scrollRow(_ i: Int) {
         let v = visibleRect
         if y(i) < v.minY + Self.top { scrollTo(y: y(i) - Self.top) } else if y(i + 1) > v.maxY { scrollTo(y: y(i + 1) - v.height) }
@@ -746,6 +757,11 @@ final class TracksCanvas: TimeCanvas {
             guard i >= 0, i < p.count else { continue }
             var m: Float = 0
             for q in i..<min(j, p.count) { m = max(m, p[q]) }
+            // Zoomed far in, it goes evenly from one value to the next instead of in steps.
+            if per < 1, i + 1 < p.count {
+                let f = Float(start + k * per * (w.back ? -1 : 1) - Double(i))
+                m = p[i] + (p[i + 1] - p[i]) * min(1, max(0, f))
+            }
             let q = max(0.5, CGFloat(min(1, m * g)) * half)
             bars.append(NSRect(x: x, y: mid - q, width: 1, height: q * 2))
         }

@@ -55,7 +55,7 @@ import SwiftUI
             x += 120
         }
         write(s.name, 40, .bold, CGPoint(x: x, y: 44), size.width - x - 48, 0.1, c)
-        let secs = s.totalBeats * 60 / max(1, s.tempo)
+        let secs = s.duration
         let facts = [
             secs > 1 ? Duration.seconds(secs).formatted(.time(pattern: .minuteSecond)) : nil, "\(Notation.short(s.tempo)) bpm", s.key.name,
             "\(s.parts.count) track\(s.parts.count == 1 ? "" : "s")",

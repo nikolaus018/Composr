@@ -351,9 +351,10 @@ extension Exporter {
         guard beat.tracks.contains(where: { !$0.mute && $0.kind != .bus && $0.kind != .master }) else { return nil }
         let v = render(solo, store: store, stem: t, tail: 0)
         let m = render(beat, store: store, tail: 0)
-        let per = 60 / song.tempo * engineRate
-        let i0 = max(0, Int(a * per))
-        let i1 = min(v[0].count, m[0].count, Int(b * per))
+        // Where the beats are, also when the tempo changes on the way.
+        let map = Compiler.tempoMap(song, Compiler.placements(song, .song))
+        let i0 = max(0, Int(map.sample(a)))
+        let i1 = min(v[0].count, m[0].count, Int(map.sample(b)))
         let w = 9600
         guard i1 - i0 > w * 10 else { return nil }
         // Only the moments with singing in them count, for both.

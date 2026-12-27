@@ -175,4 +175,16 @@ import Testing
         s.arrangement[5].at = nil
         #expect(s.totalBeats == s.placed.map(\.end).max())
     }
+
+    @Test func theLengthOfASongKnowsItsTempoChanges() {
+        var s = Song(name: "t", tempo: 120)
+        s.tracked = true
+        s.end = 64
+        #expect(abs(s.duration - 32) < 1e-9)
+        s.tempoTrack = [TempoChange(beat: 0, bpm: 120), TempoChange(beat: 32, bpm: 60)]
+        #expect(abs(s.duration - 48) < 1e-9)
+        s.tempoTrack = [TempoChange(beat: 0, bpm: 60, glide: true), TempoChange(beat: 32, bpm: 120)]
+        // Evenly from 60 to 120 over 32 beats, then 32 more at 120.
+        #expect(abs(s.duration - (32 * log(2.0) + 16)) < 0.01, "\(s.duration)")
+    }
 }

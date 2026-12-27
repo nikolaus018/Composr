@@ -8,7 +8,7 @@ extension Describe {
         let L = s.barLength
         func bar(_ b: Double) -> String { Notation.short(s.bar(b), 2) }
         var o = [
-            "Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.bar(s.totalBeats) - 1, 1)) bars, \(time(s.totalBeats * 60 / s.tempo)). It's made of tracks with regions; every place is a bar of the song"
+            "Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.bar(s.totalBeats) - 1, 1)) bars, \(time(s.duration)). It's made of tracks with regions; every place is a bar of the song"
         ]
         var see: [String] = []
         if let t = f.track.flatMap({ s.track($0) }) { see.append("track \(t.name)") }

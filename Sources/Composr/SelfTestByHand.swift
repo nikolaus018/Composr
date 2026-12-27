@@ -344,7 +344,8 @@ extension SelfTest {
         check(
             over?.isHidden == false && over!.frame.minX > 1 && find(RackCanvas.self)?.head.isHidden == false,
             "the playhead moves over the tracks and through the open region",
-            "\(over?.isHidden == false) \(over?.frame.minX ?? -1) \(find(RackCanvas.self)?.head.isHidden == false) \(a.pane) \(a.engine.beat()) \(a.playing)")
+            "\(over?.isHidden == false) \(over?.frame.minX ?? -1) \(find(RackCanvas.self)?.head.isHidden == false) \(a.pane) \(a.engine.beat()) \(a.playing)"
+        )
         a.stop()
         a.rewind()
         await wait(0.3)

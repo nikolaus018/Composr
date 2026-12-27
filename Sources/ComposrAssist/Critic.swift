@@ -52,7 +52,8 @@ public enum Critic {
     static func stuck(_ s: Song) -> String? {
         let bar = s.barLength
         let end = Int((s.totalBeats / bar).rounded(.up))
-        guard end >= 24 else { return nil }
+        // With time signatures that change, bars aren't alike and can't be compared one by one.
+        guard end >= 24, s.meterTrack == nil else { return nil }
         var said: [String] = []
         said.reserveCapacity(end)
         let placed = s.placed.filter { $0.use.muted != true }

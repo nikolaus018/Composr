@@ -12,10 +12,15 @@ extension AppModel {
         guard let p = song.placed.first(where: { $0.use.id == id }), let x = song.section(p.use.section) else { return nil }
         var u = p.use
         u.muted = nil
-        u.at = 0
-        u.row = 0
         var s = song
         s.arrangement = [u]
+        // Cut out where it is, so automation, tempo and key are the ones it's heard with.
+        if s.isTracked, u.at != nil {
+            s = s.excerptForBounce(p.start, p.end)
+        } else {
+            s.arrangement[0].at = 0
+            s.arrangement[0].row = 0
+        }
         return await saveSample(s, n ?? x.name)
     }
     func saveSample(use id: ID, named n: String? = nil) async -> URL? { await saveSample(block: id, named: n) }

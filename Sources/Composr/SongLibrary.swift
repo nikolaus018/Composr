@@ -34,7 +34,7 @@ struct SongInfo: Identifiable, Hashable, Sendable {
         let i = SongInfo(
             url: u, name: u.deletingPathExtension().lastPathComponent, modified: at,
             created: (try? u.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? at, tempo: s?.tempo,
-            key: s?.key.name ?? "Can\u{2019}t be read", seconds: s.map { $0.totalBeats * 60 / max(1, $0.tempo) } ?? 0, channels: played,
+            key: s?.key.name ?? "Can\u{2019}t be read", seconds: s.map { $0.duration } ?? 0, channels: played,
             recordings: s.map { s in
                 s.sections.reduce(0) {
                     $0 + $1.parts.values.reduce(0) { $0 + $1.clips.filter { $0.stretch == .voice }.reduce(0) { $0 + $1.takes.count } }
