@@ -5,7 +5,6 @@ import ComposrEngine
 
 /// What reaches past the song itself: samples on disk, the transport, what's on screen, versions and the app's own settings.
 extension Assistant {
-    private var app: AppModel { AppModel.shared! }
     private func track(_ a: JSON) throws -> Track { try app.song.find(track: a["track"].text, focus, any: true) }
     /// By its name, or the way list writes it, with the date behind it. Several versions can share a name; the newest is meant then.
     private func version(_ n: String) throws -> Commit {
@@ -351,9 +350,21 @@ extension Assistant {
         case "steps":
             song()
             app.pane = .steps
+        case "event list":
+            song()
+            app.pane = .roll
+            app.listing = true
+        case "pitch", "waveform":
+            guard app.track?.kind == .audio else {
+                throw AssistError("Only recordings have a pitch editor. Say which track, and which bars.")
+            }
+            song()
+            app.pane = .roll
+            app.tuning = a["view"].text == "pitch"
         case "piano roll":
             song()
             app.pane = .roll
+            app.listing = false
             if let q = a["control"].text?.lowercased() {
                 let k = ControlLane.Kind.allCases.first { $0.title.lowercased() == q || $0.rawValue == q }
                 guard k != nil || q == "velocity" else {
@@ -384,7 +395,7 @@ extension Assistant {
             app.automate(g, t.id)
         default:
             throw AssistError(
-                "\"view\" is steps, piano roll, mixer, lyrics, sing, sound, effects, groove, automation, browser, versions, export or songs."
+                "\"view\" is steps, piano roll, mixer, lyrics, sing, sound, effects, groove, automation, browser, versions, export, songs, tuner, event list, pitch or waveform."
             )
         }
         if let n = a["notes"].text {
@@ -448,6 +459,7 @@ extension Assistant {
                 app.click.volume = max(0.1, n / 100)
             case "fold_to_scale": app.onlyKeyNotes = try on()
             case "ghost_notes": app.ghosts = try on()
+            case "shortcuts": try shortcuts(v)
             case "keyboard": app.keysOpen = try on()
             case "browser": app.browsing = try on()
             case "snap":
@@ -482,7 +494,7 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite."
+                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts."
                 )
             }
         }
@@ -491,6 +503,11 @@ extension Assistant {
             "metronome: \(app.metronome ? "on" : "off")",
             "count_in: \(app.countIn ? "\(app.countInBars) bar\(app.countInBars == 1 ? "" : "s")" : "off")",
             "record_automation: \(app.autoWrite.rawValue)",
+            "shortcuts of their own: "
+                + (Shortcuts.shared.own.isEmpty
+                    ? "none"
+                    : Shortcuts.shared.own.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value.isEmpty ? "none" : $0.value)" }.joined(
+                        separator: ", ")),
             "click_sound: \(["click", "wood block", "tone"][min(2, app.click.sound)])", "click_split: \(app.click.split)",
             "click_volume: \(Int(app.click.volume * 100))",
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",

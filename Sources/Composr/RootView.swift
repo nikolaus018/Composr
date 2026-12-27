@@ -204,7 +204,7 @@ struct MainToolbar: ToolbarContent {
     @State private var settings = false
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button("Songs", systemImage: "music.note.list") { app.showLibrary() }.help("All your songs (⌘O)")
+            Button("Songs", systemImage: "music.note.list") { app.showLibrary() }.help(Shortcuts.help("All your songs", "Songs…", "⌘O"))
         }
         ToolbarItemGroup(placement: .principal) {
             Button("Go to Beginning", systemImage: "backward.end.fill") { app.rewind() }.help("Go to the beginning (Return)")
@@ -213,11 +213,11 @@ struct MainToolbar: ToolbarContent {
             Button(
                 app.recording != nil ? "Finish Recording" : "Record",
                 systemImage: app.recording != nil ? "record.circle.fill" : "record.circle"
-            ) { app.record() }.foregroundStyle(.red).help("Record on the selected track (⌘R)").popover(
+            ) { app.record() }.foregroundStyle(.red).help(Shortcuts.help("Record on the selected track", "Record", "⌘R")).popover(
                 isPresented: Bindable(app).tunerOpen, arrowEdge: .bottom
             ) { TunerView() }
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help(
-                "Loop part of the song (⇧⌘L). Drag across the bar numbers to choose which.")
+                Shortcuts.help("Loop part of the song", "Loop", "⇧⌘L") + ". Drag across the bar numbers to choose which.")
         }
         if !app.isTracked {
             ToolbarItem(placement: .principal) {
@@ -243,7 +243,8 @@ struct MainToolbar: ToolbarContent {
         // In a small window these two are in the tempo popover only.
         if !app.compact {
             ToolbarItemGroup(placement: .principal) {
-                Toggle("Metronome", systemImage: "metronome", isOn: Bindable(app).metronome).help("Metronome (⇧⌘M)")
+                Toggle("Metronome", systemImage: "metronome", isOn: Bindable(app).metronome).help(
+                    Shortcuts.help("Metronome", "Metronome", "⇧⌘M"))
                 Toggle(isOn: Bindable(app).countIn) { Text("1234").font(.caption.weight(.semibold).monospacedDigit()) }.help(
                     "Count-in: clicks before recording. How many bars is in the tempo settings"
                 ).accessibilityLabel("Count-In")
@@ -260,17 +261,21 @@ struct MainToolbar: ToolbarContent {
             Toggle(
                 "Mixer", systemImage: "slider.vertical.3",
                 isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })
-            ).help(app.screen == .mix ? "Back to the song (⌘3)" : "Mixer (⌘3)")
+            ).help(app.screen == .mix ? Shortcuts.help("Back to the song", "Mixer", "⌘3") : Shortcuts.help("Mixer", "Mixer", "⌘3"))
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help("Export your song (⌘E)")
+            Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help(
+                Shortcuts.help("Export your song", "Export…", "⌘E"))
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
             Button(app.panelOpen ? "Hide Panel" : "Show Panel", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.symbolEffect(
                 .pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)
-            ).help(app.panelOpen ? "Hide Claude, lyrics and track settings (⌥⌘I)" : "Show Claude, lyrics and track settings (⌥⌘I)")
+            ).help(
+                app.panelOpen
+                    ? Shortcuts.help("Hide Claude, lyrics and track settings", "Panel", "⌥⌘I")
+                    : Shortcuts.help("Show Claude, lyrics and track settings", "Panel", "⌥⌘I"))
         }
     }
 }

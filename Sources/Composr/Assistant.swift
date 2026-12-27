@@ -61,7 +61,7 @@ import SwiftUI
     @ObservationIgnored private var target: Target?
     /// The song as it was when the musician last asked for something. What's been written since is Claude's own draft.
     @ObservationIgnored var asked: Song?
-    private var app: AppModel { AppModel.shared! }
+    var app: AppModel { AppModel.shared! }
 
     @ObservationIgnored private var watching = false
     func start() {

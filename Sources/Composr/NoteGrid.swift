@@ -42,9 +42,9 @@ struct NoteGrid: View {
                     app.record()
                 } label: {
                     Label("Record", systemImage: "record.circle.fill")
-                }.tint(.red).help("Record what you play (⌘R)")
+                }.tint(.red).help(Shortcuts.help("Record what you play", "Record", "⌘R"))
                 Button("Musical Typing", systemImage: "keyboard") { app.keysOpen = true }.help(
-                    "Play with the letters on your keyboard (⌘K)")
+                    Shortcuts.help("Play with the letters on your keyboard", "Keyboard", "⌘K"))
             }.buttonStyle(.bordered).padding(.bottom, VelocityLane.height + 12)
         }
     }

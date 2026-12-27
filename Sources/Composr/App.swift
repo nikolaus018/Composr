@@ -55,10 +55,23 @@ final class Delegate: NSObject, NSApplicationDelegate {
         self.run = run
     }
 
-    static func all(_ a: AppModel) -> [Action] {
-        [new(a), save(a), file(a), transport(a), song(a), a.isTracked ? region(a) : pattern(a), channel(a), notes(a), view(a)].flatMap {
-            $0.flatMap { $0 }
-        }
+    static func all(_ a: AppModel) -> [Action] { menus(a).flatMap { $0.1.flatMap { $0 } } }
+    /// By the menu they're in.
+    static func menus(_ a: AppModel) -> [(String, [[Action]])] {
+        [
+            ("File", new(a) + save(a) + file(a)), ("Edit", edit(a) + notes(a)), ("Transport", transport(a)), ("Song", song(a)),
+            a.isTracked ? ("Region", region(a)) : ("Pattern", pattern(a)), ("Track", channel(a)), ("View", view(a)),
+        ]
+    }
+    static func edit(_ a: AppModel) -> [[Action]] {
+        [
+            [
+                Action("Duplicate", "d", ai: "change region") {
+                    if a.picked.isEmpty { _ = a.surface?.duplicateSelection() } else { a.duplicatePicked() }
+                }, Action("Split at Playhead", "t", ai: "change region") { a.splitAtPlayhead() },
+                Action("Quantize Notes", "u", ai: "change edit_notes") { a.quantize() },
+            ]
+        ]
     }
     static func new(_ a: AppModel) -> [[Action]] {
         [
@@ -330,6 +343,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 }, Action("Track Settings", "7", ai: "show sound") { a.inspecting.toggle() },
             ],
             [
+                Action(
+                    a.listing ? "Show Piano Roll" : "Show Event List", id: "Event List", ai: "show event list",
+                    on: a.track?.kind == .instrument
+                ) {
+                    let v = !a.listing
+                    a.showLane(a.underNotes)
+                    a.listing = v
+                },
                 Action("Velocity Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(nil) },
                 Action("Pitch Bend Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.bend) },
                 Action("Modulation Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.mod) },
@@ -411,10 +432,7 @@ struct Menus: Commands {
                 .keyboardShortcut("a")
             Divider()
             Group {
-                Button("Duplicate") { if app.picked.isEmpty { _ = app.surface?.duplicateSelection() } else { app.duplicatePicked() } }
-                    .keyboardShortcut("d")
-                Button("Split at Playhead") { app.splitAtPlayhead() }.keyboardShortcut("t")
-                Button("Quantize Notes") { app.quantize() }.keyboardShortcut("u")
+                MenuItems(groups: Action.edit(app), live: live)
                 Menu("Change Notes") { MenuItems(groups: Action.notes(app), live: live) }
             }.disabled(!live)
         }
@@ -457,7 +475,20 @@ struct MenuItems: View {
     var body: some View {
         ForEach(Array(groups.enumerated()), id: \.0) { i, g in
             if i > 0 { Divider() }
-            ForEach(g) { a in if let k = a.key { button(a).keyboardShortcut(k, modifiers: a.mods) } else { button(a) } }
+            ForEach(g) { a in
+                if Shortcuts.shared.isOwn(a) {
+                    // Your own keys are taken as they are. The usual ones move to where they're easy to reach on your keyboard.
+                    if let k = Shortcuts.shared.current(a) {
+                        button(a).keyboardShortcut(KeyEquivalent(k.key), modifiers: k.mods, localization: .custom)
+                    } else {
+                        button(a)
+                    }
+                } else if let k = a.key {
+                    button(a).keyboardShortcut(k, modifiers: a.mods)
+                } else {
+                    button(a)
+                }
+            }
         }
     }
     private func button(_ a: Action) -> some View { Button(a.title) { a.run() }.disabled(!live || !a.on) }

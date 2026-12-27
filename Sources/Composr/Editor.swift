@@ -18,7 +18,11 @@ struct Editor: View {
             } else if let t = app.track, t.kind == .audio {
                 AudioEditor()
             } else if let t = app.track, t.kind == .instrument {
-                NoteGrid().padding(.horizontal, 14).padding(.bottom, 12)
+                if app.listing {
+                    EventList().padding(.horizontal, 14).padding(.bottom, 12)
+                } else {
+                    NoteGrid().padding(.horizontal, 14).padding(.bottom, 12)
+                }
             } else {
                 VStack(spacing: 12) {
                     Text("Nothing to write notes for yet").font(.title3.weight(.semibold))
@@ -111,7 +115,9 @@ struct EditorBar: View {
                 if !app.isTracked || app.isDrums { Text(app.voiceOnly && !app.isTracked ? "Voices" : "Steps").tag(0) }
                 if !app.isTracked || !app.isDrums { Text(app.track?.kind == .audio ? "Audio" : "Piano Roll").tag(1) }
                 Text("Automation").tag(2)
-            }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Steps (⌘1), piano roll (⌘2) or automation (⌘6)")
+            }.pickerStyle(.segmented).labelsHidden().fixedSize().help(
+                Shortcuts.help("Steps", "Steps", "⌘1") + ", " + Shortcuts.help("piano roll", "Piano Roll", "⌘2") + " or "
+                    + Shortcuts.help("automation", "Automation", "⌘6"))
             if app.isTracked, app.recording == nil, let u = app.use, app.song.isLinked(u.section) {
                 Menu("Linked", systemImage: "link") {
                     Button("Unlink from Its Copies") { app.edit(label: "Unlink") { $0.unlink(u.id) } }
@@ -263,7 +269,9 @@ struct RollBar: View {
                                 .foregroundStyle(Color.primary).fixedSize()
                             Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
                         }
-                    }.help("Change the sound (⌘B)").popover(isPresented: $app.choosing, arrowEdge: .bottom) {
+                    }.help(Shortcuts.help("Change the sound", "Choose Sound…", "⌘B")).popover(
+                        isPresented: $app.choosing, arrowEdge: .bottom
+                    ) {
                         SoundList().frame(width: 280, height: 440)
                     }
                 }
@@ -392,9 +400,10 @@ struct SelectionBar: View {
                     ) { Text("Velocity") }.labelsHidden().controlSize(.small).frame(width: 90)
                 }.help("Velocity: how hard the notes are played")
             }
-            Button("Quantize", systemImage: "square.grid.3x3") { app.quantize() }.help("Put these notes exactly on the grid (⌘U)")
+            Button("Quantize", systemImage: "square.grid.3x3") { app.quantize() }.help(
+                Shortcuts.help("Put these notes exactly on the grid", "Quantize Notes", "⌘U"))
             Button("Duplicate", systemImage: "plus.square.on.square") { app.duplicatePicked() }.help(
-                "Repeat these notes after themselves (⌘D)")
+                Shortcuts.help("Repeat these notes after themselves", "Duplicate", "⌘D"))
             Button("Delete", systemImage: "trash") { app.deletePicked() }.help("Delete these notes (Delete key)")
             Button("Done") { app.picked = [] }
         }.labelStyle(.iconOnly).fixedSize()

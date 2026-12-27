@@ -305,7 +305,7 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs", "tuner",
+                            "versions", "export", "songs", "tuner", "event list", "pitch", "waveform",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Select this track")),
@@ -317,7 +317,7 @@ public enum Tools {
         Tool(
             name: "settings", title: "App Settings",
             about:
-                "Reads the app's settings, and changes the ones in set: metronome, count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite. Change them only when asked.",
+                "Reads the app's settings, and changes the ones in set: metronome, count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default). Change them only when asked.",
             input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]
             ), reads: false),
         Tool(
@@ -423,7 +423,8 @@ public enum Tools {
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
-        ("Find the tempo of a recording", "change recording"), ("Change the key inside a song", "change key_track"),
+        ("Choose your own shortcuts", "settings shortcuts"), ("Find the tempo of a recording", "change recording"),
+        ("Change the key inside a song", "change key_track"),
         ("Split a recording into its instruments", "samples split"),
         ("Bounce in place", "samples bounce"),
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),

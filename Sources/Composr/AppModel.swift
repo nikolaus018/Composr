@@ -195,6 +195,8 @@ enum PartTab: String, CaseIterable {
         }
     }
     var showsHidden = false
+    /// The open region's notes as a list instead of the piano roll.
+    var listing = false
     /// The tracks as they're listed.
     var rows: [Track] { showsHidden ? song.parts : song.parts.filter { $0.hidden != true } }
     func hide(_ t: ID) {

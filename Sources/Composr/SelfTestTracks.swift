@@ -291,6 +291,30 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        a.listing = true
+        await wait(0.3)
+        func table(_ v: NSView?) -> NSTableView? {
+            v.flatMap { ($0 as? NSTableView).flatMap { $0.numberOfColumns == 6 ? $0 : nil } ?? $0.subviews.lazy.compactMap(table).first }
+        }
+        check(
+            table(main?.contentView)?.numberOfRows == a.gridNotes.count, "the event list has a line for every note",
+            "\(table(main?.contentView)?.numberOfRows ?? -1)")
+        if let n = a.solidNotes.first {
+            let before = a.solidNotes
+            let p = n.pitch == 60 ? 61 : 60
+            let ok = a.changeListed(NoteKey(n)) {
+                $0.pitch = p
+                $0.velocity = 64.0 / 127
+            }
+            let m = a.solidNotes.first { $0.pitch == p && abs($0.time - n.time) < 0.001 }
+            check(
+                ok && a.solidNotes.count == before.count && m.map { Int(($0.velocity * 127).rounded()) } == 64,
+                "typing in the event list changes that note", "\(m.map { $0.velocity * 127 } ?? -1)")
+            a.undo()
+            check(a.solidNotes.map(\.pitch) == before.map(\.pitch), "in one step that undo takes back")
+        }
+        a.listing = false
+        await wait(0.2)
         // Tools for the selected notes.
         a.picked = Set(a.gridNotes.prefix(1).map(NoteKey.init))
         let before = a.solidNotes

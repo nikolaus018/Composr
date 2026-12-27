@@ -1245,6 +1245,34 @@ extension SelfTest {
         r = await h.tool("settings", ["set": ["metronome": true, "snap": "1/32"]])
         check(!r.failed && a.metronome && a.snap == 0.125, "it changes settings", r.text)
         _ = await h.tool("settings", ["set": ["metronome": false, "snap": "1/16"]])
+        let ids = Action.all(a).map(\.id)
+        check(
+            Set(ids).count == ids.count, "every command can be told from the others",
+            "\(ids.filter { x in ids.filter { $0 == x }.count > 1 })")
+        let ownKeys = Shortcuts.shared.own
+        func menuKey(_ t: String) -> String {
+            for m in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                m.delegate?.menuNeedsUpdate?(m)
+                m.update()
+                if let i = m.items.first(where: { $0.title == t }) { return i.keyEquivalent }
+            }
+            return "?"
+        }
+        Shortcuts.shared.reset()
+        r = await h.tool("settings", ["set": ["shortcuts": ["Balance Levels": "cmd shift b", "Export": "none"]]])
+        await wait(0.3)
+        check(
+            !r.failed && r.text.contains("Balance Levels = shift cmd b") && menuKey("Balance Levels").lowercased() == "b"
+                && menuKey("Export…") == "",
+            "it changes shortcuts, and the menus follow", "\(menuKey("Balance Levels")) \(menuKey("Export…")) \(r.text.prefix(300))")
+        r = await h.tool("settings", ["set": ["shortcuts": ["Detect Key": "cmd r"]]])
+        check(r.failed && r.text.contains("used by"), "but takes none that's in use", r.text)
+        r = await h.tool("settings", ["set": ["shortcuts": ["Detect Key": "g"]]])
+        check(r.failed && r.text.contains("needs"), "and none that plays a note", r.text)
+        r = await h.tool("settings", ["set": ["shortcuts": ["Balance Levels": "default", "Export…": "default"]]])
+        await wait(0.3)
+        check(Shortcuts.shared.own.isEmpty && menuKey("Export…") == "e", "and brings the usual ones back", menuKey("Export…"))
+        for (k, v) in ownKeys { if let x = Action.all(a).first(where: { $0.id == k }) { Shortcuts.shared.set(x, Shortcut(v)) } }
         r = await h.tool("show", ["view": "mixer"])
         check(a.screen == .mix, "it opens the mixer")
         r = await h.tool("show", ["view": "piano roll", "track": "Keys", "notes": "1:4 D5 1"])

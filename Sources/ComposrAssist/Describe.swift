@@ -21,7 +21,7 @@ public enum Describe {
         if let n = [1, 2, 4, 8, 16].first(where: { n in n * 2 <= b.count && b.indices.allSatisfy { b[$0] == b[$0 % n] } }) {
             return b.prefix(n).joined(separator: " | ") + " (repeats)"
         }
-        return b.prefix(8).joined(separator: " | ") + " … (\(b.count) bars, look at the pattern for all of them)"
+        return b.prefix(8).joined(separator: " | ") + " … (\(b.count) bars; look at a part or bars for the rest)"
     }
     public static func overview(_ s: Song, _ f: Focus) -> String {
         if s.isTracked { return tracks(s, f) }

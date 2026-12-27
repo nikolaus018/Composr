@@ -326,6 +326,12 @@ extension SelfTest {
         case "look":
             NSApp.appearance = p.count > 1 && p[1] != "system" ? NSAppearance(named: p[1] == "light" ? .aqua : .darkAqua) : nil
             await wait(0.5)
+        case "active":
+            // Really in front, for a picture as people see it.
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            await wait(1)
         case "front":
             inFront(w)
             await wait(0.6)
@@ -361,6 +367,25 @@ extension SelfTest {
             }
         case "keys": return "\(Keys.labels.joined(separator: " ")) | octave \(Keys.octaveKeys)"
         case "say": break
+        case "settings":
+            // The settings window, on the tab with this number.
+            let n = Int(l.split(separator: " ").last ?? "") ?? 0
+            for m in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                if let i = m.items.firstIndex(where: { $0.title.hasPrefix("Settings") }) {
+                    m.performActionForItem(at: i)
+                    break
+                }
+            }
+            await wait(0.6)
+            guard
+                let w = NSApp.windows.first(where: {
+                    $0.isVisible && $0.toolbar?.items.count ?? 0 > 1 && $0.identifier?.rawValue.hasPrefix("main") != true
+                }),
+                let t = w.toolbar, t.items.indices.contains(n)
+            else { return "no settings window" }
+            if let x = t.items[n].action { NSApp.sendAction(x, to: t.items[n].target, from: t.items[n]) }
+            await wait(0.4)
+            return "settings: \(t.items.map(\.label))"
         case "menus":
             var o: [String] = []
             for i in NSApp.mainMenu?.items ?? [] {
@@ -369,7 +394,7 @@ extension SelfTest {
                 m.update()
                 o.append(
                     "\(i.title): "
-                        + m.items.filter { !$0.isSeparatorItem }.map {
+                        + m.items.filter { !$0.isSeparatorItem && !$0.isHidden && !$0.isAlternate }.map {
                             "\($0.title)\($0.isEnabled ? "" : " (off)") \($0.keyEquivalent.isEmpty ? "" : "<\($0.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "")\($0.keyEquivalentModifierMask.contains(.option) ? "⌥" : "")⌘\($0.keyEquivalent)>")"
                         }.joined(separator: ", "))
             }

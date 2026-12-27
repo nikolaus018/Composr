@@ -93,16 +93,18 @@ extension View {
 }
 /// A text field that commits on Return or when focus leaves, and puts the old value back if the new one makes no sense.
 struct Field: View {
-    var prompt: String, value: String, width: CGFloat?, big: Bool, small: Bool, first: Bool, ok: (String) -> Bool, done: (() -> Void)?
+    var prompt: String, value: String, width: CGFloat?, big: Bool, small: Bool, first: Bool, plain: Bool, ok: (String) -> Bool,
+        done: (() -> Void)?
     @State private var draft: String
     @FocusState private var focus: Bool
     init(
         prompt: String = "", value: String, width: CGFloat? = nil, big: Bool = false, small: Bool = false, first: Bool = false,
-        done: (() -> Void)? = nil, ok: @escaping (String) -> Bool
+        plain: Bool = false, done: (() -> Void)? = nil, ok: @escaping (String) -> Bool
     ) {
         self.done = done
         self.small = small
         self.first = first
+        self.plain = plain
         self.prompt = prompt
         self.value = value
         self.width = width
@@ -111,9 +113,14 @@ struct Field: View {
         _draft = State(initialValue: value)
     }
     var body: some View {
-        TextField(prompt, text: $draft, prompt: Text(prompt)).textFieldStyle(.roundedBorder).controlSize(
-            big ? .large : small ? .mini : .regular
-        ).labelsHidden().focused($focus).frame(width: width)
+        Group {
+            // In a table the text stands by itself, as in the Finder.
+            if plain {
+                TextField(prompt, text: $draft, prompt: Text(prompt)).textFieldStyle(.plain)
+            } else {
+                TextField(prompt, text: $draft, prompt: Text(prompt)).textFieldStyle(.roundedBorder)
+            }
+        }.controlSize(big ? .large : small ? .mini : .regular).labelsHidden().focused($focus).frame(width: width)
             .onAppear {
                 draft = value
                 if first { DispatchQueue.main.async { focus = true } }

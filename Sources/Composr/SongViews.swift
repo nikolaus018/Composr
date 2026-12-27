@@ -639,6 +639,7 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             Tab("Audio", systemImage: "speaker.wave.2") { AudioSettingsView() }
+            Tab("Shortcuts", systemImage: "keyboard") { ShortcutSettings() }
             Tab("AI", systemImage: "sparkles") { AssistantSettings() }
         }.frame(width: 540, height: 620)
     }

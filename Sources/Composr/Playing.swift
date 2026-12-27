@@ -102,6 +102,7 @@ extension AppModel {
         screen = .song
         tab = .notes
         pane = .roll
+        listing = false
         underNotes = k
     }
     /// Pitch bend, modulation or pedal of the open region.
