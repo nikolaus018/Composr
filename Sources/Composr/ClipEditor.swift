@@ -26,11 +26,12 @@ struct AudioEditor: View {
                         state: ClipState(
                             clips: clips, main: c.id, seconds: Dictionary(app.song.files.map { ($0.id, $0.seconds) }) { a, _ in a },
                             length: app.sectionLength, bar: app.barHere, snap: app.snap, hue: hue, playing: app.playing,
-                            place: "\(app.trackID ?? "")\(app.sectionID ?? "")"), make: { ClipCanvas(app: $0) }
+                            place: "\(app.trackID ?? "")\(app.sectionID ?? "")", hides: app.hidesSilentTakes), make: { ClipCanvas(app: $0) }
                     ) { $0.show($1) }
                     .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
                 }
-                Hint(hint(c), key: app.tuning ? "tune" : c.takes.count > 1 ? "takes" : "clip").font(.callout).foregroundStyle(.secondary)
+                Hint(hint(c), key: app.tuning ? "tune" : app.hidesSilentTakes && silent(c) > 0 ? nil : c.takes.count > 1 ? "takes" : "clip")
+                    .font(.callout).foregroundStyle(.secondary)
                     .lineLimit(1).padding(.horizontal, 2)
             }.padding(.horizontal, 16).padding(.bottom, 12)
         } else {
@@ -55,12 +56,15 @@ struct AudioEditor: View {
             }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+    private func silent(_ c: AudioClip) -> Int { c.takes.filter { c.heard($0.id) == .none }.count }
     private func hint(_ c: AudioClip) -> String {
         app.tuning
             ? "Drag a note up or down to change its pitch, sideways to move it, its ends to hold it longer. Double-click to reset it."
-            : c.takes.count > 1
-                ? "Drag across a take to use it there, or across the bar on top to choose a piece: Delete cuts it out."
-                : "Drag across the waveform to choose a piece: Delete cuts it out, a two-finger click offers more."
+            : c.takes.count > 1 && silent(c) > 0 && app.hidesSilentTakes
+                ? "\(silent(c)) silent take\(silent(c) == 1 ? " is" : "s are") hidden. The menu \u{22EF} above shows \(silent(c) == 1 ? "it" : "them") again."
+                : c.takes.count > 1
+                    ? "Drag across a take to use it there, or across the bar on top to choose a piece: Delete cuts it out."
+                    : "Drag across the waveform to choose a piece: Delete cuts it out, a two-finger click offers more."
     }
 }
 /// The last few seconds of what the microphone hears, while it records.
@@ -94,7 +98,7 @@ struct LiveTape: View {
 
 struct ClipState: Equatable {
     var clips: [AudioClip] = [], main: ID?, seconds: [ID: Double] = [:], length = 16.0, bar = 4.0, snap = 0.25, hue = 0, playing = false,
-        place = ""
+        place = "", hides = false
 }
 
 final class ClipCanvas: TimeCanvas {
@@ -118,7 +122,16 @@ final class ClipCanvas: TimeCanvas {
             whole = false
         }
         if n.main != s.main { range = nil }
+        // What was just sung is what somebody wants to see.
+        let had = s.main == n.main ? main?.takes.count ?? 0 : .max
         s = n
+        if let c = main, c.takes.count > max(1, had) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let r = row(c.takes.count - 1)
+                scrollToVisible(NSRect(x: visibleRect.minX, y: r.y, width: 1, height: r.h + gap))
+            }
+        }
         length = n.length
         bar = n.bar
         snap = n.snap
@@ -132,13 +145,25 @@ final class ClipCanvas: TimeCanvas {
         return n == 1 ? max(70, h - top - 4) : max(48, min(170, (h - top) / n - gap))
     }
     override var ruled: Bool { true }
+    /// After many retakes the ones nobody hears are in the way: they become thin, or are hidden, and those you hear stay in sight.
+    private func heights(_ h: CGFloat) -> [CGFloat] {
+        guard let c = main, c.takes.count > 1 else { return [rowH(h)] }
+        let on = c.takes.map { c.heard($0.id) != .none }
+        let hides = s.hides && on.contains(true)
+        guard hides || c.takes.count > 5 else { return c.takes.map { _ in rowH(h) } }
+        let n = CGFloat(on.filter { $0 }.count)
+        let rest = hides ? 0 : (CGFloat(on.count) - n) * (Self.thin + 2)
+        let full = max(48, min(hides ? 170 : 110, (h - top - n * gap - rest) / max(1, n)))
+        return on.map { $0 ? full : hides ? 0 : Self.thin }
+    }
+    private static let thin: CGFloat = 24
+    private func after(_ h: CGFloat) -> CGFloat { h == 0 ? 0 : h == Self.thin ? 2 : gap }
     override func tall(_ h: CGFloat) -> CGFloat {
-        let n = CGFloat(main?.takes.count ?? 1)
-        return n == 1 ? h : top + n * (rowH(h) + gap)
+        (main?.takes.count ?? 1) == 1 ? h : heights(h).reduce(top) { $0 + $1 + after($1) }
     }
     private func row(_ i: Int) -> (y: CGFloat, h: CGFloat) {
-        let h = rowH(view.height)
-        return (top + CGFloat(i) * (h + gap), h)
+        let l = heights(view.height)
+        return (l.prefix(i).reduce(top) { $0 + $1 + after($1) }, l.indices.contains(i) ? l[i] : l.last ?? 48)
     }
     private func spb(_ c: AudioClip) -> Double { 60 / c.tempo }
     private func fadeX(_ c: AudioClip) -> (CGFloat, CGFloat) {
@@ -150,7 +175,8 @@ final class ClipCanvas: TimeCanvas {
     /// The button that plays a take or silences it. It stays in view while the timeline scrolls.
     private func speaker(_ c: AudioClip, _ i: Int) -> NSRect {
         NSRect(
-            x: min(max(c.start * beatW, visibleRect.minX) + 22, max(c.start * beatW, (c.start + c.length) * beatW - 26)), y: row(i).y + 5,
+            x: min(max(c.start * beatW, visibleRect.minX) + 22, max(c.start * beatW, (c.start + c.length) * beatW - 26)),
+            y: row(i).y + (row(i).h == Self.thin ? 3 : 5),
             width: 20, height: 18)
     }
     /// Whether every take can be heard in full.
@@ -171,7 +197,11 @@ final class ClipCanvas: TimeCanvas {
         let wide = c.length * beatW > 26
         if p.y <= top - 2 { return (c, wide && l < 9 ? .left : r < 9 ? .right : .bar) }
         guard c.id == s.main else { return (c, .take(0)) }
-        if c.takes.count > 1, let i = c.takes.indices.first(where: { speaker(c, $0).insetBy(dx: -4, dy: -4).contains(p) }) {
+        if c.takes.count > 1,
+            let i = c.takes.indices.first(where: {
+                row($0).h > 0 && speaker(c, $0).insetBy(dx: -4, dy: row($0).h < 30 ? 0 : -4).contains(p)
+            })
+        {
             return (c, .speaker(i))
         }
         let f = fadeX(c)
@@ -185,7 +215,7 @@ final class ClipCanvas: TimeCanvas {
         }
         if wide, l < 7 { return (c, .left) }
         if r < 7 { return (c, .right) }
-        let i = Int((p.y - top) / (row(0).h + gap))
+        let i = c.takes.indices.first { row($0).h > 0 && p.y < row($0).y + row($0).h + after(row($0).h) / 2 } ?? c.takes.count
         return (c, c.takes.indices.contains(i) && b >= c.start && b <= c.start + c.length ? .take(i) : .none)
     }
     override func cursor(at p: CGPoint) -> NSCursor {
@@ -750,6 +780,7 @@ final class ClipCanvas: TimeCanvas {
                 }
             for (i, t) in rows {
                 let (y, h) = row(i)
+                if h == 0 { continue }
                 let q = NSRect(x: x, y: y, width: w, height: h)
                 tint.withAlphaComponent(on ? 0.08 : 0.04).setFill()
                 NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill()

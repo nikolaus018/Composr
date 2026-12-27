@@ -483,6 +483,7 @@ extension Assistant {
                 }
             case "fold_to_scale": app.onlyKeyNotes = try on()
             case "ghost_notes": app.ghosts = try on()
+            case "hide_silent_takes": app.hidesSilentTakes = try on()
             case "shortcuts": try shortcuts(v)
             case "automation_on_tracks": app.showsCurves = try on()
             case "keyboard": app.keysOpen = try on()
@@ -519,7 +520,7 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
+                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
                 )
             }
         }
@@ -538,7 +539,8 @@ extension Assistant {
             "mix_reference: \(app.mixReference.name.map { "\($0), \(app.mixReference.on ? "on" : "off")" } ?? "none")",
             "note_repeat: \(AppModel.repeats.first { $0.beats == app.noteRepeat }?.name ?? "off")",
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",
-            "ghost_notes: \(app.ghosts ? "on" : "off")", "keyboard: \(app.keysOpen ? "on" : "off")",
+            "ghost_notes: \(app.ghosts ? "on" : "off")", "hide_silent_takes: \(app.hidesSilentTakes ? "on" : "off")",
+            "keyboard: \(app.keysOpen ? "on" : "off")",
             "browser: \(app.browsing ? "on" : "off")", "octave: \(app.octave / 12 - 1)",
             "output: \(name(app.audio.output)) (of \(all.filter { $0.outputs > 0 }.map(\.name).joined(separator: ", ")))",
             "input: \(name(app.audio.input)) (of \(all.filter { $0.inputs > 0 }.map(\.name).joined(separator: ", ")))",

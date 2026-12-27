@@ -136,6 +136,10 @@ enum PartTab: String, CaseIterable {
     var ghosts = UserDefaults.standard.object(forKey: "ghosts") as? Bool ?? true {
         didSet { UserDefaults.standard.set(ghosts, forKey: "ghosts") }
     }
+    /// Takes nobody hears don't take up room in the editor.
+    var hidesSilentTakes = UserDefaults.standard.bool(forKey: "hidesSilentTakes") {
+        didSet { UserDefaults.standard.set(hidesSilentTakes, forKey: "hidesSilentTakes") }
+    }
     /// The panel on the right: one at a time, and it stays the way you left it.
     enum Panel: String, CaseIterable {
         case claude = "Claude"

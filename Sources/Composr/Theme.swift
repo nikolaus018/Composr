@@ -330,14 +330,16 @@ func titled(_ s: String) -> String {
 
 /// Says how something works the first few times it's seen. After that it's in the way, and the help tag still has it.
 struct Hint: View {
-    var text: String, key: String
+    var text: String, key: String?
     @State private var shows = true
-    init(_ t: String, key: String) {
+    /// Without a key it's no hint but something to know, and always there.
+    init(_ t: String, key: String?) {
         text = t
-        self.key = "hint." + key
+        self.key = key.map { "hint." + $0 }
     }
     var body: some View {
-        Text(shows ? text : " ").help(text).onAppear {
+        Text(shows || key == nil ? text : " ").help(text).onAppear {
+            guard let key else { return }
             let n = UserDefaults.standard.integer(forKey: key)
             shows = n < 5
             if shows { UserDefaults.standard.set(n + 1, forKey: key) }

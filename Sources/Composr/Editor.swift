@@ -360,6 +360,8 @@ struct AudioBar: View {
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
         }
         Menu("More", systemImage: "ellipsis.circle") {
+            Toggle("Hide Silent Takes", isOn: Bindable(app).hidesSilentTakes)
+            Divider()
             Button("Import Audio…") { app.importPanel() }
             Button("Audio Settings…") {
                 app.side = .part
