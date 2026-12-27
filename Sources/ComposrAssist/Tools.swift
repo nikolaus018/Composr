@@ -79,7 +79,7 @@ public enum Tools {
         - drums {track, bar, bars?, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", groove?, replace?: true to drop drums not listed} Only listed drums change; "" removes one
         - notes {track, bar, bars?, notes: "9:1 C2 1, 9:3 Eb2 0.5 v76", mode?: replace (default) | add | remove, from?: "11:1", to?: "13:1" to touch only that stretch}
         - hits {track, bar, drum, hits: "9:1 v120, 9:2.5 v50, 9:4 r3 c50", mode?} single hits: v velocity 1–127, r roll, c probability in percent
-        - drum_row {track, bar, drum, name?, change_to?, muted?, solo?, remove?} · note_length {track, bar, length: legato | staccato | sustain | played, amount?}
+        - drum_row {track, bar, drum, name?, change_to?, muted?, solo?, remove?, repeat_steps?: 12 goes round after so many steps} · note_length {track, bar, length: legato | staccato | sustain | played, amount?}
         - groove {track, bar, preset?, like?: another track, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25} · quantize {track, bar, grid?: "1/16", strength?: 1–100} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
         - edit_notes {track, bar, do: legato | remove_overlaps | join | fit_to_key | reverse | flip | half_speed | double_speed | strum_up | strum_down | humanize | vary_velocity | thin_out | mute | unmute, from?: "9:1", to?: "10:1"}
         - controllers {track, bar, pitch_bend?: "9:1 0, 9:2 -2" semitones, mod_wheel?: "9:1 0, 11:1 60", sustain?: "9:1 down, 9:4 up"} "" removes one

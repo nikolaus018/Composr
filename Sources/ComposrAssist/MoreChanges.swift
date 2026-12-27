@@ -73,7 +73,7 @@ extension Changes {
             c.said =
                 "\(d.name) in \(c.song.title(at)): \(new.count) hit\(new.count == 1 ? "" : "s") \(mode == "remove" ? "taken out" : "written")"
         },
-        "drum_row": Op(keys: ["track", "pattern", "drum", "name", "change_to", "muted", "solo", "remove"]) { c in
+        "drum_row": Op(keys: ["track", "pattern", "drum", "name", "change_to", "muted", "solo", "remove", "repeat_steps"]) { c in
             let t = try c.track()
             let at = try c.place()
             let d = try c.row(t, at, c.need("drum"))
@@ -84,6 +84,27 @@ extension Changes {
             let m = c.o["muted"].bool
             let out = c.o["remove"].bool == true
             var did: [String] = []
+            if let k = try c.number("repeat_steps", 1...256) {
+                let len = c.song.context(at)?.length ?? c.bar
+                c.song.editPart(t.id, at) { p, s in
+                    guard let i = p.lanes.firstIndex(where: { $0.steps.first?.notes.first?.pitch == d.pitch }),
+                        var r = s.rhythm(p.lanes[i].rhythm).map({ NoteEdit.repeated($0, to: len) })
+                    else { return }
+                    let long = k * r.grid
+                    let first = r.hits.filter { $0.time < long - 0.01 }
+                    r.id = newID()
+                    r.hits = stride(from: 0.0, to: len - 0.01, by: long).flatMap { b in
+                        first.map { h in
+                            var h = h
+                            h.time += b
+                            return h
+                        }
+                    }.filter { $0.time < len - 0.01 }
+                    s.rhythms.append(r)
+                    p.lanes[i].rhythm = r.id
+                }
+                did.append("its first \(Int(k)) steps go round until the end")
+            }
             c.song.editPart(t.id, at) { p, _ in
                 guard let i = p.lanes.firstIndex(where: { $0.steps.first?.notes.first?.pitch == d.pitch }) else { return }
                 if out {

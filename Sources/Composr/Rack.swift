@@ -267,6 +267,15 @@ struct ChannelName: View, @MainActor Equatable {
             Menu("Fill Every") {
                 ForEach([(1.0, "Beat"), (0.5, "2 Steps"), (0.75, "3 Steps"), (0.25, "Step")], id: \.0) { n in Button(n.1) { fill(n.0) } }
             }
+            Menu("Spread Evenly") {
+                ForEach([2, 3, 5, 6, 7, 9, 10, 11, 13], id: \.self) { n in Button("\(n) Hits per Bar") { spread(n) } }
+            }
+            Menu("Repeat") {
+                ForEach([1, 2, 4], id: \.self) { n in Button("The First \(n == 1 ? "Bar" : "\(n) Bars")") { again(Double(n) * app.barHere) }
+                }
+                Divider()
+                ForEach([3, 5, 6, 7, 9, 10, 12], id: \.self) { n in Button("The First \(n) Steps") { again(Double(n) * row.rhythm.grid) } }
+            }
             Button("Shift Right") { shift(1) }
             Button("Shift Left") { shift(-1) }
             Button("Clear Steps") { edit { $0.hits = [] } }
@@ -309,6 +318,29 @@ struct ChannelName: View, @MainActor Equatable {
     }
     private func fill(_ n: Double) {
         edit { r in r.hits = stride(from: 0.0, to: r.length - 0.01, by: n).map { t in r.hits.first { abs($0.time - t) < 0.05 } ?? Hit(t) } }
+    }
+    /// So many hits over a bar, as evenly as its steps allow: three over sixteen are the 3-3-2 every reggaeton stands on.
+    private func spread(_ n: Int) {
+        let bar = app.barHere
+        edit { r in
+            let k = max(1, Int((bar / r.grid).rounded()))
+            r.hits = stride(from: 0.0, to: r.length - 0.01, by: bar).flatMap { b in
+                (0..<k).filter { $0 * n % k < n }.map { Hit(b + Double($0) * r.grid) }
+            }.filter { $0.time < r.length - 0.01 }
+        }
+    }
+    /// What's in the first bars or steps, over and over until the region ends. With an odd number it moves against the other drums.
+    private func again(_ long: Double) {
+        edit { r in
+            let first = r.hits.filter { $0.time < long - 0.01 }
+            r.hits = stride(from: 0.0, to: r.length - 0.01, by: long).flatMap { b in
+                first.map { h in
+                    var h = h
+                    h.time += b
+                    return h
+                }
+            }.filter { $0.time < r.length - 0.01 }
+        }
     }
     private func shift(_ d: Double) {
         edit { r in
