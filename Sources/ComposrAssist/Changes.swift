@@ -109,7 +109,7 @@ public enum Changes {
     public static var names: [String] { all.keys.sorted() }
     static let all = basic.merging(more) { a, _ in a }.merging(onTracks) { a, _ in a }
     private static let basic: [String: Op] = [
-        "song": Op(keys: ["tempo", "key", "meter", "transpose"]) { c in
+        "song": Op(keys: ["tempo", "key", "meter", "transpose", "a4", "temperament"]) { c in
             var did: [String] = []
             if let t = try c.number("tempo", 20...300) {
                 c.song.tempo = t
@@ -138,7 +138,22 @@ public enum Changes {
                 c.song.transpose(Int(n))
                 did.append("everything moved \(Int(n)) semitones, now in \(c.song.key.name)")
             }
-            guard !did.isEmpty else { throw AssistError("Give it a tempo, key, meter or transpose.") }
+            if let v = try c.number("a4", 380...480) {
+                var t = c.song.tuning ?? SongTuning()
+                t.a4 = v
+                c.song.tuning = t.isStandard ? nil : t
+                did.append("A is \(Notation.short(v)) Hz")
+            }
+            if let q = c.text("temperament") {
+                guard let v = SongTuning.Temperament(rawValue: q.lowercased()) else {
+                    throw AssistError("temperament is equal, just, pythagorean or meantone.")
+                }
+                var t = c.song.tuning ?? SongTuning()
+                t.temperament = v
+                c.song.tuning = t.isStandard ? nil : t
+                did.append("\(v.title.lowercased()) temperament")
+            }
+            guard !did.isEmpty else { throw AssistError("Give it a tempo, key, meter, transpose, a4 or temperament.") }
             c.said = "Song: " + did.joined(separator: ", ")
         },
         "chords": Op(keys: ["pattern", "chords", "repeat", "read_from"]) { c in

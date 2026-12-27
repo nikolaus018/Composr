@@ -54,7 +54,7 @@ final class StringInstrument: Instrument, @unchecked Sendable {
 
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         if tied, reuse, vs[i].energy > 0.001 {
-            vs[i].target = Float(pitch)
+            vs[i].target = tuned(pitch)
             vs[i].released = false
             return
         }
@@ -63,15 +63,15 @@ final class StringInstrument: Instrument, @unchecked Sendable {
         let last = vs[i].last
         vs[i] = Voice()
         vs[i].rest = last
-        vs[i].note = keep ? old : Float(pitch)
-        vs[i].target = Float(pitch)
+        vs[i].note = keep ? old : tuned(pitch)
+        vs[i].target = tuned(pitch)
         vs[i].vel = velocity
         vs[i].pan = clampf((Float(pitch) - 55) / 70, -0.3, 0.3)
         vs[i].noise = Noise(seed.s)
         _ = seed.next()
         vs[i].nEnv = 1
-        excite(i, 0, Float(pitch), velocity)
-        if params[8] > 0.001 { excite(i, 1, Float(pitch) + params[9], velocity) }
+        excite(i, 0, tuned(pitch), velocity)
+        if params[8] > 0.001 { excite(i, 1, tuned(pitch) + params[9], velocity) }
     }
     /// Fills the string with a plucked shape: low-passed noise and displacement, combed by where it was plucked.
     private func excite(_ i: Int, _ which: Int, _ note: Float, _ vel: Float) {

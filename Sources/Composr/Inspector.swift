@@ -694,6 +694,13 @@ extension AppModel {
         }
         notice = all ? "Every track has this groove now." : "All of \(track?.name ?? "the track") has this groove now."
     }
+    func tune(_ f: @escaping (inout SongTuning) -> Void) {
+        edit("tuning", label: "Change Tuning") { s in
+            var t = s.tuning ?? SongTuning()
+            f(&t)
+            s.tuning = t.isStandard ? nil : t
+        }
+    }
     func transposeSong(_ n: Int) { edit(label: "Transpose") { $0.transpose(n) } }
 }
 

@@ -305,6 +305,8 @@ public final class AudioStore: @unchecked Sendable {
         var clip: AudioClip, tempo: Double, feel: Feel?, chords: [ChordEvent], key: Key, startInSection: Double
         /// The chords of the whole song around it, for harmonies. The voice it's aligned to, with its recordings where they lie in the pattern.
         var around: [ChordEvent] = [], lead: [AudioClip] = []
+        /// Semitones the song's A is higher than 440 Hz. Corrected singing goes along.
+        var concert = 0.0
     }
     /// A recording that plays as it is, from one take, needs no copy of its own: where it starts in the file, in samples.
     func direct(_ j: Job) -> (data: AudioData, source: Int)? {
@@ -362,6 +364,7 @@ public final class AudioStore: @unchecked Sendable {
         let key =
             String(decoding: (try? e.encode(c)) ?? Data(), as: UTF8.self)
             + "|\(AudioStore.plain(j) ? 0 : j.tempo)|\(j.clip.useFeel ? "\(j.feel?.hashValue ?? 0)\(j.startInSection)" : "")|\(c.tuning.on ? "\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")|\(c.harmonies != nil ? "\(j.around.hashValue)\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")|\(AudioStore.aligned(j) ? "\(j.lead.map { "\($0.takes)\($0.comp)\($0.start)\($0.length)\($0.tempo)" }.hashValue)\(j.startInSection)" : "")"
+            + (j.concert == 0 ? "" : "|\(j.concert)")
         // What's still in use moves to the back of the line, so a song with many recordings never throws away what it's playing.
         if let d = lock.withLock({ () -> AudioData? in
             guard let d = done[key] else { return nil }
@@ -519,7 +522,8 @@ public final class AudioStore: @unchecked Sendable {
             out = y.map { c in Stretcher.resample(c, by: k, length: outLen) }
         } else if j.clip.stretch != .instrument || pitched || AudioStore.aligned(j) {
             let tr = pitch(j.clip, voice: voice)
-            let curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, beat: beat)
+            var curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, beat: beat)
+            if tu.on, j.concert != 0 { for i in curve.indices { curve[i] += Float(j.concert) } }
             let size = Tuner.formants(tr, set, own)
             out = Stretcher.voice(
                 flat, track: tr, map: map, length: outLen, shift: { at(curve, $0) },
@@ -554,7 +558,8 @@ public final class AudioStore: @unchecked Sendable {
                         pitch: Tuner.harmony(to: $0.goal, steps: q.steps, key: j.key, chord: h.chords ? $0.chord : nil) + sin(
                             $0.note.start * 7 + Double(v) * 2) * 0.05)
                 } + set.edits.filter { $0.kind == .split || $0.kind == .join }
-            let c = Tuner.curve(tr, tuning: t, key: j.key, chords: chords, beat: beat)
+            var c = Tuner.curve(tr, tuning: t, key: j.key, chords: chords, beat: beat)
+            if j.concert != 0 { for i in c.indices { c[i] += Float(j.concert) } }
             let late = 0.009 + 0.007 * Double(v % 4)
             let wait = TimeMap(out: still.out.map { $0 + late }, src: still.src)
             var y = Stretcher.voice([mono], track: tr, map: wait, length: n, shift: { at(c, $0) }, formant: { _ in q.formant })[0]

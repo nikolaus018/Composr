@@ -44,7 +44,7 @@ final class FMInstrument: Instrument, @unchecked Sendable {
 
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         vs[i] = Voice()
-        vs[i].note = Float(pitch)
+        vs[i].note = tuned(pitch)
         vs[i].vel = velocity
         vs[i].e.0.start()
         vs[i].e.1.start()

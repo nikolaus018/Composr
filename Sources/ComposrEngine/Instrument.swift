@@ -32,6 +32,8 @@ public class Instrument: @unchecked Sendable {
     var bend: Float = 0, mod: Float = 0
     /// How fast the song is, for what moves in time with it.
     var bpm: Float = 120
+    /// How far each of the twelve notes is from the usual pitch, in semitones.
+    private let offset: UnsafeMutablePointer<Float>
     private let heldKeys: UnsafeMutablePointer<Int32>
     private var heldCount = 0
     /// Samples since anything sounded; lets the renderer skip silent tracks.
@@ -44,11 +46,17 @@ public class Instrument: @unchecked Sendable {
         st.initialize(repeating: NoteState(), count: voices)
         queue = .allocate(capacity: 256)
         heldKeys = .allocate(capacity: 128)
+        offset = .allocate(capacity: 12)
+        offset.initialize(repeating: 0, count: 12)
     }
+    func tune(_ s: [Double]) { for i in 0..<12 { offset[i] = i < s.count ? Float(s[i]) : 0 } }
+    /// The pitch a key plays at, with the song's tuning.
+    @inline(__always) final func tuned(_ p: Int) -> Float { Float(p) + offset[((p % 12) + 12) % 12] }
     deinit {
         st.deallocate()
         queue.deallocate()
         heldKeys.deallocate()
+        offset.deallocate()
     }
 
     // For subclasses.

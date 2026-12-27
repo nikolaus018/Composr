@@ -268,7 +268,7 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         guard z >= 0 else {
             vs[i] = Voice()
             vs[i].z = -1
-            vs[i].note = Float(pitch)
+            vs[i].note = tuned(pitch)
             vs[i].vel = v
             vs[i].waiting = true
             return
@@ -282,14 +282,14 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
             vs[i].z = z
             vs[i].pos = Double(min(zones[z].length / 4, 4800))
             vs[i].left = 1
-            vs[i].note = Float(pitch)
+            vs[i].note = tuned(pitch)
             vs[i].releasing = false
             vs[i].rel = 1
             return
         }
         vs[i] = Voice()
         vs[i].z = z
-        vs[i].note = Float(pitch)
+        vs[i].note = tuned(pitch)
         vs[i].vel = v
     }
     override func release(_ i: Int) {

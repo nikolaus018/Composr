@@ -1025,6 +1025,8 @@ public struct Song: Codable, Hashable, Sendable {
     public var tempoTrack: [TempoChange]?
     /// Where the key changes. Before the first change it's the song's own.
     public var keyTrack: [KeyChange]?
+    /// Another concert pitch than 440 Hz, or notes that aren't evenly spaced.
+    public var tuning: SongTuning?
     /// Where the time signature changes. Before the first change it's the song's own.
     public var meterTrack: [MeterChange]?
     /// Where the song ends, if that's later than its last region.

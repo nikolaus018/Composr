@@ -165,6 +165,7 @@ public final class Compiler: @unchecked Sendable {
         let feeding = Set(order.filter { t in !heard.contains(t.id) && t.sends.keys.contains { picked.contains($0) } }.map(\.id))
         for t in order where heard.contains(t.id) { for e in targets(t) { heard.insert(order[e.to].id) } }
 
+        let offsets = song.tuning?.offsets(tonic: song.key.tonic) ?? []
         var out: [PlanTrack] = []
         for (i, t) in order.enumerated() {
             let key = prefix + t.id
@@ -204,6 +205,7 @@ public final class Compiler: @unchecked Sendable {
                     }
                     instruments[key] = Held(kind: kind, node: node)
                 }
+                instruments[key]!.node.tune(offsets)
                 return instruments[key]!.node
             }
             if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums { ins = node(s, p, key) }
@@ -261,6 +263,7 @@ public final class Compiler: @unchecked Sendable {
                         let bpm = pl.section.tempo ?? song.tempo
                         var job = AudioStore.Job(
                             clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: keyed, startInSection: c.start)
+                        job.concert = song.tuning?.shift ?? 0
                         if c.harmonies?.chords == true {
                             job.around = Compiler.chords(around: pl.section, in: song, at: o.scope == .song ? pl.start : nil, pl.transpose)
                         }

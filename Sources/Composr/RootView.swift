@@ -359,6 +359,26 @@ struct SongSettings: View {
             }
             LabeledContent("From Your Notes") { Button("Detect Key") { app.findKey() } }.help(
                 "Works out the key from the notes in your song")
+            LabeledContent("Tuning (A4)") {
+                HStack {
+                    Field(value: String(format: "%g Hz", app.song.tuning?.a4 ?? 440), width: 76) { t in
+                        guard let v = number(t.replacingOccurrences(of: "Hz", with: "")), (380...480).contains(v) else { return false }
+                        app.tune { $0.a4 = v }
+                        return true
+                    }
+                    Menu("Usual Tunings") {
+                        ForEach([440.0, 432, 441, 442, 443, 415], id: \.self) { v in
+                            Button(String(format: "%g Hz", v)) { app.tune { $0.a4 = v } }
+                        }
+                    }.labelsHidden().menuStyle(.borderlessButton).fixedSize()
+                }
+            }.help("How high the A above middle C is. 440 Hz is usual everywhere")
+            Picker(
+                "Temperament",
+                selection: Binding(get: { app.song.tuning?.temperament ?? .equal }, set: { v in app.tune { $0.temperament = v } })
+            ) { ForEach(SongTuning.Temperament.allCases, id: \.self) { Text($0.title).tag($0) } }.help(
+                "How the notes stand to each other. Equal is usual. The others are purer in the song\u{2019}s key and rougher in keys far from it"
+            )
             LabeledContent("Transpose Song") {
                 HStack {
                     ForEach([("Down", "minus", -1), ("Up", "plus", 1)], id: \.0) { n, i, d in

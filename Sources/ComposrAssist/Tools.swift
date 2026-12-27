@@ -85,7 +85,7 @@ public enum Tools {
         - controllers {track, bar, pitch_bend?: "9:1 0, 9:2 -2" semitones, mod_wheel?: "9:1 0, 11:1 60", sustain?: "9:1 down, 9:4 up"} "" removes one
         - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony of the song from there. It plays nothing by itself
         SONG
-        - song {tempo?, key?: "F minor" or "find", meter?, transpose?} · tempo_track {changes: [{bar, tempo, glide?}]}, [] for one tempo · key_track {changes: [{bar, key}]} and meter_track {changes: [{bar, meter: "6/8"}]} move no notes
+        - song {tempo?, key?: "F minor" or "find", meter?, transpose?, a4?: Hz, temperament?} · tempo_track {changes: [{bar, tempo, glide?}]}, [] for one tempo · key_track {changes: [{bar, key}]} and meter_track {changes: [{bar, meter: "6/8"}]} move no notes
         - region {track, bar or part, to_bar?, to_track?, copy?, linked?, repeat?: times, start_bar?, end_bar?, loop_to?: bar, split_at?: bar, join?, mute?, unlink?, transpose?, name?, color?, remove?}
         - time {from: 9, to: 17 (the bar it ends before) or part, tracks?: [names], do: repeat | copy | move | clear | delete | split | insert, times?, at?: bar or list of bars, bars?: for insert, linked?} works across tracks and through the middle of regions, with automation and chords. repeat, delete and insert over all tracks move what follows
         - parts {set or add: [{name, bar, bars}], rename?, to?, move? or copy?: name, to_bar?, remove?} names intro, verse, hook; move and copy take all their music along
@@ -448,6 +448,7 @@ public enum Tools {
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"),
+        ("Concert pitch and temperament", "change song"),
         ("Read, print and save sheet music", "export score"),
         ("Play scenes and single cells live", "play scene"), ("Keep a performance", "play keep_scenes"),
         ("Cover art", "export cover"),

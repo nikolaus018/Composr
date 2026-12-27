@@ -127,10 +127,10 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
 
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         let v = vs + i
-        v.pointee.target = Float(pitch)
+        v.pointee.target = tuned(pitch)
         let gl = p(.glide)
         if tied {
-            if gl <= 0.001 { v.pointee.note = Float(pitch) }
+            if gl <= 0.001 { v.pointee.note = tuned(pitch) }
             if v.pointee.amp.stage == .release || v.pointee.amp.stage == .off {
                 v.pointee.amp.stage = .attack
                 v.pointee.flt.stage = .attack
@@ -139,7 +139,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             return
         }
         // A new hit starts at its own pitch. Only overlapping notes glide.
-        v.pointee.note = Float(pitch)
+        v.pointee.note = tuned(pitch)
         v.pointee.vel = velocity
         v.pointee.pEnv = 1
         v.pointee.lfoFade = 0

@@ -110,7 +110,7 @@ final class ModalInstrument: Instrument, @unchecked Sendable {
 
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         let base = i * ModalInstrument.banks
-        let note = Float(pitch)
+        let note = tuned(pitch)
         let f0 = 440 * exp2((note - 69) / 12)
         let m = Int(params[0])
         let hard = params[1]

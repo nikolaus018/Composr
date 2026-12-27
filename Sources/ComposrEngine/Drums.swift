@@ -745,7 +745,7 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
             v.gain = zones[v.zone].gain
             v.lo = 0
             v.hi = Double(zones[v.zone].data.count)
-            v.rate = exp2((Double(pitch) - zones[v.zone].note) / 12)
+            v.rate = exp2((Double(tuned(pitch)) - zones[v.zone].note) / 12)
         }
         v.lo += (v.hi - v.lo) * Double(params[0])
         v.pos = params[2] > 0.5 ? v.hi - 3 : v.lo
