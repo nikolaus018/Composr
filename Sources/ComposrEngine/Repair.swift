@@ -51,6 +51,61 @@ enum Pictures {
 
 /// What can be mended in a recorded voice. Everything works ahead of time, so it knows what comes next, and nothing here makes up a sound that wasn't sung.
 public enum Repair {
+    // MARK: One spot
+
+    /// Takes a bump, a click or a cough between two samples down to what sounds right before and after it. What isn't louder than its surroundings stays as it is, so a word it falls on is still there.
+    static func mend(_ x: inout [Float], _ a: Int, _ b: Int) {
+        let size = 2048
+        let hop = size / 4
+        let pad = Int(0.3 * engineRate)
+        let lo = max(0, a - pad)
+        let hi = min(x.count, b + pad)
+        guard b - a > 48, hi - lo > size * 2 else { return }
+        let part = Array(x[lo..<hi])
+        let half = size / 2
+        /// Where a picture begins and ends, in samples of the whole.
+        func reach(_ t: Int) -> (Int, Int) { (lo + t * hop - size + hop, lo + t * hop + hop) }
+        var before: [[Float]] = []
+        var after: [[Float]] = []
+        _ = Pictures.each(part, size: size) { t, re, im in
+            let (p, q) = reach(t)
+            guard p >= lo, q <= hi, q <= a || p >= b else { return }
+            let m = (0..<half).map { (re[$0] * re[$0] + im[$0] * im[$0]).squareRoot() }
+            if q <= a { before.append(m) } else { after.append(m) }
+        }
+        /// What's usual there: the louder pictures count, and a tone may lie a little higher or lower.
+        func usual(_ f: [[Float]]) -> [Float]? {
+            guard !f.isEmpty else { return nil }
+            let v = (0..<half).map { k in f.map { $0[k] }.sorted()[min(f.count - 1, f.count * 3 / 4)] }
+            return (0..<half).map { k in
+                let near = min(6, max(1, k / 16))
+                return v[max(0, k - near)...min(half - 1, k + near)].max()!
+            }
+        }
+        let u0 = usual(before)
+        let u1 = usual(after)
+        guard let first = u0 ?? u1, let last = u1 ?? u0 else { return }
+        let y = Pictures.each(part, size: size) { t, re, im in
+            let (p, q) = reach(t)
+            guard q > a, p < b else { return }
+            let at = Float(min(1, max(0, Double((p + q) / 2 - a) / Double(b - a))))
+            for k in 0..<half {
+                let most = first[k] * (1 - at) + last[k] * at
+                let m = (re[k] * re[k] + im[k] * im[k]).squareRoot()
+                if m > most, m > 1e-9 {
+                    let g = most / m
+                    re[k] *= g
+                    im[k] *= g
+                }
+            }
+        }
+        let edge = min(240, (b - a) / 4)
+        for i in max(0, a)..<min(x.count, b) {
+            let k = min(1, Float(min(i - a, b - 1 - i)) / Float(max(1, edge)))
+            x[i] += (y[i - lo] - x[i]) * k
+        }
+    }
+
     // MARK: Isolation
 
     /// Keeps the voice and takes out what isn't one, with the voice isolation that's part of macOS. A copy of the recording that comes out as it went in means it wasn't available.

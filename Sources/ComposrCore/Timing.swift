@@ -21,12 +21,15 @@ public struct LevelEdit: Codable, Hashable, Sendable {
     /// Decibels. `silent` and below is nothing at all.
     public var gain: Double
     public var take: ID?
+    /// Not a level: what sticks out here, a bump or a cough, is taken down to what's around it.
+    public var mend: Bool?
     public static let silent = -60.0
-    public init(from: Double, to: Double, gain: Double, take: ID? = nil) {
+    public init(from: Double, to: Double, gain: Double, take: ID? = nil, mend: Bool? = nil) {
         self.from = from
         self.to = to
         self.gain = gain
         self.take = take
+        self.mend = mend
     }
 }
 
@@ -103,7 +106,7 @@ extension AudioClip {
     mutating func shiftEdits(by d: Double) {
         for i in tuning.edits.indices { tuning.edits[i].time += d }
         timing = timing?.map { TimeEdit(at: $0.at + d, to: $0.to + d, take: $0.take) }
-        levels = levels?.map { LevelEdit(from: $0.from + d, to: $0.to + d, gain: $0.gain, take: $0.take) }
+        levels = levels?.map { LevelEdit(from: $0.from + d, to: $0.to + d, gain: $0.gain, take: $0.take, mend: $0.mend) }
     }
     /// What was edited by hand on one take goes with it.
     mutating func dropEdits(of id: ID) { keepEdits { $0 != id } }
@@ -122,7 +125,9 @@ extension AudioClip {
         tuning.edits.sort { $0.time < $1.time }
         for e in o.timing ?? [] { if let t = name(e.take) { timing = (timing ?? []) + [TimeEdit(at: e.at + at, to: e.to + at, take: t)] } }
         for e in o.levels ?? [] {
-            if let t = name(e.take) { levels = (levels ?? []) + [LevelEdit(from: e.from + at, to: e.to + at, gain: e.gain, take: t)] }
+            if let t = name(e.take) {
+                levels = (levels ?? []) + [LevelEdit(from: e.from + at, to: e.to + at, gain: e.gain, take: t, mend: e.mend)]
+            }
         }
         tidyEdits()
     }
@@ -237,7 +242,7 @@ extension AudioClip {
         guard b > a else { return }
         var out: [LevelEdit] = []
         for e in levels ?? [] {
-            guard e.take == nil || take == nil || e.take == take, e.to > a, e.from < b else {
+            guard e.mend != true, e.take == nil || take == nil || e.take == take, e.to > a, e.from < b else {
                 out.append(e)
                 continue
             }
@@ -248,8 +253,19 @@ extension AudioClip {
         levels = out
         tidyEdits()
     }
+    /// Repairs a spot, or takes the repairs that touch it away again.
+    public mutating func mend(_ on: Bool, from a: Double, to b: Double, take: ID?) {
+        guard b > a else { return }
+        levels = (levels ?? []).filter {
+            $0.mend != true || $0.to <= a || $0.from >= b || !($0.take == nil || take == nil || $0.take == take)
+        }
+        if on { levels?.append(LevelEdit(from: a, to: b, gain: 0, take: take, mend: true)) }
+        tidyEdits()
+    }
     /// The level set by hand at a moment of a take, in decibels.
     public func level(at s: Double, take: ID?) -> Double {
-        (levels ?? []).reduce(0) { $1.from <= s && $1.to > s && ($1.take == nil || take == nil || $1.take == take) ? $0 + $1.gain : $0 }
+        (levels ?? []).reduce(0) {
+            $1.mend != true && $1.from <= s && $1.to > s && ($1.take == nil || take == nil || $1.take == take) ? $0 + $1.gain : $0
+        }
     }
 }

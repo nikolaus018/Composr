@@ -144,7 +144,7 @@ extension Changes {
     static func stretches(_ c: Call, _ x: inout AudioClip, bar L: Double) throws -> [String] {
         guard !c.o["level_at"].isNull else { return [] }
         let help =
-            "\"level_at\" is a list like [{\"from\": \"57:1\", \"to\": \"61:1\", \"level\": \"silent\"}]. Level is decibels, silent, or reset."
+            "\"level_at\" is a list like [{\"from\": \"57:1\", \"to\": \"61:1\", \"level\": \"silent\"}]. Level is decibels, silent, repair (takes a bump, click or cough down to what's around it), or reset."
         guard let l = c.o["level_at"].list ?? (c.o["level_at"].object != nil ? [c.o["level_at"]] : nil) else { throw AssistError(help) }
         return try l.map { j in
             guard let a = j["from"].text.flatMap({ Notation.beat($0, bar: L) }),
@@ -160,8 +160,17 @@ extension Changes {
             }
             let w = j["level"].text?.lowercased()
             let g: Double? = w == "silent" ? LevelEdit.silent : j["level"].number
+            if w == "repair" {
+                guard (hi - lo) * 60 / x.tempo <= 2 else {
+                    throw AssistError(
+                        "A repair is for a short spot, up to two seconds. For noise all through, use noise_reduction or isolate.")
+                }
+                x.mend(true, from: x.bend.sung(lo * 60 / x.tempo), to: x.bend.sung(hi * 60 / x.tempo), take: nil)
+                return "\(j["from"].text!) to \(j["to"].text!) repaired"
+            }
             guard w == "reset" || g.map({ (-60...24).contains($0) }) == true else { throw AssistError(help) }
             let bend = x.bend
+            if w == "reset" { x.mend(false, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil) }
             x.level(w == "reset" ? nil : g, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil)
             return
                 "\(j["from"].text!) to \(j["to"].text!) \(w == "reset" ? "at its own level" : g! <= LevelEdit.silent ? "silent" : "\(Notation.short(g!, 1)) dB")"

@@ -654,7 +654,9 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
             takes[i].offset -= seconds
             for k in tuning.edits.indices where tuning.edits[k].take == id { tuning.edits[k].time += seconds }
             timing = timing?.map { $0.take == id ? TimeEdit(at: $0.at + seconds, to: $0.to + seconds, take: id) : $0 }
-            levels = levels?.map { $0.take == id ? LevelEdit(from: $0.from + seconds, to: $0.to + seconds, gain: $0.gain, take: id) : $0 }
+            levels = levels?.map {
+                $0.take == id ? LevelEdit(from: $0.from + seconds, to: $0.to + seconds, gain: $0.gain, take: id, mend: $0.mend) : $0
+            }
         }
     }
     /// The notes pinned by hand that belong to what a voice sings.

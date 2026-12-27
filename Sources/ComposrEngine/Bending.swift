@@ -73,7 +73,7 @@ extension AudioStore {
         let v = clip.voices
         guard v.indices.contains(n) else { return (t, []) }
         var clip = clip
-        clip.levels = nil
+        clip.levels = clip.levels?.filter { $0.mend == true }
         return (t, VoiceAnalysis.entries(VoiceAnalysis.notes(t, clip.marks(in: v[n])), in: flatten(clip, v[n])[0]))
     }
 }

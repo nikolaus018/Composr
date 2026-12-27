@@ -86,4 +86,27 @@ import Testing
         #expect(r.lost == 0)
         #expect(errors(r.channels[0]).map(abs).max()! < 2)
     }
+
+    @Test func aBumpIsTakenOutAndTheVoiceStays() {
+        // A sung A with a thump and a click on it.
+        let n = 96_000
+        func voice(_ i: Int) -> Float {
+            let p = Double(i) / engineRate * 220 * 2 * .pi
+            return Float((sin(p) + 0.5 * sin(2 * p) + 0.3 * sin(3 * p)) * 0.15)
+        }
+        let clean = (0..<n).map(voice)
+        var bad = clean
+        for i in 0..<9600 { bad[48_000 + i] += Float(sin(Double(i) / engineRate * 62 * 2 * .pi) * 0.6 * exp(-Double(i) / 2600)) }
+        for i in 0..<40 { bad[50_000 + i] += (i % 2 == 0 ? 1 : -1) * 0.5 }
+        var y = bad
+        Repair.mend(&y, 47_500, 58_500)
+        func off(_ x: [Float]) -> Float {
+            (47_500..<58_500).reduce(Float(0)) { $0 + (x[$1] - clean[$1]) * (x[$1] - clean[$1]) }
+        }
+        #expect(10 * log10(off(y) / off(bad)) < -12, "\(10 * log10(off(y) / off(bad))) dB")
+        // The voice is as loud as before, and outside the spot not a sample changed.
+        func rms(_ x: [Float]) -> Float { (x[49_000..<57_000].reduce(0) { $0 + $1 * $1 } / 8000).squareRoot() }
+        #expect(abs(20 * log10(rms(y) / rms(clean))) < 1.5, "\(20 * log10(rms(y) / rms(clean)))")
+        #expect(Array(y[..<47_500]) == Array(bad[..<47_500]) && Array(y[58_500...]) == Array(bad[58_500...]))
+    }
 }

@@ -192,7 +192,7 @@ public enum Describe {
             if let e = c.timing, !e.isEmpty { d.append("some notes moved or held by hand") }
             for e in (c.levels ?? []).prefix(12) {
                 d.append(
-                    "\(Notation.position(c.start + c.bend.heard(e.from) * c.tempo / 60, bar: cx.bar)) to \(Notation.position(c.start + c.bend.heard(e.to) * c.tempo / 60, bar: cx.bar)) \(e.gain <= LevelEdit.silent ? "silent" : Notation.short(e.gain, 1) + " dB")"
+                    "\(Notation.position(c.start + c.bend.heard(e.from) * c.tempo / 60, bar: cx.bar)) to \(Notation.position(c.start + c.bend.heard(e.to) * c.tempo / 60, bar: cx.bar)) \(e.mend == true ? "repaired" : e.gain <= LevelEdit.silent ? "silent" : Notation.short(e.gain, 1) + " dB")"
                 )
             }
             if let n = c.denoise, n > 0 { d.append("noise reduced \(Int((n * 100).rounded()))%") }

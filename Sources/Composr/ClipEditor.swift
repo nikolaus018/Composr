@@ -520,7 +520,15 @@ final class ClipCanvas: TimeCanvas {
             level("Louder", 2)
             level("Quieter", -2)
             level("Silence", LevelEdit.silent)
-            if c.levels != nil { level("Reset Level", nil) }
+            if c.levels?.contains(where: { $0.mend != true }) == true { level("Reset Level", nil) }
+            let there = c.levels?.contains { $0.mend == true && $0.to > ends[0] && $0.from < ends[1] } == true
+            m.add(there ? "Remove Repair" : "Repair Selection", on: there || ends[1] - ends[0] <= 2) { [weak self] in
+                guard let self else { return }
+                self.serial += 1
+                self.base = self.s.clips
+                self.id = c.id
+                self.change { $0.mend(!there, from: ends[0], to: ends[1], take: nil) }
+            }
         } else {
             m.add("Normalize") { [weak self] in self?.normalize(c) }
             m.add("Split into Phrases") { [weak self] in self?.phrases(c) }

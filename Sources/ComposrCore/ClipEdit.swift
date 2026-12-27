@@ -26,7 +26,7 @@ extension AudioClip {
             $0.at < sung - 0.001 ? nil : TimeEdit(at: $0.at - sung, to: $0.to - d * secondsPerBeat, take: $0.take)
         }
         levels = levels?.compactMap {
-            $0.to <= sung ? nil : LevelEdit(from: max(0, $0.from - sung), to: $0.to - sung, gain: $0.gain, take: $0.take)
+            $0.to <= sung ? nil : LevelEdit(from: max(0, $0.from - sung), to: $0.to - sung, gain: $0.gain, take: $0.take, mend: $0.mend)
         }
         tidyEdits()
         harmonies?.shift(-d)

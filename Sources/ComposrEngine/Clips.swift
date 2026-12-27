@@ -272,6 +272,10 @@ public final class AudioStore: @unchecked Sendable {
             let a = max(lo, back ? out[0].count - Int(e.to * engineRate) : Int(e.from * engineRate))
             let b = min(hi, back ? out[0].count - Int(e.from * engineRate) : Int(e.to * engineRate))
             guard b > a else { continue }
+            if e.mend == true {
+                for ch in 0..<2 { Repair.mend(&out[ch], a, b) }
+                continue
+            }
             let g = e.gain <= LevelEdit.silent ? 0 : Float(pow(10, e.gain / 20))
             let edge = min(480, (b - a) / 2)
             for i in a..<b {
@@ -287,11 +291,11 @@ public final class AudioStore: @unchecked Sendable {
         let v = clip.voices
         let r = v.indices.contains(n) ? v[n] : []
         let k =
-            "\(r.map { "\($0.take.file)\($0.take.offset)\($0.take.gain ?? 0)|\($0.start)|\($0.end)" })\(clip.material)\(clip.tempo)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(clip.backwards == true)"
+            "\(r.map { "\($0.take.file)\($0.take.offset)\($0.take.gain ?? 0)|\($0.start)|\($0.end)" })\(clip.material)\(clip.tempo)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(clip.backwards == true)\((clip.levels ?? []).filter { $0.mend == true }.map { "\($0.from)-\($0.to)" })"
         if let t = lock.withLock({ tracks[k] }) { return t }
         // A note that was silenced by hand is still there, or nobody could take hold of it again.
         var clip = clip
-        clip.levels = nil
+        clip.levels = clip.levels?.filter { $0.mend == true }
         let t = VoiceAnalysis.track(flatten(clip, r)[0])
         lock.withLock { tracks[k] = t }
         return t
