@@ -1308,6 +1308,34 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(s.regions(on: "v").isEmpty)
         #expect(s.usedFiles.contains("sung") && s.audioInUse.contains("sung"))
     }
+    @Test func oneDrumGetsItsOwnTrackAndSoundsTheSame() throws {
+        var s = Song(name: "t", tempo: 140)
+        s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.tracked = true
+        _ = try Changes.apply(
+            [
+                ["op": "add_track", "name": "Drums", "sound": "Trap Kit"],
+                [
+                    "op": "drums", "track": "Drums", "bar": 1, "bars": 2,
+                    "lines": ["Kick": "X...x...X...x...", "Snare": "....X.......X..."],
+                ],
+                ["op": "drums", "track": "Drums", "bar": 5, "bars": 1, "lines": ["Snare": "....X.......X..."]],
+            ], to: &s, Focus())
+        let i = s.tracks.firstIndex { $0.name == "Drums" }!
+        s.tracks[i].effects = []
+        let store = AudioStore()
+        let before = Exporter.render(s, store: store, tail: 0)[0]
+        _ = try Changes.apply([["op": "drum_track", "track": "Drums", "drum": "Snare"]], to: &s, Focus())
+        s.prune()
+        let snare = try #require(s.tracks.first { $0.name == "Snare" })
+        #expect(s.regions(on: snare.id).map(\.start) == [0, 16])
+        let after = Exporter.render(s, store: store, tail: 0)[0]
+        let far = zip(before, after).reduce(Float(0)) { max($0, abs($1.0 - $1.1)) }
+        #expect(before.count == after.count && far < 0.001, "\(far)")
+        #expect(throws: (any Error).self) {
+            _ = try Changes.apply([["op": "drum_track", "track": "Drums", "drum": "Snare"]], to: &s, Focus())
+        }
+    }
     @Test func aLockedTrackKeepsItsRegions() throws {
         var s = Song(name: "t", tempo: 140)
         s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]

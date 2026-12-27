@@ -248,6 +248,13 @@ struct ChannelName: View, @MainActor Equatable {
             if own {
                 Button("Back to the Kit's Sound") { app.editTrack(row.track, label: "Use Kit Sound") { $0.sound?.pads?[row.pitch] = nil } }
             }
+            Button("Move to Its Own Track") {
+                var made: ID?
+                app.edit(label: "Move \(row.name) to Its Own Track") {
+                    made = $0.ownTrack(forDrum: row.pitch, of: row.track, name: row.name)
+                }
+                if let made, app.song.track(made) != nil { app.trackID = made }
+            }.disabled(row.lane == nil || app.song.track(row.track)?.sound?.sampler != nil)
             Menu("Change To") {
                 ForEach(DrumKit.slots, id: \.0) { s in
                     Button(s.1) {

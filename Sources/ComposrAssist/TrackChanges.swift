@@ -359,6 +359,17 @@ extension Changes {
                 : "Key: \(c.song.key.name), then "
                     + l.map { "\($0.key.name) from bar \(Notation.short(c.song.bar($0.beat)))" }.joined(separator: ", ")
         },
+        "drum_track": Op(keys: ["track", "drum", "name"]) { c in
+            let t = try c.track()
+            guard c.song.isTracked, t.kind == .drums else { throw AssistError("\(t.name) has no drums to move.") }
+            let d = try Notation.drum(c.need("drum"), in: nil)
+            guard let id = c.song.ownTrack(forDrum: d.pitch, of: t.id, name: c.text("name") ?? d.name), let n = c.song.track(id)?.name
+            else {
+                throw AssistError("Nothing on \(t.name) plays the \(d.name) in a row of its own.")
+            }
+            c.said =
+                "\(d.name) has a track of its own now, \(n), with the same sound, level and effects. Effects there change only this drum"
+        },
         "alternative": Op(keys: ["track", "do", "which", "name"]) { c in
             let t = try c.track()
             guard c.song.isTracked, t.kind != .bus, t.kind != .master else {
