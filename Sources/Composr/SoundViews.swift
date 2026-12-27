@@ -63,6 +63,72 @@ struct EQCurve: View {
     }
 }
 
+/// The four bands of the Multipressor: the spectrum behind, how far each is turned down, and what can be dragged.
+struct BandDisplay: View {
+    @Environment(AppModel.self) private var app
+    var slot: EffectSlot, track: ID, set: (String, Double) -> Void
+    private enum Grab: Equatable {
+        case split(Int)
+        case level(Int)
+    }
+    @State private var grab: Grab?
+    @State private var from = 0.0
+    private func v(_ i: String) -> Double { slot.params[i] ?? Double(EffectKind.find("multipressor")!.specs.first { $0.id == i }!.def) }
+    private func x(_ f: Double, _ W: CGFloat) -> CGFloat { log(f / 20) / log(1000) * W }
+    private var splits: [Double] { [v("x1"), v("x2"), v("x3")] }
+    var body: some View {
+        GeometryReader { g in
+            TimelineView(.animation(minimumInterval: 1 / 20, paused: !app.playing)) { _ in
+                let down = app.playing ? app.engine.currentPlan()?.effect(track, slot.id)?.reductions.map { Double($0.value) } ?? [] : []
+                Canvas { c, s in draw(&c, s, down) }.background { SpectrumShape(track: track) }
+            }.contentShape(Rectangle()).gesture(
+                DragGesture(minimumDistance: 0).onChanged { drag($0, g.size) }.onEnded { _ in grab = nil })
+        }.help("Drag a line to move where the bands meet. Drag a band up or down for its gain.").background(
+            Look.well, in: RoundedRectangle(cornerRadius: 6)
+        ).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("Bands")
+    }
+    private func draw(_ c: inout GraphicsContext, _ s: CGSize, _ down: [Double]) {
+        let e = [0] + splits.map { x($0, s.width) } + [s.width]
+        let mid = s.height / 2
+        c.fill(Path(CGRect(x: 0, y: mid, width: s.width, height: 1)), with: .color(.primary.opacity(0.2)))
+        for i in 0..<4 {
+            // Where the band sits now: its gain, minus what it's turned down by.
+            let gain = v("g\(i + 1)")
+            let now = gain + (down.count == 4 ? down[i] : 0)
+            func y(_ d: Double) -> CGFloat { min(s.height - 1, max(1, mid - d / 24 * s.height)) }
+            let box = CGRect(x: e[i] + 1, y: min(y(gain), y(now)), width: max(0, e[i + 1] - e[i] - 2), height: abs(y(gain) - y(now)))
+            c.fill(Path(box), with: .color(.orange.opacity(0.35)))
+            c.fill(Path(CGRect(x: box.minX, y: y(gain) - 1, width: box.width, height: 2)), with: .color(.accentColor))
+        }
+        for i in 1...3 { c.fill(Path(CGRect(x: e[i] - 0.75, y: 0, width: 1.5, height: s.height)), with: .color(Look.text.opacity(0.6))) }
+    }
+    private func drag(_ d: DragGesture.Value, _ s: CGSize) {
+        if grab == nil {
+            let e = splits.map { x($0, s.width) }
+            if let i = e.indices.min(by: { abs(e[$0] - d.startLocation.x) < abs(e[$1] - d.startLocation.x) }),
+                abs(e[i] - d.startLocation.x) < 7
+            {
+                grab = .split(i)
+            } else {
+                let i = e.filter { $0 < d.startLocation.x }.count
+                grab = .level(i)
+                from = v("g\(i + 1)")
+            }
+        }
+        guard hypot(d.translation.width, d.translation.height) > 2, let k = grab else { return }
+        switch k {
+        case .split(let i):
+            let sp = EffectKind.find("multipressor")!.specs[i]
+            var f = 20 * pow(1000.0, Double(min(1, max(0, d.location.x / s.width))))
+            // Bands never pass each other.
+            if i > 0 { f = max(f, splits[i - 1] * 1.25) }
+            if i < 2 { f = min(f, splits[i + 1] / 1.25) }
+            set("x\(i + 1)", min(Double(sp.max), max(Double(sp.min), f)))
+        case .level(let i): set("g\(i + 1)", min(12, max(-12, from - d.translation.height / s.height * 24)))
+        }
+    }
+}
+
 // MARK: Audio
 
 struct ClipSettings: View {

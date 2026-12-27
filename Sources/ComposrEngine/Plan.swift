@@ -99,7 +99,7 @@ public final class Strip: @unchecked Sendable {
     let clipL = allocate(maxBlock), clipR = allocate(maxBlock)
     /// Signal before the fader, so a muted or turned-down track still triggers ducking.
     let keyL = allocate(maxBlock), keyR = allocate(maxBlock)
-    var gl: Float = 0, gr: Float = 0, open: Float = 0, clipGain: Float = 0
+    var gl: Float = 0, gr: Float = 0, overL: Float = 0, overR: Float = 0, open: Float = 0, clipGain: Float = 0
     var lastL: Float = 0, lastR: Float = 0, offL: Float = 0, offR: Float = 0, jumped = false
     var quiet = 0, fresh = true
     /// Samples for which a recording that's gone still fades out.
@@ -177,6 +177,8 @@ final class PlanTrack: @unchecked Sendable {
     let edges: ContiguousArray<Edge>
     let audible: Bool
     let input: Int, stereoInput: Bool, monitor: Bool
+    /// Panning moves both sides over instead of turning one of them down.
+    let whole: Bool
     /// How many samples its effects look ahead.
     let lag: Int
     /// Keeps automation points and audio alive as long as the plan is.
@@ -186,7 +188,7 @@ final class PlanTrack: @unchecked Sendable {
         id: ID, kind: TrackKind, instrument: Instrument?, strip: Strip, effects: [Effect], slots: [ID] = [], side: [Int],
         notes: [TimedNote], controls: [TimedControl] = [], keys: KeyEffects? = nil,
         regions: [Region], autos: [AutoLane],
-        edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, keep: [AnyObject]
+        edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, whole: Bool = false, keep: [AnyObject]
     ) {
         self.id = id
         key = trackKey(id)
@@ -213,6 +215,7 @@ final class PlanTrack: @unchecked Sendable {
         self.input = input
         self.stereoInput = stereoInput
         self.monitor = monitor
+        self.whole = whole
         self.keep = keep
         lag = effects.reduce(0) { $0 + $1.latency }
     }

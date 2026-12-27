@@ -26,6 +26,41 @@ public class Effect: @unchecked Sendable {
     public let params: ParamBlock
     /// Gain reduction in dB for dynamics processors.
     public let meter = RTFloat()
+    /// Gain reduction of each band, for those that have several.
+    public var reductions: [RTFloat] { [] }
+    /// 1 plays the sound as it was before this effect, as loud as it is after it.
+    public let without = RTFloat()
+    // How loud it is before and after, and how far it has moved over to hearing the one before.
+    private var before: Float = 0, after: Float = 0, gone: Float = 0
+    /// Runs the effect, or lets the sound from before it be heard at the same loudness, so louder doesn't pass for better.
+    @inline(__always) final func run(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext, _ dryL: Buf, _ dryR: Buf) {
+        let to = without.value
+        var a: Float = 0
+        for i in stride(from: 0, to: n, by: 4) { a += l[i] * l[i] + r[i] * r[i] }
+        let compared = to > 0 || gone > 0
+        if compared {
+            for i in 0..<n {
+                dryL[i] = l[i]
+                dryR[i] = r[i]
+            }
+        }
+        process(l, r, n, cx)
+        var b: Float = 0
+        for i in stride(from: 0, to: n, by: 4) { b += l[i] * l[i] + r[i] * r[i] }
+        // Over about a second, and silence doesn't count.
+        let k = min(1, Float(n) / 48000)
+        if a > 1e-7 * Float(n) {
+            before += (a / Float(n) - before) * k
+            after += (b / Float(n) - after) * k
+        }
+        guard compared else { return }
+        let g = before > 1e-12 ? min(8, max(0.125, sqrtf(after / before))) : 1
+        for i in 0..<n {
+            gone += min(1 / 480, max(-1 / 480, to - gone))
+            l[i] += (dryL[i] * g - l[i]) * gone
+            r[i] += (dryR[i] * g - r[i]) * gone
+        }
+    }
     var latency: Int { 0 }
     init(_ k: EffectKind) { params = ParamBlock(k.specs) }
     func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {}
@@ -107,6 +142,10 @@ enum EffectLibrary {
                     ParamSpec("high", "High", -12, 12, 0, .linear, "dB"), ParamSpec("speed", "Speed", 0, 1, 0.5, .linear, "%"),
                 ]
             ) { Multiband($0) },
+            EffectKind(
+                id: "multipressor", name: "Multipressor", category: "Dynamics",
+                about: "Four bands, each with its own threshold, ratio and gain", specs: Multipressor.specs
+            ) { Multipressor($0) },
             EffectKind(
                 id: "limiter", name: "Limiter", category: "Dynamics", about: "Loudness with a hard ceiling",
                 specs: [

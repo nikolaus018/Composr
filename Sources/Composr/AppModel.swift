@@ -232,6 +232,8 @@ enum PartTab: String, CaseIterable {
         ("1/4", 1), ("1/8", 0.5), ("1/8 Triplet", 1.0 / 3), ("1/16", 0.25), ("1/16 Triplet", 1.0 / 6), ("1/32", 0.125),
         ("1/32 Triplet", 1.0 / 12), ("1/64", 0.0625),
     ]
+    /// The effect that's left out for a comparison, by its slot.
+    var comparing: ID?
     var showsHidden = false
     /// Draws what changes over time across the regions of each track.
     var showsCurves = UserDefaults.standard.object(forKey: "showsCurves") as? Bool ?? true {

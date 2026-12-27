@@ -455,7 +455,8 @@ public final class Compiler: @unchecked Sendable {
                     id: t.id, kind: t.kind, instrument: playing, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
                     side: side, notes: notes, controls: wheels, keys: held,
                     regions: regions, autos: autos, edges: edges,
-                    audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
+                    audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio,
+                    whole: t.panWhole == true, keep: keep))
         }
         // Forget nodes no plan of this version uses any more. Plans still playing hold their own references.
         for k in instruments.keys where k.hasPrefix(prefix) && !live.contains(k) { instruments[k] = nil }

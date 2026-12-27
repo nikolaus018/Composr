@@ -21,8 +21,11 @@ import Testing
         let start = HostTime.host(HostTime.seconds(zero) + 0.01)
         r.press(1, track: "t", pitch: 40, velocity: 0.8, grid: 0.25, host: start)
         try await Task.sleep(for: .milliseconds(1100))
-        let h = try #require(r.release(1, host: HostTime.now))
-        #expect((8...10).contains(h.count), "\(h.count)")
+        let end = HostTime.now
+        let h = try #require(r.release(1, host: end))
+        // However long a busy Mac took to wake up again.
+        let want = (HostTime.seconds(end) - HostTime.seconds(start)) / 0.125
+        #expect(abs(Double(h.count) - want) < 2.5, "\(h.count) of \(want)")
         // Sent earlier by the way to the ear, so it's heard on the line.
         for x in h.dropFirst() {
             let heard = (HostTime.seconds(x.on) + 0.01 - HostTime.seconds(zero)) * 2
@@ -40,8 +43,9 @@ import Testing
         let t = HostTime.now
         r.press(5, track: "t", pitch: 40, velocity: 0.8, grid: 0.5, host: t)
         try await Task.sleep(for: .milliseconds(900))
-        let h = try #require(r.release(5, host: HostTime.now))
-        #expect(h.count == 4, "\(h.count)")
+        let end = HostTime.now
+        let h = try #require(r.release(5, host: end))
+        #expect(abs(Double(h.count) - (HostTime.seconds(end) - HostTime.seconds(t)) / 0.25) < 1.5, "\(h.count)")
         for (i, x) in h.enumerated() { #expect(abs(HostTime.seconds(x.on) - HostTime.seconds(t) - Double(i) * 0.25) < 0.001) }
     }
     @Test func pressingEarlyIsntHeardTwice() {

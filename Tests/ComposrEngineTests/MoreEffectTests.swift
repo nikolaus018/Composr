@@ -27,6 +27,72 @@ import Testing
         return 4 * (a * a + b * b).squareRoot() / Double(x.count)
     }
 
+    static func run(_ e: Effect, _ l: inout [Float], _ r: inout [Float], whole: Bool = false) {
+        var a = [Float](repeating: 0, count: 256)
+        var b = a
+        l.withUnsafeMutableBufferPointer { x in
+            r.withUnsafeMutableBufferPointer { y in
+                for at in stride(from: 0, to: x.count - 255, by: 256) {
+                    e.params.smooth()
+                    if whole {
+                        e.run(x.baseAddress! + at, y.baseAddress! + at, 256, FXContext(), &a, &b)
+                    } else {
+                        e.process(x.baseAddress! + at, y.baseAddress! + at, 256, FXContext())
+                    }
+                }
+            }
+        }
+    }
+    /// At rest the four bands are the sound that came in. Turned on, only the band that's too loud goes down.
+    @Test func multipressorTurnsDownOneBandAndLeavesTheOthers() {
+        let k = EffectKind.find("multipressor")!
+        let n = 256 * 400
+        let mix = zip(Self.tone(60, n, 0.6), Self.tone(9000, n, 0.05)).map { $0 + $1 }
+        let e = k.make(k)
+        e.params.apply(["t1": 0, "t2": 0, "t3": 0, "t4": 0, "r1": 1, "r2": 1, "r3": 1, "r4": 1])
+        var l = mix
+        var r = mix
+        Self.run(e, &l, &r)
+        let half = n / 2
+        for hz in [60.0, 9000] { #expect(abs(Self.level(l[half...], hz) / Self.level(mix[half...], hz) - 1) < 0.01) }
+        // Also right where the bands meet.
+        for hz in [120.0, 700, 4500] {
+            let x = Self.tone(hz, n, 0.3)
+            l = x
+            r = x
+            Self.run(e, &l, &r)
+            #expect(abs(Self.level(l[half...], hz) / 0.3 - 1) < 0.01, "\(hz)")
+        }
+        let f = k.make(k)
+        f.params.apply(["t1": -30, "r1": 8, "t2": 0, "t3": 0, "t4": 0])
+        l = mix
+        r = mix
+        Self.run(f, &l, &r)
+        #expect(Self.level(l[half...], 60) < Self.level(mix[half...], 60) * 0.3)
+        #expect(abs(Self.level(l[half...], 9000) / Self.level(mix[half...], 9000) - 1) < 0.1)
+        #expect(f.reductions[0].value < -10 && f.reductions[3].value > -0.5)
+    }
+    /// Without the effect it's the same sound as before it, only as loud as after it.
+    @Test func comparingWithoutAnEffectIsEquallyLoud() {
+        let k = EffectKind.find("limiter")!
+        let e = k.make(k)
+        e.params.apply(["gain": 9, "ceiling": 0])
+        let n = 256 * 800
+        // Whole waves, so starting over isn't a jump of its own.
+        let x = Self.tone(234.375, n, 0.1)
+        var l = x
+        var r = x
+        Self.run(e, &l, &r, whole: true)
+        let loud = Self.rms(l[(n / 2)...])
+        #expect(loud > Self.rms(x[(n / 2)...]) * 2)
+        e.without.value = 1
+        l = x
+        r = x
+        Self.run(e, &l, &r, whole: true)
+        let same = Self.rms(l[(n / 2)...])
+        #expect(abs(same / loud - 1) < 0.03, "\(same) \(loud)")
+        #expect(zip(l.dropFirst(), l).map { abs($0 - $1) }.max()! < 0.03, "no click")
+    }
     /// A click comes out as exactly the space it's played in: the fast way of working it out changes nothing.
     @Test func convolutionPlaysTheSpaceItWasGiven() {
         let want = Space.all[1].build(length: 1)[0]

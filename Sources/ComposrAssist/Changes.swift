@@ -394,7 +394,8 @@ public enum Changes {
             c.said = "New track \(n.name)" + (n.sound.map { " with \($0.preset)" } ?? "") + ", \(Notation.short(n.volume, 1)) dB"
         },
         "edit_track": Op(keys: [
-            "track", "name", "sound", "volume", "pan", "mute", "solo", "reverb", "echo", "sends", "output", "position", "color", "input",
+            "track", "name", "sound", "volume", "pan", "pan_both_sides", "mute", "solo", "reverb", "echo", "sends", "output", "position",
+            "color", "input",
             "stereo_input", "hear_input", "group", "folded", "sends_before_fader", "hidden", "locked", "notes",
         ]) { c in
             let t = try c.track(any: true)
@@ -1068,6 +1069,10 @@ public enum Changes {
         if let v = try c.number("pan", -100...100) {
             try c.edit(id) { $0.pan = v / 100 }
             did.append(v == 0 ? "centered" : "panned \(Int(abs(v))) \(v < 0 ? "left" : "right")")
+        }
+        if let b = c.o["pan_both_sides"].bool {
+            try c.edit(id) { $0.panWhole = b ? true : nil }
+            did.append(b ? "panning moves both sides over" : "panning turns the far side down")
         }
         if let b = c.o["mute"].bool {
             try c.edit(id) { $0.mute = b }

@@ -425,7 +425,7 @@ public final class Renderer: @unchecked Sendable {
                     cx.sideL = nil
                     cx.sideR = nil
                 }
-                fx.process(l, r, n, cx)
+                fx.run(l, r, n, cx, st.clipL, st.clipR)
             }
             if st.swapped >= 0 {
                 st.turn.begin(wait: st.swapped)
@@ -444,15 +444,39 @@ public final class Renderer: @unchecked Sendable {
             if st.open < 0.0001 { st.open = 0 }
             let tl = g * min(1, 1 - pan) * st.open
             let tr = g * min(1, 1 + pan) * st.open
+            // Panned as a whole, one side isn't turned down but moves over to the other.
+            let toL = t.whole ? g * max(0, -pan) * st.open : 0
+            let toR = t.whole ? g * max(0, pan) * st.open : 0
             if st.fresh {
                 st.gl = tl
                 st.gr = tr
+                st.overL = toL
+                st.overR = toR
                 st.fresh = false
             }
             let dl = (tl - st.gl) / Float(n)
             let dr = (tr - st.gr) / Float(n)
             var pl: Float = 0
             var pr: Float = 0
+            if toL + toR + st.overL + st.overR > 0 {
+                let a = (toL - st.overL) / Float(n)
+                let b = (toR - st.overR) / Float(n)
+                var gl = st.gl
+                var gr = st.gr
+                for i in 0..<n {
+                    gl += dl
+                    gr += dr
+                    st.overL += a
+                    st.overR += b
+                    // Divided by what the fader does to it in a moment.
+                    let x = l[i]
+                    let y = r[i]
+                    l[i] = gl > 1e-6 ? x + y * st.overL / gl : x
+                    r[i] = gr > 1e-6 ? y + x * st.overR / gr : y
+                }
+                st.overL = toL
+                st.overR = toR
+            }
             for i in 0..<n {
                 st.gl += dl
                 st.gr += dr

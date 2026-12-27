@@ -77,6 +77,33 @@ private final class Player {
         for (g, w) in zip(got, want) { #expect(abs(g - got[0] - w) <= 1, "want \(w), got \(g - got[0])") }
         #expect(got[0] <= 2)
     }
+    @Test func panningBothSidesLosesNothing() throws {
+        // A stereo sound with something else on each side, panned all the way.
+        func out(_ whole: Bool?) -> [[Float]] {
+            var s = Song(name: "t", tempo: 120)
+            var t = Track(id: "v", name: "v", kind: .audio, volume: 0, pan: 1)
+            t.panWhole = whole
+            s.tracks = [t, Track(id: Song.masterID, name: "M", kind: .master)]
+            s.tracked = true
+            var x = Section(name: "a", bars: 1)
+            x.track = "v"
+            x.parts["v"] = Part(clips: [
+                AudioClip(name: "c", start: 0, length: 4, takes: [Take(name: "1", file: "f", offset: 0)], tempo: 120, stretch: .off)
+            ])
+            s.sections = [x]
+            s.arrangement = [SectionUse(section: x.id, at: 0)]
+            let store = AudioStore()
+            func tone(_ hz: Double) -> [Float] { (0..<96000).map { Float(sin(Double($0) * hz * 2 * .pi / 48000) * 0.2) } }
+            store.insert("f", [tone(300), tone(3000)])
+            return Exporter.render(s, store: store, tail: 0)
+        }
+        func level(_ x: [Float], _ hz: Double) -> Double { MoreEffectTests.level(x[20000..<60000], hz) }
+        let one = out(nil)
+        let both = out(true)
+        #expect(level(one[1], 300) < 0.005 && level(one[1], 3000) > 0.15)
+        #expect(level(both[1], 300) > 0.15 && level(both[1], 3000) > 0.15)
+        #expect(level(both[0], 300) < 0.005 && level(both[0], 3000) < 0.005)
+    }
     @Test func swingAndPushReachTheAudio() {
         let r = Rhythm(name: "r", pattern: "xxxx............")!
         let base = Player()

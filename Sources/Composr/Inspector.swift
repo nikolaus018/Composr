@@ -290,6 +290,12 @@ struct TrackSettings: View {
                 text: abs(track.pan) < 0.02 ? "Center" : "\(Int((abs(track.pan) * 100).rounded())) \(track.pan < 0 ? "Left" : "Right")",
                 neutral: 0, over: (track.id, "pan")
             ) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
+            Toggle(
+                "Pan Both Sides",
+                isOn: Binding(
+                    get: { track.panWhole == true },
+                    set: { v in app.editTrack(track.id, label: "Pan Both Sides") { $0.panWhole = v ? true : nil } })
+            ).help("Moves all of a stereo sound to the side. Off, panning turns the far side down.")
             NotesField(track: track).id("notes" + track.id)
         }
     }
@@ -527,6 +533,9 @@ struct EffectSection: View {
                         EQCurve(slot: slot, tint: .accentColor, track: track.id) { id, v in change("eq") { $0.params[id] = v } }.frame(
                             height: 110)
                     }
+                    if k.id == "multipressor" {
+                        BandDisplay(slot: slot, track: track.id) { id, v in change("bands" + id) { $0.params[id] = v } }.frame(height: 110)
+                    }
                     if k.id == "match" {
                         MatchCurve(slot: slot).frame(height: 90)
                         MatchMenu(track: track)
@@ -560,6 +569,17 @@ struct EffectSection: View {
                     Text(k.name).font(.callout.weight(.semibold)).foregroundStyle(
                         Color(nsColor: slot.bypass ? .tertiaryLabelColor : .labelColor))
                     Spacer()
+                    if !slot.bypass {
+                        let on = app.comparing == slot.id
+                        Button(on ? "Hear It Again" : "Hear Without It", systemImage: on ? "ear.fill" : "ear") {
+                            app.hearWithout(on ? nil : slot.id, on: track.id)
+                        }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(
+                            on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
+                        ).help(
+                            on
+                                ? "You\u{2019}re hearing the track without \(k.name), as loud as with it. Click to hear \(k.name) again."
+                                : "Hear the track without \(k.name), equally loud, so you compare the sound and not the loudness")
+                    }
                     Menu("Options", systemImage: "ellipsis.circle") {
                         Button("Move Up") { move(-1) }.disabled(index == 0)
                         Button("Move Down") { move(1) }.disabled(index == track.effects.count - 1)
@@ -628,6 +648,13 @@ struct AddEffect: View {
     }
 }
 extension AppModel {
+    /// Lets one effect be heard as if it weren't there, at the same loudness. Nothing about the song changes.
+    func hearWithout(_ slot: ID?, on t: ID) {
+        let p = engine.currentPlan()
+        for x in song.tracks { for e in p?.effects(x.id) ?? [] { e.without.value = 0 } }
+        comparing = slot
+        if let slot { p?.effect(t, slot)?.without.value = 1 }
+    }
     /// The drum whose row was clicked last.
     var lanePad: Int? { isDrums && laneID != nil ? lane?.steps.first?.notes.first?.pitch : nil }
     /// Library feels stay as they are; changing one gives this part its own copy.
@@ -668,7 +695,7 @@ extension AppModel {
 
 /// How far an effect is turning the sound down right now.
 struct Reduction: View {
-    static let kinds: Set<String> = ["comp", "limiter", "deess", "multiband", "resonance", "clip", "expander"]
+    static let kinds: Set<String> = ["comp", "limiter", "deess", "multiband", "multipressor", "resonance", "clip", "expander"]
     @Environment(AppModel.self) private var app
     var track: ID, slot: ID
     var body: some View {

@@ -120,6 +120,11 @@ public enum ReadySettings {
             ("Gentle Master", ["amount": 0.25]), ("Loud Master", ["amount": 0.6, "speed": 0.6]),
             ("Tame the Bass", ["amount": 0.4, "low": -2]),
         ],
+        "multipressor": [
+            ("Glue the Mix", ["t1": -24, "t2": -24, "t3": -26, "t4": -30, "r1": 1.6, "r2": 1.5, "r3": 1.5, "r4": 1.6, "attack": 0.03]),
+            ("Tight Low End", ["t1": -28, "r1": 4, "g1": 2, "r2": 1, "r3": 1, "r4": 1, "attack": 0.02]),
+            ("Softer Highs", ["r1": 1, "r2": 1, "t3": -28, "r3": 2, "t4": -34, "r4": 4, "attack": 0.004, "release": 0.08]),
+        ],
         "amp": [
             ("Clean Guitar", ["model": 0, "gain": 0.3, "treble": 2]), ("Rock Rhythm", ["model": 1, "gain": 0.55, "mid": 2]),
             ("Lead", ["model": 2, "gain": 0.7, "mid": 4]), ("Bass Amp", ["model": 3, "gain": 0.4, "bass": 3]),

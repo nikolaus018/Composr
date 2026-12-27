@@ -901,6 +901,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var noteEffects: [NoteEffect]?
     public var volume: Double  // dB
     public var pan: Double  // −1…1
+    /// Panning moves both sides of a stereo sound over, instead of turning the far one down.
+    public var panWhole: Bool?
     public var mute: Bool
     public var solo: Bool
     /// Soloed drums of a kit, by pad. Nil when the whole channel is soloed.
