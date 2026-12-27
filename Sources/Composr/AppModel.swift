@@ -872,7 +872,13 @@ enum PartTab: String, CaseIterable {
             try store?.save(song, history)
             saveError = nil
         } catch { saveError = error.localizedDescription }
+        // What Finder shows of it is drawn when a changed song is left, not while someone's working.
+        if saveError == nil, let u = store?.url, edits != drawn {
+            drawn = edits
+            Portrait.keep(song, in: u, store: engine.store, cover: cover)
+        }
     }
+    @ObservationIgnored private var drawn = 0
 
     // MARK: Editing
 
