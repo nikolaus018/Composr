@@ -723,7 +723,7 @@ import Synchronization
             check(
                 m.items.last?.title == "Delete" && m.items.first?.title == "Cut" && a.picked.count == 1,
                 "a two-finger click offers Delete, last as in every menu")
-            m.items.first.map { _ = $0.target?.perform($0.action) }
+            m.items.last.map { _ = $0.target?.perform($0.action) }
             check(a.gridNotes.isEmpty, "and it deletes")
         } else {
             check(false, "the grid has a menu")
