@@ -446,7 +446,7 @@ extension Song {
             markers
             ?? stride(from: 0, to: max(totalBeats, 0.1), by: long).map {
                 Marker(
-                    id: "bars\(Int($0 / long))", name: "Bars \(Int($0 / barLength) + 1)–\(Int(($0 + long) / barLength))", at: $0,
+                    id: "bars\(Int($0 / long))", name: "Bars \(Int(bar($0) + 0.001))–\(Int(bar($0 + long) - 0.999))", at: $0,
                     length: long)
             }
         var seen = Set<String>()

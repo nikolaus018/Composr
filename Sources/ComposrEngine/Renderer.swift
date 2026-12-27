@@ -333,8 +333,9 @@ public final class Renderer: @unchecked Sendable {
             return
         }
         let s = p.seg(sample: Double(pos))
+        let now = p.beat(Double(pos))
         var cx = FXContext(
-            tempo: Float(s.bpm), beat: p.beat(Double(pos)), playing: playing, bar: Float(p.bar), chord: p.chord(Double(pos)),
+            tempo: Float(s.bpm), beat: now, playing: playing, bar: Float(p.meter(now).bar), chord: p.chord(Double(pos)),
             scale: p.scale(Double(pos))
         )
         input?.read(n)
@@ -590,15 +591,22 @@ public final class Renderer: @unchecked Sendable {
         for i in 0..<n {
             let s = Double(pos + i)
             let b = p.beat(s)
-            let part = p.unit / clickSplit
-            let next = (b / part).rounded(.up) * part
+            var m = p.meter(b)
+            var part = m.unit / clickSplit
+            var next = m.beat + ((b - m.beat) / part).rounded(.up) * part
+            // At another time signature the count begins again.
+            if case let o = p.meter(next), o.beat > m.beat {
+                m = o
+                next = o.beat
+                part = o.unit / clickSplit
+            }
             // A click starts on the first sample at or after each beat.
             if clickEnv < 0.5, Int(p.sample(next).rounded()) == pos + i {
-                let inBar = next.truncatingRemainder(dividingBy: p.bar)
+                let inBar = (next - m.beat).truncatingRemainder(dividingBy: m.bar)
                 clickEnv = 1
                 clickPhase = 0
-                let first = abs(inBar) < 0.001 || abs(abs(inBar) - p.bar) < 0.001
-                let whole = abs((next / p.unit).rounded() - next / p.unit) < 0.001
+                let first = abs(inBar) < 0.001 || abs(abs(inBar) - m.bar) < 0.001
+                let whole = abs(((next - m.beat) / m.unit).rounded() - (next - m.beat) / m.unit) < 0.001
                 // A click, a wood block, or a low, round tone that hides least in a loud beat.
                 clickHz = clickKind == 1 ? (first ? 1250 : 880) : clickKind == 2 ? (first ? 880 : 440) : first ? 2100 : 1400
                 clickFall = clickKind == 1 ? 0.9935 : clickKind == 2 ? 0.9985 : 0.9965

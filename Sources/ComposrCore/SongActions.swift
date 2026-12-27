@@ -6,7 +6,9 @@ extension Song {
     public mutating func setBars(_ n: Int, section id: ID) {
         guard let i = sectionIndex(id), n >= 1 else { return }
         let old = length(of: sections[i])
-        let new = Double(n) * barLength
+        // Counted in the bars of the place it's played at first.
+        let bar = barLength(at: placed.first { $0.use.section == id }?.start ?? 0)
+        let new = Double(n) * bar
         func fit(_ base: [ChordEvent]) -> [ChordEvent] {
             guard !base.isEmpty else { return base }
             var c = base
@@ -31,6 +33,7 @@ extension Song {
             }
         }
         sections[i].bars = n
+        sections[i].beats = abs(bar - barLength) < 1e-9 ? nil : new
         sections[i].chords = fit(sections[i].chords)
         for u in arrangement.indices where arrangement[u].section == id {
             if let s = arrangement[u].span, abs(s - (new - (arrangement[u].skip ?? 0))) < 0.01 { arrangement[u].span = nil }

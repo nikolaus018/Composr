@@ -72,6 +72,47 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         _ = try Changes.apply([["op": "edit_track", "track": "Bass", "group": "none"]], to: &s, Focus())
         #expect(s.linked(to: d.id).isEmpty)
     }
+    @Test func theTimeSignatureChangesInsideASong() throws {
+        var s = beat().toTracks()
+        let k = try s.find(track: "keys", Focus()).id
+        for id in s.arrangement.map(\.id) { s.delete(regions: [id]) }
+        // Two bars of 4/4, two of 6/8, then 4/4 again: bar 5 begins at beat 8 + 6.
+        _ = try Changes.apply(
+            [
+                ["op": "meter_track", "changes": [["bar": 3, "meter": "6/8"], ["bar": 5, "meter": "4/4"]]],
+                ["op": "notes", "track": "Keys", "bar": 1, "bars": 2, "notes": "1:1 C4 1, 2:4 D4 1"],
+                ["op": "notes", "track": "Keys", "bar": 3, "bars": 2, "notes": "3:1 E4 1, 4:2.5 F4 1"],
+                ["op": "notes", "track": "Keys", "bar": 5, "bars": 1, "notes": "5:1 G4 1, 5:4 A4 1"],
+            ], to: &s, Focus())
+        #expect(s.barLines.runs.map(\.name) == ["4/4", "6/8", "4/4"] && s.barLines.runs.map(\.beat) == [0, 8, 14])
+        #expect(s.regions(on: k).map(\.start) == [0, 8, 14] && s.regions(on: k).map(\.length) == [8, 6, 4])
+        let n = MIDIFile.read(MIDIFile.data(s))!.parts.first { $0.name.lowercased().hasPrefix("keys") }!.notes
+        #expect(n.map(\.pitch) == [60, 62, 64, 65, 67, 69] && n.map(\.start) == [0, 7, 8, 12.5, 14, 17], "\(n.map(\.start))")
+        // Reading it back gives the same places, and an octave higher can be written from them.
+        let t = Describe.regions(s, track: try s.find(track: "keys", Focus()), from: 0, to: 18)
+        #expect(["1:1 C4", "2:4 D4", "3:1 E4", "4:2.5 F4", "5:1 G4", "5:4 A4"].allSatisfy(t.contains), "\(t)")
+        #expect(Describe.overview(s, Focus()).contains("6/8 from bar 3, 4/4 from bar 5"))
+        fails(["op": "notes", "track": "Keys", "bar": 3, "bars": 1, "notes": "3:4.5 C4 1"], "3:4.5", in: s)
+        // The bars go along when time is put in or taken out, and with a copied part.
+        var u = s
+        u.insertTime(at: 0, 4)
+        #expect(u.barLines.runs.map(\.beat) == [0, 12, 18] && u.bar(18) == 6)
+        u = s
+        u.deleteTime(8, 14)
+        #expect(u.meterTrack == nil && u.regions(on: k).map(\.start) == [0, 8])
+        u = s
+        u.repeatTime(8, 14, tracks: u.everything, times: 1, moving: true)
+        #expect(u.barLines.runs.map(\.beat) == [0, 8, 20] && u.regions(on: k).map(\.start) == [0, 8, 14, 20], "\(u.barLines.runs)")
+        // Words keep the moment they're sung at.
+        u = s
+        u.lyrics = Lyrics.setting([0: 14.0], in: "one line", u.barLines)
+        #expect(u.lyrics?.contains("5.1") == true)
+        u.insertTime(at: 0, 4)
+        #expect(Lyrics.cues(u.lyrics ?? "", u.barLines).map(\.beat) == [18], "\(u.lyrics ?? "")")
+        let d = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(s))
+        #expect(d == s)
+        fails(["op": "meter_track", "changes": [["bar": 3, "meter": "6/7"]]], "look like", in: s)
+    }
     @Test func aBeatGoesOnForItsBars() throws {
         var s = beat().toTracks()
         let d = try s.find(track: "drums", Focus()).id

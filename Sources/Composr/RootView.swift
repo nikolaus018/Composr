@@ -277,12 +277,12 @@ struct Position: View {
         let _ = app.moves
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !app.playing && app.recording == nil)) { _ in
             let b = app.engine.beat()
-            let bar = app.head.bar
-            let unit = app.head.unit
-            let neg = b < -0.001
             let x = max(0, b + 0.003)
-            let k = Int(x / bar)
-            let q = Int(x.truncatingRemainder(dividingBy: bar) / unit)
+            let m = app.head.lines.run(at: x)
+            let neg = b < -0.001
+            let k = Int(app.head.lines.number(x))
+            let unit = m.unit
+            let q = Int(max(0, x - app.head.lines.beat(Double(k))) / unit)
             Text(neg ? "\(Int((-b / unit).rounded(.up)))…" : "\(k + 1).\(q + 1)").font(.headline.monospacedDigit()).foregroundStyle(
                 app.recording != nil || neg ? Color.red : .primary
             ).frame(width: 44).accessibilityLabel(neg ? "Counting in" : "Bar \(k + 1), beat \(q + 1)")
@@ -372,7 +372,7 @@ struct SongSettings: View {
                     get: { "\(app.song.meterTop)/\(app.song.meterBottom)" },
                     set: { v in
                         let p = v.split(separator: "/").compactMap { Int($0) }
-                        app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1]) }
+                        app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1], from: 0) }
                     })
             ) {
                 let usual = ["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"]

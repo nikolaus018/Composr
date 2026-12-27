@@ -39,11 +39,16 @@ public enum Changes {
             guard let f = all[op] else { continue }
             do {
                 var c = Call(o: .object(o), song: s, focus: focus, volumes: volumes, store: store)
-                if s.isTracked, inRegions.contains(op), let r = try region(&c, op) {
-                    c.at = r.place
-                    try Notation.$before.withValue(r.from) { try f.run(&c) }
-                } else if try !overSong(op, &c) {
-                    try f.run(&c)
+                // Bars are the song's, except in a pattern that's written in the same request and counts from its own start.
+                let loose =
+                    c.text("pattern").map { n in s.sections.contains { $0.track == nil && $0.name.lowercased() == n.lowercased() } } == true
+                try Notation.$lines.withValue(s.meterTrack == nil || loose ? nil : s.barLines) {
+                    if s.isTracked, inRegions.contains(op), let r = try region(&c, op) {
+                        c.at = r.place
+                        try Notation.$before.withValue(r.from) { try f.run(&c) }
+                    } else if try !overSong(op, &c) {
+                        try f.run(&c)
+                    }
                 }
                 s = c.song
                 said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
@@ -81,6 +86,8 @@ public enum Changes {
             if t.sound?.sampler != nil { return (60, t.name) }
             return try Notation.drum(q, in: song.part(t.id, at))
         }
+        /// A bar where the region lies that it's about, in quarter notes.
+        var bar: Double { Notation.lines == nil ? song.barLength : song.barLength(at: Notation.before) }
         /// The region it's about, when the song is made of tracks.
         var at: Place?
         func place() throws -> Place { try at ?? song.find(section: text("pattern"), focus) }
@@ -131,7 +138,7 @@ public enum Changes {
         },
         "chords": Op(keys: ["pattern", "chords", "repeat", "read_from"]) { c in
             let at = try c.place()
-            let bar = c.song.barLength
+            let bar = c.bar
             var t = c.o["chords"].text ?? ""
             if let q = c.text("read_from") {
                 let k = try c.song.find(track: q, c.focus)
@@ -302,7 +309,7 @@ public enum Changes {
                 throw AssistError("\"blocks\" is a list like [{\"pattern\": \"Pattern 1\", \"bar\": 1, \"bars\": 8, \"row\": 1}].")
             }
             var out: [SectionUse] = []
-            let bar = c.song.barLength
+            let bar = c.bar
             for b in list {
                 if let x = b.keys.first(where: { !["pattern", "bar", "bars", "row", "transpose", "muted"].contains($0) }) {
                     throw AssistError("A block doesn't take \"\(x)\". It takes pattern, bar, bars, row, transpose, muted.")
@@ -456,7 +463,7 @@ public enum Changes {
             let t = try c.track()
             let at = try c.place()
             let grid = try Notation.grid(c.text("steps")) ?? 0.25
-            let bar = c.song.barLength
+            let bar = c.bar
             guard t.kind == .drums else {
                 throw AssistError(
                     "\(t.name) isn't a drum track. Drum tracks: \(c.song.parts.filter { $0.kind == .drums }.map(\.name).joined(separator: ", "))."
@@ -558,7 +565,7 @@ public enum Changes {
         "notes": Op(keys: ["track", "pattern", "notes", "mode", "from", "to"]) { c in
             let t = try c.track()
             let at = try c.place()
-            let bar = c.song.barLength
+            let bar = c.bar
             guard t.kind == .instrument else {
                 throw AssistError("\(t.name) doesn't play notes\(t.kind == .drums ? ". Use the drums op" : "").")
             }
@@ -953,7 +960,7 @@ public enum Changes {
                 c.o = .object(o)
             }  // `show` calls it control
             var t = try c.track(any: true)
-            let bar = c.song.barLength
+            let bar = c.bar
             let named =
                 c.text("pattern").map { n in c.song.sections.contains { $0.track == nil && $0.name.lowercased() == n.lowercased() } }
                 ?? false

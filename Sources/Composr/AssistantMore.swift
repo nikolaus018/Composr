@@ -49,16 +49,15 @@ extension Assistant {
             guard app.isOpen else { throw AssistError("No song is open.") }
             // A region is meant by its track and a bar inside it.
             let t = try a["track"].text.map { _ in try track(a) } ?? app.track ?? { throw AssistError("Say which track.") }()
-            let L = app.song.barLength
             let all = app.song.regions(on: t.id)
-            let b = a["bar"].number.map { ($0 - 1) * L }
+            let b = a["bar"].number.map { app.song.beat(bar: $0) }
             guard
                 let q = b.map({ b in all.first { $0.start <= b + 0.01 && $0.end > b + 0.01 } }) ?? all.first(where: {
                     $0.use.id == app.useID
                 }) ?? (all.count == 1 ? all[0] : nil)
             else {
                 throw AssistError(
-                    "Say which region of \(t.name), with bar. It has regions at bars \(all.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", "))."
+                    "Say which region of \(t.name), with bar. It has regions at bars \(all.map { "\(Int(app.song.bar($0.start) + 0.001))" }.joined(separator: ", "))."
                 )
             }
             app.notice = nil
@@ -116,7 +115,7 @@ extension Assistant {
                     throw AssistError(
                         "\(name) isn't a loop: it doesn't say how many beats it has. Use it as a track, an instrument or a recording.")
                 }
-                if let b = a["bar"].number { app.seek((max(1, b) - 1) * app.song.barLength) }
+                if let b = a["bar"].number { app.seek(app.song.beat(bar: max(1, b))) }
                 said =
                     app.addLoop(p, t, leads: a["song_follows"].bool ?? false).map {
                         "\($0). It's on the track \(app.track?.name ?? name)."
@@ -143,15 +142,14 @@ extension Assistant {
                 app.usePad(p, d.pitch, d.name)
                 said = "\(d.name) on \(t.name) now plays \(name)."
             case "recording", "playlist":
-                let L = app.song.barLength
                 if let b = a["bar"].number { guard (1...2000).contains(b) else { throw AssistError("\"bar\" goes from 1 to 2000.") } }
-                let at = a["bar"].number.map { ($0 - 1) * L } ?? (max(0, app.engine.beat()) / L).rounded(.down) * L
+                let at = a["bar"].number.map { app.song.beat(bar: $0) } ?? app.barAtHead
                 let on = try a["track"].text.map { _ in try track(a) }
                 if let on, on.kind != .audio {
                     throw AssistError("\(on.name) plays notes. Recordings go on a track for recordings, or leave track out for a new one.")
                 }
                 app.drop(p, at: at, on: on?.id)
-                said = "\(name) is on the track \(app.track?.name ?? name) from bar \(Int(at / L) + 1)."
+                said = "\(name) is on the track \(app.track?.name ?? name) from bar \(Int(app.song.bar(at) + 0.001))."
             default: throw AssistError("\"as\" is kit, loop, chops, channel, instrument, drum or recording.")
             }
             guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }
@@ -191,7 +189,8 @@ extension Assistant {
             }
             guard t.kind == .audio else { throw AssistError("\(t.name) isn't a recording, so there's nothing to take apart.") }
             guard hit.count == 1 else {
-                throw AssistError("Say which recording, with bar: \(hit.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", ")).")
+                throw AssistError(
+                    "Say which recording, with bar: \(hit.map { "\(Int(app.song.bar($0.start) + 0.001))" }.joined(separator: ", ")).")
             }
             chat.step("Taking it apart…")
             let names = try await app.split(recording: first.use.id)
@@ -228,7 +227,7 @@ extension Assistant {
         }
         let w = a["action"].text ?? ""
         let bar = app.song.barLength
-        let at = a["bar"].number.map { ($0 - 1) * bar }
+        let at = a["bar"].number.map { app.song.beat(bar: $0) }
         if w == "stop" {
             app.stop()
             return "Stopped."
@@ -249,11 +248,11 @@ extension Assistant {
             return "Playing \(r.title) on repeat."
         case "loop":
             guard let at, at >= 0 else { throw AssistError("Say which bars: bar and to_bar.") }
-            let to = (a["to_bar"].number ?? a["bar"].number!) * bar
+            let to = app.song.beat(bar: (a["to_bar"].number ?? a["bar"].number!) + 1)
             guard to > at else { throw AssistError("\"to_bar\" is the last bar in the loop, so it can't come before \"bar\".") }
             app.loop(at...to)
             app.play(from: at)
-            return "Looping bar \(Notation.short(at / bar + 1)) to \(Notation.short(to / bar))."
+            return "Looping bar \(Notation.short(app.song.bar(at))) to \(Notation.short(app.song.bar(to) - 1))."
         case "loop_off":
             app.loop(nil)
             return "The loop is off."
@@ -355,7 +354,7 @@ extension Assistant {
         }
         if let n = a["notes"].text {
             guard app.track?.kind == .instrument else { throw AssistError("Only instruments have notes to select.") }
-            let want = try Notation.notes(n, lane: "", bar: app.song.barLength, length: app.sectionLength)
+            let want = try Notation.notes(n, lane: "", bar: app.barHere, length: app.sectionLength)
             app.picked = Set(
                 app.gridNotes.filter { g in want.contains { $0.pitch == g.pitch && abs($0.time - g.time) < 0.07 } }.map(NoteKey.init))
             return "Selected \(app.picked.count) notes."

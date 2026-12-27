@@ -18,7 +18,7 @@ extension Changes {
         let all = (s.markers ?? []).filter { $0.name.lowercased() == (b.first ?? q).lowercased() }
         let n = b.count == 2 ? Int(b[1]) ?? 1 : 1
         guard all.indices.contains(n - 1) else {
-            let names = (s.markers ?? []).map { "\($0.name) (bar \(Int($0.at / s.barLength) + 1))" }
+            let names = (s.markers ?? []).map { "\($0.name) (bar \(Int(s.bar($0.at) + 0.001)))" }
             throw AssistError(
                 names.isEmpty
                     ? "The parts of this song have no names yet. Say bar instead, or name them with the parts op."
@@ -27,8 +27,7 @@ extension Changes {
         return all[n - 1]
     }
     static func span(_ p: Song.Placed, _ s: Song) -> String {
-        let L = s.barLength
-        return "\(Notation.short(p.start / L + 1, 2))–\(Notation.short(p.end / L + 1, 2))"
+        "\(Notation.short(s.bar(p.start), 2))–\(Notation.short(s.bar(p.end), 2))"
     }
     static func list(_ t: Track, _ s: Song) -> String {
         let r = s.regions(on: t.id)
@@ -47,7 +46,6 @@ extension Changes {
             return nil
         }
         let t = try c.track()
-        let L = c.song.barLength
         var a: Double?
         var long: Double?
         if let n = c.text("part") ?? c.text("pattern") {
@@ -55,8 +53,12 @@ extension Changes {
             a = m.at
             long = m.length
         }
-        if let n = try c.number("bar", 1...4000) { a = (a ?? 0) + (n - 1) * L }
-        if let n = try c.number("bars", 0.25...512) { long = n * L }
+        if let n = try c.number("bar", 1...4000) { a = c.song.beat(bar: c.song.bar(a ?? 0) + n - 1) }
+        if let n = try c.number("bars", 0.25...512) {
+            long =
+                c.song.beat(bar: c.song.bar(a ?? c.focus.use.flatMap { c.song.region($0) }?.start ?? 0) + n)
+                - (a ?? c.focus.use.flatMap { c.song.region($0) }?.start ?? 0)
+        }
         let all = c.song.regions(on: t.id)
         var hit: Song.Placed?
         if let a {
@@ -80,7 +82,9 @@ extension Changes {
         }
         guard let a else { throw AssistError("Say where: bar and bars, like 9 and 8, or part, like \"Hook\". " + list(t, c.song)) }
         let next = all.first { $0.start > a + 0.01 }?.start ?? .infinity
-        guard let u = c.song.newRegion(on: t.id, at: a, length: min(next - a, long ?? 4 * L)), let q = c.song.region(u) else {
+        guard let u = c.song.newRegion(on: t.id, at: a, length: min(next - a, long ?? 4 * c.song.barLength(at: a))),
+            let q = c.song.region(u)
+        else {
             throw AssistError("\(t.name) can't hold notes. Recordings come from the microphone or from a file.")
         }
         return (Place(q.use.section), q.origin)
@@ -88,21 +92,19 @@ extension Changes {
 
     /// A stretch named by the part of the song, or by its bars, like "9-16", both ends included.
     public static func stretch(part q: String?, bars: String?, _ s: Song) throws -> (from: Double, to: Double, title: String)? {
-        let L = s.barLength
         if let q, !q.isEmpty, q.lowercased() != "song" {
             let m = try part(q, s)
-            return (m.at, m.end, "\(m.name), bars \(Int(m.at / L) + 1) to \(Int((m.end / L).rounded(.up)))")
+            return (m.at, m.end, "\(m.name), bars \(Int(s.bar(m.at) + 0.001)) to \(Int((s.bar(m.end) - 1.001).rounded(.up)))")
         }
         guard let bars, !bars.isEmpty else { return nil }
         let n = bars.split(whereSeparator: { "-–— ".contains($0) }).compactMap { Double($0) }
         guard (1...2).contains(n.count), n[0] >= 1, n.last! >= n[0] else { throw AssistError("\"bars\" is like \"9-16\" or \"9\".") }
         return (
-            (n[0] - 1) * L, n.last! * L,
+            s.beat(bar: n[0]), s.beat(bar: n.last! + 1),
             n.count == 1 ? "bar \(Notation.short(n[0]))" : "bars \(Notation.short(n[0])) to \(Notation.short(n[1]))"
         )
     }
     private static func regions(_ c: Call, _ t: Track) throws -> [ID] {
-        let L = c.song.barLength
         let all = c.song.regions(on: t.id)
         guard !all.isEmpty else { throw AssistError(list(t, c.song)) }
         if c.o["bar"].text?.lowercased() == "all" { return all.map(\.use.id) }
@@ -113,7 +115,7 @@ extension Changes {
             return r
         }
         if let b = try c.number("bar", 1...4000) {
-            let at = (b - 1) * L
+            let at = c.song.beat(bar: b)
             guard let p = all.first(where: { $0.start <= at + 0.01 && $0.end > at + 0.01 }) else {
                 throw AssistError("Nothing is there. " + list(t, c.song))
             }
@@ -138,8 +140,7 @@ extension Changes {
             guard c.song.isTracked else { throw AssistError("This song is made of patterns. Use edit_block.") }
             let t = try c.track()
             var ids = try regions(c, t)
-            let L = c.song.barLength
-            func beat(_ k: String) throws -> Double? { try c.number(k, 1...4000).map { ($0 - 1) * L } }
+            func beat(_ k: String) throws -> Double? { try c.number(k, 1...4000).map { c.song.beat(bar: $0) } }
             var did: [String] = []
             if c.o["remove"].bool == true {
                 c.song.delete(regions: ids)
@@ -161,20 +162,20 @@ extension Changes {
                 guard n > 0 else {
                     throw AssistError("Bar \(c.o["split_at"].number.map { Notation.short($0) } ?? "") isn't inside it. " + list(t, c.song))
                 }
-                did.append("split at bar \(Notation.short(b / L + 1))")
+                did.append("split at bar \(Notation.short(c.song.bar(b)))")
             }
             if let b = try beat("start_bar") {
                 for u in ids { c.song.trim(u, start: b) }
-                did.append("starts at bar \(Notation.short(b / L + 1)), the music stays in place")
+                did.append("starts at bar \(Notation.short(c.song.bar(b))), the music stays in place")
             }
             if let b = try beat("end_bar") {
                 let secs = Dictionary(c.song.files.map { ($0.id, $0.seconds) }) { a, _ in a }
                 for u in ids { c.song.trim(u, end: b, seconds: secs) }
-                did.append("ends at bar \(Notation.short(b / L + 1))")
+                did.append("ends at bar \(Notation.short(c.song.bar(b)))")
             }
             if let b = try beat("loop_to") {
                 for u in ids { c.song.loop(u, until: b) }
-                did.append("goes round until bar \(Notation.short(b / L + 1))")
+                did.append("goes round until bar \(Notation.short(c.song.bar(b)))")
             }
             if c.o["join"].bool == true {
                 guard ids.count > 1, let j = c.song.join(ids) else {
@@ -204,7 +205,7 @@ extension Changes {
                     throw AssistError("It doesn't fit there: recordings go on audio tracks, notes on instruments and drums.")
                 }
                 did.append(
-                    "\(copy ? "copied" : "moved")\(to.map { " to bar \(Notation.short($0 / L + 1))" } ?? "")\(down != 0 ? " onto \(c.text("to_track")!)" : "")"
+                    "\(copy ? "copied" : "moved")\(to.map { " to bar \(Notation.short(c.song.bar($0)))" } ?? "")\(down != 0 ? " onto \(c.text("to_track")!)" : "")"
                 )
             }
             if let n = try c.number("repeat", 1...256) {
@@ -239,11 +240,10 @@ extension Changes {
         },
         "time": Op(keys: ["from", "to", "part", "tracks", "do", "at", "times", "linked", "bars"]) { c in
             guard c.song.isTracked else { throw AssistError("This song is made of patterns. Use playlist and edit_block.") }
-            let L = c.song.barLength
             func beat(_ k: String) throws -> Double? {
                 if c.o[k].isNull { return nil }
-                if let n = c.o[k].number, n >= 1 { return (n - 1) * L }
-                guard let b = c.o[k].text.flatMap({ Notation.beat($0, bar: L) }) else {
+                if let n = c.o[k].number, n >= 1 { return c.song.beat(bar: n) }
+                guard let b = c.o[k].text.flatMap({ Notation.beat($0, c.song.barLines) }) else {
                     throw AssistError("\"\(k)\" is a bar, like 9, or a place like \"9:3\".")
                 }
                 return b
@@ -260,8 +260,8 @@ extension Changes {
                 guard let at = try a ?? beat("at"), let n = try c.number("bars", 0.25...512) else {
                     throw AssistError("Insert needs from and bars.")
                 }
-                c.song.insertTime(at: at, n * L)
-                c.said = "\(Notation.short(n)) empty bars from bar \(Notation.short(at / L + 1)) on. Everything after moved along"
+                c.song.insertTime(at: at, n * c.song.barLength(at: at))
+                c.said = "\(Notation.short(n)) empty bars from bar \(Notation.short(c.song.bar(at))) on. Everything after moved along"
                 return
             }
             guard let a, let b, b > a else {
@@ -270,7 +270,7 @@ extension Changes {
             let ts = try tracks(c)
             let linked = c.o["linked"].bool == true
             let n = Int(try c.number("times", 1...128) ?? 1)
-            let name = "Bars \(Notation.short(a / L + 1)) to \(Notation.short(b / L))"
+            let name = "Bars \(Notation.short(c.song.bar(a))) to \(Notation.short(c.song.bar(b) - 1))"
             switch what {
             case "repeat":
                 let all = c.song.parts.allSatisfy { ts.contains($0.id) }
@@ -281,14 +281,14 @@ extension Changes {
             case "copy", "move":
                 let spots = try (c.o["at"].list ?? [c.o["at"]]).map { j -> Double in
                     guard let v = j.number, v >= 1 else { throw AssistError("Say where to with at: a bar, or a list of bars.") }
-                    return (v - 1) * L
+                    return c.song.beat(bar: v)
                 }
                 let e = c.song.excerpt(a, b, tracks: ts)
                 let whole = c.song.parts.allSatisfy { ts.contains($0.id) }
                 if what == "move" { c.song.clear(a, b, tracks: ts) }
                 for s in spots { c.song.paste(e, at: s, linked: linked, whole: whole) }
                 c.said =
-                    "\(name) \(what == "move" ? "moved" : "copied") to bar \(spots.map { Notation.short($0 / L + 1) }.joined(separator: ", "))"
+                    "\(name) \(what == "move" ? "moved" : "copied") to bar \(spots.map { Notation.short(c.song.bar($0)) }.joined(separator: ", "))"
             case "clear":
                 c.song.clear(a, b, tracks: ts)
                 c.said = "\(name) empty" + (ts.count < c.song.tracks.count ? " on \(ts.count) track\(ts.count == 1 ? "" : "s")" : "")
@@ -298,20 +298,19 @@ extension Changes {
             case "split":
                 c.song.split(tracks: ts, at: a)
                 c.song.split(tracks: ts, at: b)
-                c.said = "Split at bars \(Notation.short(a / L + 1)) and \(Notation.short(b / L + 1))"
+                c.said = "Split at bars \(Notation.short(c.song.bar(a))) and \(Notation.short(c.song.bar(b)))"
             default: throw AssistError("\"do\" is repeat, copy, move, clear, delete, insert or split.")
             }
         },
         "parts": Op(keys: ["set", "add", "remove", "rename", "move", "copy", "to_bar", "to"]) { c in
             guard c.song.isTracked else { throw AssistError("This song is made of patterns, and they name its parts.") }
-            let L = c.song.barLength
             var did: [String] = []
             if let l = c.o["set"].list ?? c.o["add"].list {
                 let m = try l.enumerated().map { i, j -> Marker in
                     guard let n = j["name"].text, let b = j["bar"].number, let k = j["bars"].number, b >= 1, k > 0 else {
                         throw AssistError("Parts look like [{\"name\": \"Intro\", \"bar\": 1, \"bars\": 8}].")
                     }
-                    return Marker(name: n, at: (b - 1) * L, length: k * L, color: i)
+                    return Marker(name: n, at: c.song.beat(bar: b), length: c.song.beat(bar: b + k) - c.song.beat(bar: b), color: i)
                 }
                 if !c.o["set"].isNull { c.song.markers = nil }
                 c.song.place(m)
@@ -327,7 +326,11 @@ extension Changes {
                 guard let n = c.text(k) else { continue }
                 let m = try part(n, c.song)
                 guard let b = try c.number("to_bar", 1...4000) else { throw AssistError("Say where to with to_bar.") }
-                if k == "move" { c.song.move(part: m.id, to: (b - 1) * L) } else { c.song.copy(part: m.id, to: (b - 1) * L) }
+                if k == "move" {
+                    c.song.move(part: m.id, to: c.song.beat(bar: b))
+                } else {
+                    c.song.copy(part: m.id, to: c.song.beat(bar: b))
+                }
                 did.append("\(m.name) \(k == "move" ? "moved" : "copied") to bar \(Notation.short(b)) with everything in it")
             }
             if let n = c.text("remove") {
@@ -340,13 +343,12 @@ extension Changes {
         },
         "key_track": Op(keys: ["changes"]) { c in
             guard c.song.isTracked else { throw AssistError("Only songs made of tracks can change key.") }
-            let L = c.song.barLength
             let t = try (c.o["changes"].list ?? []).map { j -> KeyChange in
                 guard let b = j["bar"].number, b >= 1, let k = j["key"].text.flatMap(Key.parse) else {
                     throw AssistError(
                         "Key changes look like [{\"bar\": 33, \"key\": \"B minor\"}]. The key at the beginning is set with the song op.")
                 }
-                return KeyChange(beat: (b - 1) * L, key: k)
+                return KeyChange(beat: c.song.beat(bar: b), key: k)
             }
             c.song.keyTrack = nil
             for k in t { c.song.setKey(k.key, from: k.beat) }
@@ -355,13 +357,33 @@ extension Changes {
                 l.isEmpty
                 ? "One key all through, \(c.song.key.name)"
                 : "Key: \(c.song.key.name), then "
-                    + l.map { "\($0.key.name) from bar \(Notation.short($0.beat / L + 1))" }.joined(separator: ", ")
+                    + l.map { "\($0.key.name) from bar \(Notation.short(c.song.bar($0.beat)))" }.joined(separator: ", ")
+        },
+        "meter_track": Op(keys: ["changes"]) { c in
+            guard c.song.isTracked else { throw AssistError("Only songs made of tracks can change time signature.") }
+            let l = try (c.o["changes"].list ?? []).map { j -> (bar: Double, top: Int, bottom: Int) in
+                let m = j["meter"].text?.split(separator: "/").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? []
+                guard let b = j["bar"].number, b >= 1, m.count == 2, (1...32).contains(m[0]), [1, 2, 4, 8, 16, 32].contains(m[1]) else {
+                    throw AssistError(
+                        "Time signatures look like [{\"bar\": 17, \"meter\": \"6/8\"}]. The one at the beginning is set with the song op.")
+                }
+                return (b, m[0], m[1])
+            }.sorted { $0.bar < $1.bar }
+            c.song.meterTrack = nil
+            // Bars are counted with the changes before them already in.
+            for x in l { c.song.setMeter(x.top, x.bottom, from: c.song.beat(bar: x.bar.rounded(.down))) }
+            let r = c.song.barLines.runs
+            c.said =
+                r.count == 1
+                ? "\(r[0].name) all through"
+                : "Time signature: \(r[0].name), then "
+                    + r.dropFirst().map { "\($0.name) from bar \($0.first + 1)" }.joined(separator: ", ")
+                    + ". Nothing moved, only the bar lines"
         },
         "tempo_track": Op(keys: ["changes"]) { c in
             guard c.song.isTracked else {
                 throw AssistError("This song is made of patterns. Give a pattern its own tempo with edit_pattern.")
             }
-            let L = c.song.barLength
             let l = c.o["changes"].list ?? []
             let t = try l.map { j -> TempoChange in
                 guard let b = j["bar"].number, let v = j["tempo"].number, b >= 1, (20...300).contains(v) else {
@@ -369,7 +391,7 @@ extension Changes {
                         "Tempo changes look like [{\"bar\": 1, \"tempo\": 120}, {\"bar\": 33, \"tempo\": 126, \"glide\": true}]. glide changes evenly until the next one."
                     )
                 }
-                return TempoChange(beat: (b - 1) * L, bpm: v, glide: j["glide"].bool == true)
+                return TempoChange(beat: c.song.beat(bar: b), bpm: v, glide: j["glide"].bool == true)
             }.sorted { $0.beat < $1.beat }
             c.song.tempoTrack = t.isEmpty ? nil : t
             c.said =
@@ -377,7 +399,7 @@ extension Changes {
                 ? "One tempo all through, \(Notation.short(c.song.tempo)) bpm"
                 : "Tempo: "
                     + t.map {
-                        "\(Notation.short($0.bpm)) from bar \(Notation.short($0.beat / L + 1))\($0.glide == true ? ", gliding" : "")"
+                        "\(Notation.short($0.bpm)) from bar \(Notation.short(c.song.bar($0.beat)))\($0.glide == true ? ", gliding" : "")"
                     }.joined(separator: ", ")
         },
     ]
@@ -387,12 +409,13 @@ extension Changes {
         if let n = c.text("pattern"), c.song.sections.contains(where: { $0.track == nil && $0.name.lowercased() == n.lowercased() }) {
             return false
         }
-        let L = c.song.barLength
         switch op {
         case "chords":
             var a = 0.0
             if let n = c.text("part") ?? c.text("pattern") { a = try part(n, c.song).at }
-            if let n = try c.number("bar", 1...4000) { a = (n - 1) * L }
+            if let n = try c.number("bar", 1...4000) { a = c.song.beat(bar: n) }
+            // Written in the bars of the place they begin at.
+            let L = c.song.barLength(at: a)
             if let q = c.text("read_from") {
                 let t = try c.song.find(track: q, c.focus)
                 var all: [ChordEvent] = []
@@ -426,7 +449,7 @@ extension Changes {
             var e: [ChordEvent] = []
             for k in stride(from: 0, to: long - 0.01, by: bars * L) { e += one.map { ChordEvent(beat: $0.beat + k, chord: $0.chord) } }
             c.song.setHarmony(e, from: a, to: a + long)
-            c.said = "Chords from bar \(Notation.short(a / L + 1)) for \(Notation.short(long / L)) bars: \(text)"
+            c.said = "Chords from bar \(Notation.short(c.song.bar(a))) for \(Notation.short(long / L)) bars: \(text)"
             return true
         default: return false
         }

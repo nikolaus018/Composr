@@ -57,6 +57,7 @@ struct Region {
     var inCurve: UInt8 = 0, outCurve: UInt8 = 0
 }
 /// From this sample on the song is on this chord, one bit for each of the twelve notes.
+struct MeterMark { var beat: Double, bar: Double, unit: Double }
 struct ChordMark { var at: Double, notes: UInt16 }
 struct AutoPoint { var at: Double, value: Float, curve: Float, hold: Bool }
 struct AutoLane {
@@ -241,9 +242,8 @@ public final class Plan: @unchecked Sendable {
     let tracks: ContiguousArray<PlanTrack>  // sources before the buses they feed; master last
     public let tempo: TempoMap
     let segs: Block<TempoSegment>
-    let bar: Double
-    /// One click of the metronome, in quarter notes.
-    let unit: Double
+    /// The time signatures, from each beat one begins.
+    let meters: Block<MeterMark>
     public let length: Int  // samples
     let loopStart: Int, loopEnd: Int
     /// The loop in beats, to tell whether it's still the same one after an edit.
@@ -258,15 +258,14 @@ public final class Plan: @unchecked Sendable {
     /// Move here when adopted (beats).
     var jump: Double?
     init(
-        tracks: [PlanTrack], tempo: TempoMap, bar: Double, unit: Double = 1, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int,
+        tracks: [PlanTrack], tempo: TempoMap, bars: BarLines, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int,
         jump: Double?, latency: Int = 0, chords: [ChordMark] = [], scales: [ChordMark] = []
     ) {
         self.scales = Block(scales)
         self.chords = Block(chords)
         self.tracks = ContiguousArray(tracks)
         self.tempo = tempo
-        self.bar = bar
-        self.unit = unit
+        meters = Block(bars.runs.map { MeterMark(beat: $0.beat, bar: $0.length, unit: $0.unit) })
         length = Int(tempo.sample(lengthBeats).rounded())
         segs = Block(tempo.segs.map { TempoSegment(beat: $0.beat, sample: $0.sample, bpm: $0.bpm) })
         loopStart = loop.map { Int(tempo.sample($0.lowerBound).rounded()) } ?? 0
@@ -280,6 +279,12 @@ public final class Plan: @unchecked Sendable {
         var i = segs.count - 1
         while i > 0, segs.p[i].sample > sample { i -= 1 }
         return segs.p[i]
+    }
+    /// The time signature at a beat.
+    @inline(__always) func meter(_ beat: Double) -> MeterMark {
+        var i = meters.count - 1
+        while i > 0, meters.p[i].beat > beat + 1e-6 { i -= 1 }
+        return meters.p[i]
     }
     @inline(__always) func chord(_ sample: Double) -> UInt16 {
         var i = chords.count - 1

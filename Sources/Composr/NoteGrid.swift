@@ -16,8 +16,8 @@ struct NoteGrid: View {
                 notes: notes, spans: app.spans(notes), rows: rows(notes + live), live: live, picked: app.picked, key: app.keyHere,
                 chords: app.context?.chords ?? [],
                 length: open ? max(16, (((app.engine.beat() - app.recordingFrom) / 16).rounded(.down) + 1) * 16) : app.sectionLength,
-                bar: app.song.barLength,
-                unit: app.song.beatUnit, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
+                bar: app.barHere,
+                unit: app.meterHere.unit, snap: app.snap, hue: app.track?.color ?? 0, lane: app.laneID,
                 sounding: Set(app.sounding.keys), playing: app.playing, busy: app.recording != nil, mark: app.pasteAt,
                 ghosts: app.ghosts ? app.ghostNotes : [], controls: app.part?.controls ?? [], under: app.underNotes,
                 place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.recording == nil)",
@@ -126,6 +126,7 @@ final class GridHost: NSView {
     func start(_ s: GridState) {
         canvas.state = s
         ruler.bar = s.bar
+        ruler.unit = s.unit
         ruler.length = s.length
         ruler.before = AppModel.shared?.barsBefore ?? 0
     }
@@ -135,6 +136,7 @@ final class GridHost: NSView {
         canvas.app?.grid = canvas
         canvas.state = s
         ruler.bar = s.bar
+        ruler.unit = s.unit
         ruler.length = s.length
         ruler.before = AppModel.shared?.barsBefore ?? 0
         if s.length != old.length || s.rows != old.rows { canvas.resize() }

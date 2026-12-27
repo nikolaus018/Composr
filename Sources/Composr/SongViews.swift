@@ -543,8 +543,8 @@ struct ExportView: View {
         guard
             let r = app.span.map({ ($0.a, $0.b) }) ?? (app.cycling ? app.cycle.map { ($0.lowerBound, $0.upperBound) } : nil)
         else { return nil }
-        let bar = app.song.barLength
-        return (r.0, r.1, "Bars \(Int(r.0 / bar) + 1)–\(max(Int(r.0 / bar) + 1, Int((r.1 / bar - 0.01).rounded(.up))))")
+        let s = app.song
+        return (r.0, r.1, "Bars \(Int(s.bar(r.0) + 0.001))–\(max(Int(s.bar(r.0) + 0.001), Int((s.bar(r.1) - 1.01).rounded(.up))))")
     }
     private func hasSound(in w: What) -> Bool {
         let s = app.song

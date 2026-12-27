@@ -28,7 +28,7 @@ struct RackView: View {
                     Timeline(
                         app: app,
                         state: RackState(
-                            rows: rows, length: app.sectionLength, bar: app.song.barLength, playing: app.playing,
+                            rows: rows, length: app.sectionLength, bar: app.barHere, playing: app.playing,
                             live: app.recording == .notes && app.isDrums ? app.liveNotes : [], liveTrack: app.trackID ?? ""),
                         make: { RackCanvas(app: $0) }
                     ) { $0.show($1) }.frame(height: max(Self.row, h) + TimeRuler.height)

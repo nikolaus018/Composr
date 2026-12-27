@@ -57,8 +57,7 @@ struct NoRegion: View {
                 Text("\(track.name) has nothing to play yet").font(.title3.weight(.semibold))
                 HStack {
                     Button("New Region") {
-                        let bar = app.song.barLength
-                        app.newRegion(on: track.id, at: (max(0, app.engine.beat()) / bar).rounded(.down) * bar)
+                        app.newRegion(on: track.id, at: app.barAtHead)
                     }.buttonStyle(.borderedProminent)
                     Button("Record") { app.record(on: track.id) }
                 }.disabled(app.recording != nil)
@@ -68,8 +67,7 @@ struct NoRegion: View {
                     Menu("Place an Unused Region") {
                         ForEach(rest) { x in
                             Button(x.name) {
-                                let bar = app.song.barLength
-                                app.place(unused: x.id, at: (max(0, app.engine.beat()) / bar).rounded(.down) * bar)
+                                app.place(unused: x.id, at: app.barAtHead)
                             }
                         }
                     }.fixedSize().help("Written before, but not in the song yet")
@@ -320,7 +318,7 @@ struct AudioBar: View {
         if let clips = app.part?.clips, let c = clips.first(where: { $0.id == app.clipID }) ?? clips.first {
             if clips.count > 1 {
                 Picker("Recording", selection: Binding(get: { c.id }, set: { app.clipID = $0 })) {
-                    ForEach(clips) { x in Text("\(x.name), Bar \(Int(x.start / app.song.barLength) + 1)").tag(x.id) }
+                    ForEach(clips) { x in Text("\(x.name), Bar \(Int(app.song.bar(x.start) + 0.001))").tag(x.id) }
                 }.labelsHidden().fixedSize()
             }
             if app.tuning, less < 2 {
@@ -446,10 +444,10 @@ struct ChordField: View {
                 prompt: "Am7 | F C/E | G",
                 value: app.section?.chords.isEmpty == false
                     ? Progression.format(
-                        app.section?.chords ?? [], barLength: app.song.barLength, length: app.sectionLength,
+                        app.section?.chords ?? [], barLength: app.barHere, length: app.sectionLength,
                         flats: app.song.key.prefersFlats) : "", width: 360, big: true
             ) { t in
-                guard let c = Progression.parse(t, barLength: app.song.barLength) else { return false }
+                guard let c = Progression.parse(t, barLength: app.barHere) else { return false }
                 app.setChords(c.filter { $0.beat < app.sectionLength - 0.01 })
                 return true
             }

@@ -200,8 +200,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         return [
             [
                 Action("New Region", "p", ai: "change notes", on: a.isPlayable) {
-                    let bar = a.song.barLength
-                    if let t { a.newRegion(on: t.id, at: (max(0, a.engine.beat()) / bar).rounded(.down) * bar) }
+                    if let t { a.newRegion(on: t.id, at: a.barAtHead) }
                 },
                 Action("Repeat", ai: "change region", on: some) { a.repeatSelection(1) },
                 Action("Repeat\u{2026}", id: "RepeatTimes", "d", [.command, .shift], ai: "change time", on: some) { a.repeating = true },
@@ -243,8 +242,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             ],
             [
                 Action("Insert a Bar", ai: "change time") {
-                    let bar = a.song.barLength
-                    a.insertBars(1, at: (max(0, a.span?.a ?? a.engine.beat()) / bar).rounded(.down) * bar)
+                    a.insertBars(1, at: a.song.barStart(a.span?.a ?? a.engine.beat()))
                 },
                 Action("Remove Selected Time", ai: "change time", on: a.span != nil) { a.removeTime() },
                 Action("Name This Part\u{2026}", ai: "change parts") {
@@ -253,8 +251,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                         a.edit(label: "Add Part") { $0.place([m]) }
                         a.rename(marker: m.id)
                     } else {
-                        let bar = a.song.barLength
-                        a.addPart(at: (max(0, a.engine.beat()) / bar).rounded(.down) * bar)
+                        a.addPart(at: a.barAtHead)
                     }
                 },
             ],
@@ -743,7 +740,7 @@ struct MenuItems: View {
         if a.tab == .notes, !a.picked.isEmpty {
             let key = a.song.key
             let step = opt ? 1.0 / 96 : a.snap
-            a.nudgePicked(Double(dx) * (shift ? a.song.barLength : step)) { p in
+            a.nudgePicked(Double(dx) * (shift ? a.barHere : step)) { p in
                 dy == 0 ? p : shift ? p + dy * 12 : opt || !a.onlyKeyNotes ? p + dy : key.moveInScale(p, by: dy)
             }
             if dy != 0, a.picked.count == 1, let p = a.pickedNotes.first?.pitch { a.hear([p]) }
@@ -757,9 +754,13 @@ struct MenuItems: View {
         // Left and right move the playhead by a bar, or a beat with ⌥. They never take what you're working on away.
         if dx != 0 {
             guard a.recording == nil else { return true }
-            let one = opt ? a.song.beatUnit : a.song.barLength
             let b = a.engine.beat()
-            let to = max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one)
+            let l = a.song.barLines
+            let one = l.run(at: dx > 0 ? b : b - 0.01).unit
+            let to =
+                opt
+                ? max(0, dx > 0 ? ((b + 0.01) / one).rounded(.down) * one + one : ((b - 0.01) / one).rounded(.up) * one - one)
+                : max(0, dx > 0 ? l.up(b + 0.01) : l.down(b - 0.01))
             a.seek(to)
             return true
         }

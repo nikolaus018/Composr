@@ -18,7 +18,8 @@ struct TracksState: Equatable {
         var end: Double { start + length }
         var loops: Bool { length > natural - skip + 0.001 }
     }
-    var lanes: [Lane] = [], blocks: [Block] = [], markers: [Marker] = [], tempos: [TempoChange] = [], keys: [KeyChange] = [], bar = 4.0,
+    var lanes: [Lane] = [], blocks: [Block] = [], markers: [Marker] = [], tempos: [TempoChange] = [], keys: [KeyChange] = [],
+        lines = BarLines(bar: 4), bar = 4.0,
         snap = 1.0,
         playing = false, end = 0.0
     var open: ID?, track: ID?, picked: Set<ID> = [], span: TimeSpan?, cycle: ClosedRange<Double>?, cycling = false, tall: CGFloat = 60
@@ -43,6 +44,7 @@ final class TracksCanvas: TimeCanvas {
 
     override var home: String? { "tracks" }
     override var wholeSong: Bool { true }
+    override var lines: BarLines { s.lines }
     override var side: CGFloat { 232 }
     override var least: CGFloat { 1.5 }
     override func tall(_ h: CGFloat) -> CGFloat { max(h, Self.top + CGFloat(s.lanes.count) * s.tall + 90) }
@@ -57,7 +59,7 @@ final class TracksCanvas: TimeCanvas {
             DispatchQueue.main.async { [weak self] in self?.scrollRow(i) }
         }
         // Always room to go on after the last region.
-        length = max(16 * n.bar, ((n.end / n.bar).rounded(.up) + 8) * n.bar)
+        length = max(n.lines.beat(16), n.lines.moved(n.lines.up(n.end), by: 8))
     }
     private func y(_ i: Int) -> CGFloat { Self.top + CGFloat(i) * s.tall }
     private func row(_ y: CGFloat) -> Int { Int(((y - Self.top) / s.tall).rounded(.down)) }
@@ -120,8 +122,14 @@ final class TracksCanvas: TimeCanvas {
     // MARK: Gestures
     /// The grid a drag falls on: what was chosen, or finer the closer you look.
     private func step(_ b: Double, _ f: NSEvent.ModifierFlags, down: Bool = false) -> Double {
-        let g = f.contains(.control) ? 1.0 / 24 : grain
-        return down ? (b / g + 1e-6).rounded(.down) * g : (b / g).rounded() * g
+        round(b, f.contains(.control) ? 1.0 / 24 : grain, down ? .down : .toNearestOrAwayFromZero)
+    }
+    /// Onto the grid. By bars that's where the song's bar lines are, whatever its time signatures.
+    private func round(_ b: Double, _ g: Double, _ how: FloatingPointRoundingRule) -> Double {
+        let e = how == .down ? 1e-6 : how == .up ? -1e-6 : 0
+        guard g >= bar - 1e-9, !lines.isOne else { return (b / g + e).rounded(how) * g }
+        let n = g / bar
+        return lines.beat((lines.number(max(0, b)) / n + e).rounded(how) * n)
     }
     var grain: Double {
         if s.snap > 0 { return s.snap }
@@ -194,23 +202,23 @@ final class TracksCanvas: TimeCanvas {
         case .none, .move: break
         case .ruler:
             let a = step(min(from.x, p.x) / beatW, f, down: true)
-            let b = (max(from.x, p.x) / beatW / grain).rounded(.up) * grain
+            let b = round(max(from.x, p.x) / beatW, grain, .up)
             onStep("\(a) \(b)") { app.loop(max(0, a)...max(a + grain, b)) }
         case .newMarker:
             let a = step(min(from.x, p.x) / beatW, f, down: true)
-            let b = (max(from.x, p.x) / beatW / bar).rounded(.up) * bar
-            part = Marker(id: part?.id ?? newID(), name: "", at: max(0, a), length: max(bar, b - a))
+            let b = lines.up(max(from.x, p.x) / beatW)
+            part = Marker(id: part?.id ?? newID(), name: "", at: max(0, a), length: max(lines.run(at: a).length, b - a))
         case .marker:
             guard let m = part else { return }
-            let to = max(0, ((m.at + d) / bar).rounded() * bar)
+            let to = max(0, lines.nearest(max(0, m.at + d)))
             onStep("\(to)") {}
             part?.at = m.at
-            says = to == m.at ? nil : "\(f.contains(.option) ? "Copy" : "Move") \(m.name) to bar \(Int(to / bar) + 1)"
+            says = to == m.at ? nil : "\(f.contains(.option) ? "Copy" : "Move") \(m.name) to bar \(Int(lines.number(to) + 0.001) + 1)"
             zone = .marker(m.id)
             drop = to
         case .markerEnd(let id):
             guard let m = part else { return }
-            let to = max(m.at + bar, ((m.end + d) / bar).rounded() * bar)
+            let to = max(m.at + lines.run(at: m.at).length, lines.nearest(m.end + d))
             onStep("\(to)") {
                 app.edit("grid-marker-\(serial)", label: "Resize Part") { q in
                     q = was
@@ -221,7 +229,7 @@ final class TracksCanvas: TimeCanvas {
             }
         case .span:
             let a = step(min(from.x, p.x) / beatW, f, down: true)
-            let b = max(a + min(grain, 1), (max(from.x, p.x) / beatW / grain - 1e-6).rounded(.up) * grain)
+            let b = max(a + min(grain, 1), round(max(from.x, p.x) / beatW, grain, .up))
             let i = max(0, min(row(from.y), row(p.y)))
             let j = min(s.lanes.count - 1, max(row(from.y), row(p.y)))
             guard i <= j else { return }
@@ -311,7 +319,7 @@ final class TracksCanvas: TimeCanvas {
                 app.edit(label: "Add Part") { $0.place([m]) }
                 app.rename(marker: m.id)
             } else if clicks == 2 {
-                app.addPart(at: (p.x / beatW / bar).rounded(.down) * bar)
+                app.addPart(at: lines.down(p.x / beatW))
             }
         case .marker(let id):
             if moved, let to = drop, let m = part, to != m.at {
@@ -341,8 +349,8 @@ final class TracksCanvas: TimeCanvas {
         copying = false
     }
     private func place(_ b: Double) -> String {
-        let n = Int((b / bar + 1e-6).rounded(.down))
-        let r = (b - Double(n) * bar) / unit
+        let n = Int((lines.number(b) + 1e-6).rounded(.down))
+        let r = (b - lines.beat(Double(n))) / lines.run(at: b).unit
         return r < 0.01 ? "bar \(n + 1)" : "\(n + 1).\(String(format: "%g", ((r + 1) * 100).rounded() / 100))"
     }
 
@@ -392,12 +400,12 @@ final class TracksCanvas: TimeCanvas {
             m.add(app.loopRange == nil ? "Loop" : "Turn Loop Off") { app.toggleCycle() }
             if let t = s.span { m.add("Loop Selection") { app.loop(t.a...t.b) } }
             m.line()
-            m.add("Change Tempo Here…") { app.askTempo(at: (at / self.bar).rounded(.down) * self.bar) }
+            m.add("Change Tempo Here…") { app.askTempo(at: self.lines.down(max(0, at))) }
             if let t = s.tempos.last(where: { $0.beat <= at + 0.01 && $0.beat > 0.01 }) {
                 m.add("Even Change up to \(place(t.beat))", check: app.glides(to: t.beat)) { app.glide(to: t.beat) }
                 m.add("Remove the Tempo Change at \(place(t.beat))") { app.removeTempo(at: t.beat) }
             }
-            let there = (at / self.bar).rounded(.down) * self.bar
+            let there = self.lines.down(max(0, at))
             m.sub("Change Key Here") { n in
                 let now = app.song.key(at: there)
                 for (title, scale) in [("Major", Scale.major), ("Minor", .minor)] {
@@ -416,8 +424,22 @@ final class TracksCanvas: TimeCanvas {
                     }
                 }
             }
+            m.sub("Change Time Signature Here") { n in
+                let now = self.lines.run(at: there).name
+                for v in ["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"] {
+                    let p = v.split(separator: "/").compactMap { Int($0) }
+                    n.add(v, check: v == now) { app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1], from: there) } }
+                }
+            }
+            if let k = self.lines.runs.dropFirst().last(where: { $0.beat <= at + 0.01 }) {
+                m.add("Remove the Time Signature at \(place(k.beat))") {
+                    app.edit(label: "Remove Time Signature") { s in
+                        s.meterTrack = s.meterTrack.flatMap { t in t.count > 1 ? t.filter { abs($0.beat - k.beat) > 0.01 } : nil }
+                    }
+                }
+            }
             m.line()
-            m.add("Insert a Bar Here") { app.insertBars(1, at: (at / self.bar).rounded(.down) * self.bar) }
+            m.add("Insert a Bar Here") { app.insertBars(1, at: self.lines.down(max(0, at))) }
             return
         case .marker(let id), .markerEnd(let id):
             guard let k = s.markers.first(where: { $0.id == id }) else { return }
@@ -433,7 +455,7 @@ final class TracksCanvas: TimeCanvas {
             m.add("Remove the Name Only") { app.edit(label: "Remove Part Name") { q in q.markers = q.markers?.filter { $0.id != id } } }
             return
         case .newMarker:
-            m.add("Add Part Here") { app.addPart(at: (at / self.bar).rounded(.down) * self.bar) }
+            m.add("Add Part Here") { app.addPart(at: self.lines.down(max(0, at))) }
             return
         default: break
         }
@@ -456,7 +478,7 @@ final class TracksCanvas: TimeCanvas {
     override func performDragOperation(_ d: NSDraggingInfo) -> Bool {
         guard let app else { return false }
         let p = convert(d.draggingLocation, from: nil)
-        let at = max(0, (p.x / beatW / bar).rounded(.down) * bar)
+        let at = lines.down(max(0, p.x / beatW))
         if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-sound:") {
             let sound = Library.preset(String(t.dropFirst(14)))
             if let l = lane(p), l.kind != .audio, l.kind != .bus { app.swap(l.id, sound) } else { app.addTrack(sound: sound) }
@@ -657,50 +679,42 @@ final class TracksCanvas: TimeCanvas {
         }
         let w = bar * beatW
         let every = [1, 2, 4, 8, 16, 32, 64].first { CGFloat($0) * w >= 34 } ?? 128
-        var i = max(0, Int(dirty.minX / w) / every * every)
-        while CGFloat(i) * w < dirty.maxX, Double(i) * bar < length {
+        var i = max(0, Int(lines.number(max(0, dirty.minX / beatW - 1)))) / every * every
+        while case let b = lines.beat(Double(i)), b * beatW < dirty.maxX, b < length {
+            let x = b * beatW
             NSColor.tertiaryLabelColor.setFill()
-            NSRect(x: CGFloat(i) * w, y: v.minY + 6, width: 1, height: Self.ruler - 6).fill(using: .sourceOver)
+            NSRect(x: x, y: v.minY + 6, width: 1, height: Self.ruler - 6).fill(using: .sourceOver)
             NSAttributedString(
                 string: "\(i + 1)",
                 attributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: i % (every * 4) == 0 ? .bold : .medium),
                     .foregroundColor: i % (every * 4) == 0 ? NSColor.labelColor : .secondaryLabelColor,
                 ]
-            ).draw(at: NSPoint(x: CGFloat(i) * w + 4, y: v.minY + 3))
+            ).draw(at: NSPoint(x: x + 4, y: v.minY + 3))
             i += every
         }
         let y0 = v.minY + Self.ruler
-        // Where the tempo changes, a small sign says to what.
-        for (i, t) in s.tempos.enumerated() {
-            let from = i > 0 && s.tempos[i - 1].glide == true
+        // Where the tempo, the key or the time signature changes, small signs beside each other say to what.
+        var next: [Int: CGFloat] = [:]
+        func sign(_ beat: Double, _ t: String, _ c: NSColor) {
             let q = NSAttributedString(
-                string: (from ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1),
+                string: t,
                 attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
-            let z = q.size()
-            let r = NSRect(x: t.beat * beatW + 24, y: v.minY + 5, width: z.width + 8, height: 13)
-            guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }
+            let k = Int((beat * 100).rounded())
+            let r = NSRect(x: next[k] ?? beat * beatW + 24, y: v.minY + 5, width: q.size().width + 8, height: 13)
+            next[k] = r.maxX + 3
+            guard r.maxX > dirty.minX, r.minX < dirty.maxX else { return }
             NSColor.windowBackgroundColor.setFill()
             r.fill()
-            NSColor.systemOrange.withAlphaComponent(0.3).setFill()
+            c.withAlphaComponent(0.3).setFill()
             NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
             q.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
         }
-        // The same for the key, further right when both change at once.
-        for t in s.keys {
-            let q = NSAttributedString(
-                string: "♯ " + t.key.name,
-                attributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
-            let z = q.size()
-            let both = s.tempos.contains { abs($0.beat - t.beat) < 0.01 }
-            let r = NSRect(x: t.beat * beatW + (both ? 76 : 24), y: v.minY + 5, width: z.width + 8, height: 13)
-            guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }
-            NSColor.windowBackgroundColor.setFill()
-            r.fill()
-            NSColor.systemTeal.withAlphaComponent(0.3).setFill()
-            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
-            q.draw(at: NSPoint(x: r.minX + 4, y: r.minY))
+        for m in lines.runs.dropFirst() { sign(m.beat, m.name, .systemPurple) }
+        for (i, t) in s.tempos.enumerated() {
+            sign(t.beat, (i > 0 && s.tempos[i - 1].glide == true ? "↗ " : "") + "♩ " + Notation.short(t.bpm, 1), .systemOrange)
         }
+        for t in s.keys { sign(t.beat, "♯ " + t.key.name, .systemTeal) }
         for m in s.markers + (part.map { q in if case .newMarker = zone, moved { return [q] } else { return [] } } ?? []) {
             let r = NSRect(x: m.at * beatW + 0.5, y: y0 + 1, width: max(3, m.length * beatW - 1.5), height: Self.parts - 3)
             guard r.maxX > dirty.minX, r.minX < dirty.maxX else { continue }

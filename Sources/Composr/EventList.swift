@@ -9,7 +9,7 @@ struct EventList: View {
         var id: NoteKey, note: GridNote
     }
     var body: some View {
-        let bar = app.song.barLength
+        let bar = app.barHere
         let before = Double(app.barsBefore) * bar
         let flats = app.keyHere.prefersFlats
         let rows = app.solidNotes.sorted { ($0.time, $0.pitch) < ($1.time, $1.pitch) }.map { Row(id: NoteKey($0), note: $0) }

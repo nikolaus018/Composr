@@ -35,6 +35,7 @@ struct TracksView: View {
         let soloing = s.tracks.contains { $0.solo }
         o.lanes = lanes.map { TracksState.Lane(id: $0.id, kind: $0.kind, hue: $0.color, off: $0.mute || soloing && !$0.solo) }
         o.bar = s.barLength
+        o.lines = s.barLines
         o.snap = app.regionSnap
         o.playing = app.playing
         o.markers = s.markers ?? []
@@ -321,7 +322,7 @@ extension AppModel {
     /// Bars before the region that's open. Editors count like the song does, as long as the region begins with a bar.
     var barsBefore: Int {
         guard let o = useID.flatMap({ song.origin(of: $0) }) else { return 0 }
-        let n = o / song.barLength
+        let n = song.bar(o) - 1
         return abs(n - n.rounded()) < 0.001 ? max(0, Int(n.rounded())) : 0
     }
     /// Opens the region that plays this, the one under the playhead if there are several.
@@ -371,7 +372,7 @@ extension AppModel {
         song.track(t)?.automation ?? []
     }
     var automationLength: Double {
-        max(16 * song.barLength, ((song.totalBeats / song.barLength).rounded(.up) + 4) * song.barLength)
+        max(song.beat(bar: 17), song.barLines.moved(song.barLines.up(song.totalBeats), by: 4))
     }
 
     /// Ideas on a track that aren't in the song. Songs from before could have patterns that were never placed.
@@ -396,7 +397,7 @@ extension AppModel {
             notice = "Press the red button on \(k.name) to record here, or drop a sound file on it."
             return
         }
-        let bar = song.barLength
+        let bar = song.barLength(at: b)
         let next = song.regions(on: t).first { $0.start > b + 0.01 }?.start ?? .infinity
         let last = song.regions(on: t).last { $0.start < b }?.length
         let long = min(next - b, k.kind == .drums ? min(last ?? bar, 4 * bar) : min(max(last ?? 4 * bar, bar), 8 * bar))
@@ -476,7 +477,7 @@ extension AppModel {
         return true
     }
     func insertBars(_ n: Int, at b: Double) {
-        edit(label: n == 1 ? "Insert a Bar" : "Insert Bars") { $0.insertTime(at: b, Double(n) * song.barLength) }
+        edit(label: n == 1 ? "Insert a Bar" : "Insert Bars") { $0.insertTime(at: b, Double(n) * song.barLength(at: b)) }
     }
     /// Takes the selected time out of the song. What follows moves up.
     func removeTime() {
@@ -661,7 +662,7 @@ extension AppModel {
     // MARK: Tempo
     func askTempo(at b: Double) {
         named = Notation.short(song.bpm(at: b), 2)
-        naming = Naming(title: "Tempo from Bar \(Int(b / song.barLength) + 1)", ask: "Beats per minute, from 20 to 300") { [weak self] t in
+        naming = Naming(title: "Tempo from Bar \(Int(song.bar(b) + 0.001))", ask: "Beats per minute, from 20 to 300") { [weak self] t in
             guard let self, let v = number(t), (20...300).contains(v) else {
                 NSSound.beep()
                 return
@@ -701,7 +702,7 @@ extension AppModel {
         }
     }
     func addPart(at b: Double) {
-        let bar = song.barLength
+        let bar = song.barLength(at: b)
         let next = (song.markers ?? []).filter { $0.at > b + 0.01 }.map(\.at).min() ?? .infinity
         let m = Marker(name: freePartName, at: b, length: min(8 * bar, next - b), color: song.markers?.count ?? 0)
         edit(label: "Add Part") { $0.place([m]) }
@@ -810,7 +811,7 @@ extension AppModel {
             m.add("Ask Claude About This…") { [weak self] in
                 guard let self else { return }
                 self.assistant.point(
-                    at: "bars \(Int(span.a / self.song.barLength) + 1) to \(Int((span.b / self.song.barLength).rounded(.up)))")
+                    at: "bars \(Int(self.song.bar(span.a) + 0.001)) to \(Int((self.song.bar(span.b) - 1.001).rounded(.up)))")
             }
         } else if let region, let p = song.region(region) {
             let ids = chosenRegions
@@ -878,7 +879,7 @@ extension AppModel {
             }
             m.add("Ask Claude About This…") { [weak self] in
                 guard let self else { return }
-                self.assistant.point(at: "\(self.track?.name ?? "") at bar \(Int(p.start / self.song.barLength) + 1)")
+                self.assistant.point(at: "\(self.track?.name ?? "") at bar \(Int(self.song.bar(p.start) + 0.001))")
             }
         } else {
             if let t, let k = song.track(t), k.kind == .instrument || k.kind == .drums {

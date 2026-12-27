@@ -174,6 +174,9 @@ public enum MIDIFile {
             return [0xFF, k, UInt8(u.count)] + u
         }
         var meta: [(Int, [UInt8])] = [(0, [0xFF, 0x58, 4, UInt8(song.meterTop), UInt8(log2(Double(song.meterBottom))), 24, 8])]
+        for m in song.meterTrack ?? [] {
+            meta.append((Int(m.beat * Double(ppq)), [0xFF, 0x58, 4, UInt8(m.top), UInt8(log2(Double(m.bottom))), 24, 8]))
+        }
         var tracks: [ID: [(Int, [UInt8])]] = [:]
         for p in song.placed where p.use.muted != true {
             guard let s = song.effective(p.use), p.natural > 0 else { continue }

@@ -25,7 +25,7 @@ struct AudioEditor: View {
                         app: app,
                         state: ClipState(
                             clips: clips, main: c.id, seconds: Dictionary(app.song.files.map { ($0.id, $0.seconds) }) { a, _ in a },
-                            length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing,
+                            length: app.sectionLength, bar: app.barHere, snap: app.snap, hue: hue, playing: app.playing,
                             place: "\(app.trackID ?? "")\(app.sectionID ?? "")"), make: { ClipCanvas(app: $0) }
                     ) { $0.show($1) }
                     .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
@@ -48,7 +48,7 @@ struct AudioEditor: View {
                         ? "Sing or play as long as you like. The song starts with what you record."
                         : app.loopRange != nil && app.cycling
                             ? "The loop goes round while you record. Each time round is a take, and you keep the best parts."
-                            : "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1), and what you sing lands there on this track."
+                            : "The song plays along from bar \(Int(app.song.bar(app.voiceStart) + 0.01)), and what you sing lands there on this track."
                 ).font(.callout).foregroundStyle(.secondary)
                 MicChoice()
             }.multilineTextAlignment(.center).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -852,7 +852,7 @@ struct TuningView: View {
             app: app,
             state: TuneState(
                 clip: clip, voice: voice, notes: notes, goals: notes.map(goal), midi: pitch, ready: ready, key: app.keyHere,
-                length: app.sectionLength, bar: app.song.barLength, snap: app.snap, hue: hue, playing: app.playing),
+                length: app.sectionLength, bar: app.barHere, snap: app.snap, hue: hue, playing: app.playing),
             make: { TuneCanvas(app: $0) }
         ) { $0.show($1) }
         .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))

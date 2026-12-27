@@ -194,7 +194,7 @@ extension AppModel {
         let key = leads ? tags.key ?? song.key : song.key
         let fit = LoopFit(tags, tempo: tempo, key: key)
         let bar = song.barLength
-        let at = (max(0, engine.beat()) / bar).rounded(.down) * bar
+        let at = barAtHead
         // Hearing the loop's chords lets the bass and everything after it fit.
         let n = max(1, Int((fit.beats / bar).rounded()))
         let heard: [Chord?] =

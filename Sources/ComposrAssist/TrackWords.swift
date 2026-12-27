@@ -6,9 +6,9 @@ import Foundation
 extension Describe {
     static func tracks(_ s: Song, _ f: Focus) -> String {
         let L = s.barLength
-        func bar(_ b: Double) -> String { Notation.short(b / L + 1, 2) }
+        func bar(_ b: Double) -> String { Notation.short(s.bar(b), 2) }
         var o = [
-            "Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.totalBeats / L, 1)) bars, \(time(s.totalBeats * 60 / s.tempo)). It's made of tracks with regions; every place is a bar of the song"
+            "Song \"\(s.name)\": \(Notation.short(s.tempo)) bpm, \(s.key.name), \(s.meterTop)/\(s.meterBottom), \(Notation.short(s.bar(s.totalBeats) - 1, 1)) bars, \(time(s.totalBeats * 60 / s.tempo)). It's made of tracks with regions; every place is a bar of the song"
         ]
         var see: [String] = []
         if let t = f.track.flatMap({ s.track($0) }) { see.append("track \(t.name)") }
@@ -29,6 +29,11 @@ extension Describe {
         if let t = s.keyTrack {
             o.append("Key changes: " + t.map { "\($0.key.name) from bar \(bar($0.beat))" }.joined(separator: ", "))
         }
+        if s.meterTrack != nil {
+            o.append(
+                "Time signature changes: "
+                    + s.barLines.runs.dropFirst().map { "\($0.name) from bar \($0.first + 1)" }.joined(separator: ", "))
+        }
         if let t = s.tempoTrack {
             o.append(
                 "Tempo changes: "
@@ -39,7 +44,7 @@ extension Describe {
             "Chords: "
                 + ((s.harmony ?? []).isEmpty
                     ? "none named yet"
-                    : brief(Progression.format(s.harmony!, barLength: L, length: max(L, s.totalBeats), flats: s.key.prefersFlats))))
+                    : brief(Progression.format(s.harmony!, s.barLines, from: 0, length: max(L, s.totalBeats), flats: s.key.prefersFlats))))
         if let l = s.lyrics, !l.isEmpty { o.append("Lyrics: \(l.split(separator: "\n").count) lines, read them with the lyrics tool") }
         o.append("")
         o.append(s.parts.isEmpty ? "No tracks yet. Buses and master:" : "Tracks:")
@@ -64,9 +69,12 @@ extension Describe {
             for a in t.automation ?? [] where a.points.contains(where: { $0.off != true }) {
                 if let g = Controls.title(a.target, t, s) {
                     let p = a.points.filter { $0.off != true }.sorted { $0.beat < $1.beat }
+                    let at = Notation.$lines.withValue(s.meterTrack == nil ? nil : s.barLines) {
+                        p.prefix(12).map { "\(Notation.position($0.beat, bar: L)) \(g.show($0.value))" }
+                    }
                     o.append(
                         "    \(g.name) changes: "
-                            + p.prefix(12).map { "\(Notation.position($0.beat, bar: L)) \(g.show($0.value))" }.joined(separator: ", ")
+                            + at.joined(separator: ", ")
                             + (p.count > 12 ? " … (\(p.count) points)" : ""))
                 }
             }
@@ -89,8 +97,10 @@ extension Describe {
             let head = "\(t.name), bars \(Changes.span(p, s))"
             if let was = told[p.use.section], p.use.variation.parts.isEmpty { return "\(head): the same as at bars \(was), linked" }
             told[p.use.section] = Changes.span(p, s)
-            let text = Notation.$before.withValue(p.origin) {
-                part(t, Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id), s)
+            let text = Notation.$lines.withValue(s.meterTrack == nil ? nil : s.barLines) {
+                Notation.$before.withValue(p.origin) {
+                    part(t, Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id), s)
+                }
             }
             return head + (p.use.muted == true ? " MUTED" : "") + ":\n"
                 + text.split(separator: "\n", omittingEmptySubsequences: false).dropFirst().joined(separator: "\n")

@@ -28,13 +28,14 @@ enum PartTab: String, CaseIterable {
     private(set) var lyrics: String?
     /// What the window's frame shows of the song. It changes far less often than the song, so typing a note doesn't rebuild the toolbar and the menus.
     struct Head: Equatable {
-        var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0, unit = 1.0
+        var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0, unit = 1.0, lines = BarLines(bar: 4)
         init(_ s: Song) {
             name = s.name
             tempo = s.tempo
             key = s.key
             bar = s.barLength
             unit = s.beatUnit
+            lines = s.barLines
         }
     }
     private(set) var head = Head(Song(name: "Untitled"))
@@ -302,7 +303,12 @@ enum PartTab: String, CaseIterable {
     var countInBars = max(1, UserDefaults.standard.object(forKey: "countInBars") as? Int ?? 1) {
         didSet { UserDefaults.standard.set(countInBars, forKey: "countInBars") }
     }
-    var countInBeats: Double { countIn ? Double(countInBars) * song.barLength : 0 }
+    func countInBeats(at b: Double) -> Double { countIn ? Double(countInBars) * song.barLength(at: b) : 0 }
+    /// The bar the playhead is in begins here.
+    var barAtHead: Double { song.barStart(engine.beat()) }
+    /// The bars where the open region lies. Its editors count in these.
+    var meterHere: BarLines.Run { song.barLines.run(at: useID.flatMap { song.region($0) }?.start ?? recordingFrom) }
+    var barHere: Double { meterHere.length }
     /// The metronome: its sound, clicks for each beat and volume. The same in every song.
     struct Click: Codable, Equatable { var sound = 0, split = 1, volume = 0.6 }
     var click =
@@ -1141,9 +1147,8 @@ enum PartTab: String, CaseIterable {
         // Nothing is there yet to go round, so the first notes can take as long as they like.
         if recording == .notes, isBlank { return nil }
         // While a song is only a few bars long it goes round by itself: that's how a beat gets made.
-        let bar = song.barLength
         let end = song.totalBeats
-        return end > 0.1 && end <= 8 * bar + 0.01 ? 0...max(bar, (end / bar - 0.01).rounded(.up) * bar) : nil
+        return end > 0.1 && song.bar(end) <= 9.003 ? 0...max(song.barLength, song.barLines.up(end - 0.04)) : nil
     }
     /// Turned off by hand, a short song plays to its end like any other.
     private var around = true
@@ -1304,7 +1309,7 @@ enum PartTab: String, CaseIterable {
         let bar = song.barLength
         if cycling, let c = cycle { return c.lowerBound }
         // Trying again right after a take goes back to where that one began. Otherwise it begins on a bar line, so the count-in fits the beat.
-        return again ?? ((max(0, engine.beat()) + 0.3) / bar).rounded(.down) * bar
+        return again ?? song.barStart(engine.beat(), early: 0.3)
     }
     /// Sings on this channel, or stops if something is recording already.
     func record(on id: ID) {
@@ -1327,13 +1332,13 @@ enum PartTab: String, CaseIterable {
         }
         // Bars were chosen on this track: only they are sung again. The song comes in a bar earlier, and it stops by itself.
         punch = cycling ? nil : span.flatMap { t in trackID.map(t.tracks.contains) == true ? t.a...t.b : nil }
-        if let p = punch { engine.seek(max(0, p.lowerBound - song.barLength)) }
-        again = punch == nil ? again : max(0, punch!.lowerBound - song.barLength)
+        if let p = punch { engine.seek(max(0, p.lowerBound - song.barLength(at: p.lowerBound - 0.1))) }
+        again = punch == nil ? again : max(0, punch!.lowerBound - song.barLength(at: punch!.lowerBound - 0.1))
         let from = readyVoice()
         // Over a beat of a few bars nobody wants to sing into silence: it goes on under the voice for as long as that takes.
         let bar = song.barLength
-        let end = (song.totalBeats / bar - 0.01).rounded(.up) * bar
-        under = !cycling && punch == nil && song.totalBeats > 0.1 && end <= 8 * bar + 0.01 && !isBlank ? end : nil
+        let end = song.barLines.up(song.totalBeats - 0.04)
+        under = !cycling && punch == nil && song.totalBeats > 0.1 && song.bar(end) <= 9.003 && !isBlank ? end : nil
         if let under {
             var s = song
             s.repeatTime(0, under, tracks: s.everything, times: Int(1600 / under), moving: false, linked: true)
@@ -1345,7 +1350,7 @@ enum PartTab: String, CaseIterable {
         let input = track?.input ?? 0
         guard
             engine.record(
-                from: from, countIn: countInBeats, loop: round, spool: unfinished("caf"),
+                from: from, countIn: countInBeats(at: from), loop: round, spool: unfinished("caf"),
                 channels: recordsOn.count > 1
                     ? recordsOn.map(\.input).min()!...recordsOn.map { $0.input + ($0.stereoInput ? 1 : 0) }.max()!
                     : track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input)
@@ -1516,8 +1521,7 @@ enum PartTab: String, CaseIterable {
     }
     /// For tests: a recording made over a short beat, without a microphone.
     func voiceUnder(_ r: Recording) {
-        let bar = song.barLength
-        under = (song.totalBeats / bar - 0.01).rounded(.up) * bar
+        under = song.barLines.up(song.totalBeats - 0.04)
         keepVoice(r, play: false)
     }
     func again(bars: ClosedRange<Double>, _ r: Recording) {
@@ -1695,12 +1699,12 @@ enum PartTab: String, CaseIterable {
         let at = origin + c.start + mine.start
         let over = min(end, mine.end) - max(beats, mine.start)
         guard over > 1 else {
-            notice = "Added what you sang from bar \(Int(start / bar + 0.05) + 1). Everything before it stays."
+            notice = "Added what you sang from bar \(Int(song.bar(start) + 0.05)). Everything before it stays."
             return
         }
         overlap = Overlap(
             after: song, section: k.section, use: k.use, track: t, clip: k.clip, take: new.id, was: was, length: end,
-            from: Int(at / bar + 0.05) + 1, to: max(1, Int(((origin + c.start + mine.end) / bar - 0.05).rounded(.up))))
+            from: Int(song.bar(at) + 0.05), to: max(1, Int((song.bar(origin + c.start + mine.end) - 1.05).rounded(.up))))
     }
     /// Hears the new take, the one before it, or both at once. It all belongs to the recording's own undo step.
     func keep(_ k: Overlap.Keep) {
@@ -1841,8 +1845,7 @@ enum PartTab: String, CaseIterable {
         let tags = SampleTags.read(url)
         // All of it, from the bar the playhead is in. On the chosen track when that holds recordings, otherwise on one of its own.
         if !asSampler, !tags.isLoop {
-            let bar = song.barLength
-            drop(url, at: (max(0, engine.beat()) / bar).rounded(.down) * bar, on: track?.kind == .audio ? trackID : nil)
+            drop(url, at: barAtHead, on: track?.kind == .audio ? trackID : nil)
             return
         }
         if !asSampler, tags.isLoop {
@@ -1912,7 +1915,7 @@ enum PartTab: String, CaseIterable {
         asOne(chop ? "Chop" : "Make Instrument") {
             edit { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
             trackID = t.id
-            newRegion(on: t.id, at: (max(0, engine.beat()) / song.barLength).rounded(.down) * song.barLength)
+            newRegion(on: t.id, at: barAtHead)
             let r = Rhythm(name: "Chops", pattern: chop ? "x.x.x.x.x.x.x.x." : "x...............")!
             let l = Lane(
                 name: "Line 1", steps: chop ? sl.indices.prefix(8).map { NoteStep([36 + $0]) } : [NoteStep([60])], rhythm: r.id,
@@ -2014,6 +2017,9 @@ enum PartTab: String, CaseIterable {
                 case "Tempo": s.tempo = o.tempo
                 case "Key": s.key = o.key
                 case "Meter": s.setMeter(o.meterTop, o.meterBottom)
+                case "Tempo Changes": s.tempoTrack = o.tempoTrack
+                case "Key Changes": s.keyTrack = o.keyTrack
+                case "Time Signatures": s.meterTrack = o.meterTrack
                 case "Lyrics": s.lyrics = o.lyrics
                 case "Playlist": s.arrangement = o.arrangement.filter { u in s.section(u.section) != nil }
                 default: break

@@ -262,13 +262,13 @@ import Testing
     }
     @Test func linesKnowWhenTheyreSung() {
         let old = "[Chorus]\n▸ bar 17 · 0:29\nfirst line (echo)\n▸ bar 19, beat 3 · 0:34\nsecond line\nno place"
-        let c = Lyrics.cues(old, bar: 4)
+        let c = Lyrics.cues(old, BarLines(bar: 4))
         #expect(c == [.init(line: 2, beat: 64), .init(line: 4, beat: 74)])
-        let new = Lyrics.setting([5: 80.5], in: old, bar: 4)
+        let new = Lyrics.setting([5: 80.5], in: old, BarLines(bar: 4))
         #expect(new == "[Chorus]\n▸17.1 first line (echo)\n▸19.3 second line\n▸21.1.5 no place")
-        #expect(Lyrics.cues(new, bar: 4).map(\.beat) == [64, 74, 80.5])
+        #expect(Lyrics.cues(new, BarLines(bar: 4)).map(\.beat) == [64, 74, 80.5])
         #expect(
-            Lyrics.setting([1: Double?.none, 2: Double?.none, 3: Double?.none], in: new, bar: 4)
+            Lyrics.setting([1: Double?.none, 2: Double?.none, 3: Double?.none], in: new, BarLines(bar: 4))
                 == "[Chorus]\nfirst line (echo)\nsecond line\nno place")
         #expect(
             Lyrics.syllables("▸17.3 walking home") == 3 && Lyrics.words("▸17.3 walking home") == "walking home"

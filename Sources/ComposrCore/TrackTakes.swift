@@ -15,7 +15,8 @@ extension Song {
         one.gain = gain
         one.sung = Take.Stretch(offset, offset + beats * spb)
         // Going on where the last part ends: a breath of the old one under the new one isn't another take, so it stops there.
-        for p in regions(on: t) where p.start < start - barLength / 2 && p.end > start + 0.02 && p.end - start <= barLength && end > p.end {
+        for p in regions(on: t)
+        where p.start < start - barLength(at: start) / 2 && p.end > start + 0.02 && p.end - start <= barLength(at: start) && end > p.end {
             trim(p.use.id, end: start)
             change(clipIn: p.use.id) { $0.fadeOut = 0.04 }
         }

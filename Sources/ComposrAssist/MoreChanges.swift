@@ -20,7 +20,7 @@ extension Changes {
             let t = try c.track()
             let at = try c.place()
             guard t.kind == .drums else { throw AssistError("\(t.name) has no steps.") }
-            let bar = c.song.barLength
+            let bar = c.bar
             let len = c.song.context(at)?.length ?? bar
             let d = try c.row(t, at, c.need("drum"))
             let mode = c.text("mode") ?? "replace"
@@ -226,7 +226,7 @@ extension Changes {
             guard let cx = c.song.context(at), c.song.part(t.id, at)?.lanes.isEmpty == false else {
                 throw AssistError("\(t.name) has no notes in \(c.song.title(at)).")
             }
-            let bar = c.song.barLength
+            let bar = c.bar
             func spot(_ k: String) throws -> Double? {
                 try c.text(k).map { v in
                     guard let b = Notation.beat(v, bar: bar) else { throw AssistError("\"\(k)\" is a position like \"3:1\".") }
@@ -278,7 +278,7 @@ extension Changes {
             let t = try c.track()
             guard t.kind == .instrument else { throw AssistError("\(t.name) isn't an instrument, so it has no wheels and no pedal.") }
             let at = try c.place()
-            let bar = c.song.barLength
+            let bar = c.bar
             let len = c.song.context(at)?.length ?? bar
             var did: [String] = []
             for (key, kind) in [("pitch_bend", ControlLane.Kind.bend), ("mod_wheel", .mod), ("sustain", .sustain)] {
@@ -345,7 +345,7 @@ extension Changes {
             "pattern", "bar", "row", "to_bar", "to_row", "bars", "front", "split_at", "transpose", "muted", "copy", "unique", "remove",
         ]) { c in
             let p = try c.song.find(section: c.need("pattern"), c.focus)
-            let L = c.song.barLength
+            let L = c.bar
             let bar = try c.number("bar", 1...2000)
             let row = try c.number("row", 1...200).map { Int($0) }
             let hits = c.song.placed.filter {
@@ -435,7 +435,7 @@ extension Changes {
         ]) { c in
             let t = try c.track()
             let at = try c.place()
-            let L = c.song.barLength
+            let L = c.bar
             guard let clips = c.song.part(t.id, at)?.clips, !clips.isEmpty else {
                 throw AssistError("\(t.name) has no recording in \(c.song.title(at)).")
             }
@@ -858,7 +858,7 @@ extension Changes {
             }
             if let q = c.o["cues"].object ?? listed.flatMap({ $0.isEmpty ? nil : $0 }) {
                 let l = (c.song.lyrics ?? "").components(separatedBy: "\n")
-                let bar = c.song.barLength
+                let bar = c.bar
                 var new: [Int: Double?] = [:]
                 for (k, v) in q {
                     guard let i = Int(k), l.indices.contains(i - 1), !Lyrics.isHeading(l[i - 1]),
@@ -873,8 +873,8 @@ extension Changes {
                         new[i - 1] = b
                     }
                 }
-                c.song.lyrics = Lyrics.setting(new, in: c.song.lyrics ?? "", bar: bar)
-                let n = Lyrics.cues(c.song.lyrics ?? "", bar: bar).count
+                c.song.lyrics = Lyrics.setting(new, in: c.song.lyrics ?? "", c.song.barLines)
+                let n = Lyrics.cues(c.song.lyrics ?? "", c.song.barLines).count
                 c.said = "\(n) line\(n == 1 ? "" : "s") now know when they're sung. The Sing view follows them while the song plays"
                 return
             }

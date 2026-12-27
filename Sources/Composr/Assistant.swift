@@ -257,12 +257,12 @@ import SwiftUI
         let st = app.engine.store
         for i in ops.indices where hears(ops[i]) {
             let t = try app.song.find(track: ops[i]["track"].text, focus)
-            let L = app.song.barLength
             let r = try Changes.stretch(part: ops[i]["part"].text, bars: ops[i]["bar"].text, app.song)
             let all = app.song.regions(on: t.id).filter { p in r.map { p.start < $0.to - 0.01 && p.end > $0.from + 0.01 } ?? true }
             guard all.count == 1, let c = app.song.clip(in: all[0].use.id) else {
                 throw AssistError(
-                    "Say which recording of \(t.name), with bar: \(all.map { "\(Int($0.start / L) + 1)" }.joined(separator: ", ")).")
+                    "Say which recording of \(t.name), with bar: \(all.map { "\(Int(app.song.bar($0.start) + 0.001))" }.joined(separator: ", "))."
+                )
             }
             chat.step("Listening for the beat…")
             guard let f = try await Task.detached(operation: { try AppModel.tempo(of: c, st) }).value else {
@@ -384,7 +384,7 @@ import SwiftUI
             let head =
                 c.isEmpty
                 ? ""
-                : "Chords from bar \(Int(from / s.barLength) + 1): \(Describe.brief(Progression.format(c, barLength: s.barLength, length: to - from, flats: s.key.prefersFlats)))\n\n"
+                : "Chords from bar \(Int(s.bar(from) + 0.001)): \(Describe.brief(Progression.format(c, s.barLines, from: from, length: to - from, flats: s.key.prefersFlats)))\n\n"
             return head
                 + on.map { t in
                     t.kind == .bus || t.kind == .master ? Describe.sound(t, s) : Describe.regions(s, track: t, from: from, to: to)
@@ -606,7 +606,7 @@ import SwiftUI
                 let s = app.song
                 return "\(Notation.short(s.tempo)) bpm, a bar lasts \(Notation.short(s.barLength * 60 / s.tempo, 1)) seconds.\n"
                     + all.enumerated().map { i, l in
-                        "\(i + 1). \(Lyrics.cue(l, bar: s.barLength).map { "(sung at \(Notation.position($0.beat, bar: s.barLength))) \($0.words)" } ?? l)"
+                        "\(i + 1). \(Lyrics.cue(l, s.barLines).map { "(sung at \(Notation.position($0.beat, bar: s.barLength))) \($0.words)" } ?? l)"
                             + (Lyrics.syllables(l) > 0
                                 ? "  (\(Lyrics.syllables(l)) syllables\(r[i].map { ", rhyme \(String(UnicodeScalar(65 + UInt8($0 % 26))))" } ?? ""))"
                                 : "")

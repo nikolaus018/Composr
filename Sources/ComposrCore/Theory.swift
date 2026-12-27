@@ -378,9 +378,15 @@ public enum Progression {
         return out
     }
     public static func format(_ chords: [ChordEvent], barLength: Double, length: Double, flats: Bool) -> String {
-        let bars = max(1, Int((length / barLength).rounded(.up)))
+        format(chords, BarLines(bar: barLength), from: 0, length: length, flats: flats)
+    }
+    /// The chords of a stretch of a song, bar by bar as they lie there. Their beats count from the beginning of the stretch.
+    public static func format(_ chords: [ChordEvent], _ lines: BarLines, from a: Double, length: Double, flats: Bool) -> String {
+        let first = lines.number(a)
+        let bars = max(1, Int((lines.number(a + length) - first - 1e-6).rounded(.up)))
         return (0..<bars).map { b in
-            let lo = Double(b) * barLength
+            let lo = lines.beat(first + Double(b)) - a
+            let barLength = max(0.25, lines.beat(first + Double(b) + 1) - a - lo)
             let inBar = chords.filter { $0.beat >= lo - 1e-6 && $0.beat < lo + barLength - 1e-6 }
             if inBar.isEmpty { return "%" }
             // Pick the coarsest even division that places every chord.

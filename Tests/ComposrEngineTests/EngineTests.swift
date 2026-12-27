@@ -198,6 +198,25 @@ private final class Player {
             for (i, g) in o.enumerated() { #expect(high(g) == (i % top == 0), "\(top)/\(bottom), click \(i)") }
         }
     }
+    /// A bar of 4/4, one of 7/8, then 3/4: the count begins again at every change, also where it falls between two beats.
+    @Test func metronomeCountsAcrossChanges() {
+        let p = Player()
+        var s = song(Rhythm(name: "r", length: 4)).toTracks()
+        s.meterTrack = [MeterChange(beat: 4, top: 7, bottom: 8), MeterChange(beat: 7.5, top: 3, bottom: 4)]
+        p.load(s)
+        p.r.commands.push(Command(.metronome, 1))
+        p.r.commands.push(Command(.play, 0))
+        p.run(24000 * 14)
+        let o = onsets(p.l, quiet: 3000)
+        let want = [0, 1, 2, 3] + (0..<7).map { 4 + Double($0) / 2 } + (0..<6).map { 7.5 + Double($0) }
+        #expect(o.count >= want.count, "\(o.count) clicks")
+        for (g, w) in zip(o, want) { #expect(abs(g - o[0] - Int(w * 24000)) <= 2, "beat \(w)") }
+        func high(_ at: Int) -> Bool {
+            (at..<min(p.l.count - 1, at + 960)).filter { p.l[$0] <= 0 && p.l[$0 + 1] > 0 }.count > 34
+        }
+        let first: Set<Double> = [0, 4, 7.5, 10.5]
+        for (g, w) in zip(o, want) { #expect(high(g) == first.contains(w), "beat \(w)") }
+    }
     @Test func lookaheadOnOneTrackDoesNotShiftIt() {
         // Same hit on two tracks, one through a limiter: they must still land together.
         let r = Rhythm(name: "r", pattern: "x...............")!

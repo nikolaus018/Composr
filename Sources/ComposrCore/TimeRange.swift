@@ -14,7 +14,7 @@ public struct Excerpt: Codable, Sendable, Hashable {
     public var files: [AudioFile]
     public var automation: [ID: [AutomationLane]]
     /// Only when all tracks were taken.
-    public var harmony: [ChordEvent]?, markers: [Marker]?, tempo: [TempoChange]?, keys: [KeyChange]?
+    public var harmony: [ChordEvent]?, markers: [Marker]?, tempo: [TempoChange]?, keys: [KeyChange]?, meters: [MeterChange]?
     /// Where it was.
     public var from: Double
 }
@@ -154,7 +154,12 @@ extension Song {
             keys: whole && keyTrack != nil
                 ? [KeyChange(beat: 0, key: key(at: a))]
                     + keyTrack!.filter { $0.beat > a + 0.01 && $0.beat < b - 0.01 }.map { KeyChange(beat: $0.beat - a, key: $0.key) }
-                : nil, from: a)
+                : nil,
+            meters: whole && meterTrack != nil
+                ? [MeterChange(beat: 0, top: barLines.run(at: a).top, bottom: barLines.run(at: a).bottom)]
+                    + meterTrack!.filter { $0.beat > a + 0.01 && $0.beat < b - 0.01 }.map {
+                        MeterChange(beat: $0.beat - a, top: $0.top, bottom: $0.bottom)
+                    } : nil, from: a)
     }
     /// Takes everything out between two beats. What comes after stays where it is.
     public mutating func clear(_ a: Double, _ b: Double, tracks ts: Set<ID>, automation: Bool = true) {
@@ -249,6 +254,12 @@ extension Song {
                 all.sort { $0.beat < $1.beat }
                 harmony = all.isEmpty ? nil : all.reduce(into: []) { if $0.last?.chord != $1.chord { $0.append($1) } }
             }
+            if let k = e.meters {
+                let after = barLines.run(at: b + e.length)
+                meterTrack = meterTrack?.filter { $0.beat < b - 0.01 || $0.beat > b + e.length + 0.01 }
+                for c in k { setMeter(c.top, c.bottom, from: b + c.beat) }
+                setMeter(after.top, after.bottom, from: b + e.length)
+            }
             if let k = e.keys {
                 // The copy is in the key it was in, and what follows stays in its own.
                 let after = key(at: b + e.length)
@@ -309,7 +320,9 @@ extension Song {
             if let now, !o.contains(where: { abs($0.beat - gap) < 1e-6 }) { o.append(ChordEvent(beat: gap, chord: now.chord)) }
             harmony = o.sorted { $0.beat < $1.beat }.reduce(into: []) { if $0.last?.chord != $1.chord { $0.append($1) } }
         }
+        let was = barLines
         moveKeys(from: a, by: d)
+        moveMeters(from: a, by: d)
         if let t = tempoTrack {
             let now = d < 0 ? bpm(at: a) : nil
             var o =
@@ -335,10 +348,11 @@ extension Song {
         }
         if let e = end { end = e >= a ? max(0, e + d) : e }
         if let l = lyrics {
-            let c = Lyrics.cues(l, bar: barLength).filter { $0.beat >= gap - 1e-6 }
+            let c = Lyrics.cues(l, was).filter { $0.beat >= gap - 1e-6 }
             if !c.isEmpty {
                 lyrics = Lyrics.setting(
-                    Dictionary(c.map { ($0.line, $0.beat >= a - 1e-6 ? $0.beat + d : nil) }) { x, _ in x }, in: l, bar: barLength)
+                    Dictionary(c.map { ($0.line, $0.beat >= a - 1e-6 ? $0.beat + d : nil) }) { x, _ in x },
+                    in: Lyrics.setting(Dictionary(Lyrics.cues(l, was).map { ($0.line, $0.beat) }) { x, _ in x }, in: l, barLines), barLines)
             }
         }
     }

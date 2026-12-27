@@ -215,10 +215,9 @@ extension AppModel {
             reload()
             engine.flush()
         }
-        let bar = song.barLength
-        let here = ((max(0, engine.beat()) + 0.3) / bar).rounded(.down) * bar
+        let here = song.barStart(engine.beat(), early: 0.3)
         recordingFrom = loopRange?.lowerBound ?? here
-        engine.play(from: recordingFrom, countIn: countInBeats)
+        engine.play(from: recordingFrom, countIn: countInBeats(at: recordingFrom))
         playing = true
     }
     func finishNotes(stop: Bool) {
@@ -275,8 +274,7 @@ extension AppModel {
         let k = beatsPerSecond
         let loose = g.contains { $0.beat < 0 }
         // Played while nothing ran, it goes where the playhead is.
-        let bar = song.barLength
-        let at = (max(0, engine.beat()) / bar).rounded(.down) * bar
+        let at = barAtHead
         let t0 = HostTime.seconds(first.on)
         keepOnTrack(
             g.sorted { $0.on < $1.on }.map {
@@ -290,9 +288,8 @@ extension AppModel {
     /// Notes that were played along with the song go into the region they fall in, which grows with them, or into a new one.
     private func keepOnTrack(_ all: [(beat: Double, length: Double, pitch: Int, velocity: Double)]) {
         guard let t = trackID, let first = all.map(\.beat).min(), let last = all.map({ $0.beat + $0.length }).max() else { return }
-        let bar = song.barLength
-        let a = max(0, ((first + 0.13) / bar).rounded(.down) * bar)
-        let b = max(a + bar, ((last - 0.15) / bar).rounded(.up) * bar)
+        let a = song.barStart(first, early: 0.13)
+        let b = max(a + song.barLength(at: a), song.barLines.up(last - 0.15))
         let n = stepMark
         let there = song.regions(on: t).first { $0.start <= first + 0.13 && $0.end > first + 0.13 && $0.use.muted != true }
         var u = there?.use.id
@@ -344,7 +341,7 @@ extension AppModel {
     }
     private func put(_ all: [PlayedNote], on base: Song, keep: Bool = true) {
         guard let t = track, let sid = sectionID else { return }
-        let bar = song.barLength
+        let bar = barHere
         let blank = isBlank && song == base
         let len = sectionLength
         let notes = all.map { n -> PlayedNote in
@@ -631,7 +628,7 @@ extension AppModel {
         guard canPaste, let first = clipboard.map(\.time).min(), let last = clipboard.map({ $0.time + ($0.length ?? 0.25) }).max() else {
             return
         }
-        let bar = song.barLength
+        let bar = barHere
         let span = last - first
         let unit = span > bar * 0.75 ? bar : 1
         let base = (first / unit).rounded(.down) * unit
@@ -666,7 +663,7 @@ extension AppModel {
         let p = pickedNotes
         guard let a = p.map(\.time).min(), let b = p.map(\.time).max() else { return }
         let span = max(1, ((b - a) + 0.25).rounded(.up))
-        let bar = song.barLength
+        let bar = barHere
         let step = span <= 1 ? 1 : span <= 2 ? 2 : (span / bar).rounded(.up) * bar
         let all = p.map {
             var n = $0
@@ -789,7 +786,7 @@ extension AppModel {
     func readChords() {
         guard let s = section else { return }
         let n = gridNotes.map { PlayedNote(pitch: $0.pitch, start: $0.time, length: $0.held ?? $0.length ?? 1, velocity: $0.velocity) }
-        let c = Listen.chords(n, length: song.length(of: s), bar: song.barLength, key: song.key)
+        let c = Listen.chords(n, length: song.length(of: s), bar: barHere, key: keyHere)
         guard !c.isEmpty else {
             notice = "There are no clear chords in this track."
             return

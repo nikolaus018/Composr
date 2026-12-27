@@ -85,7 +85,7 @@ public enum Tools {
         - controllers {track, bar, pitch_bend?: "9:1 0, 9:2 -2" semitones, mod_wheel?: "9:1 0, 11:1 60", sustain?: "9:1 down, 9:4 up"} "" removes one
         - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony of the song from there. It plays nothing by itself
         SONG
-        - song {tempo?, key?: "F minor" or "find", meter?, transpose?} · tempo_track {changes: [{bar, tempo, glide?}]}, [] for one tempo · key_track {changes: [{bar, key}]} moves no notes
+        - song {tempo?, key?: "F minor" or "find", meter?, transpose?} · tempo_track {changes: [{bar, tempo, glide?}]}, [] for one tempo · key_track {changes: [{bar, key}]} and meter_track {changes: [{bar, meter: "6/8"}]} move no notes
         - region {track, bar or part, to_bar?, to_track?, copy?, linked?, repeat?: times, start_bar?, end_bar?, loop_to?: bar, split_at?: bar, join?, mute?, unlink?, transpose?, name?, color?, remove?}
         - time {from: 9, to: 17 (the bar it ends before) or part, tracks?: [names], do: repeat | copy | move | clear | delete | split | insert, times?, at?: bar or list of bars, bars?: for insert, linked?} works across tracks and through the middle of regions, with automation and chords. repeat, delete and insert over all tracks move what follows
         - parts {set or add: [{name, bar, bars}], rename?, to?, move? or copy?: name, to_bar?, remove?} names intro, verse, hook; move and copy take all their music along
@@ -423,7 +423,7 @@ public enum Tools {
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
         ("Choose your own shortcuts", "settings shortcuts"), ("Find the tempo of a recording", "change recording"),
-        ("Change the key inside a song", "change key_track"),
+        ("Change the key inside a song", "change key_track"), ("Change the time signature inside a song", "change meter_track"),
         ("Split a recording into its instruments", "samples split"),
         ("Bounce in place", "samples bounce"),
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),

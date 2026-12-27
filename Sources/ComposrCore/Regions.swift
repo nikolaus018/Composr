@@ -18,6 +18,7 @@ extension Song {
         guard let p = region(u), let s = effective(p.use) else { return nil }
         var c = SectionContext(song: self, section: s)
         c.key = key(at: p.start)
+        c.bar = barLength(at: p.start)
         if c.chords.isEmpty { c.chords = chords(from: p.origin, to: p.origin + p.natural) }
         return c
     }
@@ -193,7 +194,8 @@ extension Song {
     }
     /// How far apart repeats lie: as long as the music, up to the next beat, or bar when it's longer than one.
     public func roundedLength(_ l: Double, from a: Double) -> Double {
-        let g = l > barLength * 0.75 ? barLength : beatUnit
+        let bar = barLength(at: a)
+        let g = l > bar * 0.75 ? bar : barLines.run(at: a).unit
         return max(g, ((l / g) - 0.02).rounded(.up) * g)
     }
     /// What lies under regions that were just put there gives way: it's cut back, or goes when it's covered. Recordings that only meet at an edge crossfade.
@@ -562,7 +564,7 @@ extension Song {
                     section($0.use.section)?.parts[t]?.lanes
                 } ?? []
             p.lanes = rows.map { l in
-                let r = Rhythm(name: l.name, length: barLength, grid: rhythm(l.rhythm)?.grid ?? 0.25)
+                let r = Rhythm(name: l.name, length: barLength(at: a), grid: rhythm(l.rhythm)?.grid ?? 0.25)
                 rhythms.append(r)
                 var l = l
                 l.id = newID()

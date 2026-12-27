@@ -317,22 +317,30 @@ class TimeCanvas: NSView, EditSurface {
 
     // MARK: Drawing helpers
     /// A beat of the time signature, in quarter notes.
-    var unit: Double { app?.head.unit ?? 1 }
+    var unit: Double { app.map { wholeSong ? $0.head.unit : $0.meterHere.unit } ?? 1 }
+    /// The song's bar lines where the whole song is shown. A region has bars of one kind.
+    var lines: BarLines { wholeSong ? app?.head.lines ?? BarLines(bar: bar) : BarLines(bar: bar) }
     func grid(_ dirty: NSRect, from y0: CGFloat = 0, to y1: CGFloat? = nil) {
         let ink = NSColor.labelColor
         let h = (y1 ?? bounds.height) - y0
-        let fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 20 ? bar : bar * 4)
-        var k = Int((dirty.minX / beatW / fine).rounded(.down))
-        let last = Int(min(dirty.maxX / beatW, length) / fine) + 1
-        while k <= last {
-            let x = Double(k) * fine
-            let b = abs(x / bar - (x / bar).rounded()) < 0.001
-            let one = abs(x / unit - (x / unit).rounded()) < 0.001
-            if x <= length {
-                ink.withAlphaComponent(b ? 0.17 : one ? 0.075 : 0.035).setFill()
-                NSRect(x: x * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver)
+        let runs = lines.runs
+        for (n, m) in runs.enumerated() {
+            let bar = m.length
+            let unit = wholeSong ? m.unit : self.unit
+            let end = min(length, n + 1 < runs.count ? runs[n + 1].beat : length)
+            let fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 20 ? bar : bar * 4)
+            var k = max(0, Int(((dirty.minX / beatW - m.beat) / fine).rounded(.down)))
+            let last = Int((min(dirty.maxX / beatW, end) - m.beat) / fine) + 1
+            while k <= last {
+                let x = Double(k) * fine
+                let b = abs(x / bar - (x / bar).rounded()) < 0.001
+                let one = abs(x / unit - (x / unit).rounded()) < 0.001
+                if m.beat + x < end - 0.001 || n + 1 == runs.count && m.beat + x <= length {
+                    ink.withAlphaComponent(b ? 0.17 : one ? 0.075 : 0.035).setFill()
+                    NSRect(x: (m.beat + x) * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver)
+                }
+                k += 1
             }
-            k += 1
         }
     }
     /// A small label that stays inside what you can see.
@@ -370,7 +378,9 @@ class TimeCanvas: NSView, EditSurface {
 
     /// "bar 3, beat 2.5"
     func placed(_ b: Double) -> String {
-        "bar \(Int(b / bar + 0.001) + 1), beat \(String(format: "%g", (b.truncatingRemainder(dividingBy: bar) / unit * 100).rounded() / 100 + 1))"
+        let k = (lines.number(b) + 0.001).rounded(.down)
+        let r = (b - lines.beat(k)) / (wholeSong ? lines.run(at: b).unit : unit)
+        return "bar \(Int(k) + 1), beat \(String(format: "%g", (max(0, r) * 100).rounded() / 100 + 1))"
     }
 
     /// Something in the drawing that can be pressed, for people who don't see it.
@@ -559,7 +569,9 @@ final class TimeRuler: NSView {
     weak var scroll: NSScrollView?
     /// Where beat 0 is, measured from the left edge when nothing is scrolled.
     var side: CGFloat = 0
-    var bar = 4.0, length = 16.0, beatW: () -> CGFloat = { 20 }
+    var bar = 4.0, unit = 1.0, length = 16.0, beatW: () -> CGFloat = { 20 }
+    /// The song's bar lines, above the whole song.
+    var lines: BarLines?
     /// Bars of the song before this editor's first one, so the numbers are the same everywhere.
     var before = 0, whole: () -> Bool = { false }
     private var last = -1.0
@@ -583,29 +595,41 @@ final class TimeRuler: NSView {
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
         NSRect(x: side, y: 0, width: bounds.width - side, height: bounds.height).clip()
         let w = beatW()
-        let per = CGFloat(bar) * w
-        let every = [1, 2, 4, 8, 16, 32].first { CGFloat($0) * per >= 34 } ?? 64
-        let unit = app?.head.unit ?? 1
-        let one = CGFloat(unit) * w
-        let beats = one >= 44 && bar > unit
-        var i = max(0, Int(-zero / per) / every * every)
-        while Double(i) * bar < length - 0.01 {
-            let x = zero + CGFloat(i) * per
-            if x > bounds.width { break }
-            NSColor.secondaryLabelColor.setFill()
-            NSRect(x: x, y: 4, width: 1, height: bounds.height - 5).fill(using: .sourceOver)
-            NSAttributedString(
-                string: "\(i + 1 + before)",
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor]
-            ).draw(at: NSPoint(x: x + 4, y: 2))
-            if beats {
+        let every = [1, 2, 4, 8, 16, 32].first { CGFloat($0) * CGFloat(bar) * w >= 34 } ?? 64
+        let runs = lines?.runs ?? BarLines(bar: bar).runs
+        for (n, m) in runs.enumerated() {
+            let bar = m.length
+            let unit = lines == nil ? self.unit : m.unit
+            let per = CGFloat(bar) * w
+            let one = CGFloat(unit) * w
+            let beats = one >= 44 && bar > unit
+            let end = min(length, n + 1 < runs.count ? runs[n + 1].beat : length)
+            let from = zero + CGFloat(m.beat) * w
+            // Counted on from where the song is, so the numbers that are left out stay the same ones.
+            var i = max(0, Int(-from / per) - 1)
+            while (i + m.first) % every != 0, i > 0 { i -= 1 }
+            while m.beat + Double(i) * bar < end - 0.01 {
+                defer { i += 1 }
+                let number = i + 1 + m.first + before
+                guard i == 0 || (i + m.first) % every == 0 else { continue }
+                let x = from + CGFloat(i) * per
+                if x > bounds.width { break }
+                NSColor.secondaryLabelColor.setFill()
+                NSRect(x: x, y: 4, width: 1, height: bounds.height - 5).fill(using: .sourceOver)
+                NSAttributedString(
+                    string: "\(number)",
+                    attributes: [
+                        .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor,
+                    ]
+                ).draw(at: NSPoint(x: x + 4, y: 2))
+                guard beats else { continue }
                 for b in 1..<max(2, Int((bar / unit).rounded())) {
                     let q = x + CGFloat(b) * one
                     NSColor.tertiaryLabelColor.setFill()
                     NSRect(x: q, y: 11, width: 1, height: bounds.height - 12).fill(using: .sourceOver)
                     if one >= 60 {
                         NSAttributedString(
-                            string: "\(i + 1 + before).\(b + 1)",
+                            string: "\(number).\(b + 1)",
                             attributes: [
                                 .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular),
                                 .foregroundColor: NSColor.tertiaryLabelColor,
@@ -614,7 +638,6 @@ final class TimeRuler: NSView {
                     }
                 }
             }
-            i += every
         }
     }
     override func mouseDown(with e: NSEvent) {
@@ -636,16 +659,18 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     /// Without this SwiftUI sees nothing new when only the playhead moved, and the line stayed where the pattern had been stopped.
     var moves = AppModel.shared?.moves ?? 0
     /// 3/4 and 6/8 have bars of the same length, so the state alone wouldn't tell them apart.
-    var unit = AppModel.shared?.head.unit ?? 1
+    var meter = AppModel.shared.map { [$0.meterHere] + $0.head.lines.runs } ?? []
     var make: (AppModel) -> V, show: (V, S) -> Void
-    final class Coordinator { var last: S?, unit = 1.0 }
+    final class Coordinator { var last: S?, meter: [BarLines.Run] = [] }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> TimeHost<V> {
         let h = TimeHost(make(app))
         context.coordinator.last = state
-        context.coordinator.unit = unit
+        context.coordinator.meter = meter
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar
+        h.ruler.unit = h.canvas.unit
+        h.ruler.lines = h.canvas.wholeSong ? app.head.lines : nil
         h.ruler.length = h.canvas.length
         h.ruler.before = h.canvas.wholeSong ? 0 : app.barsBefore
         h.ruler.whole = { [weak c = h.canvas] in c?.wholeSong == true }
@@ -654,15 +679,17 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
     func updateNSView(_ h: TimeHost<V>, context: Context) {
         let c = context.coordinator
-        if c.last == state, c.unit == unit, !h.canvas.held, !h.canvas.touched {
+        if c.last == state, c.meter == meter, !h.canvas.held, !h.canvas.touched {
             h.canvas.runHead()
             return
         }
         c.last = state
-        c.unit = unit
+        c.meter = meter
         if !h.canvas.held { h.canvas.touched = false }
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar
+        h.ruler.unit = h.canvas.unit
+        h.ruler.lines = h.canvas.wholeSong ? app.head.lines : nil
         h.ruler.length = h.canvas.length
         h.ruler.before = h.canvas.wholeSong ? 0 : app.barsBefore
         h.ruler.whole = { [weak c = h.canvas] in c?.wholeSong == true }

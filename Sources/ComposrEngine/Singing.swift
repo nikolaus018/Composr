@@ -43,7 +43,8 @@ public struct Singing: Sendable {
         let track = store.pitch(clip)
         let h = Double(PitchTrack.hop) / engineRate
         key = song.key
-        bar = song.barLength
+        bar = song.barLength(at: at)
+        let barLines = song.barLines
         tempo = now ?? song.tempo
         var time = 0.0
         var good = 0.0
@@ -152,7 +153,7 @@ public struct Singing: Sendable {
         ring = Repair.ring(part)
         let lines = (song.lyrics ?? "").components(separatedBy: "\n")
         let end = min(at + clip.length, within?.upperBound ?? .infinity)
-        for q in Lyrics.cues(song.lyrics ?? "", bar: bar) where q.beat >= at + from / spb - 1 && q.beat < end - 0.5 {
+        for q in Lyrics.cues(song.lyrics ?? "", barLines) where q.beat >= at + from / spb - 1 && q.beat < end - 0.5 {
             if let n = starts.filter({ abs($0 - q.beat) <= 2.5 }).min(by: { abs($0 - q.beat) < abs($1 - q.beat) }) {
                 entries.append(Entry(beat: q.beat, words: Lyrics.words(lines[q.line]), late: n - q.beat))
             }

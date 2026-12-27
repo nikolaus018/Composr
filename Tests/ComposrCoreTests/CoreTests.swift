@@ -552,3 +552,19 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(n.map(\.length) == [1, 1, 0.4])
     }
 }
+
+@Suite struct BarLineTests {
+    @Test func countsBarsAcrossTimeSignatures() {
+        let one = BarLines(top: 4, bottom: 4)
+        for b in [0.0, 3.9, 4, 17.5] { #expect(one.number(b) == b / 4 && one.beat(b / 4) == b) }
+        let l = BarLines(top: 4, bottom: 4, changes: [MeterChange(beat: 16, top: 7, bottom: 8), MeterChange(beat: 23, top: 3, bottom: 4)])
+        #expect(l.number(16) == 4 && l.number(19.5) == 5 && l.number(23) == 6 && l.number(26) == 7)
+        #expect(l.beat(4) == 16 && l.beat(5) == 19.5 && l.beat(6) == 23 && l.beat(8) == 29)
+        for n in stride(from: 0.0, to: 12, by: 0.25) { #expect(abs(l.number(l.beat(n)) - n) < 1e-9) }
+        #expect(l.down(22.9) == 19.5 && l.up(20) == 23 && l.up(23) == 23 && l.nearest(18) == 19.5 && l.nearest(17) == 16)
+        #expect(l.isLine(19.5) && !l.isLine(20) && l.moved(12, by: 2) == 19.5)
+        // A change in the middle of a bar cuts that bar short, and the next one is counted on.
+        let c = BarLines(top: 4, bottom: 4, changes: [MeterChange(beat: 6, top: 4, bottom: 4)])
+        #expect(c.number(6) == 2 && c.beat(2) == 6 && c.beat(1) == 4 && c.down(5.9) == 4 && c.up(5) == 6)
+    }
+}

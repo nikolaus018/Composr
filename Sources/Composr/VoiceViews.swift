@@ -66,7 +66,7 @@ struct HarmonySection: View {
     var clip: AudioClip, change: ClipChange
     var body: some View {
         let h = clip.harmonies ?? Harmonies()
-        let bar = app.song.barLength
+        let bar = app.barHere
         SwiftUI.Section("Harmonies") {
             ForEach(h.voices) { v in
                 DisclosureGroup {

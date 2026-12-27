@@ -5,14 +5,14 @@ import SwiftUI
 extension AppModel {
     /// Where the song is, in beats.
     var songBeat: Double { engine.beat() }
-    var cues: [Lyrics.Cue] { Lyrics.cues(lyrics ?? "", bar: song.barLength) }
+    var cues: [Lyrics.Cue] { Lyrics.cues(lyrics ?? "", song.barLines) }
     func setCues(_ c: [Int: Double?], label: String = "Time the Lyrics") {
-        edit(label: label) { s in s.lyrics = Lyrics.setting(c, in: s.lyrics ?? "", bar: s.barLength) }
+        edit(label: label) { s in s.lyrics = Lyrics.setting(c, in: s.lyrics ?? "", s.barLines) }
     }
     /// Plays the song from a bar before a line, so there's time to breathe in.
     func sing(from beat: Double) {
         guard recording == nil else { return }
-        let b = max(0, ((beat / song.barLength).rounded(.down) - 1) * song.barLength)
+        let b = max(0, song.barLines.moved(song.barStart(beat), by: -1))
         reload(jump: b)
         play(from: b)
     }

@@ -260,9 +260,8 @@ public final class Compiler: @unchecked Sendable {
                         }
                         if song.isTracked {
                             // A groove moves words to the beats of the song, wherever the region lies.
-                            let bar = song.barLength
                             let on = pl.start + c.start
-                            let phase = on - ((on / bar) + 1e-9).rounded(.down) * bar
+                            let phase = on - song.barLines.down(on)
                             job.startInSection = phase
                             job.chords = job.chords.map { ChordEvent(beat: $0.beat + phase - c.start, chord: $0.chord) }
                             if let to = c.align?.to, to != t.id {
@@ -466,7 +465,8 @@ public final class Compiler: @unchecked Sendable {
         for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }
         for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }
         return Plan(
-            tracks: out, tempo: tempo, bar: song.barLength, unit: song.beatUnit, lengthBeats: Compiler.length(song, o.scope), loop: o.loop,
+            tracks: out, tempo: tempo, bars: o.scope == .song ? song.barLines : BarLines(top: song.meterTop, bottom: song.meterBottom),
+            lengthBeats: Compiler.length(song, o.scope), loop: o.loop,
             slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo),
             scales: ([KeyChange(beat: 0, key: song.key)] + (o.scope == .song ? song.keyTrack ?? [] : [])).map { k in
                 ChordMark(at: tempo.sample(k.beat), notes: Compiler.bits(k.key.scale.steps.map { $0 + k.key.tonic }))

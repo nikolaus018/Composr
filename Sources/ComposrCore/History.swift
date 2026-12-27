@@ -110,6 +110,9 @@ public enum SongDiff {
         if a.key != b.key { add(.changed, "Key", "\(a.key.name) → \(b.key.name)") }
         if a.barLength != b.barLength { add(.changed, "Meter", "\(a.meterTop)/\(a.meterBottom) → \(b.meterTop)/\(b.meterBottom)") }
 
+        if a.tempoTrack != b.tempoTrack { add(.changed, "Tempo Changes", "\(a.tempoTrack?.count ?? 0) → \(b.tempoTrack?.count ?? 0)") }
+        if a.keyTrack != b.keyTrack { add(.changed, "Key Changes", "\(a.keyTrack?.count ?? 0) → \(b.keyTrack?.count ?? 0)") }
+        if a.meterTrack != b.meterTrack { add(.changed, "Time Signatures", "\(a.meterTrack?.count ?? 0) → \(b.meterTrack?.count ?? 0)") }
         if (a.lyrics ?? "") != (b.lyrics ?? "") { add(.changed, "Lyrics") }
 
         for t in b.tracks {
