@@ -319,7 +319,7 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs", "recordings", "tuner", "scenes", "event list", "pitch", "waveform",
+                            "versions", "export", "songs", "recordings", "tuner", "scenes", "score", "event list", "pitch", "waveform",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Select this track")),
@@ -385,7 +385,8 @@ public enum Tools {
             about:
                 "Writes an audio or MIDI file into Music/Composr/Exports and says where. Never replaces an existing file. Only when asked.",
             input: o([
-                ("what", t("Default: song", ["song", "part", "tracks", "midi"])), ("part", t("This part of the song, like Hook")),
+                ("what", t("Default: song. score is sheet music as a PDF", ["song", "part", "tracks", "midi", "score"])),
+                ("track", t("For score: only this track")), ("part", t("This part of the song, like Hook")),
                 ("bars", t("These bars, like \"9-16\"")),
                 ("format", t("Default: wav", ["wav", "wav16", "m4a", "flac", "aiff", "mp3"])),
                 ("rate", n("44100, 48000 (default) or 96000")), ("mono", b("One channel")),
@@ -447,6 +448,7 @@ public enum Tools {
         ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Fold a group into one row", "change edit_track"), ("Lock tracks", "change edit_track"),
+        ("Read, print and save sheet music", "export score"),
         ("Play scenes and single cells live", "play scene"), ("Keep a performance", "play keep_scenes"),
         ("Cover art", "export cover"),
         ("List of the song's recordings and samples", "songs audio"),

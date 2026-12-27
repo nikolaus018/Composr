@@ -15,6 +15,10 @@ import SwiftUI
                 if let t = ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] { Task { await SelfTest.start(t, app) } }
             }.onOpenURL { app.open($0) }
         }.defaultSize(width: 1320, height: 820).windowToolbarStyle(.unified).commands { Menus(app: app) }
+        Window("Score", id: "score") { ScoreView().environment(app).frame(minWidth: 480, minHeight: 400) }.defaultSize(
+            width: 760, height: 900
+        )
+        .restorationBehavior(.disabled).commandsRemoved()
         Window("Composr Help", id: "help") { HelpView() }.windowResizability(.contentSize).defaultPosition(.center).restorationBehavior(
             .disabled
         ).commandsRemoved()
@@ -347,6 +351,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(a.scenes ? "Show Tracks" : "Show Scenes", id: "Scenes", "g", [.command, .option], ai: "show scenes") {
                     a.scenes.toggle()
                 },
+                Action("Score", ai: "show score", on: a.isOpen) { a.scoring = true },
                 Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
                 Action("Zoom to Selection", ai: "show bars", on: a.span != nil || !a.regionsPicked.isEmpty) { a.zoomToSelection() },
             ],

@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var name = ""
     var body: some View {
         @Bindable var app = app
@@ -90,6 +92,7 @@ struct RootView: View {
         } message: {
             Text("Neither the song nor any of its versions uses them. Undo steps from before stay whole too.")
         }
+        .onChange(of: app.scoring) { if app.scoring { openWindow(id: "score") } else { dismissWindow(id: "score") } }
         .sheet(isPresented: $app.listingAudio) { SongAudioView().environment(app) }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.referencing) { ReferenceView().environment(app) }

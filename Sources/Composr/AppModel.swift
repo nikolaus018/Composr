@@ -242,6 +242,8 @@ enum PartTab: String, CaseIterable {
         didSet { if scenes, !oldValue { screen = .song } }
     }
     let live = LiveSet()
+    /// The window with the sheet music is wanted.
+    var scoring = false
     var showsHidden = false
     /// Draws what changes over time across the regions of each track.
     var showsCurves = UserDefaults.standard.object(forKey: "showsCurves") as? Bool ?? true {

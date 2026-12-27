@@ -780,8 +780,25 @@ import SwiftUI
         var s = app.song
         let st = app.engine.store
         let what = a["what"].text ?? "song"
-        guard ["song", "pattern", "part", "tracks", "midi"].contains(what) else {
-            throw AssistError("\"what\" is song, part, tracks or midi.")
+        guard ["song", "pattern", "part", "tracks", "midi", "score"].contains(what) else {
+            throw AssistError("\"what\" is song, part, tracks, midi or score.")
+        }
+        if what == "score" {
+            let t = try a["track"].text.map { try s.find(track: $0, focus) }
+            let parts = app.score(t?.id)
+            guard !parts.isEmpty else { throw AssistError("\(t?.name ?? "The song") has no notes to write down.") }
+            let p = ScorePages(title: s.name, parts: parts, size: AppModel.paper, sp: parts.count > 1 ? 4.6 : 6.4)
+            let dir = AppModel.home.appendingPathComponent("Exports")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let base = s.name + (t.map { " \($0.name)" } ?? "") + " score"
+            var u = dir.appendingPathComponent(base + ".pdf")
+            var k = 2
+            while FileManager.default.fileExists(atPath: u.path) {
+                u = dir.appendingPathComponent("\(base) \(k).pdf")
+                k += 1
+            }
+            try p.pdf().write(to: u, options: .atomic)
+            return "Saved \(u.path), \(p.pages.count) page\(p.pages.count == 1 ? "" : "s")"
         }
         var o = ExportOptions()
         let f = a["format"].text ?? "wav"
