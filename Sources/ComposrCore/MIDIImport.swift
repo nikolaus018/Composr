@@ -7,6 +7,9 @@ extension MIDIFile {
             public var name: String, drums: Bool, program: Int, notes: [PlayedNote], controls: [ControlLane] = []
         }
         public var parts: [Part] = [], tempo: Double?, meter: (top: Int, bottom: Int)?
+        /// What changes on the way, in beats, the ones at the beginning included.
+        public var tempos: [TempoChange] = [], meters: [(beat: Double, top: Int, bottom: Int)] = []
+        public var names: [(beat: Double, name: String)] = [], keys: [KeyChange] = []
         /// Beats until the last note ends.
         public var length: Double { parts.flatMap(\.notes).map { $0.start + $0.length }.max() ?? 0 }
     }
@@ -80,10 +83,21 @@ extension MIDIFile {
                     if kind == 0x03, name.isEmpty {
                         name = String(decoding: b[i..<i + n], as: UTF8.self).trimmingCharacters(
                             in: .whitespacesAndNewlines.union(.controlCharacters))
-                    } else if kind == 0x51, n == 3, out.tempo == nil, int(i, 3) > 0 {
-                        out.tempo = (60_000_000 / Double(int(i, 3)) * 100).rounded() / 100
-                    } else if kind == 0x58, n >= 2, out.meter == nil, b[i] > 0, b[i + 1] < 6 {
-                        out.meter = (Int(b[i]), 1 << Int(b[i + 1]))
+                    } else if kind == 0x51, n == 3, int(i, 3) > 0 {
+                        let t = min(300, max(20, (60_000_000 / Double(int(i, 3)) * 100).rounded() / 100))
+                        if out.tempo == nil { out.tempo = t }
+                        out.tempos.append(TempoChange(beat: Double(tick) / Double(ppq), bpm: t))
+                    } else if kind == 0x58, n >= 2, b[i] > 0, b[i] <= 32, b[i + 1] < 6 {
+                        if out.meter == nil { out.meter = (Int(b[i]), 1 << Int(b[i + 1])) }
+                        out.meters.append((Double(tick) / Double(ppq), Int(b[i]), 1 << Int(b[i + 1])))
+                    } else if kind == 0x06, n > 0 {
+                        let t = String(decoding: b[i..<i + n], as: UTF8.self).trimmingCharacters(
+                            in: .whitespacesAndNewlines.union(.controlCharacters))
+                        if !t.isEmpty { out.names.append((Double(tick) / Double(ppq), String(t.prefix(60)))) }
+                    } else if kind == 0x59, n == 2, abs(Int(Int8(bitPattern: b[i]))) <= 7, b[i + 1] < 2 {
+                        let minor = b[i + 1] == 1
+                        let tonic = ((Int(Int8(bitPattern: b[i])) * 7 + (minor ? 9 : 0)) % 12 + 12) % 12
+                        out.keys.append(KeyChange(beat: Double(tick) / Double(ppq), key: Key(tonic, minor ? .minor : .major)))
                     }
                     i += n
                     if kind == 0x2F { i = end }
@@ -125,6 +139,59 @@ extension MIDIFile {
                         controls: ControlLane.Kind.allCases.compactMap { k in turns[ch]?[k].map { ControlLane(k, $0) } }))
             }
         }
+        out.tempos = evened(out.tempos.sorted { $0.beat < $1.beat })
+        out.meters.sort { $0.beat < $1.beat }
+        out.names.sort { $0.beat < $1.beat }
+        out.keys.sort { $0.beat < $1.beat }
         return out.parts.isEmpty ? nil : out
+    }
+    /// A tempo that changes evenly comes as many small steps. They're put together again.
+    static func evened(_ t: [TempoChange]) -> [TempoChange] {
+        var out: [TempoChange] = []
+        var i = 0
+        while i < t.count {
+            var j = i
+            while j + 1 < t.count, t[j + 1].beat - t[j].beat <= 1.01, t[j + 1].bpm != t[j].bpm,
+                j == i || (t[j + 1].bpm > t[j].bpm) == (t[i + 1].bpm > t[i].bpm)
+            { j += 1 }
+            var c = t[i]
+            if j - i >= 4 {
+                c.glide = true
+                out.append(c)
+                i = j
+                // The last step is where it arrives, and it may go on from there.
+                if i == t.count - 1 {
+                    out.append(t[i])
+                    break
+                }
+                continue
+            }
+            if c.bpm != out.last?.bpm || out.last?.glide == true { out.append(c) }
+            i += 1
+        }
+        return out
+    }
+}
+
+extension Song {
+    /// Takes over what a MIDI file says about the whole song: tempo and time signature changes, keys, and the names of its parts.
+    public mutating func frame(from m: MIDIFile.Contents) {
+        if m.tempos.count > 1 {
+            tempoTrack = m.tempos
+            if tempoTrack![0].beat > 0.01 { tempoTrack!.insert(TempoChange(beat: 0, bpm: tempo), at: 0) }
+            tempo = tempoTrack![0].bpm
+        }
+        for x in m.meters where x.beat > 0.01 { setMeter(x.top, x.bottom, from: x.beat) }
+        if let k = m.keys.first { key = k.key }
+        if m.keys.count > 1 { for k in m.keys.dropFirst() where k.key != key(at: k.beat) { setKey(k.key, from: k.beat) } }
+        guard !m.names.isEmpty else { return }
+        let end = max(m.length, (m.names.last?.beat ?? 0) + barLength)
+        var l: [Marker] = []
+        for (i, n) in m.names.enumerated() {
+            let to = i + 1 < m.names.count ? m.names[i + 1].beat : barLines.up(end - 0.02)
+            // Several at the same place: the last one counts.
+            if to - n.beat > 0.2 { l.append(Marker(name: n.name, at: n.beat, length: to - n.beat, color: i % 10)) }
+        }
+        markers = l.isEmpty ? nil : l
     }
 }

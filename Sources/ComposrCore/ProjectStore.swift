@@ -184,7 +184,7 @@ public enum MIDIFile {
                 let at = p.origin + k
                 let skip = max(0, p.start - at)
                 let limit = p.end - at < p.natural - 0.001 ? p.end - at : .infinity
-                meta.append((Int((at + skip) * Double(ppq)), text(6, s.name)))
+                if !song.isTracked { meta.append((Int((at + skip) * Double(ppq)), text(6, s.name))) }
                 for (id, part) in s.parts {
                     let cx = SectionContext(song: song, section: s, transpose: song.transposes(id) ? p.use.variation.transpose : 0)
                     let ch: UInt8 = song.track(id)?.kind == .drums ? 9 : 0
@@ -220,7 +220,21 @@ public enum MIDIFile {
                 }
             }
         }
-        for (b, t) in song.tempos { meta.append((Int((b * Double(ppq)).rounded()), [0xFF, 0x51, 3] + be(Int(60_000_000 / t), 3))) }
+        // The parts of the song by their names, and its keys.
+        for m in song.markers ?? [] { meta.append((Int((m.at * Double(ppq)).rounded()), text(6, m.name))) }
+        for k in [KeyChange(beat: 0, key: song.key)] + (song.keyTrack ?? []) {
+            let minor = k.key.scale == .minor || k.key.scale.steps.contains(3) && !k.key.scale.steps.contains(4)
+            // Sharps are counted up in fifths, flats down.
+            var n = (k.key.tonic + (minor ? 3 : 0)) * 7 % 12
+            if n > 6 || n == 6 && k.key.prefersFlats { n -= 12 }
+            meta.append((Int((k.beat * Double(ppq)).rounded()), [0xFF, 0x59, 2, UInt8(bitPattern: Int8(n)), minor ? 1 : 0]))
+        }
+        var tempos = song.tempos
+        // MIDI knows no even change, so one is written as steps of an eighth note.
+        for (c, next) in zip(song.tempoTrack ?? [], (song.tempoTrack ?? []).dropFirst()) where song.isTracked && c.glide == true {
+            for b in stride(from: c.beat + 0.5, to: next.beat - 0.25, by: 0.5) { tempos.append((b, song.bpm(at: b))) }
+        }
+        for (b, t) in tempos { meta.append((Int((b * Double(ppq)).rounded()), [0xFF, 0x51, 3] + be(Int((60_000_000 / t).rounded()), 3))) }
         let list = song.tracks.filter { tracks[$0.id] != nil }
         var out = Array("MThd".utf8) + be(6, 4) + be(1, 2) + be(list.count + 1, 2) + be(ppq, 2) + chunk(meta)
         for (i, t) in list.enumerated() {

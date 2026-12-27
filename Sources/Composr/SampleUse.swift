@@ -83,7 +83,10 @@ extension AppModel {
             s.sections.append(x)
             if first { s.arrangement = [] }
             s.arrangement.append(SectionUse(id: "midi" + x.id, section: x.id, at: at ?? s.totalBeats))
-            if first, let k = Balancer.key(s) { s.key = k }
+            if first {
+                if m.keys.isEmpty, let k = Balancer.key(s) { s.key = k }
+                s.frame(from: m)
+            }
         }
         if let u = song.arrangement.last { open(region: u.id) }
         screen = .song

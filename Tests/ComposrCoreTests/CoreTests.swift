@@ -391,6 +391,36 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
             ], name: "t", length: 4)
         #expect(r.hits.map(\.time) == [0, 1.04])  // the last tap is an early downbeat and replaces the first
     }
+    @Test func aMIDIFileCarriesTheWholeFrameOfASong() throws {
+        var s = Song(name: "t", tempo: 100, key: Key(9, .minor))
+        s.tracks = [
+            Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")),
+            Track(id: Song.masterID, name: "M", kind: .master),
+        ]
+        s.tracked = true
+        let r = Rhythm(name: "r", pattern: "x...x...x...x...")!
+        s.rhythms = [r]
+        var x = Section(name: "a", bars: 1)
+        x.track = "k"
+        x.parts["k"] = Part(lanes: [Lane(steps: [NoteStep([60])], rhythm: r.id, follow: .off)])
+        s.sections = [x]
+        s.arrangement = [SectionUse(section: x.id, at: 0, span: 64)]
+        var up = TempoChange(beat: 16, bpm: 100)
+        up.glide = true
+        s.tempoTrack = [TempoChange(beat: 0, bpm: 100), up, TempoChange(beat: 24, bpm: 140), TempoChange(beat: 40, bpm: 90)]
+        s.setMeter(3, 4, from: 32)
+        s.setKey(Key(4, .major), from: 32)
+        s.markers = [Marker(name: "Verse", at: 0, length: 32), Marker(name: "Hook", at: 32, length: 32)]
+        let m = try #require(MIDIFile.read(MIDIFile.data(s)))
+        var b = Song(name: "b", tempo: 100)
+        b.tracked = true
+        b.frame(from: m)
+        #expect(b.markers?.map(\.name) == ["Verse", "Hook"] && b.markers?.map(\.at) == [0, 32])
+        #expect(b.key == Key(9, .minor) && b.key(at: 40) == Key(4, .major))
+        #expect(b.barLines.run(at: 33).name == "3/4")
+        for at in [0.0, 10, 20, 23, 30, 45] { #expect(abs(b.bpm(at: at) - s.bpm(at: at)) < 1.5, "\(at) \(b.bpm(at: at)) \(s.bpm(at: at))") }
+        #expect((b.tempoTrack?.count ?? 0) < 8, "\(b.tempoTrack?.count ?? 0) signs")
+    }
     @Test func midiFilesComeBackAsTheyWentOut() {
         var s = Song(name: "m", tempo: 93)
         s.setMeter(3, 4)
