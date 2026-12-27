@@ -1792,11 +1792,15 @@ enum PartTab: String, CaseIterable {
         return true
     }
     /// The first take of a voice is put at a level where it sits in the beat. Later ones have the same level, so it's only worked out once, and it never touches a level somebody chose.
+    /// Takes whose level is still being worked out in the background.
+    @ObservationIgnored private(set) var placings = 0
     private func place(_ k: Song.Kept, _ t: ID, from a: Double, beats: Double) {
+        placings += 1
         let s = song
         let st = engine.store
         let url = store?.url
         Task {
+            defer { placings -= 1 }
             guard
                 let g = await Task.detached(
                     priority: .utility, operation: { Exporter.placing(voice: t, from: a, to: a + beats, in: s, store: st) }
