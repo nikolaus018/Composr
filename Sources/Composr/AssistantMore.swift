@@ -213,7 +213,10 @@ extension Assistant {
                 return said + ", at the same place. The recording is muted. Read them with look, and give the track a fitting sound."
             }
             chat.step("Taking it apart…")
-            let names = try await app.split(recording: first.use.id)
+            let names: [String]
+            do { names = try await app.split(recording: first.use.id) } catch is CancellationError {
+                throw AssistError("The musician stopped it, so nothing was split.")
+            }
             app.markSteps(from: n, by: who, label: "Split \(t.name)")
             wrote(who, "Split \(t.name)", old, app.song)
             return

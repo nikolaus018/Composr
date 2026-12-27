@@ -4,6 +4,8 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 5.9, 2026-12-27: samples from other songs fit. Line Up with Song finds their tempo, for a split voice together with its drums, and puts their bars on the song's; Claude is no longer told to refuse them. Split voices count as voices, a recording's region follows its tempo, and slow work shows how far it is and can be stopped. The new progress row and commands haven't been through the window tests yet.
+
 Version 5.8.1, 2026-12-27: after a review, sharp spots are told once for linked regions and grouped by recording, stretches listened to alone give ruler bars, and softening again never brings a moment back up.
 
 Version 5.8, 2026-12-27: sharp S sounds, breaths and shrill moments are found one by one and softened alone (Track panel, clip menu, `listen`, `level_at` soften); matching another voice no longer pushes a voice nasal or thin. Checked with unit tests and on a real take; window tests not run.

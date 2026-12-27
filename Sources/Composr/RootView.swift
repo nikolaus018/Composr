@@ -133,7 +133,30 @@ extension View {
 private struct Notices: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        VStack(spacing: 0) { if let n = app.notice { Notice(text: n).transition(.opacity) } }.animation(.default, value: app.notice)
+        VStack(spacing: 0) {
+            if let w = app.finishing { Underway(text: w).transition(.opacity) }
+            if let n = app.notice { Notice(text: n).transition(.opacity) }
+        }.animation(.default, value: app.notice).animation(.default, value: app.finishing == nil)
+    }
+}
+/// Something slow that goes on in the background: what it is, how far it got, and a way to stop it.
+private struct Underway: View {
+    @Environment(AppModel.self) private var app
+    var text: String
+    var body: some View {
+        HStack(spacing: 10) {
+            if app.finished == nil { ProgressView().controlSize(.small) }
+            Text(text).font(.callout).lineLimit(1)
+            if let v = app.finished {
+                ProgressView(value: v).progressViewStyle(.linear).frame(maxWidth: 260)
+                Text("\(Int(v * 100))%").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let stop = app.stopFinishing { Button("Stop", action: stop) }
+        }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity).background(
+            Color(nsColor: .windowBackgroundColor)
+        ).overlay(alignment: .bottom) { VStack(spacing: 0) { Divider() } }.accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 }
 /// A brief message that doesn't interrupt.

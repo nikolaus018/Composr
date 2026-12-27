@@ -469,6 +469,40 @@ case "sung":
             }
         }
     }
+case "tempo":
+    // tempo <song.composr>: how fast each recording in a song was played, and where it would go to fall on the song's bars.
+    let at = URL(fileURLWithPath: Array(args)[1])
+    let s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json")))
+    let st = AudioStore(folder: at.appendingPathComponent("audio"))
+    for p in s.placed {
+        guard let c = s.clip(in: p.use.id), let k = c.heard.first?.take ?? c.takes.first else { continue }
+        let mates = s.splitTogether(with: k.file).compactMap { id in s.files.first { $0.id == id }?.name }
+        print(
+            "\(c.name), bars \(Notation.short(s.bar(p.start), 2)) to \(Notation.short(s.bar(p.end), 2)), heard with \(mates.joined(separator: ", "))"
+        )
+        guard let f = try TempoFinder.find(c, in: s, store: st)?.near(s.bpm(at: p.start)) else {
+            print("  no beat")
+            continue
+        }
+        let w = f.place(k.offset, bars: true)
+        var t = s
+        t.change(clipIn: p.use.id) { $0.madeAt(f.tempo) }
+        t.refit(p.use.section, by: f.tempo / c.tempo)
+        let d = t.lineUp(p.use.id, at: w.at, every: w.every)
+        let q = t.region(p.use.id)!
+        func sits(_ s: Song) -> String {
+            guard let r = s.region(p.use.id), let c = s.clip(in: p.use.id),
+                let x = Singing(c, at: r.origin, song: s, store: st, within: r.start...r.end).timing
+            else { return "can't be told" }
+            return "\(Int(x.late)) ms off the beat, agreement \(Notation.short(x.tight, 2))"
+        }
+        var free = t
+        free.change(clipIn: p.use.id) { $0.timing = nil }
+        print("  as it is: \(sits(s)); lined up: \(sits(free))")
+        print(
+            "  \(f.tempo) bpm, strays \(Int(f.stray)) ms, bars every \(Notation.short(w.every, 2)) beats, moves \(d.map { Notation.short($0, 2) } ?? "-") beats: bars \(Notation.short(t.bar(q.start), 2)) to \(Notation.short(t.bar(q.end), 2))"
+        )
+    }
 case "hurts":
     // hurts <song.composr> <track>: the moments of a voice that sting, and what's left after softening only them.
     let a = Array(args)

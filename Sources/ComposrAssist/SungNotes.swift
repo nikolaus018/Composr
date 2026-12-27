@@ -22,6 +22,11 @@ extension Changes {
 
     static func sungNotes(_ c: Call, _ x: inout AudioClip, bar L: Double) throws -> [String] {
         var did: [String] = []
+        if c.text("quantize_notes")?.lowercased() == "off" {
+            x.timing = nil
+            did.append("every note at the time it was sung")
+            if c.o["sung_notes"].isNull { return did }
+        }
         guard !c.o["sung_notes"].isNull || !c.o["quantize_notes"].isNull else { return [] }
         guard let store = c.store else { throw AssistError("The recording can't be read right now.") }
         let clip = x
@@ -123,7 +128,7 @@ extension Changes {
                 did.append(g <= LevelEdit.silent ? "\(name) silent" : "\(name) \(Notation.short(g, 1)) dB")
             }
         }
-        if !c.o["quantize_notes"].isNull {
+        if !c.o["quantize_notes"].isNull, c.text("quantize_notes")?.lowercased() != "off" {
             guard let t = c.text("quantize_notes"), let g = try? Notation.grid(t) else {
                 throw AssistError("\"quantize_notes\" is a grid like \"1/8\", \"1/16\" or \"1/8T\".")
             }

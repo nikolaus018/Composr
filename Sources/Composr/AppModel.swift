@@ -481,8 +481,18 @@ enum PartTab: String, CaseIterable {
     // Panels
     var exporting = false
     var tunerOpen = false
-    /// What's being worked out right now, for the button that started it.
-    var finishing: String?
+    /// What's being worked out right now. It's shown over the song, wherever it was started.
+    var finishing: String? {
+        didSet {
+            guard finishing == nil else { return }
+            finished = nil
+            stopFinishing = nil
+        }
+    }
+    /// How much of it is done, from 0 to 1, if that's known.
+    var finished: Double?
+    /// Gives it up, for work that takes long enough to change your mind.
+    var stopFinishing: (() -> Void)?
     var checking = false
     /// The sheet for tracks from another song.
     var bringing = false

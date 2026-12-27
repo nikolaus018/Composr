@@ -351,8 +351,11 @@ public struct AudioFile: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     public var seconds: Double
     public var channels: Int
-    public init(id: ID = newID(), name: String, seconds: Double, channels: Int) {
+    /// What was split out of the same recording shares this, so a voice can still be heard with the drums it was sung to.
+    public var split: ID?
+    public init(id: ID = newID(), name: String, seconds: Double, channels: Int, split: ID? = nil) {
         self.id = id
+        self.split = split
         self.name = name
         self.seconds = seconds
         self.channels = channels

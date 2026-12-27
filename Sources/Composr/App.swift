@@ -261,6 +261,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     on: a.finishing == nil && a.chosenRegions.count == 1 && a.chosenRegions.first.flatMap { a.song.clip(in: $0) } != nil
                 ) { a.splitPicked() },
                 Action(
+                    "Line Up with Song", ai: "change recording",
+                    on: a.finishing == nil && a.chosenRegions.count == 1 && a.chosenRegions.first.flatMap { a.song.clip(in: $0) } != nil
+                ) { a.lineUp() },
+                Action(
                     "Audio to Notes", ai: "samples to_notes",
                     on: a.finishing == nil && a.chosenRegions.count == 1 && a.chosenRegions.first.flatMap { a.song.clip(in: $0) } != nil
                 ) { a.notesFromPicked() },

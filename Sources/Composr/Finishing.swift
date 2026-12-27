@@ -54,14 +54,35 @@ extension AppModel {
     }
 }
 extension AppModel {
-    /// How fast a recording was played, heard in the stretch of it that's used.
-    nonisolated static func tempo(of c: AudioClip, _ st: AudioStore) throws -> TempoFinder.Found? {
-        guard let t = c.heard.first?.take ?? c.takes.first, let x = st.channels(t.file) else { return nil }
-        let a = max(0, Int(t.offset * engineRate))
-        let b = min(x[0].count, a + Int(c.length * 60 / c.tempo * engineRate))
-        guard b > a else { return nil }
-        let y = x.count > 1 ? zip(x[0][a..<b], x[1][a..<b]).map { ($0 + $1) / 2 } : Array(x[0][a..<b])
-        return try TempoFinder.find(y)
+    /// Sets a recording to its own tempo and moves it, by half a bar at most, so its bars fall on the song's.
+    func lineUp(_ u: ID? = nil) {
+        guard finishing == nil, let u = u ?? chosenRegions.first, let p = song.region(u), let c = song.clip(in: u) else { return }
+        finishing = "Listening for the beat…"
+        let here = sitting
+        let st = engine.store
+        let s = song
+        Task {
+            let f = await Task.detached { try? TempoFinder.find(c, in: s, store: st) }.value?.near(s.bpm(at: p.start))
+            finishing = nil
+            guard sitting == here, let now = song.clip(in: u) else { return }
+            guard let f else {
+                notice = "No steady beat was heard in \(c.name). Type its tempo in if you know it."
+                return
+            }
+            let at = f.place((c.heard.first?.take ?? c.takes[0]).offset, bars: true)
+            let k = f.tempo / now.tempo
+            edit(label: "Line Up with Song") { s in
+                guard let sec = s.region(u)?.use.section else { return }
+                s.change(clipIn: u) {
+                    $0.madeAt(f.tempo)
+                    if $0.stretch == .off { $0.stretch = .voice }
+                }
+                s.refit(sec, by: k)
+                s.lineUp(u, at: at.at, every: at.every)
+            }
+            notice =
+                "\(c.name) was played at \(Notation.short(f.tempo, 2)) bpm. It follows the song now, and its \(at.every > 1 ? "bars" : "beats") fall on the song’s."
+        }
     }
     /// - Parameter follow: the song takes the recording's tempo from there on, and the recording stays as it was played.
     func findTempo(_ id: ID, follow: Bool) {
@@ -69,8 +90,11 @@ extension AppModel {
         finishing = "Listening for the beat…"
         let here = sitting
         let st = engine.store
+        let s = song
         Task {
-            let f = await Task.detached { try? AppModel.tempo(of: c, st) }.value
+            let near = s.bpm(at: useID.flatMap { s.region($0) }?.start ?? 0)
+            let g = await Task.detached { try? TempoFinder.find(c, in: s, store: st) }.value
+            let f = follow ? g : g?.near(near)
             finishing = nil
             guard sitting == here else { return }
             guard let f else {
@@ -82,6 +106,7 @@ extension AppModel {
             asOne(follow ? "Song Follows Recording" : "Find Tempo") {
                 editPart(label: "Find Tempo") { p, _ in if let i = p.clips.firstIndex(where: { $0.id == id }) { p.clips[i].madeAt(f.tempo) }
                 }
+                edit(label: "Find Tempo") { $0.refit(sec, by: f.tempo / c.tempo) }
                 if follow {
                     edit(label: "Change Tempo") { $0.setTempo(f.tempo, from: at) }
                 }

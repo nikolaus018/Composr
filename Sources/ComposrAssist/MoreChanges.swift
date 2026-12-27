@@ -452,7 +452,8 @@ extension Changes {
             c.said = "\(c.song.section(p.section)?.name ?? "") at bar \(Notation.short(b.start / L + 1)): " + did.joined(separator: ", ")
         },
         "recording": Op(keys: [
-            "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "quantize", "use_takes",
+            "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "line_up", "quantize",
+            "use_takes",
             "hear", "silence", "name_takes", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "harmonies",
             "harmonies_follow",
             "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "sung_notes", "quantize_notes", "quantize_strength",
@@ -474,6 +475,7 @@ extension Changes {
                 )
             }
             var did: [String] = []
+            var faster = 1.0
             if c.o["remove"].bool == true {
                 c.song.editPart(t.id, at) { p, _ in p.clips.removeAll { $0.id == x.id } }
                 c.said = "Removed the recording \(x.name)"
@@ -535,8 +537,13 @@ extension Changes {
                 did.append("follows the tempo as \(v)")
             }
             if let v = try c.number("tempo", 20...300) {
+                faster = v / x.tempo
                 x.madeAt(v)
-                did.append("made at \(Notation.short(v)) bpm")
+                did.append("made at \(Notation.short(v, 2)) bpm")
+                if abs(faster - 1) > 0.001, x.timing?.isEmpty == false, c.o["quantize_notes"].isNull {
+                    c.notes.append(
+                        "notes in it were moved by hand at the old tempo and still are; quantize_notes \"off\" puts them back as sung")
+                }
             }
             if let v = c.o["quantize"].bool {
                 x.useFeel = v
@@ -783,6 +790,23 @@ extension Changes {
                 let placed = p.clips[i].start != y.start || p.clips[i].length != y.length
                 if parts.count > 1 { p.clips.replaceSubrange(i...i, with: y.split(into: parts)) } else { p.clips[i] = y }
                 if placed { p.clips = p.clips.crossed(y.id) }
+            }
+            if faster != 1 { c.song.refit(at.section, by: faster) }
+            if !c.o["line_up"].isNull {
+                // Which region it is, when linked ones share the recording: the one it was called by.
+                let here = Notation.before
+                guard let n = c.o["line_up"]["at"].number, let every = c.o["line_up"]["every"].number else {
+                    throw AssistError("\"line_up\" is bar or beat.")
+                }
+                guard c.song.isTracked,
+                    let u = c.song.placed.filter({ $0.use.section == at.section }).min(by: {
+                        abs($0.origin - here) < abs($1.origin - here)
+                    }), let d = c.song.lineUp(u.use.id, at: n, every: every), let p = c.song.region(u.use.id)
+                else { throw AssistError("\(x.name) can't be moved there.") }
+                did.append(
+                    "its \(every > 1 ? "bars fall" : "beats fall") on the song's now"
+                        + (abs(d) > 0.005 ? ", so it moved and goes from bar \(Notation.short(c.song.bar(p.start), 2))" : ", where it was")
+                        + " to \(Notation.short(c.song.bar(p.end), 2))")
             }
             c.said = "\(x.name): " + did.joined(separator: ", ")
         },

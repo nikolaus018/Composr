@@ -258,26 +258,43 @@ import SwiftUI
     }
     /// Works out the settings of every Match EQ that's asked for, since that means listening to two voices.
     private func toned(_ ops: [JSON]) async throws -> [JSON] {
-        func hears(_ o: JSON) -> Bool { o["op"].text == "recording" && o["tempo"].text?.lowercased() == "find" }
+        func hears(_ o: JSON) -> Bool { o["op"].text == "recording" && (o["tempo"].text?.lowercased() == "find" || !o["line_up"].isNull) }
         guard ops.contains(where: { ["match_tone", "match_takes", "master"].contains($0["op"].text) || hears($0) }) else { return ops }
         try need()
         var out = ops
         let st = app.engine.store
         for i in ops.indices where hears(ops[i]) {
-            let t = try app.song.find(track: ops[i]["track"].text, focus)
-            let r = try Changes.stretch(part: ops[i]["part"].text, bars: ops[i]["bar"].text, app.song)
-            let all = app.song.regions(on: t.id).filter { p in r.map { p.start < $0.to - 0.01 && p.end > $0.from + 0.01 } ?? true }
-            guard all.count == 1, let c = app.song.clip(in: all[0].use.id) else {
+            // It's looked for where the changes before this one put it.
+            var s = app.song
+            if i > 0 { try Changes.apply(Array(out[..<i].filter { $0["op"].text != "balance" }), to: &s, focus, store: st) }
+            let t = try s.find(track: ops[i]["track"].text, focus)
+            let r = try Changes.stretch(part: ops[i]["part"].text, bars: ops[i]["bar"].text, s)
+            var all = s.regions(on: t.id).filter { p in r.map { p.start < $0.to - 0.01 && p.end > $0.from + 0.01 } ?? true }
+            // Two in one bar: the one that plays where the bar begins, as everywhere else.
+            if all.count > 1, let r, let one = all.first(where: { $0.start <= r.from + 0.01 }) ?? all.first { all = [one] }
+            guard all.count == 1, let c = s.clip(in: all[0].use.id) else {
                 throw AssistError(
-                    "Say which recording of \(t.name), with bar: \(all.map { "\(Int(app.song.bar($0.start) + 0.001))" }.joined(separator: ", "))."
+                    "Say which recording of \(t.name), with bar: \(all.map { "\(Int(s.bar($0.start) + 0.001))" }.joined(separator: ", "))."
                 )
             }
+            let line = ops[i]["line_up"].text?.lowercased()
+            guard ops[i]["line_up"].isNull || line == "bar" || line == "beat" else { throw AssistError("\"line_up\" is bar or beat.") }
             chat.step("Listening for the beat…")
-            guard let f = try await Task.detached(operation: { try AppModel.tempo(of: c, st) }).value else {
-                throw AssistError("No steady beat was heard in \(c.name), so its tempo has to be given as a number.")
+            let song = s
+            guard
+                let f = try await Task.detached(operation: { try TempoFinder.find(c, in: song, store: st) }).value?.near(
+                    s.bpm(at: all[0].start))
+            else {
+                throw AssistError(
+                    "No steady beat was heard in \(c.name). If it's out of a song, hear that song with reference and give its tempo as a number; otherwise work it out from its notes."
+                )
             }
             var o = ops[i].object ?? [:]
-            o["tempo"] = .number(f.tempo)
+            if ops[i]["tempo"].text?.lowercased() == "find" { o["tempo"] = .number(f.tempo) }
+            if let line {
+                let p = f.place((c.heard.first?.take ?? c.takes[0]).offset, bars: line == "bar")
+                o["line_up"] = .object(["at": .number(p.at), "every": .number(p.every)])
+            }
             out[i] = .object(o)
         }
         for i in ops.indices where ops[i]["op"].text == "match_takes" && ops[i]["off"].bool != true {

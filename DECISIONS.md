@@ -5,7 +5,8 @@ Each line: the choice, then why.
 ## What Composr is
 - **A professional DAW first, with the option to vibemake everything.** Every tool works by hand at industry standard. Claude can do any of it when asked, the way vibecoding works for software.
 - **You're the artist, Claude is the beatmaker and audio engineer.** You write the words, with help if you want it, and you sing. Claude makes beats, sets up and guides recording, edits, tunes and mixes your takes.
-- **Never AI voices.** Composr doesn't generate, clone or imitate singing or rapping, and doesn't take a voice from someone else's song. Every vocal is a person at a microphone.
+- **Never AI voices.** Composr doesn't generate, clone or imitate singing or rapping. Every vocal is a recording of a person.
+- **Composr adds no rules of its own to what Claude may do.** Its instructions used to forbid vocals out of other songs. That was never asked for, and Claude refused to fit a sample somebody was trying out for themselves. What people sample is up to them, and what Claude does is up to Claude.
 - **The result must not be AI slop.** That's what the strict guidelines are for: the critic, style notes from how records are really made, real recordings, listening to references, no stock patterns. A new AI feature has to make beats more particular and human, or it doesn't go in.
 
 ## Product

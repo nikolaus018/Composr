@@ -86,6 +86,49 @@ extension Song {
 
     /// Changes a recording through its region. Linked copies change with it.
     public mutating func change(clipIn u: ID, _ f: (inout AudioClip) -> Void) { edit(clipOf: u, f) }
+    /// The files that were split out of the same recording as this one, itself included. Moments in them belong together.
+    public func splitTogether(with f: ID) -> [ID] {
+        guard let x = files.first(where: { $0.id == f }) else { return [f] }
+        // Before files said so themselves, their length did: to the very sample it's only ever the same for the parts of one recording.
+        return files.filter { y in
+            y.id == f || (x.split != nil ? y.split == x.split : y.split == nil && x.seconds > 4 && y.seconds == x.seconds)
+        }.map(\.id)
+    }
+    /// Its recording was set to another tempo, so it lasts more or fewer beats. The regions go along and show the same stretch of it.
+    /// - Parameter k: the new tempo over the one before.
+    public mutating func refit(_ section: ID, by k: Double) {
+        guard k > 0, abs(k - 1) > 1e-9, let i = sectionIndex(section), let t = sections[i].track, let c = sections[i].parts[t]?.clips,
+            c.count == 1
+        else { return }
+        let was = length(of: sections[i])
+        sections[i].beats = c[0].start + c[0].length
+        var grown: [ID] = []
+        for u in arrangement.indices where arrangement[u].section == section {
+            if let s = arrangement[u].skip { arrangement[u].skip = s * k }
+            // One that goes round stays as long as it is.
+            if let s = arrangement[u].span, s <= was + 0.001 { arrangement[u].span = s * k }
+            grown.append(arrangement[u].id)
+        }
+        if k > 1 { makeRoom(for: grown) }
+    }
+    /// Moves a region by as little as possible so the bars of its recording fall on the song's.
+    /// - Parameters:
+    ///   - at: how many beats after a bar line of its own the recording begins.
+    ///   - every: how many beats apart those lines are, or 1 when only the beats should meet.
+    /// - Returns: how far it moved, in beats.
+    @discardableResult public mutating func lineUp(_ u: ID, at: Double, every: Double) -> Double? {
+        guard let p = region(u), every > 0 else { return nil }
+        // Bars of different lengths never meet for long, but beats do.
+        let L = barLength(at: max(0, p.origin))
+        func whole(_ x: Double) -> Bool { x > 0.99 && abs(x - x.rounded()) < 0.01 }
+        let step = whole(every / L) ? L : whole(L / every) ? every : 1
+        var d = (at - (p.origin - barStart(p.origin))).truncatingRemainder(dividingBy: step)
+        if d > step / 2 { d -= step }
+        if d <= -step / 2 { d += step }
+        while p.start + d < -1e-6 { d += step }
+        guard move([u], by: d) else { return nil }
+        return d
+    }
     /// Puts a new recording on a track. What it covers gives way.
     @discardableResult public mutating func newRecording(_ c: AudioClip, on t: ID, at b: Double, name: String) -> ID {
         var c = c

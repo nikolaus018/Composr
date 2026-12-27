@@ -823,13 +823,27 @@ extension AppModel {
         let part = alone(p.start, p.end, track: t, only: [u], effects: false)
         let st = engine.store
         let here = sitting
-        let got = try await Task.detached { () -> [(name: String, sound: [[Float]])] in
+        let work = Task.detached { () -> [(name: String, sound: [[Float]])] in
             var y = Exporter.render(part, store: st, stem: t, tail: 0.02)
             if zip(y[0], y[1]).allSatisfy({ abs($0 - $1) < 1e-5 }) { y = [y[0]] }
             return try Splitting.run(y) { v in
-                Task { @MainActor in if AppModel.shared?.finishing != nil { AppModel.shared?.finishing = "Splitting, \(Int(v * 100))%" } }
+                Task { @MainActor in if let a = AppModel.shared, a.stopFinishing != nil { a.finished = max(a.finished ?? 0, v) } }
             }
-        }.value
+        }
+        stopFinishing = { [weak self] in
+            work.cancel()
+            self?.stopFinishing = nil
+            self?.finished = nil
+            self?.finishing = "Stopping…"
+        }
+        // Whoever asked for it can also give it up: a chat that's stopped takes its work along.
+        let got = try await withTaskCancellationHandler {
+            try await work.value
+        } onCancel: {
+            work.cancel()
+        }
+        try Task.checkCancellation()
+        guard !work.isCancelled else { throw CancellationError() }
         Memory.giveBack()
         guard sitting == here, song.region(u) != nil else {
             throw AssistError("The song changed in the meantime, so nothing was added.")
@@ -844,18 +858,22 @@ extension AppModel {
         }
         var names: [String] = []
         let bpm = song.bpm(at: p.start)
+        let together = newID()
         edit(label: "Split into Instruments") { s in
             var at = s.trackIndex(t)! + 1
             for (id, n, x) in files {
                 var new = Track(name: self.freeName(n), kind: .audio, color: (k.color + names.count + 1) % 10, volume: k.volume)
                 new.pan = k.pan
                 names.append(new.name)
-                s.files.append(AudioFile(id: id, name: new.name, seconds: Double(x[0].count) / engineRate, channels: x.count))
+                s.files.append(
+                    AudioFile(id: id, name: new.name, seconds: Double(x[0].count) / engineRate, channels: x.count, split: together))
                 s.tracks.insert(new, at: at)
                 at += 1
                 let c = AudioClip(
                     name: new.name, start: 0, length: min(p.end - p.start, Double(x[0].count) / engineRate * bpm / 60),
-                    takes: [Take(name: new.name, file: id, offset: 0)], tempo: bpm)
+                    takes: [Take(name: new.name, file: id, offset: 0)], tempo: bpm,
+                    // Only a voice that's known as one is listened to as one, and stretched like one.
+                    stretch: n == "Voice" ? .voice : .instrument)
                 _ = s.newRecording(c, on: new.id, at: p.start, name: new.name)
             }
             if let i = s.arrangement.firstIndex(where: { $0.id == u }) { s.arrangement[i].muted = true }
@@ -868,6 +886,7 @@ extension AppModel {
             do {
                 let n = try await split(recording: u)
                 notice = "Split into \(n.joined(separator: ", ")). The original is muted."
+            } catch is CancellationError {
             } catch let e as AssistError { notice = e.message } catch { notice = "It couldn’t be split: \(error.localizedDescription)" }
         }
     }
@@ -1216,6 +1235,7 @@ extension AppModel {
             m.add("Make a Groove from This") { [weak self] in self?.takeGroove(region) }
             if song.clip(in: region) != nil {
                 m.add("Split into Instruments") { [weak self] in self?.splitPicked(region) }
+                m.add("Line Up with Song") { [weak self] in self?.lineUp(region) }
                 m.sub("Audio to Notes") { n in
                     n.add("Melody") { [weak self] in self?.notesFromPicked(as: .melody) }
                     n.add("Drums") { [weak self] in self?.notesFromPicked(as: .drums) }

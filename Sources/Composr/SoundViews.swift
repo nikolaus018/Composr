@@ -206,7 +206,10 @@ struct ClipSettings: View {
                 LabeledContent("Original Tempo") {
                     Field(value: String(format: "%g", c.tempo), width: 60) { t in
                         guard let v = number(t), (20...300).contains(v) else { return false }
-                        change(c) { $0.madeAt(v) }
+                        app.asOne("Original Tempo") {
+                            change(c) { $0.madeAt(v) }
+                            if let s = app.sectionID { app.edit(label: "Original Tempo") { $0.refit(s, by: v / c.tempo) } }
+                        }
                         return true
                     }
                 }
@@ -216,6 +219,11 @@ struct ClipSettings: View {
                     Button("Song Follows This") { app.findTempo(c.id, follow: true) }.help(
                         "Finds how fast this was played and sets the song to it, from here on")
                 }.disabled(app.finishing != nil)
+                if let u = app.useID, app.song.clip(in: u)?.id == c.id {
+                    Button("Line Up with Song") { app.lineUp(u) }.help(
+                        "For a sample from another song: finds its tempo and moves it a little, so its bars fall on the bars here"
+                    ).disabled(app.finishing != nil)
+                }
                 Button("Slice to Instrument") {
                     if let t = c.heard.first?.take, let f = app.song.files.first(where: { $0.id == t.file }) {
                         app.sampler(f, chop: true, offset: max(0, t.offset), length: c.length * 60 / c.tempo)
