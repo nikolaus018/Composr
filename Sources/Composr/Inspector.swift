@@ -330,7 +330,8 @@ struct SoundSettings: View {
                 let x = sound.macros[i] ?? d
                 let sp = p.specs.first { $0.id == m.targets[0].param }
                 Slide(
-                    name: m.name, value: min(1, max(0, x)), range: 0...1, reset: d, text: sp.map { $0.text($0.value(Float(x))) } ?? "",
+                    name: titled(m.name), value: min(1, max(0, x)), range: 0...1, reset: d,
+                    text: sp.map { $0.text($0.value(Float(x))) } ?? "",
                     neutral: sp?.middle, over: (track.id, "macro.\(i)"), learn: "macro.\(i)",
                     say: { n in sp.map { $0.text($0.value(Float(n))) } ?? "" }
                 ) { app.setMacro(i, $0) }

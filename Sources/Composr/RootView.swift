@@ -530,7 +530,9 @@ struct KeyStrip: View {
                         with: .color(app.sounding[p] != nil ? tint : Color(white: 0.13)))
                     if n >= 0, n < 18 {
                         c.draw(
-                            Text(Keys.labels[n]).font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.85)),
+                            // Never wider than its key, also in a narrow window.
+                            Text(Keys.labels[n]).font(.system(size: min(10, w * 0.46), weight: .semibold)).foregroundColor(
+                                .white.opacity(0.85)),
                             at: CGPoint(x: r.midX, y: h * 0.6 - 9))
                     }
                 }
