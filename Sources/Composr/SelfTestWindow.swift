@@ -357,7 +357,8 @@ extension SelfTest {
                 "why": "Test", "sure": true,
                 "do": [
                     ["op": "add_track", "name": "Keys", "sound": "Grand Piano"],
-                    ["op": "notes", "track": "Keys", "notes": "1:1 C4 1, 1:3 G4 1"], ["op": "add_track", "name": "Voice", "kind": "audio"],
+                    ["op": "notes", "track": "Keys", "bar": 1, "bars": 1, "notes": "1:1 C4 1, 1:3 G4 1"],
+                    ["op": "add_track", "name": "Voice", "kind": "audio"],
                 ],
             ], "Claude")
         let chat = a.assistant.chat

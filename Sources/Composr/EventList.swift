@@ -13,7 +13,9 @@ struct EventList: View {
         let before = Double(app.barsBefore) * bar
         let flats = app.keyHere.prefersFlats
         let rows = app.solidNotes.sorted { ($0.time, $0.pitch) < ($1.time, $1.pitch) }.map { Row(id: NoteKey($0), note: $0) }
-        Table(rows, selection: Binding(get: { app.picked }, set: { app.picked = $0 })) {
+        Table(
+            rows, selection: Binding(get: { app.picked }, set: { v in if v != app.picked { DispatchQueue.main.async { app.picked = v } } })
+        ) {
             TableColumn("Bar") { r in
                 cell("\(Int((r.note.time + before) / bar + 1e-6) + 1)") { t in
                     guard let v = Int(t), v >= 1 else { return false }

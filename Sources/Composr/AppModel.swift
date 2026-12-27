@@ -217,6 +217,11 @@ enum PartTab: String, CaseIterable {
     var trackID: ID? {
         didSet {
             if trackID != oldValue {
+                // Something on screen can be a moment behind the song, so what was pressed may be gone already.
+                if let t = trackID, song.track(t) == nil, !song.parts.isEmpty {
+                    trackID = oldValue.flatMap { song.track($0) == nil ? nil : $0 } ?? song.parts.first?.id
+                    if trackID == oldValue { return }
+                }
                 laneID = nil
                 clipID = nil
                 picked = []
@@ -763,11 +768,13 @@ enum PartTab: String, CaseIterable {
         if p.runModal() == .OK, let u = p.url { open(u) }
     }
     private var saveTask: Task<Void, Never>?
+    /// On the disk within a second of the change. Later changes don't push it back: while someone kept turning a knob, nothing was saved at all.
     func saveSoon() {
-        saveTask?.cancel()
+        guard saveTask == nil else { return }
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.8))
             if Task.isCancelled { return }
+            self?.saveTask = nil
             self?.save()
         }
     }
@@ -779,6 +786,7 @@ enum PartTab: String, CaseIterable {
     }
     func saveNow() {
         saveTask?.cancel()
+        saveTask = nil
         do {
             try store?.save(song, history)
             saveError = nil

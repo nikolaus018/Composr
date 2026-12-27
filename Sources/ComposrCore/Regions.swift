@@ -406,7 +406,7 @@ extension Song {
         if track(t)?.kind == .audio {
             guard quiet || all.allSatisfy({ $0.use.muted != true }) else { return nil }
             for p in all { bake(p.use.id) }
-            var c = clip(in: all[0].use.id)!
+            guard var c = clip(in: all[0].use.id) else { return nil }
             for p in all.dropFirst() {
                 guard let d = clip(in: p.use.id), d.tempo == c.tempo, d.gain == c.gain, d.takes.count == c.takes.count,
                     d.backwards == c.backwards, d.timing == nil, c.timing == nil
@@ -443,7 +443,18 @@ extension Song {
                             track(t)?.kind == .drums ? $0.lane.steps.first?.notes.first?.pitch == l.steps.first?.notes.first?.pitch : true
                         }
                         let row = same ?? rows.count
-                        if same == nil { rows.append((l, [], [], r.grid)) }
+                        if same == nil {
+                            var l = l
+                            // Copies share the names of their rows, also when a row plays another drum by now.
+                            if rows.contains(where: { $0.lane.id == l.id }) { l.id = newID() }
+                            rows.append((l, [], [], r.grid))
+                        }
+                        // Muted first and heard later: the row is heard, and what was muted in it is left out.
+                        if rows[row].lane.muted, !l.muted {
+                            rows[row].lane.muted = false
+                            rows[row].hits = []
+                            rows[row].notes = []
+                        }
                         // As loud as before, also where the lines had volumes of their own. What was muted isn't brought back.
                         guard !l.muted || rows[row].lane.muted else { continue }
                         let k = l.velocity / max(0.01, rows[row].lane.velocity)

@@ -72,6 +72,34 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         _ = try Changes.apply([["op": "edit_track", "track": "Bass", "group": "none"]], to: &s, Focus())
         #expect(s.linked(to: d.id).isEmpty)
     }
+    @Test func joinedDrumsKeepWhatWasHeard() throws {
+        var s = beat().toTracks()
+        let d = try s.find(track: "drums", Focus()).id
+        for id in s.regions(on: d).map(\.use.id) { s.delete(regions: [id]) }
+        _ = try Changes.apply(
+            [["op": "drums", "track": "Drums", "bar": 1, "bars": 2, "lines": ["Kick": "X...X...", "Snare": "....X..."]]], to: &s, Focus())
+        _ = try Changes.apply([["op": "region", "track": "Drums", "bar": 1, "split_at": 2]], to: &s, Focus())
+        let r = s.regions(on: d).map(\.use.id)
+        #expect(r.count == 2)
+        for u in r { s.unlink(u) }
+        // The kick is silent in the first bar only, and in the second the snare's row plays a hat.
+        func change(_ u: ID, _ f: (inout Part) -> Void) {
+            let x = s.sections.firstIndex { $0.id == s.region(u)!.use.section }!
+            f(&s.sections[x].parts[d]!)
+        }
+        change(r[0]) { p in for i in p.lanes.indices where p.lanes[i].steps[0].notes[0].pitch == 36 { p.lanes[i].muted = true } }
+        change(r[1]) { p in
+            for i in p.lanes.indices where p.lanes[i].steps[0].notes[0].pitch != 36 { p.lanes[i].steps[0].notes[0].pitch = 42 }
+        }
+        let one = s.join(r)
+        #expect(one != nil)
+        let p = s.section(s.region(one!)!.use.section)!.parts[d]!
+        #expect(Set(p.lanes.map(\.id)).count == p.lanes.count && p.lanes.count == 3)
+        let kick = p.lanes.first { $0.steps[0].notes[0].pitch == 36 }!
+        #expect(!kick.muted)
+        let hits = s.rhythm(kick.rhythm)!.hits.map(\.time)
+        #expect(!hits.isEmpty && hits.allSatisfy { $0 >= 3.99 }, "\(hits)")
+    }
     @Test func theKeyChangesInsideASong() throws {
         var s = beat().toTracks()
         let k = try s.find(track: "keys", Focus())

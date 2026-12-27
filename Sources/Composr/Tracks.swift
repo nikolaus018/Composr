@@ -326,6 +326,7 @@ extension AppModel {
     }
     /// Opens a region below, and chooses its track.
     func open(region id: ID) {
+        guard song.region(id) != nil else { return }
         guard useID != id || trackID != song.region(id).flatMap({ song.track(of: $0.use) }) else { return }
         let t = song.arrangement.first { $0.id == id }.flatMap { song.track(of: $0) }
         useID = id

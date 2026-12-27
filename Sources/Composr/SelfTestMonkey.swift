@@ -27,7 +27,7 @@ extension SelfTest {
         if ts.count != s.tracks.count { say("two channels share an id") }
         if ps.count != s.sections.count { say("two patterns share an id") }
         if Set(s.arrangement.map(\.id)).count != s.arrangement.count { say("two blocks share an id") }
-        if s.sections.isEmpty { say("no patterns") }
+        if !s.isTracked, s.sections.isEmpty { say("no patterns") }
         if s.tracks.filter({ $0.kind == .master }).count != 1 { say("not one master") }
         if s.tracks.last?.kind != .master { say("the master isn't last") }
         if !(20...300).contains(s.tempo) { say("tempo \(s.tempo)") }
@@ -188,17 +188,89 @@ extension SelfTest {
         func act() -> String {
             let s = a.song
             let ids = s.tracks.map(\.id)
-            let pats = s.sections.map(\.id)
-            switch Int.random(in: 0..<40, using: &d) {
+            let regions = s.arrangement.map(\.id)
+            let L = s.barLength
+            func bar() -> Double { Double(Int.random(in: 0...24, using: &d)) * L }
+            func choose() {
+                let x = bar()
+                a.regionsPicked = []
+                a.span = TimeSpan(
+                    a: x, b: x + L * Double(Int.random(in: 1...8, using: &d)),
+                    tracks: Set(ids.filter { _ in Int.random(in: 0...2, using: &d) > 0 }))
+            }
+            switch Int.random(in: 0..<54, using: &d) {
             case 0:
-                a.newPattern(copy: Bool.random(using: &d))
-                return "new pattern"
+                if let t = pick(a.song.parts.map(\.id)) { a.newRegion(on: t, at: bar()) }
+                return "new region"
             case 1:
-                if let p = pick(pats) { a.open(pattern: p) }
-                return "open a pattern"
+                if let u = pick(regions) {
+                    a.regionsPicked = [u]
+                    a.span = nil
+                    a.open(region: u)
+                }
+                return "open a region"
             case 2:
-                if let p = pick(pats) { a.delete(pattern: p) }
-                return "delete a pattern"
+                if let u = pick(regions) {
+                    a.regionsPicked = [u]
+                    a.span = nil
+                    a.deleteSelection()
+                }
+                return "delete a region"
+            case 40:
+                choose()
+                a.repeatSelection(Int.random(in: 1...3, using: &d), linked: Bool.random(using: &d))
+                return "repeat bars"
+            case 41:
+                choose()
+                a.removeTime()
+                return "take time out"
+            case 42:
+                a.insertBars(Int.random(in: 1...4, using: &d), at: bar())
+                return "put bars in"
+            case 43:
+                a.regionsPicked = Set(regions.filter { _ in Int.random(in: 0...3, using: &d) == 0 })
+                a.joinRegions()
+                return "join"
+            case 44:
+                a.addPart(at: bar())
+                return "name a part"
+            case 45:
+                if let m = pick(s.markers ?? []) { a.repeatPart(m.id) }
+                return "repeat a part"
+            case 46:
+                let x = bar()
+                let v = num(60...180)
+                a.edit { $0.setTempo(v, from: x) }
+                return "tempo change"
+            case 47:
+                let x = bar()
+                let k = Key(Int.random(in: 0...11, using: &d), .minor)
+                a.edit { $0.setKey(k, from: x) }
+                return "key change"
+            case 48:
+                if let t = pick(ids) { a.hide(t) }
+                a.showsHidden = Bool.random(using: &d)
+                return "hide a track"
+            case 49:
+                a.listing.toggle()
+                return "event list"
+            case 50:
+                a.autoWrite = pick([.off, .touch, .latch])!
+                if let t = pick(ids) {
+                    let v = num(-30...6)
+                    a.editTrack(t, "volume") { $0.volume = v }
+                }
+                return "write automation"
+            case 51:
+                if let u = pick(regions) { a.edit { $0.unlink(u) } }
+                return "unlink"
+            case 52:
+                choose()
+                a.deleteSelection()
+                return "delete bars"
+            case 53:
+                a.showLane(pick([nil, .bend, .mod, .sustain])!)
+                return "lane"
             case 3:
                 if s.tracks.count < 14, let p = pick(Library.presets) { a.addSound(p) }
                 return "add a sound"
@@ -244,8 +316,8 @@ extension SelfTest {
                 a.stretchPicked(pick([0.5, 2])!)
                 return "stretch"
             case 17:
-                a.loopSection ? a.toggleLoop() : a.toggleLoop()
-                return "pattern or song"
+                a.splitRegions(at: bar())
+                return "split regions"
             case 18:
                 a.togglePlay()
                 return "play"
@@ -279,8 +351,9 @@ extension SelfTest {
                 a.edit { $0.key = Key(Int.random(in: 0...11, using: &d), Scale.allCases.randomElement(using: &d)!) }
                 return "key"
             case 28:
-                if let u = pick(s.arrangement.map(\.id)) { a.makeUnique(u) }
-                return "make unique"
+                if let u = pick(regions) { a.regionsPicked = [u] }
+                a.repeatSelection(1, linked: true)
+                return "linked copy"
             case 29:
                 a.setChords(
                     Progression.parse(pick(["Am | F | C | G", "Dm7 G7 | C", "Eb | Bb/D"])!, barLength: s.barLength)!.filter {
@@ -300,19 +373,19 @@ extension SelfTest {
                 a.toggleCycle()
                 return "loop"
             case 36:
-                if let u = pick(s.arrangement.map(\.id)) { a.pullFront(u, to: num(0...40)) }
-                return "trim the front"
+                a.glide(to: bar())
+                return "glide to a tempo"
             case 37:
                 if let t = pick(ids) { a.solo(t, pad: pick([36, 38, nil])!) }
                 return "solo"
             case 38:
-                a.seek(inPattern: num(0...8))
+                a.seek(num(0...60))
                 return "move the playhead"
             case 31:
                 if s.files.count < 6 {
-                    a.placeAudio(wav, at: Double(Int.random(in: 0...8, using: &d)) * 4, row: Int.random(in: 0...4, using: &d))
+                    a.drop(wav, at: bar(), on: pick(ids + [nil])!)
                 }
-                return "sound into the playlist"
+                return "sound onto a track"
             case 32:
                 a.clearPattern()
                 return "clear"
@@ -374,7 +447,9 @@ extension SelfTest {
             for p in problems(a.song) { bad.append("\(p), after: \(trail.joined(separator: " › "))") }
             if bad.isEmpty == false { break }
             if !a.song.parts.isEmpty, a.song.track(a.trackID ?? "") == nil { bad.append("no channel is selected, after \(what)") }
-            if a.sectionID.flatMap({ a.song.section($0) }) == nil { bad.append("no pattern is open, after \(what)") }
+            // Between regions nothing is open. What is open has to be there, and on the track that's chosen.
+            if let u = a.useID, a.song.region(u) == nil { bad.append("a region is open that's gone, after \(what)") }
+            if let x = a.sectionID, a.song.section(x) == nil { bad.append("notes are open that are gone, after \(what)") }
             if steps % 6 == 0 {
                 await wait(0.03)
                 if let x = broken(w, size) {
