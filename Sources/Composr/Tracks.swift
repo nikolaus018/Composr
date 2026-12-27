@@ -196,7 +196,7 @@ struct TrackHeader: View, @MainActor Equatable {
                             return true
                         }
                     } else {
-                        Text(t.name).lineLimit(1).truncationMode(.middle).fontWeight(on ? .semibold : .regular).frame(
+                        title.lineLimit(1).truncationMode(.middle).fontWeight(on ? .semibold : .regular).frame(
                             maxWidth: .infinity, alignment: .leading
                         ).contentShape(Rectangle()).help(t.name)
                     }
@@ -223,6 +223,11 @@ struct TrackHeader: View, @MainActor Equatable {
                 }
             }
         }
+    }
+    /// With several versions of what's on it, also which one plays.
+    private var title: Text {
+        guard let a = t.alternatives?.first(where: { $0.id == t.alternative }) else { return Text(t.name) }
+        return Text("\(t.name) \(Text(a.name).foregroundStyle(.secondary).fontWeight(.regular))")
     }
     private var icon: String {
         switch t.kind {
@@ -327,6 +332,7 @@ struct TrackHeader: View, @MainActor Equatable {
         Button("New Track with the Same Sound") { app.duplicateTrack(t.id, regions: false) }
         Divider()
         Button(t.hidden == true ? "Don\u{2019}t Hide" : "Hide Track") { app.hide(t.id) }
+        AlternativesMenu(track: t)
         Button(t.locked == true ? "Unlock Track" : "Lock Track") {
             let v = t.locked != true
             app.editTracks(t.id, label: v ? "Lock Track" : "Unlock Track") { $0.locked = v ? true : nil }
@@ -348,7 +354,42 @@ struct TrackHeader: View, @MainActor Equatable {
     }
 }
 
+/// Several versions of what's on a track, to switch between.
+struct AlternativesMenu: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        let l = track.alternatives ?? []
+        Menu("Alternatives") {
+            if !l.isEmpty {
+                Picker("Alternative", selection: Binding(get: { track.alternative ?? "" }, set: { app.alternative(track.id, $0) })) {
+                    ForEach(l) { Text($0.name).tag($0.id) }
+                }.pickerStyle(.inline).labelsHidden()
+                Divider()
+            }
+            Button("New Alternative") { app.newAlternative(track.id, copy: false) }
+            Button("Duplicate Alternative") { app.newAlternative(track.id, copy: true) }
+            if let a = l.first(where: { $0.id == track.alternative }) {
+                Divider()
+                Button("Rename \u{201C}\(a.name)\u{201D}\u{2026}") {
+                    app.named = a.name
+                    app.naming = AppModel.Naming(title: "Rename Alternative", ask: "A name for this version of \(track.name)") { n in
+                        app.edit(label: "Rename Alternative") { $0.renameAlternative(of: track.id, a.id, to: n) }
+                    }
+                }
+                Button("Delete \u{201C}\(a.name)\u{201D}", role: .destructive) {
+                    app.edit(label: "Delete Alternative") { $0.deleteAlternative(of: track.id, a.id) }
+                }
+            }
+        }
+    }
+}
+
 extension AppModel {
+    func newAlternative(_ t: ID, copy: Bool) {
+        edit(label: copy ? "Duplicate Alternative" : "New Alternative") { $0.addAlternative(to: t, copy: copy) }
+    }
+    func alternative(_ t: ID, _ id: ID) { edit(label: "Switch Alternative") { $0.switchAlternative(of: t, to: id) } }
     /// Bars before the region that's open. Editors count like the song does, as long as the region begins with a bar.
     var barsBefore: Int {
         guard let o = useID.flatMap({ song.origin(of: $0) }) else { return 0 }

@@ -1252,6 +1252,62 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         }
     }
     /// A whole beat is still written as patterns and laid out, and arrives as tracks with its parts named.
+    @Test func aTrackHasSeveralVersions() throws {
+        var s = Song(name: "t", tempo: 140)
+        s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.tracked = true
+        _ = try Changes.apply(
+            [
+                ["op": "add_track", "name": "Drums", "sound": "Trap Kit"], ["op": "add_track", "name": "Bass", "sound": "808 Sub"],
+                ["op": "drums", "track": "Drums", "bar": 1, "bars": 2, "lines": ["Kick": "X...x...X...x..."]],
+                ["op": "notes", "track": "Bass", "bar": 1, "bars": 2, "notes": "1:1 C2 1.5"],
+            ], to: &s, Focus())
+        let first = s
+        let drums = s.tracks.first { $0.name == "Drums" }!.id
+        func alt(_ d: String, _ which: String? = nil) throws {
+            var o: [String: JSON] = ["op": "alternative", "track": "Drums", "do": .string(d)]
+            if let which { o["which"] = .string(which) }
+            _ = try Changes.apply([.object(o)], to: &s, Focus())
+            s.prune()
+        }
+        try alt("copy")
+        #expect(s.regions(on: drums).count == 1 && s.alternatives(of: drums).map(\.name) == ["A", "B"])
+        _ = try Changes.apply([["op": "drums", "track": "Drums", "bar": 1, "lines": ["Kick": "x..............."]]], to: &s, Focus())
+        let changed = s.rhythms
+        #expect(changed != first.rhythms)
+        try alt("switch", "A")
+        // What was there first is back to the last step, and the bass never moved.
+        #expect(Set(s.rhythms) == Set(first.rhythms) && s.sections.count == first.sections.count)
+        #expect(Set(s.arrangement) == Set(first.arrangement))
+        try alt("new")
+        #expect(s.regions(on: drums).isEmpty)
+        try alt("switch", "B")
+        #expect(Set(s.rhythms.map(\.hits)) == Set(changed.map(\.hits)))
+        // It lasts through saving, and Claude sees which one plays.
+        let back = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(s))
+        #expect(back == s)
+        #expect(Describe.overview(s, Focus()).contains("B (playing)"))
+        #expect(throws: (any Error).self) { try alt("switch", "Z") }
+        try alt("delete", "B")
+        try alt("delete", s.alternatives(of: drums).first { $0.name != "A" }!.name)
+        #expect(s.track(drums)?.alternatives == nil && Set(s.rhythms) == Set(first.rhythms))
+    }
+    @Test func recordingsOfOtherVersionsAreKept() {
+        var s = Song(name: "t", tempo: 120)
+        s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: Song.masterID, name: "M", kind: .master)]
+        s.tracked = true
+        var x = Section(name: "Take", bars: 2)
+        x.track = "v"
+        x.parts["v"] = Part(clips: [
+            AudioClip(name: "Take", start: 0, length: 4, takes: [Take(name: "1", file: "sung", offset: 0)], tempo: 120)
+        ])
+        s.sections = [x]
+        s.arrangement = [SectionUse(section: x.id, at: 0)]
+        s.addAlternative(to: "v", copy: false)
+        s.prune()
+        #expect(s.regions(on: "v").isEmpty)
+        #expect(s.usedFiles.contains("sung") && s.audioInUse.contains("sung"))
+    }
     @Test func aLockedTrackKeepsItsRegions() throws {
         var s = Song(name: "t", tempo: 140)
         s.tracks = [Track(id: Song.masterID, name: "Master", kind: .master)]

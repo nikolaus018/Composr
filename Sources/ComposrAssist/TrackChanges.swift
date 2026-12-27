@@ -359,6 +359,49 @@ extension Changes {
                 : "Key: \(c.song.key.name), then "
                     + l.map { "\($0.key.name) from bar \(Notation.short(c.song.bar($0.beat)))" }.joined(separator: ", ")
         },
+        "alternative": Op(keys: ["track", "do", "which", "name"]) { c in
+            let t = try c.track()
+            guard c.song.isTracked, t.kind != .bus, t.kind != .master else {
+                throw AssistError("Only tracks with regions have alternatives.")
+            }
+            let l = c.song.alternatives(of: t.id)
+            func which() throws -> TrackAlternative {
+                let n = try c.need("which")
+                guard let a = l.first(where: { $0.name.lowercased() == n.lowercased() }) else {
+                    throw AssistError(
+                        l.isEmpty
+                            ? "\(t.name) has no alternatives yet. do: \"copy\" or \"new\" makes one."
+                            : "\(t.name) has no alternative \(n). It has \(l.map(\.name).joined(separator: ", ")).")
+                }
+                return a
+            }
+            let name = c.text("name")
+            if let name, l.contains(where: { $0.name.lowercased() == name.lowercased() }) {
+                throw AssistError("\(t.name) already has an alternative \(name).")
+            }
+            switch try c.need("do") {
+            case "new", "copy":
+                let same = c.text("do") == "copy"
+                c.song.addAlternative(to: t.id, copy: same, name: name)
+                let now = c.song.track(t.id)
+                let a = now?.alternatives?.first { $0.id == now?.alternative }?.name ?? ""
+                c.said = "\(t.name) now plays its alternative \(a), \(same ? "a copy to change" : "empty so far"). The one before is kept"
+            case "switch":
+                let a = try which()
+                c.song.switchAlternative(of: t.id, to: a.id)
+                c.said = "\(t.name) plays its alternative \(a.name)"
+            case "rename":
+                guard let name else { throw AssistError("Give the new name in name.") }
+                let a = try which()
+                c.song.renameAlternative(of: t.id, a.id, to: name)
+                c.said = "\(t.name): alternative \(a.name) is called \(name)"
+            case "delete":
+                let a = try which()
+                c.song.deleteAlternative(of: t.id, a.id)
+                c.said = "\(t.name): alternative \(a.name) is gone"
+            default: throw AssistError("do is new, copy, switch, rename or delete.")
+            }
+        },
         "meter_track": Op(keys: ["changes"]) { c in
             guard c.song.isTracked else { throw AssistError("Only songs made of tracks can change time signature.") }
             let l = try (c.o["changes"].list ?? []).map { j -> (bar: Double, top: Int, bottom: Int) in

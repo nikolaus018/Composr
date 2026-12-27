@@ -293,6 +293,24 @@ extension SelfTest {
             check(false, "the lane under the notes is there")
         }
         a.underNotes = nil
+        // Another version of one track, and back.
+        if let u = a.song.placed.first, let id = a.song.track(of: u.use) {
+            let was = a.song
+            let steps = a.stepMark
+            let before = (a.trackID, a.useID, a.regionsPicked)
+            let others = a.song.arrangement.count - a.song.regions(on: id).count
+            a.newAlternative(id, copy: false)
+            check(a.song.regions(on: id).isEmpty && a.song.arrangement.count == others, "a new alternative is empty, the other tracks stay")
+            let l = a.song.alternatives(of: id)
+            a.alternative(id, l[0].id)
+            check(Set(a.song.arrangement) == Set(was.arrangement), "switching back brings everything back")
+            a.undo()
+            a.undo()
+            check(a.song == was && a.stepMark == steps, "one step each")
+            a.trackID = before.0
+            a.useID = before.1
+            a.regionsPicked = before.2
+        }
         // A locked track keeps its regions, whoever tries. Its fader still moves.
         if let u = a.song.placed.first, let id = a.song.track(of: u.use) {
             let open = a.song

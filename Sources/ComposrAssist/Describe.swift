@@ -84,6 +84,10 @@ public enum Describe {
         if t.solo { d.append("SOLO") }
         if let g = t.group { d.append("group \(g)") }
         if t.hidden == true { d.append("hidden from view") }
+        if t.locked == true { d.append("LOCKED: its regions can't be changed") }
+        if let l = t.alternatives {
+            d.append("alternatives: " + l.map { $0.id == t.alternative ? "\($0.name) (playing)" : $0.name }.joined(separator: ", "))
+        }
         if let n = t.notes, !n.isEmpty { d.append("notes: \(n.replacingOccurrences(of: "\n", with: " "))") }
         for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 {
             if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))\(t.preSends?.contains(b) == true ? " before the fader" : "")") }

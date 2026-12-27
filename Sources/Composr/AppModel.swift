@@ -1112,6 +1112,9 @@ enum PartTab: String, CaseIterable {
         guard var t = song.track(id), t.kind != .master else { return }
         t.id = newID()
         t.name = freeName(t.name)
+        t.alternatives = nil
+        t.alternative = nil
+        t.locked = nil
         edit(label: "Duplicate Track") { s in
             s.tracks.insert(t, at: s.trackIndex(id)! + 1)
             if regions {

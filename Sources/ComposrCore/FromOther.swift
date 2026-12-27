@@ -24,6 +24,9 @@ extension Song {
         t.soloPads = nil
         t.group = nil
         t.automation = nil
+        t.alternatives = nil
+        t.alternative = nil
+        t.locked = nil
         for i in t.effects.indices {
             t.effects[i].id = newID()
             // What it was keyed by isn't here.
@@ -86,6 +89,7 @@ extension Song {
         for t in tracks {
             own(t.sound)
             for l in t.layers ?? [] { own(l.sound) }
+            for a in t.alternatives ?? [] { u.formUnion(a.files) }
         }
         for s in sections { for p in s.parts.values { for c in p.clips { for t in c.takes { u.insert(t.file) } } } }
         for a in arrangement { for p in a.variation.parts.values { for c in p.clips { for t in c.takes { u.insert(t.file) } } } }

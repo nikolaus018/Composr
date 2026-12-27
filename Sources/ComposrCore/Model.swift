@@ -924,6 +924,9 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var takes: TakeStyle?
     /// In a song made of tracks: what changes over the song, in its beats.
     public var automation: [AutomationLane]?
+    /// Several versions of what's on it, and which one is playing.
+    public var alternatives: [TrackAlternative]?
+    public var alternative: ID?
     public init(
         id: ID = newID(), name: String, kind: TrackKind, color: Int = 0, sound: Sound? = nil, effects: [EffectSlot] = [],
         volume: Double = 0, pan: Double = 0, sends: [ID: Double] = [:]
@@ -1139,6 +1142,7 @@ public struct Song: Codable, Hashable, Sendable {
         for t in tracks {
             if let f = t.sound?.sampler?.file { used.insert(f) }
             if let p = t.sound?.pads { used.formUnion(p.values) }
+            for a in t.alternatives ?? [] { used.formUnion(a.files) }
         }
         return used
     }

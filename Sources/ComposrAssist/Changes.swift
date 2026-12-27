@@ -453,6 +453,9 @@ public enum Changes {
             let n = t.name
             t.id = newID()
             t.name = c.text("name") ?? "\(n) 2"
+            t.alternatives = nil
+            t.alternative = nil
+            t.locked = nil
             c.song.tracks.insert(t, at: (c.song.trackIndex(old) ?? 0) + 1)
             for i in c.song.sections.indices { c.song.sections[i].parts[t.id] = c.song.sections[i].parts[old] }
             for i in c.song.arrangement.indices { c.song.arrangement[i].variation.parts[t.id] = c.song.arrangement[i].variation.parts[old] }
