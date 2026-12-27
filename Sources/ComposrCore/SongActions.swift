@@ -182,6 +182,7 @@ extension Song {
         for i in arrangement.indices { arrangement[i].variation.parts[id] = nil }
         for i in tracks.indices {
             tracks[i].sends[id] = nil
+            tracks[i].preSends?.remove(id)
             if tracks[i].output == id { tracks[i].output = nil }
             for k in tracks[i].effects.indices where tracks[i].effects[k].sidechain == id { tracks[i].effects[k].sidechain = nil }
         }

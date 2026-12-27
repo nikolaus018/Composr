@@ -452,7 +452,11 @@ struct EffectSettings: View {
                     Slide(
                         name: b.name, value: Send.percent(db) / 100, range: 0...1, reset: 0, text: Send.text(db),
                         over: (track.id, "send.\(b.id)")
-                    ) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } }.disabled(
+                    ) { n in app.editTrack(track.id, "send" + b.id) { $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100) } }.contextMenu {
+                        Toggle(
+                            "Before the Fader",
+                            isOn: Binding(get: { track.preSends?.contains(b.id) == true }, set: { app.preFader(track.id, b.id, $0) }))
+                    }.disabled(
                         track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id)
                     ).help(
                         track.sends[b.id] != nil || app.song.canSend(track.id, to: b.id) ? "" : "\(b.name) already goes into \(track.name)")
@@ -493,7 +497,8 @@ struct EffectSection: View {
                 if open, !slot.bypass {
                     if Reduction.kinds.contains(k.id) { Reduction(track: track.id, slot: slot.id) }
                     if k.id == "eq" {
-                        EQCurve(slot: slot, tint: .accentColor) { id, v in change("eq") { $0.params[id] = v } }.frame(height: 110)
+                        EQCurve(slot: slot, tint: .accentColor, track: track.id) { id, v in change("eq") { $0.params[id] = v } }.frame(
+                            height: 110)
                     }
                     if k.id == "match" {
                         MatchCurve(slot: slot).frame(height: 90)

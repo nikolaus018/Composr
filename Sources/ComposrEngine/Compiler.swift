@@ -414,12 +414,13 @@ public final class Compiler: @unchecked Sendable {
                 : targets(t).filter { e in
                     !soloing || o.stem != nil || !feeding.contains(t.id) || heard.contains(order[e.to].id) && e.gain >= 0
                 }.map { e in
+                    let pre = e.gain >= 0 && t.preSends?.contains(order[e.to].id) == true
                     let wait = arrive[e.to] - leave[i]
-                    guard wait > 0 else { return Edge(to: e.to, gain: e.gain, align: nil) }
+                    guard wait > 0 else { return Edge(to: e.to, gain: e.gain, align: nil, pre: pre) }
                     let ak = key + "/\(order[e.to].id)/\(e.gain)"
                     live.insert(ak)
                     if aligns[ak]?.n != wait { aligns[ak] = Align(wait) }
-                    return Edge(to: e.to, gain: e.gain, align: aligns[ak])
+                    return Edge(to: e.to, gain: e.gain, align: aligns[ak], pre: pre)
                 }
             var audible = !t.mute && (!soloing || heard.contains(t.id) || feeding.contains(t.id) || t.kind == .master)
             if let stem = o.stem { audible = t.id == stem || t.kind == .bus || t.kind == .master }

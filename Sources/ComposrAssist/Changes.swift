@@ -383,7 +383,7 @@ public enum Changes {
         },
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "mute", "solo", "reverb", "echo", "sends", "output", "position", "color", "input",
-            "stereo_input", "hear_input",
+            "stereo_input", "hear_input", "group", "sends_before_fader",
         ]) { c in
             let t = try c.track(any: true)
             var did: [String] = []
@@ -1039,6 +1039,24 @@ public enum Changes {
             }
             try c.edit(id) { $0.sends[b.id] = v < 1.5 ? nil : Send.db(v) }
             did.append("\(b.name) \(Int(v))%")
+        }
+        if let g = c.text("group") {
+            let n = g.trimmingCharacters(in: .whitespaces)
+            // A name that's there already is that group, however it's written.
+            let old = c.song.groups.first { $0.lowercased() == n.lowercased() }
+            let off = n.isEmpty || n.lowercased() == "none"
+            try c.edit(id) { $0.group = off ? nil : old ?? n }
+            did.append(off ? "in no group" : "in the group \(old ?? n)")
+        }
+        if let l = c.o["sends_before_fader"].list {
+            let b = try l.map { j -> ID in
+                guard let q = j.text, let b = match(q, c.song.buses, { $0.name }).first else {
+                    throw AssistError("sends_before_fader is a list of buses. Buses: \(c.song.buses.map(\.name).joined(separator: ", ")).")
+                }
+                return b.id
+            }
+            try c.edit(id) { $0.preSends = b.isEmpty ? nil : Set(b) }
+            did.append(b.isEmpty ? "all sends after the fader" : "\(b.count) send\(b.count == 1 ? "" : "s") before the fader")
         }
         if let o = c.text("output") {
             if o.lowercased() == "master" {

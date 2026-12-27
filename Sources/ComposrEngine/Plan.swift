@@ -155,7 +155,7 @@ final class Align: @unchecked Sendable {
         b.free()
     }
 }
-struct Edge { var to: Int, gain: Int, align: Align? }  // gain −1 is the main output, otherwise a send index
+struct Edge { var to: Int, gain: Int, align: Align?, pre = false }  // gain −1 is the main output, otherwise a send index
 
 final class PlanTrack: @unchecked Sendable {
     let id: ID, key: UInt64, kind: TrackKind

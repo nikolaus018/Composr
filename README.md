@@ -76,6 +76,7 @@ later take has them.
 
 - **Sing a few bars again:** drag across them on the track and record. Everything around them stays.
 - **Over a short beat** you can sing as long as you like: it goes on under your voice.
+- **Mixing:** turn on *Transport > Record Automation* and every control you move while the song plays is written down. Tracks can be grouped, sends can leave before the fader, the EQ shows the live spectrum, and the mixer measures loudness and true peak while it plays.
 - **Playing in:** pitch bend and the modulation wheel are recorded with the notes; click the name under the piano roll to draw them, or the sustain pedal. *Edit > Change Notes* has legato, strum, reverse and more, and **note effects** in the track settings arpeggiate or turn one key into a chord.
 - **Several microphones at once:** ⌥-click the record button of each track that should record along. The **tuner** is in the Track menu.
 - Takes are written to disk while you sing. If the app or the Mac goes down, the take is back when you open the song again.

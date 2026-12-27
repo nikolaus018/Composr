@@ -242,7 +242,12 @@ struct TrackHeader: View, @MainActor Equatable {
             })
     }
     private var volume: some View {
-        Slider(value: level, in: 0...1).controlSize(.mini).labelsHidden().resets {
+        Following(track: t.id, target: "volume") { n in
+            Slider(
+                value: Binding(
+                    get: { n.map { (max(-48.0, $0 * 72 - 60) + 48.0) / 60.0 } ?? level.wrappedValue }, set: { level.wrappedValue = $0 }),
+                in: 0...1)
+        }.controlSize(.mini).labelsHidden().resets {
             app.editTrack(t.id, "vol", label: "Change Volume") { $0.volume = 0 }
         }.help("Volume: \(dB(t.volume))").accessibilityLabel("\(t.name) volume")
     }
@@ -293,6 +298,8 @@ struct TrackHeader: View, @MainActor Equatable {
         Menu("Color") {
             ForEach(0..<10, id: \.self) { i in Button(Look.hueNames[i]) { app.color(track: t.id, i) } }
         }
+        Divider()
+        GroupMenu(track: t)
         Divider()
         Button("Delete Track", role: .destructive) { app.deleteTrack(t.id) }
     }

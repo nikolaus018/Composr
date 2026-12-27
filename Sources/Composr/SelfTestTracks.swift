@@ -377,6 +377,43 @@ extension SelfTest {
         a.undo()
         await wait(0.1)
         check(a.song.track(fader)!.automation?.isEmpty != false && a.song.track(fader)!.volume == set, "both undone")
+        // A group's faders move together, also when they write automation.
+        let g1 = a.song.parts[0].id
+        let g2 = a.song.parts[1].id
+        let v1 = a.song.track(g1)!.volume
+        let v2 = a.song.track(g2)!.volume
+        a.group(g1, "Both")
+        a.group(g2, "Both")
+        for k in 1...4 { a.editTrack(g1, "vol", label: "Change Volume") { $0.volume = v1 - Double(k) } }
+        check(abs(a.song.track(g2)!.volume - (v2 - 4)) < 0.001, "a grouped fader goes along", "\(v2) to \(a.song.track(g2)!.volume)")
+        a.editTrack(g1, label: "Mute") { $0.mute.toggle() }
+        check(a.song.track(g2)!.mute, "and is muted along")
+        a.undo()
+        a.undo()
+        check(a.song.track(g1)!.volume == v1 && a.song.track(g2)!.volume == v2 && !a.song.track(g2)!.mute, "undone together")
+        a.autoWrite = .touch
+        a.play(from: 8)
+        while a.engine.beat() < 8.5 || a.engine.beat() > 12 { await wait(0.02) }
+        for k in 1...5 {
+            a.editTrack(g1, "vol", label: "Change Volume") { $0.volume = v1 - Double(k) }
+            await wait(0.05)
+        }
+        await wait(1)
+        a.stop()
+        await wait(0.2)
+        a.autoWrite = .off
+        let low = a.song.track(g2)!.automation?.first { $0.target == "volume" }?.points.map { $0.value * 72 - 60 }.min() ?? 0
+        check(abs(low - (v2 - 5)) < 0.1 && a.song.track(g2)!.volume == v2, "a group writes automation together", "\(low)")
+        check(
+            a.loudness.integrated > -60 && a.loudness.truePeak > -60, "the loudness meter ran along",
+            "\(a.loudness.integrated) \(a.loudness.truePeak)")
+        a.screen = .mix
+        await wait(0.3)
+        a.mixFilter = .buses
+        await wait(0.2)
+        a.mixFilter = .all
+        a.screen = .song
+        await wait(0.2)
         // Everything is saved and comes back.
         let all = a.song
         a.saveNow()

@@ -132,6 +132,14 @@ extension AppModel {
         }
         return true
     }
+    /// The other faders of a group go along, each with a curve of its own.
+    func writesAlong(_ id: ID) {
+        guard let w = inHand[id + "|volume"], let now = song.track(id)?.volume else { return }
+        for o in song.linked(to: id) {
+            guard let v = (inHand[o + "|volume"]?.before ?? song.track(o))?.volume else { continue }
+            _ = writes(o) { $0.volume = Song.along(v, with: now, from: w.before.volume) }
+        }
+    }
     /// The control was let go, or the song stopped.
     private func finish(_ k: String, at b: Double) {
         guard let w = inHand.removeValue(forKey: k), let last = w.points.last else { return }
@@ -190,6 +198,15 @@ struct Following<C: View>: View {
             TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in content(app.follows(track, target)) }
         } else {
             content(nil)
+        }
+    }
+}
+extension AppModel {
+    func preFader(_ t: ID, _ bus: ID, _ on: Bool) {
+        editTrack(t, label: on ? "Send Before the Fader" : "Send After the Fader") {
+            var p = $0.preSends ?? []
+            if on { p.insert(bus) } else { p.remove(bus) }
+            $0.preSends = p.isEmpty ? nil : p
         }
     }
 }

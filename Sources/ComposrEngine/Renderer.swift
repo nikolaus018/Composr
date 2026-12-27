@@ -44,7 +44,10 @@ public final class Renderer: @unchecked Sendable {
     public let heard = RTFloat()
     public let passes = Atomic<Int>(0), overloads = Atomic<Int>(0)
     /// Rolling mono tap for the spectrum display.
-    public let scope = Ring<Float>(capacity: 8192)
+    /// What comes out of the master, without the metronome, for the loudness meter.
+    public let master = Ring<SIMD2<Float>>(capacity: 32768)
+    /// One track after its effects, for the spectrum behind its EQ. 0 is none.
+    public let watched = Ring<Float>(capacity: 16384), watch = Atomic<UInt64>(0)
 
     public init() {}
     /// The plan that was playing goes too. It once stayed, with all its instruments and effects, after every export, preview and look at the mix: 76 MB each time an assistant listened to a song.
@@ -113,7 +116,6 @@ public final class Renderer: @unchecked Sendable {
             block(outL + at, outR + at, m)
             at += m
         }
-        for i in stride(from: 0, to: frames, by: 2) { scope.push((outL[i] + outR[i]) * 0.5) }
     }
 
     private func adopt() {
@@ -335,6 +337,7 @@ public final class Renderer: @unchecked Sendable {
         input?.read(n)
         let last = p.tracks.count - 1
         let sounding = playing && pos >= startAt
+        let watching = watch.load(ordering: .relaxed)
 
         for (ti, t) in p.tracks.enumerated() {
             let st = t.strip
@@ -410,6 +413,7 @@ public final class Renderer: @unchecked Sendable {
                 st.keyL[i] = l[i]
                 st.keyR[i] = r[i]
             }
+            if t.key == watching { for i in 0..<n { watched.push((l[i] + r[i]) * 0.5) } }
             // Fader, pan and mute, ramped across the block.
             let g = dbToGain(st.params[0])
             let pan = st.params[1]
@@ -455,25 +459,28 @@ public final class Renderer: @unchecked Sendable {
                 var g0: Float = 1
                 var g1: Float = 1
                 if e.gain >= 0 {
-                    g1 = dbToGain(st.params[2 + e.gain])
+                    // Before the fader, but a muted track sends nothing.
+                    g1 = dbToGain(st.params[2 + e.gain]) * (e.pre ? st.open : 1)
                     g0 = st.sendGain[e.gain]
                     st.sendGain[e.gain] = g1
                     if g0 == 0, g1 == 0 { continue }
                 }
                 let k = (g1 - g0) / Float(n)
+                let sl = e.pre ? st.keyL : l
+                let sr = e.pre ? st.keyR : r
                 if let a = e.align {
                     for i in 0..<n {
                         let g = g0 + k * Float(i)
-                        a.a.write(l[i])
-                        a.b.write(r[i])
+                        a.a.write(sl[i])
+                        a.b.write(sr[i])
                         d.inL[i] += a.a.at(a.n + 1) * g
                         d.inR[i] += a.b.at(a.n + 1) * g
                     }
                 } else {
                     for i in 0..<n {
                         let g = g0 + k * Float(i)
-                        d.inL[i] += l[i] * g
-                        d.inR[i] += r[i] * g
+                        d.inL[i] += sl[i] * g
+                        d.inR[i] += sr[i] * g
                     }
                 }
             }
@@ -561,6 +568,7 @@ public final class Renderer: @unchecked Sendable {
         }
         lastL = outL[n - 1]
         lastR = outR[n - 1]
+        if playing { for i in 0..<n { master.push(SIMD2(outL[i], outR[i])) } }
         if playing, metronome || pos < startAt { click(outL, outR, n, p) } else { clickEnv = 0 }
         var a: Float = 0
         var b: Float = 0

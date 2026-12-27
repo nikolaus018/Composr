@@ -4,7 +4,7 @@ import ComposrEngine
 import SwiftUI
 
 struct EQCurve: View {
-    var slot: EffectSlot, tint: Color, set: (String, Double) -> Void
+    var slot: EffectSlot, tint: Color, track: ID, set: (String, Double) -> Void
     @State private var grab: Int?
     static let bands = [("lowF", "lowG"), ("midF", "midG"), ("mid2F", "mid2G"), ("highF", "highG")]
     private func v(_ i: String) -> Double { slot.params[i] ?? Double(EffectKind.find("eq")!.specs.first { $0.id == i }!.def) }
@@ -12,7 +12,7 @@ struct EQCurve: View {
     private func y(_ d: Double, _ H: CGFloat) -> CGFloat { H / 2 - d / 20 * H / 2 }
     var body: some View {
         GeometryReader { g in
-            Canvas { c, s in draw(&c, s) }.contentShape(Rectangle())
+            Canvas { c, s in draw(&c, s) }.background { SpectrumShape(track: track) }.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag($0, g.size) }.onEnded { _ in grab = nil })
                 .simultaneousGesture(
                     SpatialTapGesture(count: 2).onEnded { t in

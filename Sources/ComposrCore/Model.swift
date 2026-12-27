@@ -830,6 +830,10 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     /// Soloed drums of a kit, by pad. Nil when the whole channel is soloed.
     public var soloPads: Set<Int>?
     public var sends: [ID: Double]  // bus → dB
+    /// Sends that leave before the fader, so it doesn't change them.
+    public var preSends: Set<ID>?
+    /// Tracks with the same group move their faders, mutes and solos together.
+    public var group: String?
     public var output: ID?  // nil is the master
     public var input: Int  // first hardware channel, 0-based
     public var stereoInput: Bool

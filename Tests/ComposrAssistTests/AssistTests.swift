@@ -47,6 +47,31 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(s.rhythms.allSatisfy { s.usage(ofRhythm: $0.id) > 0 })
         #expect(Exporter.measure(Exporter.render(s, store: AudioStore(), tail: 0)).integrated > -40)
     }
+    @Test func groupsAndEarlySends() throws {
+        var s = beat()
+        _ = try Changes.apply(
+            [
+                ["op": "edit_track", "track": "Drums", "group": "Rhythm"], ["op": "edit_track", "track": "Bass", "group": "rhythm"],
+                ["op": "edit_track", "track": "Keys", "reverb": 30, "sends_before_fader": ["Reverb"]],
+            ], to: &s, Focus())
+        let d = try s.find(track: "drums", Focus())
+        let b = try s.find(track: "bass", Focus())
+        #expect(s.groups == ["Rhythm"] && s.linked(to: d.id) == [b.id])
+        #expect(try s.find(track: "keys", Focus()).preSends?.count == 1)
+        #expect(Describe.overview(s, Focus()).contains("group Rhythm") && Describe.overview(s, Focus()).contains("before the fader"))
+        // The rest of the group goes along, keeps its distance even past the end of the scale, and nothing else moves.
+        let base = s
+        let i = s.trackIndex(d.id)!
+        s.tracks[i].volume = -59
+        s.follow(d.id, from: base)
+        s.tracks[i].volume = d.volume + 3
+        s.tracks[i].mute = true
+        s.follow(d.id, from: base)
+        #expect(
+            abs(s.track(b.id)!.volume - b.volume - 3) < 1e-9 && s.track(b.id)!.mute && !s.tracks.contains { $0.name == "Keys" && $0.mute })
+        _ = try Changes.apply([["op": "edit_track", "track": "Bass", "group": "none"]], to: &s, Focus())
+        #expect(s.linked(to: d.id).isEmpty)
+    }
     @Test func noteEffectsAreSetAndWrittenOut() throws {
         var s = beat().toTracks()
         let k = try s.find(track: "keys", Focus())

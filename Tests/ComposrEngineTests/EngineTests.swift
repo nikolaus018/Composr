@@ -263,7 +263,7 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
             slot.pointee = { _, _, _, _, _, _ in if let w = watched, pthread_equal(pthread_self(), w) != 0 { allocations += 1 } }
             for _ in 0..<1500 {
                 p.r.render(l, r, 512)
-                while p.r.scope.pop() != nil {}
+                while p.r.master.pop() != nil {}
             }
             slot.pointee = nil
             watched = nil

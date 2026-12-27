@@ -338,6 +338,10 @@ enum PartTab: String, CaseIterable {
     var autoWrite = AutomationMode.off { didSet { if autoWrite != oldValue { endWriting() } } }
     @ObservationIgnored var inHand: [String: Written] = [:]
     @ObservationIgnored var writeSerial = 0
+    var mixFilter = MixFilter.all
+    /// How loud the song has been since it was started.
+    @ObservationIgnored let loudness = LoudnessMeter()
+    @ObservationIgnored private var wasPlaying = false
     @ObservationIgnored var writtenTo = 0.0
     var referencing = false
     var versions = false
@@ -968,8 +972,19 @@ enum PartTab: String, CaseIterable {
     }
     func editTrack(_ id: ID? = nil, _ key: String? = nil, label: String? = nil, _ f: (inout Track) -> Void) {
         guard let id = id ?? trackID else { return }
-        if autoWrite != .off, writes(id, f) { return }
-        edit(key.map { $0 + id }, label: label) { s in if let i = s.trackIndex(id) { f(&s.tracks[i]) } }
+        // Holding Option moves one track of a group alone.
+        let along = song.track(id)?.group != nil && !NSEvent.modifierFlags.contains(.option)
+        if autoWrite != .off, writes(id, f) {
+            if along { writesAlong(id) }
+            return
+        }
+        let k = key.map { $0 + id }
+        let base = k != nil && k == lastKey && Date().timeIntervalSince(lastEdit) < 1.2 ? undoStack.last?.song ?? song : song
+        edit(k, label: label) { s in
+            guard let i = s.trackIndex(id) else { return }
+            f(&s.tracks[i])
+            if along { s.follow(id, from: base) }
+        }
     }
 
     // MARK: Tracks, lines, sections
@@ -1328,6 +1343,16 @@ enum PartTab: String, CaseIterable {
         let c = engine.renderer.clock.playing
         if playing, !c, recording == nil { playing = false } else if !playing, c { playing = true }
         watchWriting()
+        if playing != wasPlaying {
+            wasPlaying = playing
+            if playing {
+                engine.renderer.master.clear()
+                loudness.reset()
+            }
+        }
+        var out: [SIMD2<Float>] = []
+        while let v = engine.renderer.master.pop() { out.append(v) }
+        loudness.feed(out)
         if playing, !loopSection, engine.beat() > max(song.totalBeats, loopRange?.upperBound ?? 0) + 2, recording == nil {
             stop()
             let was = again

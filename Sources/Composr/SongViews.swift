@@ -8,23 +8,27 @@ import UniformTypeIdentifiers
 struct MixView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let list = app.song.tracks.filter { $0.kind != .master }
-        GeometryReader { g in
-            HStack(spacing: 0) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        ForEach(list) { t in
-                            ChannelStrip(track: t)
-                            Divider()
-                        }
-                    }.frame(height: g.size.height)
+        let list = app.song.tracks.filter { $0.kind != .master && app.mixFilter.shows($0, app.track) }
+        VStack(spacing: 0) {
+            MixBar().background(Look.desk)
+            Divider()
+            GeometryReader { g in
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 0) {
+                            ForEach(list) { t in
+                                ChannelStrip(track: t)
+                                Divider()
+                            }
+                        }.frame(height: g.size.height)
+                    }
+                    if let m = app.song.master {
+                        Divider()
+                        ChannelStrip(track: m)
+                    }
                 }
-                if let m = app.song.master {
-                    Divider()
-                    ChannelStrip(track: m)
-                }
-            }
-        }.background(Look.desk)
+            }.background(Look.desk)
+        }
     }
 }
 struct ChannelStrip: View {
@@ -34,7 +38,7 @@ struct ChannelStrip: View {
     var body: some View {
         let on = app.trackID == track.id
         let tint = track.kind == .master ? Color.secondary : Look.hue(track.color)
-        let buses = track.kind == .master ? [] : Array(app.song.buses.filter { $0.id != track.id }.prefix(3))
+        let buses = track.kind == .master ? [] : Array(app.song.buses.filter { $0.id != track.id })
         let strip = app.engine.currentPlan()?.strip(track.id)
         VStack(spacing: 10) {
             ScrollView(showsIndicators: false) {
@@ -64,32 +68,40 @@ struct ChannelStrip: View {
                 }
             }.frame(minHeight: 72, maxHeight: 132)
             if !app.song.buses.isEmpty {
-                VStack(spacing: 5) {
-                    ForEach(buses) { b in
-                        let db = track.sends[b.id] ?? -60
-                        HStack(spacing: 5) {
-                            Text(b.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(width: 36, alignment: .leading)
-                            Slider(
-                                value: Binding(
-                                    get: { Send.percent(db) / 100 },
-                                    set: { n in
-                                        app.editTrack(track.id, "send" + b.id, label: "Change Send") {
-                                            $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100)
-                                        }
-                                    }), in: 0...1
-                            ).controlSize(.mini).labelsHidden().resets {
-                                app.editTrack(track.id, "send" + b.id, label: "Change Send") { $0.sends[b.id] = nil }
-                            }.accessibilityLabel("Send to \(b.name)").disabled(
-                                track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id))
-                        }.help(
-                            track.sends[b.id] != nil || app.song.canSend(track.id, to: b.id)
-                                ? "Send to \(b.name): \(Send.text(db))" : "\(b.name) already goes into \(track.name)"
-                        ).opacity(track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id) ? 0.4 : 1).contextMenu {
-                            Button("Turn Off") { app.editTrack(track.id) { $0.sends[b.id] = nil } }
-                            Button("Automate…") { app.automate("send.\(b.id)", track.id) }
+                // Every bus can be reached; more than three scroll.
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 5) {
+                        ForEach(buses) { b in
+                            let db = track.sends[b.id] ?? -60
+                            HStack(spacing: 5) {
+                                Text(b.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(width: 36, alignment: .leading)
+                                Slider(
+                                    value: Binding(
+                                        get: { Send.percent(db) / 100 },
+                                        set: { n in
+                                            app.editTrack(track.id, "send" + b.id, label: "Change Send") {
+                                                $0.sends[b.id] = n < 0.015 ? nil : Send.db(n * 100)
+                                            }
+                                        }), in: 0...1
+                                ).controlSize(.mini).labelsHidden().resets {
+                                    app.editTrack(track.id, "send" + b.id, label: "Change Send") { $0.sends[b.id] = nil }
+                                }.accessibilityLabel("Send to \(b.name)").disabled(
+                                    track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id))
+                            }.help(
+                                track.sends[b.id] != nil || app.song.canSend(track.id, to: b.id)
+                                    ? "Send to \(b.name): \(Send.text(db))\(track.preSends?.contains(b.id) == true ? ", before the fader" : "")"
+                                    : "\(b.name) already goes into \(track.name)"
+                            ).opacity(track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id) ? 0.4 : 1).contextMenu {
+                                Button("Turn Off") { app.editTrack(track.id) { $0.sends[b.id] = nil } }
+                                Toggle(
+                                    "Before the Fader",
+                                    isOn: Binding(
+                                        get: { track.preSends?.contains(b.id) == true }, set: { app.preFader(track.id, b.id, $0) }))
+                                Button("Automate…") { app.automate("send.\(b.id)", track.id) }
+                            }
                         }
                     }
-                }.frame(height: CGFloat(min(3, app.song.buses.count)) * 19, alignment: .bottom)
+                }.scrollBounceBehavior(.basedOnSize).frame(height: CGFloat(min(3, app.song.buses.count)) * 19, alignment: .bottom)
             }  // the same height everywhere, so the faders line up
             HStack(spacing: 5) {
                 Text("Pan").font(.caption2).foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
@@ -155,12 +167,18 @@ struct ChannelStrip: View {
                 }
             }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture(count: 2) { if track.kind != .master { naming = true } }
                 .help(track.kind == .master ? "" : "Double-click to rename")
+            // The same height for every channel, so the faders line up.
+            if !app.song.groups.isEmpty {
+                Text(track.group.map { "Group: \($0)" } ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(
+                    "Volume, mute and solo of this group move together. Hold ⌥ to move one alone.")
+            }
         }.padding(.horizontal, 10).padding(.vertical, 12).frame(width: 118).background(
             on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)
         ).contentShape(Rectangle()).simultaneousGesture(TapGesture().onEnded { if app.trackID != track.id { app.trackID = track.id } })
             .contextMenu {
                 if track.kind != .master {
                     Button("Rename…") { naming = true }
+                    GroupMenu(track: track)
                     if !app.song.buses.isEmpty {
                         Picker(
                             "Output",

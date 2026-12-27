@@ -40,7 +40,7 @@ public enum Exporter {
                     let m = min(chunk, (stopped ? n : body) - at)
                     r.render(a.baseAddress! + at, b.baseAddress! + at, m)
                     at += m
-                    while r.scope.pop() != nil {}
+                    while r.master.pop() != nil {}
                     if at % (chunk * 64) == 0, let progress, !progress(Double(at) / Double(n)) { return }
                 }
             }

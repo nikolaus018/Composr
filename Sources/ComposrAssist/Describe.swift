@@ -82,8 +82,9 @@ public enum Describe {
         if abs(t.pan) > 0.01 { d.append("\(Int((abs(t.pan) * 100).rounded())) \(t.pan < 0 ? "left" : "right")") }
         if t.mute { d.append("MUTED") }
         if t.solo { d.append("SOLO") }
+        if let g = t.group { d.append("group \(g)") }
         for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 {
-            if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))") }
+            if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))\(t.preSends?.contains(b) == true ? " before the fader" : "")") }
         }
         if let n = t.noteEffects, !n.isEmpty {
             d.append("note effects: " + n.map { $0.kind.title + ($0.bypass ? " (off)" : "") }.joined(separator: ", "))
