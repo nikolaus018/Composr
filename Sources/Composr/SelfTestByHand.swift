@@ -89,7 +89,7 @@ extension SelfTest {
         if dark { print("the display is asleep, so playheads are moved by hand") }
         func beat() {
             guard dark else { return }
-            for v in [find(RackCanvas.self), find(PlaylistCanvas.self)] as [TimeCanvas?] { _ = v?.perform(NSSelectorFromString("tick")) }
+            for v in [find(RackCanvas.self), find(TracksCanvas.self)] as [TimeCanvas?] { _ = v?.perform(NSSelectorFromString("tick")) }
         }
         a.newSong()
         await shot("blank")
@@ -120,15 +120,21 @@ extension SelfTest {
         await shot("beat")
         await key(49, " ")
         await wait(0.5)
-        check(a.playing && a.loopSection, "Space plays the pattern")
+        check(a.playing, "Space plays")
         await key(49, " ")
         await wait(0.15)
-        check(!a.playing && a.engine.beat() < 0.01, "and stops it, back at the top", "\(a.engine.beat())")
+        let stood = a.engine.beat()
+        check(!a.playing && stood > 0.1, "and stops where it is", "\(stood)")
+        a.rewind()
+        await wait(0.1)
+        beat()
         if let h = r.layer?.sublayers?.first(where: { $0.zPosition == 10 }) {
-            check(h.isHidden || h.frame.minX < 1, "and the playhead is drawn there too", "\(h.frame.minX)")
+            check(a.engine.beat() < 0.01 && (h.isHidden || h.frame.minX < 1), "the beginning is drawn there too", "\(h.frame.minX)")
         }
         // An instrument, notes by double-clicking.
         a.use(sound: Library.preset("Grand Piano"))
+        await wait(0.3)
+        a.newRegion(on: a.trackID!, at: 0)
         await wait(0.4)
         await shot("empty-roll")
         guard var g = a.grid else {
@@ -157,38 +163,40 @@ extension SelfTest {
         await shot("panel-open")
         atOnce { a.panelOpen = false }
         await wait(0.3)
-        // The playlist: another pattern, placed by double-clicking, then the whole thing as a song.
-        guard var l = find(PlaylistCanvas.self) else {
-            check(false, "a playlist")
+        // The tracks: a second region for the drums, further on.
+        guard var l = find(TracksCanvas.self) else {
+            check(false, "tracks")
             exit(1)
         }
-        let first = a.sectionID!
-        func spot(_ bar: Double, _ row: Int) -> CGPoint {
-            CGPoint(x: (bar - 1 + 0.4) * 4 * l.beatW, y: PlaylistCanvas.ruler + (CGFloat(row) + 0.5) * PlaylistCanvas.row)
+        let snap = a.regionSnap
+        a.regionSnap = a.song.barLength
+        let kit0 = a.song.parts[0].id
+        let piano = a.song.parts[1].id
+        func open(_ t: ID, _ k: Int) { a.open(region: a.song.regions(on: t)[k].use.id) }
+        func spot(_ beat: Double, _ row: Int) -> CGPoint {
+            CGPoint(x: beat * l.beatW, y: TracksCanvas.top + (CGFloat(row) + 0.7) * a.trackHeight)
         }
-        a.toggleLoop()
-        a.newPattern()
-        await wait(0.2)
-        check(a.loopSection, "a new pattern is what you hear, although the song was chosen")
-        await shot("new-pattern")
-        a.pane = .steps
+        await click(l, spot(17, 0), 2)
+        check(
+            a.song.regions(on: kit0).map(\.start) == [0, 16] && a.part?.lanes.count == 4, "a double-click makes a region, with its drums")
+        await shot("new-region")
         await wait(0.3)
-        if let r = find(RackCanvas.self) { for k in 0..<4 { await click(r, step(0, k * 4 + 2)) } }
-        await click(l, spot(2, 0), 2)
-        check(a.song.arrangement.count == 2, "a double-click places it")
-        await shot("placed")
-        a.toggleLoop()
+        if let r = find(RackCanvas.self) {
+            let sw = r.beatW / 4
+            for k in 0..<4 { await click(r, CGPoint(x: (CGFloat(k * 4 + 2) + 0.5) * sw, y: step(0, 0).y)) }
+        }
+        check(a.rhythm?.hits.count == 4, "and steps go into it", "\(a.rhythm?.hits.count ?? -1)")
         a.seek(0)
         await wait(0.15)
-        await click(l, spot(2, 0))
+        await click(l, spot(17, 0))
         await wait(0.15)
-        check(abs(a.engine.beat()) < 0.01, "choosing a block leaves the playhead alone", "\(a.engine.beat())")
+        check(abs(a.engine.beat()) < 0.01, "choosing a region leaves the playhead alone", "\(a.engine.beat())")
         await key(49, " ")
         await wait(0.4)
         check(a.playing && a.engine.beat() < 2, "so Space plays from where you were")
         await key(49, " ")
-        // Copy a block, look at the mixer, come back: the zoom, the place and the copy are still there, and it lands where you click.
-        await click(l, spot(2, 0))
+        // Copy a region, look at the mixer, come back: the zoom, the place and the copy are still there, and it lands where you click.
+        await click(l, spot(17, 0))
         await shortcut("c", .command)
         l.zoomStep(1.4)
         l.zoomStep(1.4)
@@ -197,52 +205,41 @@ extension SelfTest {
         await wait(0.3)
         a.screen = .song
         await wait(0.4)
-        if let m = find(PlaylistCanvas.self) {
-            check(abs(m.beatW - wide) < 0.5, "the playlist is as far zoomed in as before the mixer", "\(m.beatW) and \(wide)")
-            m.zoomToFit()
-            let n = a.song.arrangement.count
-            await click(m, CGPoint(x: 5.4 * 4 * m.beatW, y: PlaylistCanvas.ruler + 2.5 * PlaylistCanvas.row))
-            await shortcut("v", .command)
-            let u = a.song.arrangement.last
-            check(
-                a.song.arrangement.count == n + 1 && u?.at == 20 && u?.row == 2,
-                "a copied block survives the mixer and lands where you clicked", "\(u?.at ?? -1), row \(u?.row ?? -1)")
-            await shot("pasted-block")
-            a.undo()
-            check(a.song.arrangement.count == n, "one undo takes it back")
-            await wait(0.2)
-        }
-        guard let again = find(PlaylistCanvas.self) else {
-            check(false, "a playlist after the mixer")
+        guard let again = find(TracksCanvas.self) else {
+            check(false, "tracks after the mixer")
             exit(1)
         }
         l = again
-        await click(l, spot(1, 0))
-        check(a.sectionID == first, "clicking the first block opens its pattern")
-        check(a.pane == .steps || a.pane == .roll, "in an editor")
-        // Below it the piano roll is open. A chosen block still answers to the keys, whatever the editor shows and also after playing; they go to the notes once you go there.
-        a.trackID = a.song.parts.first { $0.kind == .instrument }!.id
-        a.pane = .roll
-        await wait(0.3)
-        let had = a.song.arrangement.count
-        await click(l, spot(2, 0))
+        check(abs(l.beatW - wide) < 0.5, "the tracks are as far zoomed in as before the mixer", "\(l.beatW) and \(wide)")
+        l.zoomToFit()
+        let count = a.song.arrangement.count
+        await click(l, spot(25, 0))
+        await shortcut("v", .command)
+        check(
+            a.song.arrangement.count == count + 1 && a.song.regions(on: kit0).map(\.start) == [0, 16, 24],
+            "a copied region survives the mixer and lands where you clicked", "\(a.song.regions(on: kit0).map(\.start))")
+        await shot("pasted-region")
+        a.undo()
+        check(a.song.arrangement.count == count, "one undo takes it back")
+        await wait(0.2)
+        // Below it the piano roll is open. A chosen region still answers to the keys, whatever the editor shows and also after playing; they go to the notes once you go there.
+        await click(l, spot(2, 1))
+        check(a.useID == a.song.regions(on: piano)[0].use.id && a.pane == .roll, "clicking a region opens it, in its editor")
         await wait(0.3)
         await shortcut("d", .command)
-        check(a.song.arrangement.count == had + 1, "⌘D copies a block that was just opened", "\(a.song.arrangement.count), was \(had)")
+        check(a.song.regions(on: piano).count == 2, "⌘D copies a region that was just opened", "\(a.song.regions(on: piano).count)")
         a.undo()
         await wait(0.1)
-        await click(l, spot(1, 0))
+        await click(l, spot(2, 1))
         await key(49, " ")
         await wait(0.3)
         await key(49, " ")
         await wait(0.2)
         await key(51)
-        check(
-            a.song.arrangement.count == had - 1, "Delete removes the chosen block after listening",
-            "\(a.song.arrangement.count), was \(had)")
+        check(a.song.regions(on: piano).isEmpty, "Delete removes the chosen region after listening")
         a.undo()
         await wait(0.2)
-        await click(l, spot(1, 0))
+        await click(l, spot(2, 1))
         await wait(0.2)
         await shortcut("2", .command)
         await wait(0.2)
@@ -260,49 +257,36 @@ extension SelfTest {
         a.screen = .mix
         await shot("mixer")
         a.screen = .song
-        // A row goes to another pattern by copy and paste. Arrow keys never change what's open.
-        a.pane = .steps
-        a.open(pattern: first)
+        // A row goes to another region by copy and paste.
+        open(kit0, 0)
         await wait(0.3)
         if let r = find(RackCanvas.self) {
-            a.trackID = a.song.parts[0].id
             a.laneID = a.part?.lanes[3].id
             a.surface = r
             let hats = a.rhythm?.hits.count ?? 0
             check(r.copyOut(), "a row can be copied")
-            a.open(pattern: a.song.sections[1].id)
-            a.trackID = a.song.parts[0].id
+            open(kit0, 1)
             a.laneID = a.part?.lanes[3].id
             await wait(0.2)
             _ = a.surface?.pasteIn()
-            check(a.rhythm?.hits.count == hats && hats == 16, "and pasted into another pattern", "\(a.rhythm?.hits.count ?? 0)")
+            check(a.rhythm?.hits.count == hats && hats == 16, "and pasted into another region", "\(a.rhythm?.hits.count ?? 0)")
             await shot("pasted")
-        }
-        do {
-            let piano = a.song.parts.first { $0.kind == .instrument }!.id
-            a.open(pattern: first)
-            a.trackID = piano
-            let n = a.gridNotes.map(\.pitch)
-            check(a.copyRow(), "so can a melody")
-            a.open(pattern: a.song.sections[1].id)
-            a.trackID = piano
-            _ = a.pasteRow()
-            check(a.gridNotes.map(\.pitch) == n && n.count == 4, "and it arrives note for note", "\(a.gridNotes.map(\.pitch))")
-            a.undo()
+        } else {
+            check(false, "the steps are back")
         }
         w.setContentSize(NSSize(width: 960, height: 600))
         atOnce { a.panelOpen = true }
         a.trackID = a.song.parts.first { $0.kind == .instrument }!.id
         a.pane = .roll
+        await wait(0.2)
         await shot("small-roll")
         check(hidden().isEmpty, "nothing is pushed aside: small-roll", hidden().joined(separator: ", "))
-        a.open(pattern: first)
-        a.trackID = a.song.parts.first { $0.kind == .instrument }!.id
+        open(piano, 0)
         a.pickAll()
         await shot("small-selected")
         check(hidden().isEmpty, "nothing is pushed aside: small-selected", hidden().joined(separator: ", "))
         a.picked = []
-        a.pane = .steps
+        open(kit0, 0)
         await shot("small-steps")
         check(hidden().isEmpty, "nothing is pushed aside: small-steps", hidden().joined(separator: ", "))
         a.tab = .automation
@@ -311,13 +295,14 @@ extension SelfTest {
         a.tab = .notes
         atOnce { a.panelOpen = false }
         w.setContentSize(NSSize(width: 1280, height: 800))
-        a.open(pattern: a.song.sections[1].id)
+        open(kit0, 1)
         await wait(0.3)
-        let was = a.sectionID
+        let was = a.useID
         await key(124)
         await key(123)
-        check(a.sectionID == was, "arrow keys leave the open pattern alone")
+        check(a.useID == was, "arrow keys leave the open region alone")
         // Undo all the way back to nothing.
+        let whole = a.song
         var steps = 0
         while a.canUndo, steps < 200 {
             a.undo()
@@ -326,26 +311,22 @@ extension SelfTest {
         check(
             a.song.rhythms.allSatisfy { $0.hits.isEmpty } && a.song.arrangement.count == 1, "undo goes all the way back", "\(steps) steps")
         while a.canRedo { a.redo() }
-        check(a.song.arrangement.count == 2 && a.song.parts.count == 2, "and redo brings it all back")
+        check(a.song == whole, "and redo brings it all back")
         await shot("end")
-        // Stopped, a pattern is back at its top, and so is the line you see.
-        a.pane = .steps
-        a.loopSection = true
+        // While it plays, the line moves over the tracks and through the region under it.
+        open(kit0, 0)
         a.play(from: 0)
         await wait(0.9)
         beat()
-        let ran = find(RackCanvas.self).map { !$0.head.isHidden } ?? false
-        a.stop()
-        await wait(0.5)
-        beat()
+        let over = find(TracksCanvas.self)?.head
         check(
-            ran && find(RackCanvas.self)?.head.isHidden == true && find(PlaylistCanvas.self)?.head.isHidden == true,
-            "the playhead goes back with the pattern")
-        // Copy and paste mean the same everywhere: it lands where you last clicked, never where the pointer happens to be.
+            over?.isHidden == false && over!.frame.minX > 1 && find(RackCanvas.self)?.head.isHidden == false,
+            "the playhead moves over the tracks and through the open region")
         a.stop()
-        a.open(pattern: first)
-        a.setBars(4)
-        a.trackID = a.song.parts[0].id
+        a.rewind()
+        await wait(0.3)
+        // Copy and paste mean the same everywhere: it lands where you last clicked, never where the pointer happens to be.
+        open(kit0, 0)
         a.automating = "volume"
         a.tab = .automation
         await wait(0.4)
@@ -357,7 +338,7 @@ extension SelfTest {
             await shortcut("c", .command)
             await click(c, bar(2.0, 150))
             await shortcut("v", .command)
-            let p = (a.part?.automation.first?.points ?? []).map(\.beat).sorted()
+            let p = (a.automation(kit0).first { $0.target == "volume" }?.points ?? []).map(\.beat).sorted()
             check(p == [1, 2, 8, 9], "automation is pasted where you clicked", "\(p)")
             a.undo()
         } else {
@@ -365,33 +346,30 @@ extension SelfTest {
         }
         a.tab = .notes
         a.addTrack(.audio)
-        a.loopSection = true
         a.engine.flush()
         let tone = (0..<96_000).map { Float(sin(Double($0) * 0.03)) * 0.2 }
         a.keepVoice(Recording(channels: [tone], passes: [0], passLength: 2, startBeat: 0, dropped: 0), play: false)
         a.stop()
-        a.pane = .roll
         await wait(0.5)
-        if let c = find(ClipCanvas.self), let one = a.part?.clips.first {
-            a.editPart { p, _ in p.clips[0].trimEnd(to: 3) }
-            await wait(0.3)
-            await click(c, CGPoint(x: 1.5 * c.beatW, y: 10))
+        let sung = a.trackID!
+        if let c = find(TracksCanvas.self), let one = a.song.regions(on: sung).first, let clip = a.song.clip(in: one.use.id) {
+            l = c
+            await click(c, spot(one.start + 0.8, 2))
             await shortcut("c", .command)
-            await click(c, CGPoint(x: 8 * c.beatW + 1, y: 100))
+            await click(c, spot(17, 2))
             await shortcut("v", .command)
-            let l = a.part?.clips ?? []
+            let g = a.song.regions(on: sung)
             check(
-                l.count == 2 && l.last?.start == 8 && l.last?.id != one.id && l.last?.takes == l.first?.takes,
-                "a recording is copied and pasted where you clicked", l.map { "\($0.start)" }.joined(separator: " "))
+                g.count == 2 && g.last?.start == 16 && a.song.clip(in: g.last!.use.id)?.takes.map(\.file) == clip.takes.map(\.file),
+                "a recording is copied and pasted where you clicked", "\(g.map(\.start))")
             await shot("pasted-recording")
             a.undo()
-            check(a.part?.clips.count == 1, "and one undo takes it away")
+            check(a.song.regions(on: sung).count == 1, "and one undo takes it away")
         } else {
-            check(false, "a recording to copy", "\(a.part?.clips.count ?? -1)")
+            check(false, "a recording to copy", "\(a.song.regions(on: sung).count)")
         }
-        a.setBars(1)
-        a.open(pattern: first)
-        a.pane = .steps
+        a.regionSnap = snap
+        open(kit0, 0)
         await wait(0.2)
         // The mixer: a fader follows the pointer all the way, in one undo step, and a double-click brings it back to 0.
         inFront(w)
@@ -565,7 +543,6 @@ extension SelfTest {
         a.edit { $0.lyrics = "one\ntwo\nthree" }
         a.panelOpen = true
         a.singing = true
-        a.loopSection = false
         a.startTiming()
         await wait(0.7)
         await key(49, " ")
@@ -586,7 +563,6 @@ extension SelfTest {
         check(a.timingLines == nil && !a.playing && a.cues.count == 3, "Esc leaves it as it was")
         a.edit { $0.lyrics = old }
         a.singing = false
-        a.loopSection = true
         // A new song that was only talked about is kept with its chat. One that was only looked at isn't.
         let mine = a.store!.url
         a.newSong()
