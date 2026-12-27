@@ -230,6 +230,9 @@ extension AppModel {
             keysOpen = true
             keysForRecording = true
         }
+        // Keys have to sound when they're pressed, so what comes late rests until the recording is done.
+        direct = true
+        if engine.currentPlan()?.latency ?? 0 > 240 { reload() }
         engine.metronome(true)
         if playing { return }  // join in where the music is
         if isBlank {
@@ -247,6 +250,8 @@ extension AppModel {
         pedalled = []
         let got = Array(recent.dropFirst(min(mark, recent.count))).filter { $0.beat >= -0.2 }.sorted { $0.on < $1.on }
         recording = nil
+        direct = false
+        reload()
         backToRecording()
         engine.metronome(metronome)
         if keysForRecording {

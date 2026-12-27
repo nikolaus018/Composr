@@ -38,4 +38,16 @@ struct AloneTests {
             #expect(top > 0.001 && off < top * 0.02, "\(t.name): \(off) of \(top)")
         }
     }
+    /// While somebody plays along, a voice transformer on another track mustn't hold everything back.
+    @Test func nothingComesLateWhileRecording() {
+        var s = Library.song(Starter.all[1]).toTracks()
+        s.tracks[0].effects.append(EffectSlot("shifter", [:]))
+        let c = Compiler(store: AudioStore())
+        let was = c.compile(s, CompileOptions()).latency
+        var o = CompileOptions()
+        o.direct = true
+        let now = c.compile(s, o).latency
+        #expect(was > 1500 && now < 300, "\(was) \(now)")
+        #expect(c.compile(s, CompileOptions()).latency == was)
+    }
 }

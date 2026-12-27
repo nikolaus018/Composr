@@ -284,7 +284,7 @@ public final class Plan: @unchecked Sendable {
     /// The loop in beats, to tell whether it's still the same one after an edit.
     let loop: ClosedRange<Double>?
     /// How many samples later than its place on the timeline everything is heard, because of effects that look ahead.
-    let latency: Int
+    public let latency: Int
     /// Which version this is. A different slot means a different set of instruments.
     let slot: Int
     /// The notes of the key, from each moment it changes.

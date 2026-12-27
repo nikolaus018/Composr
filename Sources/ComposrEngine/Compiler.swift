@@ -13,6 +13,8 @@ public struct CompileOptions: Sendable {
     public var wait: Bool
     /// Only this track, with its effects but without master processing; for stems.
     public var stem: ID?
+    /// Somebody is singing or playing along: effects that need more than a few milliseconds to look ahead rest, or everything would come late.
+    public var direct = false
     public init(
         scope: PlayScope = .song, loop: ClosedRange<Double>? = nil, slot: Int = 0, jump: Double? = nil, wait: Bool = false, stem: ID? = nil
     ) {
@@ -142,6 +144,8 @@ public final class Compiler: @unchecked Sendable {
                 let key = prefix + t.id + "/" + fx.id
                 live.insert(key)
                 if effects[key]?.kind != fx.type { effects[key] = Held(kind: fx.type, node: k.make(k)) }
+                // What's on the voice itself stays: whoever turned it on wants to hear it.
+                if o.direct, !t.monitor, effects[key]!.node.latency > 240 { return nil }
                 return (fx, effects[key]!.node)
             }.compactMap { $0 }
         }

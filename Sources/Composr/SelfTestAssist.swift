@@ -596,6 +596,7 @@ extension SelfTest {
             a.newSong(named: "Quick")
             a.addTrack(.instrument, preset: "Grand Piano")
             let was = a.song
+            let quick = a.store!.url
             var n = 0
             while a.finishing != nil, n < 300 {
                 n += 1
@@ -606,12 +607,14 @@ extension SelfTest {
             a.open(u)
             async let r = a.assistant.handle("change", ["do": [["op": "balance"]], "why": "Balance", "sure": true], "Claude")
             await Task.yield()
-            let v = a.store!.url
-            a.open(v.deletingLastPathComponent().appendingPathComponent("Quick.composr"))
+            a.open(quick)
             let said = await r
             check(
-                a.song.tracks == was.tracks && (said.failed || a.store?.url == v), "and neither does what Claude was working on", said.text)
+                a.store?.url == quick && a.song.tracks == was.tracks, "and neither does what Claude was working on",
+                "\(a.store?.url.lastPathComponent ?? "") \(SongDiff.changes(from: was, to: a.song).map { "\($0.what) \($0.detail)" }) \(said.text)"
+            )
             a.open(singer)
+            for d in [u, quick] { try? FileManager.default.removeItem(at: d) }
         }
         // A MIDI file made here comes back in with the same notes, and a sound can be renamed or a song's file moved without confusing anyone.
         do {

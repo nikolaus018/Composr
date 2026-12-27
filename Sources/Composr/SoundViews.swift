@@ -165,7 +165,8 @@ struct ClipSettings: View {
                     }
                 }
                 Toggle("Input Monitoring", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help(
-                    "Hear yourself through this track’s effects while you record. Use headphones.")
+                    "Hear yourself through this track’s effects while you record. Use headphones. On other tracks, effects that need time to work rest meanwhile, so nothing comes late."
+                )
                 Toggle("Count-In", isOn: Bindable(app).countIn)
             }.id(Side.part)
         }

@@ -1290,6 +1290,8 @@ enum PartTab: String, CaseIterable {
 
     // MARK: Transport
 
+    /// While you record and hear yourself through the app, nothing may come late.
+    @ObservationIgnored var direct = false
     func reload(jump: Double? = nil) {
         guard isOpen else { return }
         if live.on {
@@ -1299,7 +1301,9 @@ enum PartTab: String, CaseIterable {
         if hearingOther, let c = compare {
             engine.load(c.song, CompileOptions(scope: .song, loop: loopRange, slot: 1, jump: jump))
         } else {
-            engine.load(song, CompileOptions(scope: .song, loop: loopRange, slot: 0, jump: jump))
+            var o = CompileOptions(scope: .song, loop: loopRange, slot: 0, jump: jump)
+            o.direct = direct
+            engine.load(song, o)
         }
         updateMIDITarget()
     }
@@ -1505,6 +1509,7 @@ enum PartTab: String, CaseIterable {
         punch = cycling ? nil : span.flatMap { t in trackID.map(t.tracks.contains) == true ? t.a...t.b : nil }
         if let p = punch { engine.seek(max(0, p.lowerBound - song.barLength(at: p.lowerBound - 0.1))) }
         again = punch == nil ? again : max(0, punch!.lowerBound - song.barLength(at: punch!.lowerBound - 0.1))
+        direct = recordsOn.contains(where: \.monitor)
         let from = readyVoice()
         // Over a beat of a few bars nobody wants to sing into silence: it goes on under the voice for as long as that takes.
         let bar = song.barLength
@@ -1513,7 +1518,9 @@ enum PartTab: String, CaseIterable {
         if let under {
             var s = song
             s.repeatTime(0, under, tracks: s.everything, times: Int(1600 / under), moving: false, linked: true)
-            engine.load(s, CompileOptions(scope: .song, loop: nil, slot: 0, jump: from))
+            var o = CompileOptions(scope: .song, loop: nil, slot: 0, jump: from)
+            o.direct = direct
+            engine.load(s, o)
             engine.flush()
         }
         engine.metronome(metronome || countIn && song.tracks.allSatisfy { $0.kind == .audio })
@@ -1659,6 +1666,10 @@ enum PartTab: String, CaseIterable {
         engine.metronome(metronome)
         let all = recordsOn
         let got = all.isEmpty ? [] : engine.finishRecordings(all.map { ($0.input, $0.stereoInput) })
+        if direct {
+            direct = false
+            reload()
+        }
         guard let t = track, let r = got.first ?? nil else {
             if all.isEmpty { _ = engine.finishRecording(channel: 0, stereo: false) }
             forgetUnfinished()
