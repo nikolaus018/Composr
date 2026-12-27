@@ -18,7 +18,7 @@ private func beat() -> Song {
                 "op": "drums", "track": "Drums",
                 "lines": ["Kick": "X..x..X.|..x.....", "Snare": "....X.......X...", "Hats": "x.x.x.x3x.x.x.4."],
             ], ["op": "notes", "track": "Bass", "notes": "1:1 C2 1.5, 1:2.5 C2 1, 2:1 Ab1 3, 3:1 Eb2 1.5, 4:1 Bb1 2"],
-            ["op": "notes", "track": "Keys", "notes": "1:1 [C4 Eb4 G4] 2, 1:3.5 Bb4 0.5 v60"],
+            ["op": "notes", "track": "Keys", "notes": "1:1 [C4 Eb4 G4] 2, 1:3.5 Bb4 0.5 v76"],
         ], to: &s, f)
     return s
 }
@@ -162,7 +162,7 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         fails(["op": "controllers", "track": "Drums", "bar": 1, "sustain": "1:1 down"], "isn't an instrument", in: s)
     }
     @Test func notationRoundTrips() throws {
-        for t in ["1:1 [C2 Eb2] 1.5, 1:2.5 G2 0.5 v60, 4:4.75 Bb3 0.25 v100", "2:1.333 C4 0.333", "1:1 C4 16"] {
+        for t in ["1:1 [C2 Eb2] 1.5, 1:2.5 G2 0.5 v76, 4:4.75 Bb3 0.25 v127", "2:1.333 C4 0.333", "1:1 C4 16"] {
             let n = try Notation.notes(t, lane: "l", bar: 4, length: 16)
             #expect(Notation.text(n, bar: 4, flats: true) == t)
         }
@@ -188,7 +188,7 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         var s = beat()
         let f = Focus(section: s.sections[0].id)
         let at = Place(s.sections[0].id)
-        let bass = "1:1 C2 2.5 v90, 2:1 Ab1 3 v90, 3:1 F1 2.5 v90, 4:1 Db2 1.5 v90"
+        let bass = "1:1 C2 2.5 v114, 2:1 Ab1 3 v114, 3:1 F1 2.5 v114, 4:1 Db2 1.5 v114"
         _ = try Changes.apply(
             [
                 ["op": "notes", "track": "Bass", "notes": .string(bass)], ["op": "chords", "chords": "Cmadd9 | Abmaj7#11 | Fm9 | Dbmaj7"],
@@ -204,14 +204,19 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         let f = Focus(section: s.sections[0].id)
         let id = try s.find(track: "Bass", f).id
         _ = try Changes.apply(
-            [["op": "notes", "track": "Bass", "notes": "1:1 C2 2.5 v90, 1:3.5 C2 1.5 v90, 2:1 Ab1 4 v90, 3:1 F1 4 v90, 4:1 G1 4 v90"]],
+            [
+                [
+                    "op": "notes", "track": "Bass",
+                    "notes": "1:1 C2 2.5 v114, 1:3.5 C2 1.5 v114, 2:1 Ab1 4 v114, 3:1 F1 4 v114, 4:1 G1 4 v114",
+                ]
+            ],
             to: &s, f)
         let x = Exporter.render(s, store: AudioStore(), stem: id, tail: 0)[0]
         let bar = x.count / 4
         func top(_ b: Int) -> Float { x[(b * bar)..<(b * bar + bar / 8)].map(abs).max()! }
         for b in 1..<4 { #expect(top(b) > top(0) * 0.7, "bar \(b + 1)") }
         // Notes that overlap still slide: no new hit, one sound moving in pitch.
-        _ = try Changes.apply([["op": "notes", "track": "Bass", "notes": "1:1 C2 4.5 v90, 2:1 G2 3 v90"]], to: &s, f)
+        _ = try Changes.apply([["op": "notes", "track": "Bass", "notes": "1:1 C2 4.5 v114, 2:1 G2 3 v114"]], to: &s, f)
         let y = Exporter.render(s, store: AudioStore(), stem: id, tail: 0)[0]
         #expect(y[bar..<(bar + bar / 8)].map(abs).max()! < y[0..<(bar / 8)].map(abs).max()! * 0.7)
     }
@@ -417,10 +422,11 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
     private func ops(_ l: [JSON], _ s: inout Song) throws { _ = try Changes.apply(l, to: &s, Focus(section: s.sections[0].id)) }
     @Test func singleStepsAndRows() throws {
         var s = beat()
-        try ops([["op": "hits", "track": "Drums", "drum": "Kick", "hits": "1:1 v100, 1:2.33 v40, 2:4 r3 c50"]], &s)
+        try ops([["op": "hits", "track": "Drums", "drum": "Kick", "hits": "1:1 v127, 1:2.33 v51, 2:4 r3 c50"]], &s)
         let d = try s.find(track: "Drums", Focus()).id
         let k = s.rhythm(s.sections[0].parts[d]!.lanes[0].rhythm)!.hits
-        #expect(k.count == 3 && k[1].velocity == 0.4 && abs(k[1].time - 4.0 / 3) < 0.001 && k[2].roll == 3 && k[2].chance == 0.5)
+        #expect(
+            k.count == 3 && abs(k[1].velocity - 0.4) < 0.005 && abs(k[1].time - 4.0 / 3) < 0.001 && k[2].roll == 3 && k[2].chance == 0.5)
         try ops(
             [
                 ["op": "hits", "track": "Drums", "drum": "Kick", "hits": "1:1", "mode": "remove"],
@@ -538,7 +544,7 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         return Critic.review(ops, from: was, to: s)
     }
     private let guitar =
-        "1:1 C3 3 v90, 1:1.5 G3 2 v55, 1:2 C4 2 v60, 1:2.5 Eb4 2 v80, 1:3.5 G4 1.5 v70, 2:1 Ab2 3 v88, 2:1.5 Eb3 2 v55, 2:2 C4 2 v60, 2:2.5 Eb4 2 v78, 2:3.5 G4 1.5 v70, 3:1 C3 3 v90, 3:1.5 G3 2 v55, 3:2 C4 2 v60, 3:2.5 Eb4 2 v80, 3:3.5 G4 1.5 v70, 4:1 Ab2 3 v88, 4:1.5 Eb3 2 v55, 4:2 C4 2 v60, 4:2.5 Eb4 2 v78, 4:3.5 C4 1.5 v70"
+        "1:1 C3 3 v114, 1:1.5 G3 2 v70, 1:2 C4 2 v76, 1:2.5 Eb4 2 v102, 1:3.5 G4 1.5 v89, 2:1 Ab2 3 v112, 2:1.5 Eb3 2 v70, 2:2 C4 2 v76, 2:2.5 Eb4 2 v99, 2:3.5 G4 1.5 v89, 3:1 C3 3 v114, 3:1.5 G3 2 v70, 3:2 C4 2 v76, 3:2.5 Eb4 2 v102, 3:3.5 G4 1.5 v89, 4:1 Ab2 3 v112, 4:1.5 Eb3 2 v70, 4:2 C4 2 v76, 4:2.5 Eb4 2 v99, 4:3.5 C4 1.5 v89"
     private func beat(guitar g: String, bass: String, kick: String = "X.........x.....", snare: String = "........X.......") -> [JSON] {
         [
             ["op": "chords", "chords": "Cm | Ab | Cm | Ab"], ["op": "add_track", "name": "Guitar", "sound": "Clean Electric"],
@@ -608,13 +614,13 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
     /// The hook that was called a scary video game Halloween theme.
     @Test func hearsHalloween() throws {
         let scary =
-            "1:1 F4 1 v85, 1:1 F5 1 v95, 1:2 Db4 0.5 v70, 1:2 Db5 0.5 v80, 1:3 F4 1 v85, 1:3 F5 1 v95, 2:1 Gb4 1.5 v85, 2:1 Gb5 1.5 v95, 2:3 Db4 1 v80, 2:3 Db5 1 v90, 3:1 Eb4 1 v85, 3:1 Eb5 1 v95, 3:3 Gb4 1 v85, 3:3 Gb5 1 v95, 4:1 A4 1.5 v85, 4:1 A5 1.5 v95, 4:3 Eb4 1 v80, 4:3 Eb5 1 v90"
+            "1:1 F4 1 v108, 1:1 F5 1 v121, 1:2 Db4 0.5 v89, 1:2 Db5 0.5 v102, 1:3 F4 1 v108, 1:3 F5 1 v121, 2:1 Gb4 1.5 v108, 2:1 Gb5 1.5 v121, 2:3 Db4 1 v102, 2:3 Db5 1 v114, 3:1 Eb4 1 v108, 3:1 Eb5 1 v121, 3:3 Gb4 1 v108, 3:3 Gb5 1 v121, 4:1 A4 1.5 v108, 4:1 A5 1.5 v121, 4:3 Eb4 1 v102, 4:3 Eb5 1 v114"
         let s = try tune(scary, chords: "Bbm | Gb | Ebm7 | F7", key: Key(10, .minor))
         #expect(s.contains { $0.contains("Halloween") }, "\(s)")
         #expect(s.contains { $0.contains("octaves") }, "\(s)")
         // The same tune, played once and without the sharpened note, is fine. So is a key that asks for it.
         let calm =
-            "1:1 F4 1.5 v80, 1:2.5 Db4 0.5 v60, 2:1 Gb4 1.5 v80, 2:3 Db4 1 v70, 3:1 Eb4 1.5 v80, 3:2.5 Gb4 0.5 v60, 4:1 Ab4 1.5 v80, 4:3 Eb4 1 v70"
+            "1:1 F4 1.5 v102, 1:2.5 Db4 0.5 v76, 2:1 Gb4 1.5 v102, 2:3 Db4 1 v89, 3:1 Eb4 1.5 v102, 3:2.5 Gb4 0.5 v76, 4:1 Ab4 1.5 v102, 4:3 Eb4 1 v89"
         #expect(try tune(calm, chords: "Bbm | Gb | Ebm7 | Fm7", key: Key(10, .minor)).isEmpty)
         #expect(try !tune(scary, chords: "Bbm | Gb | Ebm7 | F7", key: Key(10, .harmonicMinor)).contains { $0.contains("Halloween") })
     }

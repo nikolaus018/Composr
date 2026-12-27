@@ -20,7 +20,7 @@ public enum Craft {
         - If `samples` finds real drum kits, use one that suits the style instead of a synthesised kit. Styles built on sampled records or on a played guitar or piano (emo rap, boom bap, lo-fi, soul) come out far more real from a recorded loop: search one or two, prefer those that bend little, then build drums and 808 around it. Take part of it, chop it, or filter it so it becomes yours. Tell the musician which recording it is.
         - Then place it: an EQ low cut at 120–200 Hz on everything except kick and bass, reverb 15–35 on the melodic part, nearly none on drums and bass.
         PLAYING
-        - Velocity is what makes it human: strong beats v85–100, notes between v45–70. Chords on guitar and piano aren't struck as one block: start the upper notes 0.02–0.05 beats after the lowest.
+        - Velocity is what makes it human: strong beats v108–127, notes between v57–89. Chords on guitar and piano aren't struck as one block: start the upper notes 0.02–0.05 beats after the lowest.
         - Lengths too: some short, some that hang over. A tune in which every note lasts 0.5 sounds typed.
         - Hats need X, x and o. Laid-back styles sit 5–20 ms late with a little humanize; trap and house sit on the grid.
         MIXING

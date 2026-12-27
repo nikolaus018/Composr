@@ -16,7 +16,7 @@ public enum Tools {
 
         Writing music:
         - Drum patterns: one character per step, 16 to a bar of 4/4. X accent, x hit, o soft (ghost notes), . rest, 2–9 quick roll, ? plays half the time. Spaces are ignored: "X... x... X..o x...". A pattern shorter than the section repeats.
-        - Notes: "bar:beat pitch length", separated by commas. "1:1 C2 1.5, 1:2.5 Eb2 0.5 v60, 2:1 [C4 Eb4 G4] 2". Beats count from 1 and are quarter notes in every time signature; length is in beats; v is velocity from 1 to 100, normally 80; the musician sees it from 1 to 127, so what they call 100 is v79 here, and v80 is 102 to them. C4 is middle C.
+        - Notes: "bar:beat pitch length", separated by commas. "1:1 C2 1.5, 1:2.5 Eb2 0.5 v76, 2:1 [C4 Eb4 G4] 2". Beats count from 1 and are quarter notes in every time signature; length is in beats; v is velocity from 1 to 127, the same number the musician sees; a note without one gets 102. C4 is middle C.
         - A song is made of tracks. What plays on them lies there as regions, and named parts (Intro, Verse, Hook) lie above. Places are bars of the song.
         - Songs grow by layering: let drums, bass and melody come and go on their own tracks, not all at once.
         - Set `chords` too: the app shows them and checks your notes against them. They're a label, they never move a note.
@@ -32,7 +32,7 @@ public enum Tools {
         2. Read `find` kind "craft" with the style.
         3. Choose sounds by what `find` says they're like, and check `samples` for real kits and loops. A wrong sound ruins right notes.
         4. Decide in this order before you write: tempo, key and mood; what carries it, one part with a rhythm and a gap you could sing; chords; bass; where the drums hit; what is different in the hook, in its second half, and in the second verse. Take one idea that's particular to this song and lean on it.
-        5. Then put it all in one `change`: song, chords, tracks, notes, drums, effects, playlist. Make a whole song, over a minute: intro, hook, verse, hook and an ending. Patterns of 8 bars whose second half answers the first, not 4 bars copied. Only a loop if they ask for a loop.
+        5. Then put it all in one `change`: song, chords, tracks, notes, drums, effects, and the playlist that lays the parts out as regions. Make a whole song, over a minute: intro, hook, verse, hook and an ending. Parts of 8 bars whose second half answers the first, not 4 bars copied. Only a loop if they ask for a loop.
         6. Composr checks what you wrote. If it sends something back, fix exactly that with fix true. Never take a part away to get past it. Don't mention it to the musician.
         7. `listen` to a new beat, close the gaps it reports, and listen again. You can't hear: go by its numbers. Tell the musician what you did, never that it's catchy, warm, hard or addictive. That's for them to say.
 
@@ -49,7 +49,8 @@ public enum Tools {
         SINGING AND WORDS
         14. The musician is the artist, you're the beatmaker and engineer. Every voice in a song is theirs, sung into a microphone. Never make, fake or borrow a singing or rapping voice, and never use vocals from someone else's song. Harmonies, doubles and effects made out of their own take are fine. Help them record, comp, tune and mix instead.
         15. You do know what they sang. `listen` with the voice's track reads every held note, its distance from pitch, the range and the entries. Be a friendly coach: what was good first, then the one or two places worth singing again, with the words sung there. Never say you can't judge it.
-        16. Recording: one pattern for the voice under the whole beat. Singing again adds takes to it by itself, so don't make new patterns for retakes. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
+        16. Recording: a voice has its own track over the whole song. What's sung lands at the bars where it was sung, and singing there again adds a take to it by itself, so don't make new tracks for retakes. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
+        "Mix the new vocals" means finished in one go: `listen` to the voice; match_takes if there's more than one take or day; noise_reduction or isolate only if there is noise; one vocal_preset that fits the style; gentle tuning; then `balance`, `listen` again, and fix what it says. Don't offer versions, decide. Before a release, `listen` with check, then the master op last.
         17. "When do I sing what": give every line its place with the lyrics op, mode cues, then open it for them with `show`, view sing. When the words belong to a song you heard, take the times from THE VOICE in its reference. After they sang, move cues to where they came in. Never write times into the lyrics as text, and never judge their timing by cues, only by the beat.
         18. With lyrics you help, you don't ghostwrite. Read them with `lyrics`, then offer words or single lines there, in their voice and language. Don't write whole verses unless they clearly ask for that, and never paste lyrics into your answer.
         19. What you learn about the musician for good, like the range that suits their voice, what they love and can't stand, their gear, goes into `remember`, in a few words. It's there in every song.
@@ -76,8 +77,8 @@ public enum Tools {
         WHERE: a song is made of tracks, with regions on them. Places are bars of the song, as on the ruler: "9:1" is bar 9, beat 1. Say which region with bar: 9 (any bar inside it) or part: "Hook" ("Hook@2" is the second one). Without either it's the open region. drums, notes, hits and drum_row make a region where there's none; then give bars too. Linked regions change together; unlink one first to change only that.
         MUSIC (track, bar or part)
         - drums {track, bar, bars?, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", groove?, replace?: true to drop drums not listed} Only listed drums change; "" removes one
-        - notes {track, bar, bars?, notes: "9:1 C2 1, 9:3 Eb2 0.5 v60", mode?: replace (default) | add | remove, from?: "11:1", to?: "13:1" to touch only that stretch}
-        - hits {track, bar, drum, hits: "9:1 v100, 9:2.5 v40, 9:4 r3 c50", mode?} single hits: v velocity, r roll, c probability in percent
+        - notes {track, bar, bars?, notes: "9:1 C2 1, 9:3 Eb2 0.5 v76", mode?: replace (default) | add | remove, from?: "11:1", to?: "13:1" to touch only that stretch}
+        - hits {track, bar, drum, hits: "9:1 v120, 9:2.5 v50, 9:4 r3 c50", mode?} single hits: v velocity 1–127, r roll, c probability in percent
         - drum_row {track, bar, drum, name?, change_to?, muted?, solo?, remove?} · note_length {track, bar, length: legato | staccato | sustain | played, amount?}
         - groove {track, bar, preset?, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25} · quantize {track, bar, grid?: "1/16"} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
         - edit_notes {track, bar, do: legato | remove_overlaps | join | fit_to_key | reverse | flip | half_speed | double_speed | strum_up | strum_down | mute | unmute, from?: "9:1", to?: "10:1"}
@@ -101,9 +102,10 @@ public enum Tools {
         - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track, on?, reset?, remove?, position?, add?: another one, which?: 2 for the second, settings?: name of ready or saved ones, save_settings?: name} · chain {track, from?: another track, use?: saved name, save?: name, add?: true keeps what's there} copies or keeps a whole row of effects
         - note_effect {track, effect: Arpeggiator | Chord Trigger | Transpose | Velocity, set?: {"Rate": "1/16", "Order": "Up & Down", "Octaves": 2, "Chord": "Seventh"}, on?, remove?, write_notes?: true turns what they play into real notes} changes notes before the instrument plays them
         - automate {track, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "9:1 -20, 12:1 0", in bars of the song} · balance {} sets every fader from measured loudness
+        - master {loudness?: -14 (LUFS), amount?: 0–100} listens to the whole song and sets the master: tone, glue, limiter with true peak. Last, when the mix is right; it replaces the effects on the master
         - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
         - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch}
-        - recording, vocal_preset and match_tone edit, mend and mix what was sung. They're explained under "op"
+        - recording, match_takes, vocal_preset and match_tone edit, mend and mix what was sung. They're explained under "op"
         WORDS
         - lyrics {mode: cues, cues: {"5": "17:1", "6": "19:3"}} says at which bar:beat each line is sung (counted from the lyrics tool's numbers; null takes it away) · lyrics {mode: insert | replace | remove | all, line?, text} only when they ask you to write in their lyrics; otherwise offer with the lyrics tool
         """
@@ -113,6 +115,7 @@ public enum Tools {
         - recording {track, bar or part, recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | off, tempo?, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the song, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, level_at?: [{from: "57:1", to: "61:1", level: dB, silent or reset}] for a bump, a cough or a word that's too quiet, fade_shape?: straight | slow | fast | smooth, reverse?, normalize?, phrases?: true cuts it where nobody sings and drops the silence, remove?}. Recordings on one track that overlap after a move crossfade by themselves
         - recording also takes hold of single sung notes, found at the place they're heard: sung_notes?: [{at: "3:2.5", length?: 2 holds it for two beats or cuts it short, also past the end or into a gap left by a cut, to?: "3:2" or ms?: -40 moves only this one, level?: dB or silent, reset?}], quantize_notes?: "1/8" puts all of them on the grid, only when asked: it takes the feel out of a voice
         - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
+        - match_takes {track, like?: take} makes takes from other days, distances or microphones equally loud and alike in colour, in one step; off?: true undoes it
         - vocal_preset {track, preset} sets a whole vocal chain; find effects names them · match_tone {track, to: "balanced" | another voice | a real song by name and artist, amount?} listens to both and sets a Match EQ · the Vocoder effect sings the song's chords, or takes carrier?: track
         """
     static func described(_ j: JSON, _ t: String) -> JSON {
@@ -203,6 +206,12 @@ public enum Tools {
             input: o([
                 ("part", t("This part of the song, like Hook. Default: the whole song")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Only this track")),
+                (
+                    "check",
+                    b(
+                        "Instead: is the whole song ready for release? Loudness, true peak, mono, start and end, noise, distortion, pitch, tracks left muted or soloed"
+                    )
+                ),
             ]),
             reads: true),
         Tool(
@@ -251,12 +260,12 @@ public enum Tools {
                     ("key", t("For find: the key you're going to use, like \"C minor\"")),
                     ("path", t("For use: the name as find gives it, or a full path. For folders: the path")),
                     ("as", t("For use", ["kit", "loop", "chops", "channel", "instrument", "drum", "playlist", "recording"])),
-                    ("pattern", t("For use: which pattern, instead of the open one")),
+                    ("pattern", t("For use: which part or pattern, instead of the open one")),
                     (
                         "song_follows",
                         b("For loop: true sets the song to the loop's tempo and key. Good when the loop is the heart of a new beat")
                     ), ("track", t("For kit and drum: which drum track")), ("drum", t("For drum: which one, like Snare")),
-                    ("bar", n("For playlist: where it starts. For save: which block")), ("row", n("For playlist")),
+                    ("bar", n("Where it starts, in bars of the song. For save: the region there")),
                 ], need: ["action"]), reads: false),
         Tool(
             name: "remember", title: "What You Know About the Musician",
@@ -410,6 +419,7 @@ public enum Tools {
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
+        ("Make takes sound alike", "change match_takes"), ("Master the song", "change master"), ("Check before release", "listen check"),
         ("Layer several sounds, split the keyboard", "change layer"), ("Keep a sound for every song", "change sound"),
         ("Group tracks", "change edit_track"), ("Record automation by moving controls", "settings record_automation"),
         ("Arpeggiator, chord trigger and other note effects", "change note_effect"),
@@ -478,7 +488,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "4.7"
+    static let version = "4.8"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

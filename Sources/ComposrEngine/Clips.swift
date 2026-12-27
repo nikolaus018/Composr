@@ -230,8 +230,12 @@ public final class AudioStore: @unchecked Sendable {
         var stereo = false
         var had: [ID: [[Float]]] = [:]
         for rg in regions {
-            guard let c = had[rg.take.file] ?? source(rg.take.file, clip) else { continue }
-            had[rg.take.file] = c
+            // The same file can hold several takes, each with a colour of its own.
+            let name = rg.take.file + (rg.take.tone.map { "\($0)" } ?? "")
+            guard let c = had[name] ?? source(rg.take.file, clip).map({ x in rg.take.tone.map { AudioStore.toned(x, $0) } ?? x }) else {
+                continue
+            }
+            had[name] = c
             stereo = stereo || c.count > 1
             let a = Int(rg.start * spb)
             // What was pulled forward at the end comes from beyond it.
@@ -302,7 +306,21 @@ public final class AudioStore: @unchecked Sendable {
         else { return nil }
         return (d, Int(t.offset * engineRate))
     }
-    static func plain(_ j: Job) -> Bool { (j.clip.denoise ?? 0) == 0 && j.clip.repair?.isOff != false && still(j) }
+    /// A sound with the levels of its half octaves moved.
+    static func toned(_ x: [[Float]], _ tone: [Double]) -> [[Float]] {
+        x.map { c in
+            var y = c
+            for (b, hz) in VoiceEffects.matchBands.enumerated() where b < tone.count && abs(tone[b]) > 0.03 {
+                var f = Biquad()
+                f.set(.peak, hz, MatchEQ.q, Float(tone[b]))
+                for i in y.indices { y[i] = f.tick(y[i]) }
+            }
+            return y
+        }
+    }
+    static func plain(_ j: Job) -> Bool {
+        !j.clip.takes.contains { $0.tone != nil } && (j.clip.denoise ?? 0) == 0 && j.clip.repair?.isOff != false && still(j)
+    }
     /// Neither its pitch nor its timing changes.
     static func still(_ j: Job) -> Bool { j.clip.harmonies?.voices.isEmpty != false && unmoved(j) }
     static func unmoved(_ j: Job) -> Bool {

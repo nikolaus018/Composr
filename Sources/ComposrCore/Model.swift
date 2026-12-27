@@ -367,6 +367,8 @@ public struct Take: Codable, Hashable, Identifiable, Sendable {
     public var offset: Double
     /// Decibels that bring this take to the same loudness as the others.
     public var gain: Double?
+    /// Decibels in half octaves from 100 Hz up that give this take the colour of the others.
+    public var tone: [Double]?
     /// True plays all of it, together with whatever else is heard there. False keeps it silent. Nil plays only the stretches chosen for it.
     public var hear: Bool?
     /// The part of the file with singing in it, in seconds. Listening to the song before coming in isn't part of a take.

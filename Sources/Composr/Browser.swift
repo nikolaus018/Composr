@@ -114,7 +114,9 @@ struct BrowserView: View {
                             if SampleKit(u) != nil {
                                 Button("Use as Drum Kit") { app.use(sample: u) }
                             } else if !u.hasDirectoryPath {
-                                if SampleTags.read(u).isLoop { Button("Add Loop to Pattern") { app.use(sample: u) } }
+                                if SampleTags.read(u).isLoop {
+                                    Button(app.isTracked ? "Add Loop to Song" : "Add Loop to Pattern") { app.use(sample: u) }
+                                }
                                 Button("Add as Track") { app.addSample(u) }
                                 Button("Use as Instrument") {
                                     app.asOne("Add \(u.deletingPathExtension().lastPathComponent)") {

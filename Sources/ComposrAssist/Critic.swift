@@ -274,7 +274,7 @@ public enum Critic {
             let eight = at.filter { x in x.count == 2 && abs(x[0].pitch - x[1].pitch) == 12 && x.map(\.pitch).max()! >= 72 }
             if at.count >= 6, eight.count * 10 >= at.count * 7, l.notes.map(\.velocity).reduce(0, +) / Double(l.notes.count) > 0.76 {
                 v.serious.append(
-                    "\(l.track.name) hammers every note in octaves. That sounds like a film score, not a hook. Play the tune once, at v60–85, and keep the octave for one or two notes that should stand out."
+                    "\(l.track.name) hammers every note in octaves. That sounds like a film score, not a hook. Play the tune once, at v76–108, and keep the octave for one or two notes that should stand out."
                 )
             }
         }

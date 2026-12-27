@@ -1077,7 +1077,7 @@ extension SelfTest {
             [
                 "op": "notes", "track": "Keys",
                 "notes":
-                    "1:1.5 [F4 A4 E5] 1.5 v70, 1:4 D5 1.5 v88, 2:3 C5 0.5 v60, 2:3.5 A4 2 v80, 3:2 [F4 Bb4] 1 v65, 3:3.5 D5 2 v90, 4:2.5 C#5 1 v78",
+                    "1:1.5 [F4 A4 E5] 1.5 v89, 1:4 D5 1.5 v112, 2:3 C5 0.5 v76, 2:3.5 A4 2 v102, 3:2 [F4 Bb4] 1 v83, 3:3.5 D5 2 v114, 4:2.5 C#5 1 v99",
             ],
         ]
         r = await h.tool("change", ["why": "Built a beat", "do": .array(good)])

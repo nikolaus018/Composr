@@ -32,7 +32,7 @@ extension Changes {
                 let w = item.split(whereSeparator: \.isWhitespace).map(String.init)
                 func bad(_ y: String) -> AssistError {
                     AssistError(
-                        "Can't read the hit \"\(item)\": \(y). Write bar:beat, then v strength, r roll and c chance if you need them, like \"1:2.5 v60 r3 c50\"."
+                        "Can't read the hit \"\(item)\": \(y). Write bar:beat, then v strength, r roll and c chance if you need them, like \"1:2.5 v76 r3 c50\"."
                     )
                 }
                 guard let b = Notation.beat(w[0], bar: bar), b < len - 1e-6 else { throw bad("the position isn't inside the pattern") }
@@ -40,7 +40,7 @@ extension Changes {
                 for x in w.dropFirst() {
                     guard let n = Double(x.dropFirst()) else { throw bad("\"\(x)\" isn't clear") }
                     switch x.first?.lowercased() {
-                    case "v" where (1...100).contains(n): h.velocity = n / 100
+                    case "v" where (1...127).contains(n): h.velocity = n / 127
                     case "r" where (1...9).contains(n): h.roll = Int(n)
                     case "c" where (1...100).contains(n): h.chance = n / 100
                     default: throw bad("\"\(x)\" isn't clear")
@@ -736,6 +736,44 @@ extension Changes {
                 if placed { p.clips = p.clips.crossed(y.id) }
             }
             c.said = "\(x.name): " + did.joined(separator: ", ")
+        },
+        // What these two take was measured before, because it means listening to the whole song.
+        "match_takes": Op(keys: ["track", "like", "off", "settings"]) { c in
+            let t = try c.track()
+            guard t.kind == .audio else { throw AssistError("\(t.name) isn't a voice or a recording.") }
+            if c.o["off"].bool == true {
+                var all: [ID: TakeMatch.Setting] = [:]
+                for x in c.song.clips(of: t.id) { for k in x.takes { all[k.id] = TakeMatch.Setting(gain: 0, tone: nil) } }
+                c.song.set(takes: all, on: t.id)
+                c.said = "\(t.name): every take as it was recorded"
+                return
+            }
+            guard let v = c.o["settings"].object, !v.isEmpty else {
+                throw AssistError("\(t.name) needs at least two takes of a second or more to compare.")
+            }
+            var all: [ID: TakeMatch.Setting] = [:]
+            for (id, j) in v { all[id] = TakeMatch.Setting(gain: j["gain"].number ?? 0, tone: j["tone"].list?.compactMap(\.number)) }
+            c.song.set(takes: all, on: t.id)
+            let names = c.song.clips(of: t.id).flatMap(\.takes).reduce(into: [String]()) { l, k in
+                guard let s = all[k.id] else { return }
+                let w = "\(k.name) \(s.gain > 0 ? "+" : "")\(Notation.short(s.gain, 1)) dB\(s.tone == nil ? "" : " and its tone")"
+                if !l.contains(w) { l.append(w) }
+            }
+            c.said = "\(t.name): \(all.count) takes sound alike now (\(names.joined(separator: ", ")))"
+        },
+        "master": Op(keys: ["loudness", "like", "amount", "settings"]) { c in
+            guard let v = c.o["settings"].object, let l = v["effects"]?.list, let m = c.song.master else {
+                throw AssistError("Nothing plays yet, so there's nothing to master.")
+            }
+            let fx = l.compactMap { j -> EffectSlot? in
+                guard let k = j["type"].text else { return nil }
+                return EffectSlot(k, (j["params"].object ?? [:]).compactMapValues(\.number))
+            }
+            try c.edit(m.id) {
+                $0.effects = fx
+                $0.volume = v["volume"]?.number ?? 0
+            }
+            c.said = "Mastered: \(v["said"]?.text ?? "")"
         },
         "vocal_preset": Op(keys: ["track", "preset"]) { c in
             let t = try c.track()

@@ -265,7 +265,7 @@ extension AppModel {
                 + (fit.semitones == 0
                     ? tags.tonic == nil ? "" : ", already in key"
                     : ", moved \(fit.semitones > 0 ? "up" : "down") \(abs(fit.semitones)) semitones into \(key.name)")
-                + (fit.beats > long + 0.05 ? ". The pattern is shorter, so only its start plays" : "")
+                + (fit.beats > long + 0.05 ? ". The \(isTracked ? "region" : "pattern") is shorter, so only its start plays" : "")
                 + (heard.contains { $0 != nil }
                     ? ". Its chords, bar by bar: \(bars). Keep the bass on these roots"
                     : heard.isEmpty

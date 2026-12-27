@@ -151,7 +151,7 @@ struct ChannelStrip: View {
                     LetterToggle(letter: "S", name: "Solo", on: track.solo, tint: .yellow) { app.solo(track.id) }
                 }
             } else {
-                Loud(mark: app.edits)
+                MasterMenu()
             }
             HStack(spacing: 5) {
                 Circle().fill(tint).frame(width: 8, height: 8)
@@ -275,37 +275,6 @@ struct Fader: View {
             .accessibilityAdjustableAction { set(min(12, max(-60, db + ($0 == .increment ? 1 : -1)))) }
     }
 }
-/// Measures the loudness of the open section with the export's own meter.
-struct Loud: View {
-    @Environment(AppModel.self) private var app
-    /// A number from before the last change would be wrong.
-    var mark = 0
-    @State private var value: Double?
-    @State private var busy = false
-    var body: some View {
-        Button {
-            busy = true
-            let s = app.song
-            let st = app.engine.store
-            let sc = app.scope
-            Task {
-                value = await Task.detached { Exporter.measure(Exporter.render(s, store: st, scope: sc, tail: 0)).integrated }.value
-                busy = false
-            }
-        } label: {
-            Text(busy ? "Measuring…" : value.map { $0 <= -90 ? "Silent" : String(format: "%.1f LUFS", $0) } ?? "Loudness").font(.caption)
-                .lineLimit(1).minimumScaleFactor(0.8)
-        }.buttonStyle(.bordered).controlSize(.small).disabled(busy).help(
-            app.loopSection
-                ? "Measures how loud this pattern is, in LUFS. Streaming services play at about −14."
-                : "Measures how loud the whole song is, in LUFS. Streaming services play at about −14."
-        )
-        .onChange(of: mark) { value = nil }.onChange(of: app.loopSection) { value = nil }.onChange(of: app.sectionID) {
-            if app.loopSection { value = nil }
-        }
-    }
-}
-
 /// Every version you've saved, what changed, and separate tries that don't touch the main one.
 struct VersionsView: View {
     @Environment(AppModel.self) private var app

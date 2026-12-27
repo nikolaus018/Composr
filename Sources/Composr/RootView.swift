@@ -80,6 +80,7 @@ struct RootView: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $app.repeating) { RepeatSheet().environment(app) }
+        .sheet(isPresented: $app.checking) { CheckView().environment(app) }
         .sheet(isPresented: $app.bringing) { BringTracksView().environment(app) }
         .confirmationDialog(
             "Move \(AppModel.size(app.cleaning ?? 0)) of unused recordings to the Trash?",

@@ -721,7 +721,10 @@ extension AppModel {
     }
     /// Notes past the end of the pattern stay out. Without a word they'd simply be missing.
     private func left(_ n: Int) {
-        if n > 0 { notice = "\(n) note\(n == 1 ? "" : "s") didn't fit into the pattern. Undo, make it longer, then try again." }
+        if n > 0 {
+            notice =
+                "\(n) note\(n == 1 ? "" : "s") didn't fit into the \(isTracked ? "region" : "pattern"). Undo, make it longer, then try again."
+        }
     }
     func duplicatePicked() {
         let p = pickedNotes
@@ -736,7 +739,7 @@ extension AppModel {
         }
         let new = all.filter { $0.time < sectionLength - 0.01 }
         guard !new.isEmpty else {
-            notice = "There's no room after these notes. Make the pattern longer first."
+            notice = "There's no room after these notes. Make the \(isTracked ? "region" : "pattern") longer first."
             return
         }
         let k = Set(new.map(NoteKey.init))
@@ -864,7 +867,7 @@ extension AppModel {
     }
     func doubleSection() {
         guard let id = sectionID else { return }
-        sayingCut(id) { edit(label: "Double the Pattern") { $0.double(section: id) } }
+        sayingCut(id) { edit(label: isTracked ? "Double the Region" : "Double the Pattern") { $0.double(section: id) } }
     }
     /// Says so when a block couldn't grow along, or the new bars would be missed in the song without a word.
     private func sayingCut(_ id: ID, _ f: () -> Void) {

@@ -47,9 +47,9 @@ struct AudioEditor: View {
                     app.isBlank
                         ? "Sing or play as long as you like. The song starts with what you record."
                         : app.voiceOnly
-                            ? "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1). What you sing lands in this pattern."
+                            ? "The song plays along from bar \(Int(app.voiceStart / app.song.barLength + 0.01) + 1). What you sing lands \(app.isTracked ? "there on this track" : "in this pattern")."
                             : app.loopSection
-                                ? "The pattern repeats while you record. Each time round is a take, and you keep the best parts."
+                                ? "\(app.isTracked ? "The song goes round" : "The pattern repeats") while you record. Each time round is a take, and you keep the best parts."
                                 : "Recording starts where the playhead is."
                 ).font(.callout).foregroundStyle(.secondary)
                 MicChoice()

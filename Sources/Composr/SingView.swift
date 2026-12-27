@@ -241,7 +241,7 @@ struct SungSection: View {
                 Button("Ask Claude for Feedback") {
                     app.assistant.open = true
                     app.assistant.chat.ask(
-                        "Listen to my singing in \(app.section?.name ?? "this pattern") and give me feedback: what was good, and what to sing again.",
+                        "Listen to my singing in \(app.section?.name ?? "this part") and give me feedback: what was good, and what to sing again.",
                         shown: "How did I sing?")
                 }
             }

@@ -147,7 +147,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Detect Key", ai: "change song") { a.findKey() }, Action("Transpose Up", ai: "change song") { a.transposeSong(1) },
                 Action("Transpose Down", ai: "change song") { a.transposeSong(-1) },
             ],
-            [Action("Balance Levels", ai: "change balance", on: !a.balancing) { a.balance() }],
+            [
+                Action("Balance Levels", ai: "change balance", on: !a.balancing) { a.balance() },
+                Action("Master for Streaming", ai: "change master", on: a.finishing == nil) { a.master(to: -14) },
+                Action("Check Before Release…", ai: "listen check") { a.checking = true },
+            ],
             [Action("Listen to a Reference Song…", ai: "reference") { a.referencing = true }],
             [
                 Action("Ask Claude…", "j", ai: "look") { a.assistant.ask() },
@@ -266,6 +270,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.pane = .roll
                 }, Action("Add Instrument from Audio File…", ai: "samples instrument") { a.importPanel(asSampler: true) },
                 Action("Add Tracks from Another Song…", ai: "songs bring_tracks") { a.bringing = true },
+                Action("Match Takes", ai: "change match_takes", on: t?.kind == .audio && a.finishing == nil) { a.matchTakes() },
                 Action("Tuner…", ai: "show tuner") { a.tuner() },
             ],
             [

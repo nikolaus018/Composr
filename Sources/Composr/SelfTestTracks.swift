@@ -19,7 +19,12 @@ extension SelfTest {
             for x in v.subviews { if let t = find(x) { return t } }
             return nil
         }
-        guard let c = find(main?.contentView), let w = c.window else { return check(false, "the tracks are on screen") }
+        // With nine copies starting at once the window can take a while.
+        for _ in 0..<60 where find(main?.contentView)?.window == nil { await wait(0.25) }
+        guard let c = find(main?.contentView), let w = c.window else {
+            check(false, "the tracks are on screen")
+            exit(1)
+        }
         check(a.isTracked && a.song.arrangement.count == 1 && a.section != nil && a.isDrums, "a new song is a track with an empty region")
         var n = 0
         func ev(_ t: NSEvent.EventType, _ p: CGPoint, _ clicks: Int, _ m: NSEvent.ModifierFlags) -> NSEvent {

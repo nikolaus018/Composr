@@ -32,7 +32,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             s(.bOct, "Octave", -3, 3, 0, .integer, "", "Oscillator B"), s(.bSemi, "Semitones", -12, 12, 0, .integer, "", "Oscillator B"),
             s(.bFine, "Fine", -50, 50, 6, .linear, "ct", "Oscillator B"),
             s(.sub, "Sub", 0, 1, 0, .linear, "%", "Oscillator B"), s(.noise, "Noise", 0, 1, 0, .linear, "%", "Oscillator B"),
-            s(.noiseColor, "Noise colour", 0, 1, 0.6, .linear, "%", "Oscillator B"),
+            s(.noiseColor, "Noise color", 0, 1, 0.6, .linear, "%", "Oscillator B"),
             s(.fm, "B bends A (FM)", 0, 1, 0, .linear, "%", "Oscillator B"),
             s(.fType, "Type", 0, 5, 0, .choice(filterNames), "", "Filter"), s(.cutoff, "Cutoff", 20, 20000, 8000, .log, "Hz", "Filter"),
             s(.reso, "Resonance", 0, 1, 0.1, .linear, "%", "Filter"),

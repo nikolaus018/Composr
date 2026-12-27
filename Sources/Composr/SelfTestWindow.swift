@@ -33,6 +33,8 @@ extension SelfTest {
         case "quick": await pickTimes(a)
         default: await run(a)
         }
+        // Whatever gave up early still has to end, or the check would wait for it for good.
+        if t != "drive", t != "serve" { exit(failures == 0 ? 0 : 1) }
     }
     static var main: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
     /// What sticks out of the window, or nil when everything is in its place.

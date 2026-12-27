@@ -251,7 +251,7 @@ extension AppModel {
         let eq = s.track(t)?.effects.first { $0.type == "match" }?.id
         let q = to.lowercased().trimmingCharacters(in: .whitespaces)
         guard let mine = await Task.detached(operation: { VoiceTone.of(t, in: s, store: st, before: eq) }).value else {
-            throw AssistError("There isn't enough on \(s.track(t)?.name ?? "this channel") to measure yet. Record something first.")
+            throw AssistError("There isn't enough on \(s.track(t)?.name ?? "this track") to measure yet. Record something first.")
         }
         if ["balanced", "balanced voice"].contains(q) { return ("a balanced voice", VoiceTone.match(mine, to: VoiceTone.balanced)) }
         if let o = s.tracks.first(where: { $0.name.lowercased() == q || $0.id == to }) {

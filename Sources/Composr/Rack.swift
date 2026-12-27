@@ -42,7 +42,7 @@ struct RackView: View {
                 HStack(spacing: 14) {
                     if voices {
                         Button("Add Voice", systemImage: "plus") { app.addVoice() }.help(
-                            "Another voice in this pattern, for ad-libs, doubles or harmonies. It sounds like the one you have.")
+                            "Another voice, for ad-libs, doubles or harmonies. It sounds like the one you have.")
                         Button("Show All Tracks") { app.allRowsIn = app.sectionID }.buttonStyle(.link)
                     } else if app.isTracked {
                         AddDrum()
@@ -85,8 +85,8 @@ struct RackView: View {
         let bar = Int(app.voiceStart / app.song.barLength + 0.01) + 1
         let placed = app.song.arrangement.contains { $0.section == app.sectionID }
         return "Press the red button next to a voice to sing. The song plays along from bar \(bar)."
-            + (placed ? "" : " This pattern isn't in the playlist yet, so it goes in there.")
-            + " To start somewhere else, click the bar numbers above the playlist."
+            + (placed ? "" : " It isn't in the song yet, so it goes in there.")
+            + " To start somewhere else, click the bar numbers above the \(app.isTracked ? "tracks" : "playlist")."
     }
     private var rows: [RackState.Row] {
         let s = app.song

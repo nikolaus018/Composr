@@ -76,6 +76,7 @@ later take has them.
 
 - **Sing a few bars again:** drag across them on the track and record. Everything around them stays.
 - **Over a short beat** you can sing as long as you like: it goes on under your voice.
+- **Match Takes** makes recordings from different days, distances or microphones equally loud and alike in colour. **Master** sets tone, glue and loudness for the whole song, and **Check Before Release** tells you what's still wrong: peaks, noise, distortion, muted tracks.
 - **Finishing:** export the song, selected bars or stems (with or without effects) as WAV, AIFF, FLAC or AAC, and as MP3 when the free LAME encoder is installed (`brew install lame`). Titles and artist are written into the file. *Save as Template* keeps your setup for new songs.
 - **Your own sounds:** *Save Sound* keeps a track's sound with its effects under My Sounds, for every song. **Layers** put several sounds on the same keys, or split the keyboard.
 - **Mixing:** turn on *Transport > Record Automation* and every control you move while the song plays is written down. Tracks can be grouped, sends can leave before the fader, the EQ shows the live spectrum, and the mixer measures loudness and true peak while it plays.

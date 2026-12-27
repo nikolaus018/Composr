@@ -56,7 +56,7 @@ extension Assistant {
             app.notice = nil
             if let b = a["bar"].number {
                 guard let q = all.first(where: { $0.start <= (b - 1) * L + 0.01 && $0.end > (b - 1) * L + 0.01 }) else {
-                    throw AssistError("That pattern isn't in the playlist at bar \(Notation.short(b)).")
+                    throw AssistError("That isn't in the song at bar \(Notation.short(b)).")
                 }
                 u = await app.saveSample(block: q.use.id, named: n)
             } else if let q = all.first(where: { $0.use.id == p.use }) ?? all.first {
@@ -110,7 +110,7 @@ extension Assistant {
             case "midi":
                 app.importMIDI(p)
                 said =
-                    "\(name) is a new pattern in the playlist, with a track for each part: \(app.section.map { x in app.song.parts.filter { x.parts[$0.id] != nil }.map(\.name).joined(separator: ", ") } ?? "")."
+                    "\(name) is in the song now, with a track for each part: \(app.section.map { x in app.song.parts.filter { x.parts[$0.id] != nil }.map(\.name).joined(separator: ", ") } ?? "")."
             case "loop":
                 let t = SampleTags.read(p)
                 guard t.isLoop else {
@@ -150,7 +150,7 @@ extension Assistant {
                 said = "\(name) is in the playlist at bar \(Int(a["bar"].number ?? 1))."
             case "recording":
                 app.importAudio(p)
-                said = "\(name) is a recording in \(app.section?.name ?? "the pattern")."
+                said = "\(name) is a recording in \(app.section?.name ?? "the song")."
             default: throw AssistError("\"as\" is kit, loop, chops, track, instrument, drum, playlist or recording.")
             }
             guard app.song != old else { throw AssistError(app.notice ?? "That file couldn't be used.") }
@@ -220,7 +220,7 @@ extension Assistant {
             app.loopSection = true
             app.reload(jump: at ?? 0)
             app.play(from: at ?? 0)
-            return "Playing \(app.section?.name ?? "the pattern") on repeat."
+            return "Playing \(app.section?.name ?? "it") on repeat."
         case "loop":
             guard let at, at >= 0 else { throw AssistError("Say which bars: bar and to_bar.") }
             let to = (a["to_bar"].number ?? a["bar"].number!) * bar

@@ -4,6 +4,7 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 4.8, 2026-12-27: takes from different recordings match in level and colour, mastering to a loudness with true peak, a check before release, Claude uses the velocity numbers on the screen. Matching and mastering are measured, not yet judged by ear.
 Version 4.7, 2026-12-27: export at 44.1 and 96 kHz, in mono, as MP3 (with LAME installed), with title and artist inside, dry stems; templates, tracks from other songs, clean-up of unused recordings, undo history.
 Version 4.6, 2026-12-27: own sounds kept for every song, several sounds on one track with key ranges and splits, a second movement with tempo sync and drift in the synth, loop points in the sampler, 26 more sounds. Measured, not yet judged by ear.
 Version 4.5, 2026-12-27: ten new effects (convolution reverb, live pitch correction, clipper, expander, sub bass, vintage EQ, ring modulator, half time, tape stop, step gate), true peak limiting, compressor characters, steeper EQ cuts, ready-made settings. Measured, not yet judged by ear.

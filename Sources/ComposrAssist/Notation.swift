@@ -5,7 +5,7 @@ import Foundation
 /// Music as short text that people and language models both read easily.
 ///
 ///     1:1 C4 1            bar 1, beat 1, middle C, one beat long
-///     1:2.5 [C3 Eb3] 0.5 v60    two notes together on the "and" of 2, half a beat, velocity 60
+///     1:2.5 [C3 Eb3] 0.5 v76    two notes together on the "and" of 2, half a beat, velocity 76
 public enum Notation {
     // MARK: Positions
 
@@ -101,8 +101,8 @@ public enum Notation {
                     continue
                 }
                 if r.lowercased().hasPrefix("v") {
-                    guard let v = Double(r.dropFirst()), v > 0, v <= 127 else { throw bad("velocity goes from v1 to v100") }
-                    vel = min(1, v / 100)
+                    guard let v = Double(r.dropFirst()), v > 0, v <= 127 else { throw bad("velocity goes from v1 to v127") }
+                    vel = v / 127
                 } else if let l = Double(r), l > 0 {
                     len = tidy(l)
                 } else {
@@ -132,9 +132,10 @@ public enum Notation {
         }
         return groups.map { g in
             let p = g.pitches.map { Pitch.name($0, flats: flats) }
-            let v = Int((g.vel * 100).rounded())
+            // The numbers on the screen. Without one a note is played at 102.
+            let v = Int((g.vel * 127).rounded())
             return
-                "\(position(g.at, bar: bar)) \(p.count == 1 ? p[0] : "[\(p.joined(separator: " "))]") \(short(g.len))\(v == 80 ? "" : " v\(v)")\(g.muted ? " muted" : "")"
+                "\(position(g.at, bar: bar)) \(p.count == 1 ? p[0] : "[\(p.joined(separator: " "))]") \(short(g.len))\(v == 102 ? "" : " v\(v)")\(g.muted ? " muted" : "")"
         }.joined(separator: ", ")
     }
 

@@ -50,7 +50,7 @@ enum VoiceEffects {
             ]
         ) { VocalTransformer($0) },
         EffectKind(
-            id: "vocoder", name: "Vocoder", category: "Voice", about: "A robot voice that sings the song's chords, or another channel",
+            id: "vocoder", name: "Vocoder", category: "Voice", about: "A robot voice that sings the song's chords, or another track",
             specs: [
                 .pick("octave", "Octave", ["Low", "Middle", "High"], 1), ParamSpec("shift", "Formant", -12, 12, 0, .linear, "st"),
                 ParamSpec("sib", "Consonants", 0, 1, 0.4, .linear, "%"), ParamSpec("release", "Release", 0.005, 0.4, 0.03, .log, "s"),

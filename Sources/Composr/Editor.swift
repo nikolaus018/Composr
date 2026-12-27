@@ -216,7 +216,7 @@ struct StepsBar: View {
                         ).labelsHidden().resets { app.setSwing(50) }.accessibilityLabel("Swing")
                         Text(app.swing < 50.5 ? "Off" : "\(Int(app.swing.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
                             width: 32, alignment: .leading)
-                    }.help("Swing: moves every second step later, for the whole pattern")
+                    }.help("Swing: moves every second step later")
                 }
             }
             Spacer(minLength: 0)

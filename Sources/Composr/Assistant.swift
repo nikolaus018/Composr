@@ -251,9 +251,52 @@ import SwiftUI
     }
     /// Works out the settings of every Match EQ that's asked for, since that means listening to two voices.
     private func toned(_ ops: [JSON]) async throws -> [JSON] {
-        guard ops.contains(where: { $0["op"].text == "match_tone" }) else { return ops }
+        guard ops.contains(where: { ["match_tone", "match_takes", "master"].contains($0["op"].text) }) else { return ops }
         try need()
         var out = ops
+        let st = app.engine.store
+        for i in ops.indices where ops[i]["op"].text == "match_takes" && ops[i]["off"].bool != true {
+            var s = app.song
+            if i > 0 { try Changes.apply(Array(ops[..<i]), to: &s, focus, store: st) }
+            let t = try s.find(track: ops[i]["track"].text, focus)
+            let clips = s.clips(of: t.id)
+            var like: ID?
+            if let q = ops[i]["like"].text {
+                guard let k = clips.flatMap(\.takes).first(where: { $0.name.lowercased() == q.lowercased() }) else {
+                    throw AssistError("There's no take called \"\(q)\" on \(t.name).")
+                }
+                like = k.id
+            }
+            chat.step("Comparing the takes…")
+            let r = await Task.detached { [like] in TakeMatch.run(clips, store: st, like: like) }.value
+            var o = ops[i].object ?? [:]
+            o["settings"] = .object(
+                (r ?? [:]).mapValues { v in
+                    .object(["gain": .number(v.gain)].merging(v.tone.map { ["tone": .array($0.map { .number($0) })] } ?? [:]) { a, _ in a })
+                })
+            out[i] = .object(o)
+        }
+        for i in ops.indices where ops[i]["op"].text == "master" {
+            var s = app.song
+            // Measured as the mix will be once the other changes are in.
+            if i > 0 { try Changes.apply(Array(out[..<i].filter { $0["op"].text != "balance" }), to: &s, focus, store: st) }
+            let want = ops[i]["loudness"].number ?? -14
+            guard (-24 ... -6).contains(want) else { throw AssistError("\"loudness\" goes from -24 to -6 LUFS.") }
+            let amount = (ops[i]["amount"].number ?? 50) / 100
+            chat.step("Listening to the whole song…")
+            let song = s
+            let part = min(1, max(0, amount))
+            let made = await Task.detached { () -> Mastering.Result? in Mastering.run(song, store: st, loudness: want, amount: part) }.value
+            guard let r = made
+            else { continue }
+            var o = ops[i].object ?? [:]
+            o["settings"] = .object([
+                "effects": .array(
+                    r.effects.map { .object(["type": .string($0.type), "params": .object($0.params.mapValues { .number($0) })]) }),
+                "volume": .number(r.volume), "said": .string(AppModel.mastered(r)),
+            ])
+            out[i] = .object(o)
+        }
         for i in ops.indices where ops[i]["op"].text == "match_tone" {
             let t = try app.song.find(track: ops[i]["track"].text, focus, any: true)
             guard let to = ops[i]["to"].text, !to.isEmpty else {
@@ -472,6 +515,10 @@ import SwiftUI
         case "listen":
             try need()
             var s = app.song
+            if a["check"].bool == true {
+                let song = s
+                return await Task.detached { ReleaseCheck.text(ReleaseCheck.run(song, store: store)) }.value
+            }
             let f = focus
             let sq = a["pattern"].text
             let t = try a["track"].text.map { try s.find(track: $0, f) }

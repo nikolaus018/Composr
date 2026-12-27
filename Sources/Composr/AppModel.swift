@@ -334,6 +334,9 @@ enum PartTab: String, CaseIterable {
     // Panels
     var exporting = false
     var tunerOpen = false
+    /// What's being worked out right now, for the button that started it.
+    var finishing: String?
+    var checking = false
     /// The sheet for tracks from another song.
     var bringing = false
     /// How many bytes of unused recordings wait for a yes.
@@ -363,13 +366,14 @@ enum PartTab: String, CaseIterable {
                     exporting = false
                     referencing = false
                     bringing = false
+                    checking = false
                     versions = false
                 }
             }
         }
     }
     /// Something in front of the song wants an answer first, so the menus wait, as in every Mac app.
-    var sheetUp: Bool { exporting || referencing || versions || bringing }
+    var sheetUp: Bool { exporting || referencing || versions || bringing || checking }
     var notice: String?
     var learn: String?
     /// What the lane under the piano roll shows; nil is velocity.
@@ -2024,7 +2028,7 @@ enum PartTab: String, CaseIterable {
                         setBars(min(1024, max(1, bars)))
                     } else {
                         notice =
-                            "\(name) is \(bars) bars long and this pattern has \(section?.bars ?? 1), so only the start plays. Drop it on the playlist to hear all of it."
+                            "\(name) is \(bars) bars long and this \(isTracked ? "region" : "pattern") has \(section?.bars ?? 1), so only the start plays. Drop it on the \(isTracked ? "tracks" : "playlist") to hear all of it."
                     }
                 }
                 editPart { p, _ in p.clips.append(c) }
