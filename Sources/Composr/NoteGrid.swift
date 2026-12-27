@@ -800,7 +800,7 @@ final class NoteCanvas: NSView {
                 lane: app.lane?.id ?? newID(), time: t, pitch: state.rows[i], length: min(state.length - t, app.newLength), exact: true)
             act = .draw(n)
             tap()
-            app.hear([n.pitch])
+            app.hear(app.stamped(n).map(\.pitch))
             put(n)
         } else {
             act = .select(more ? app.picked : [])
@@ -812,8 +812,10 @@ final class NoteCanvas: NSView {
         needsDisplay = true
     }
     private func put(_ n: GridNote) {
-        let k = NoteKey(n)
-        app?.setNotes(base.filter { NoteKey($0) != k } + [n], select: [n], key: "grid\(serial)")
+        guard let app else { return }
+        let new = app.stamped(n)
+        let k = Set(new.map(NoteKey.init))
+        app.setNotes(base.filter { !k.contains(NoteKey($0)) } + new, select: new, key: "grid\(serial)")
     }
     override func mouseDragged(with e: NSEvent) {
         spot = e.locationInWindow

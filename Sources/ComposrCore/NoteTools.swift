@@ -2,7 +2,7 @@ import Foundation
 
 /// Things done to a handful of notes at once.
 public enum NoteTool: String, CaseIterable, Sendable {
-    case legato, overlaps, join, fit, reverse, invert, half, double, strumUp, strumDown, mute, unmute
+    case legato, overlaps, join, fit, reverse, invert, half, double, strumUp, strumDown, humanize, vary, thin, mute, unmute
     public var title: String {
         switch self {
         case .legato: "Make Legato"
@@ -15,6 +15,9 @@ public enum NoteTool: String, CaseIterable, Sendable {
         case .double: "Double Speed"
         case .strumUp: "Strum Up"
         case .strumDown: "Strum Down"
+        case .humanize: "Humanize"
+        case .vary: "Vary Velocity"
+        case .thin: "Thin Out"
         case .mute: "Mute Notes"
         case .unmute: "Unmute Notes"
         }
@@ -29,11 +32,13 @@ public enum NoteTool: String, CaseIterable, Sendable {
         case .double: "double_speed"
         case .strumUp: "strum_up"
         case .strumDown: "strum_down"
+        case .vary: "vary_velocity"
+        case .thin: "thin_out"
         default: rawValue
         }
     }
     /// Drums have hits, not pitches, so only what moves them in time makes sense there.
-    public var forDrums: Bool { [.reverse, .half, .double].contains(self) }
+    public var forDrums: Bool { [.reverse, .half, .double, .humanize, .vary, .thin].contains(self) }
 
     /// Applies it to some notes. They need lengths of their own (`NoteEdit.solid`).
     /// - Returns: the notes as they are afterwards. Those that would start past `length` are left out.
@@ -123,6 +128,25 @@ public enum NoteTool: String, CaseIterable, Sendable {
                     out.append(n)
                 }
             }
+        case .humanize, .vary:
+            // A little early or late, never enough to sound wrong, and never the same twice. Chords stay together, as a hand plays them.
+            var g = SystemRandomNumberGenerator()
+            out = []
+            for c in chords {
+                let d = self == .vary ? 0 : Double.random(in: -0.018...0.018, using: &g) * tempo / 60
+                for x in c {
+                    var n = x
+                    n.time = max(0, n.time + d + (self == .vary ? 0 : Double.random(in: -0.004...0.004, using: &g) * tempo / 60))
+                    let by = self == .vary ? 0.14 : 0.07
+                    n.velocity = min(1, max(0.05, n.velocity + Double.random(in: -by...by, using: &g)))
+                    n.exact = true
+                    out.append(n)
+                }
+            }
+        case .thin:
+            // Every other one goes, the ones on the beat stay.
+            out = chords.enumerated().filter { i, c in i % 2 == 0 || abs(c[0].time - c[0].time.rounded()) < 0.02 && chords.count > 2 }
+                .flatMap(\.1)
         case .mute, .unmute: out = each { $0.muted = self == .mute }
         }
         return out.filter { $0.time < length - 0.01 }.map {
@@ -141,6 +165,17 @@ public enum NoteTool: String, CaseIterable, Sendable {
         case .double:
             for i in r.hits.indices { r.hits[i].time /= 2 }
             r.grid = max(0.125, r.grid / 2)
+        case .humanize, .vary:
+            for i in r.hits.indices {
+                let by = self == .vary ? 0.14 : 0.07
+                r.hits[i].velocity = min(1, max(0.05, r.hits[i].velocity + Double.random(in: -by...by)))
+                if self == .humanize {
+                    // The first hit of all stays put, or it would fall before the beginning.
+                    r.hits[i].time = max(0, r.hits[i].time + Double.random(in: -0.025...0.025))
+                    r.hits[i].exact = true
+                }
+            }
+        case .thin: r.hits = r.hits.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
         default: return r
         }
         r.hits = r.hits.filter { $0.time < r.length - 0.01 }.sorted { $0.time < $1.time }

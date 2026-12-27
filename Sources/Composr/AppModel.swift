@@ -285,6 +285,21 @@ enum PartTab: String, CaseIterable {
     @ObservationIgnored var places: [String: Place] = [:]
     /// A copied recording, or the stretch of it that was selected.
     @ObservationIgnored var audioClip: AudioClip?
+    /// Which chord a note drawn in the piano roll becomes, in the key of the song. Nil is a single note.
+    var stamp: Int?
+    /// How far quantizing goes: 100 is all the way onto the grid.
+    var quantizeStrength = UserDefaults.standard.object(forKey: "quantizeStrength") as? Int ?? 100 {
+        didSet { UserDefaults.standard.set(quantizeStrength, forKey: "quantizeStrength") }
+    }
+    /// The notes to draw for one that was put there.
+    func stamped(_ n: GridNote) -> [GridNote] {
+        guard let s = stamp else { return [n] }
+        return NoteEffects.chord(on: n.pitch, shape: s, key: keyHere).filter { (0...127).contains($0) }.map {
+            var m = n
+            m.pitch = $0
+            return m
+        }
+    }
     /// Snap, in beats.
     var snap = 0.25
     /// Shows only the rows of the song's scale in the piano roll.

@@ -568,3 +568,27 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(c.number(6) == 2 && c.beat(2) == 6 && c.beat(1) == 4 && c.down(5.9) == 4 && c.up(5) == 6)
     }
 }
+
+@Suite struct MoreNoteToolTests {
+    private func note(_ t: Double, _ p: Int, _ v: Double = 0.7) -> GridNote {
+        GridNote(lane: "l", time: t, pitch: p, velocity: v, length: 0.5, exact: true)
+    }
+    @Test func chordsStayTogetherWhenHumanized() {
+        let n = [note(1, 60), note(1, 64), note(1, 67), note(2, 62)]
+        let o = NoteTool.humanize.apply(n, key: Key(0, .major), tempo: 120, length: 8)
+        #expect(o.count == 4 && Set(o.map(\.pitch)) == [60, 62, 64, 67])
+        let c = o.filter { $0.pitch != 62 }.map(\.time)
+        #expect(c.max()! - c.min()! < 0.02 && c.allSatisfy { abs($0 - 1) < 0.05 }, "\(c)")
+        let v = NoteTool.vary.apply(n, key: Key(0, .major), tempo: 120, length: 8)
+        #expect(v.map(\.time) == [1, 1, 1, 2] && v.map(\.velocity) != n.map(\.velocity))
+    }
+    @Test func thinningKeepsTheBeat() {
+        let n = (0..<8).map { note(Double($0) / 4, 60 + $0) }
+        #expect(NoteTool.thin.apply(n, key: Key(0, .major), tempo: 120, length: 8).map(\.time) == [0, 0.5, 1, 1.5])
+        #expect(NoteTool.thin.apply(Rhythm(name: "h", pattern: "xxxxxxxxxxxxxxxx")!).hits.count == 8)
+    }
+    @Test func oneNoteBecomesAChordOfTheKey() {
+        #expect(NoteEffects.chord(on: 57, shape: 1, key: Key(9, .minor)) == [57, 60, 64, 67])
+        #expect(NoteEffects.chordNames.count == 8)
+    }
+}

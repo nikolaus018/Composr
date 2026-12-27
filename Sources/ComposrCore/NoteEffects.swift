@@ -89,7 +89,9 @@ public struct NoteEffects: Hashable, Sendable {
             random = get(e, "random", 0...1)
         }
     }
-    static func chord(on p: Int, shape: Int, inversion: Int, key: Key) -> [Int] {
+    /// What one key can stand for, in the order of the chord trigger.
+    public static let chordNames = ["Triad", "Seventh", "Ninth", "Added Ninth", "Sus2", "Sus4", "Power Chord", "Octave"]
+    public static func chord(on p: Int, shape: Int, inversion: Int = 0, key: Key) -> [Int] {
         let s = key.scale.harmonySteps
         let pc = mod(p - key.tonic, 12)
         // A key outside the scale takes the shape of the step below it.

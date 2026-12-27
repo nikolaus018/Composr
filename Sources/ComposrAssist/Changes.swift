@@ -724,7 +724,8 @@ public enum Changes {
             if lost > 0 { c.notes.append("\(lost) note\(lost == 1 ? "" : "s") went past the edge and disappeared") }
             c.said = "Moved \(t.name) in \(c.song.title(at))"
         },
-        "quantize": Op(keys: ["track", "pattern", "grid"]) { c in
+        "quantize": Op(keys: ["track", "pattern", "grid", "strength"]) { c in
+            let much = (try c.number("strength", 1...100) ?? 100) / 100
             let t = try c.track()
             let at = try c.place()
             let g = try Notation.grid(c.text("grid")) ?? 0.25
@@ -737,7 +738,8 @@ public enum Changes {
                         if var r = s.rhythm(p.lanes[i].rhythm) {
                             r.id = newID()
                             for h in r.hits.indices {
-                                r.hits[h].time = min(r.length - g, max(0, (r.hits[h].time / g).rounded() * g))
+                                let t = r.hits[h].time
+                                r.hits[h].time = min(r.length - g, max(0, t + ((t / g).rounded() * g - t) * much))
                                 r.hits[h].exact = true
                             }
                             s.rhythms.append(r)
@@ -748,7 +750,7 @@ public enum Changes {
                 }
                 let all = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels).map { n -> GridNote in
                     var n = n
-                    n.time = min(cx.length - g, max(0, (n.time / g).rounded() * g))
+                    n.time = min(cx.length - g, max(0, n.time + ((n.time / g).rounded() * g - n.time) * much))
                     n.exact = true
                     return n
                 }
@@ -758,7 +760,8 @@ public enum Changes {
                     s.rhythms.append(r)
                 }
             }
-            c.said = "\(t.name) in \(c.song.title(at)) sits exactly on the \(Notation.gridName(g)) grid"
+            c.said =
+                "\(t.name) in \(c.song.title(at)) \(much < 1 ? "is \(Int(much * 100))% closer to" : "sits exactly on") the \(Notation.gridName(g)) grid"
         },
         "clear": Op(keys: ["track", "pattern"]) { c in
             let t = try c.track()

@@ -514,10 +514,10 @@ extension AppModel {
     func addNote(at t: Double, _ pitch: Int) {
         let id = lane?.id ?? newID()
         let n = GridNote(lane: id, time: t, pitch: pitch, length: min(newLength, max(0.0625, sectionLength - t)), exact: true)
-        var all = solidNotes.filter { !($0.lane == id && $0.pitch == pitch && abs($0.time - t) < 0.02) }
-        all.append(n)
-        setNotes(all, select: [n])
-        hear([pitch])
+        let new = stamped(n)
+        let all = solidNotes.filter { o in !new.contains { $0.lane == o.lane && $0.pitch == o.pitch && abs(o.time - t) < 0.02 } }
+        setNotes(all + new, select: new)
+        hear(new.map(\.pitch))
     }
     func changePicked(_ key: String? = nil, solid: Bool = true, _ f: (inout GridNote) -> Void) {
         var all = solid ? solidNotes : gridNotes
@@ -541,7 +541,8 @@ extension AppModel {
     /// Puts notes exactly on the grid: the selected ones, or all of them. On drums, every hit of the channel.
     func quantize() {
         let g = snap > 0.03 ? snap : 0.25
-        if let v = surface as? TuneCanvas, tuning, track?.kind == .audio { return v.quantize() }
+        let much = Double(quantizeStrength) / 100
+        if let v = surface as? TuneCanvas, tuning, track?.kind == .audio { return v.quantize(much) }
         if track?.kind == .instrument, !gridNotes.isEmpty {
             let k = picked
             let all = solidNotes
@@ -549,7 +550,7 @@ extension AppModel {
             let new = all.map { n -> GridNote in
                 guard k.isEmpty || k.contains(NoteKey(n)) else { return n }
                 var n = n
-                n.time = min(sectionLength - g, max(0, (n.time / g).rounded() * g))
+                n.time = min(sectionLength - g, max(0, n.time + ((n.time / g).rounded() * g - n.time) * much))
                 n.exact = true
                 now.append(n)
                 return n
@@ -561,7 +562,8 @@ extension AppModel {
                     guard var r = s.rhythm(p.lanes[i].rhythm) else { continue }
                     r.id = newID()
                     for h in r.hits.indices {
-                        r.hits[h].time = min(r.length - r.grid, max(0, (r.hits[h].time / r.grid).rounded() * r.grid))
+                        let t = r.hits[h].time
+                        r.hits[h].time = min(r.length - r.grid, max(0, t + ((t / r.grid).rounded() * r.grid - t) * much))
                         r.hits[h].exact = true
                     }
                     s.rhythms.append(r)

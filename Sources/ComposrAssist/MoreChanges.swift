@@ -236,7 +236,10 @@ extension Changes {
             let lo = try spot("from") ?? 0
             let hi = try spot("to") ?? cx.length
             if t.kind == .drums {
-                guard tool.forDrums else { throw AssistError("On drums that isn't possible. reverse, half_speed and double_speed are.") }
+                guard tool.forDrums else {
+                    throw AssistError(
+                        "On drums that isn't possible. reverse, half_speed, double_speed, humanize, vary_velocity and thin_out are.")
+                }
                 guard lo <= 0.001, hi >= cx.length - 0.001 else {
                     throw AssistError("On drums it's always the whole region. Leave from and to out.")
                 }

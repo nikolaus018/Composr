@@ -190,7 +190,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     ai: "change edit_notes", on: some && !a.picked.isEmpty
                 ) { a.muteNotes() }
             ], [act(.legato), act(.overlaps), act(.join)], [act(.half), act(.double), act(.reverse)],
-            [act(.strumUp), act(.strumDown)], [act(.fit), act(.invert)],
+            [act(.strumUp), act(.strumDown)], [act(.humanize), act(.vary), act(.thin)], [act(.fit), act(.invert)],
         ]
     }
     static func region(_ a: AppModel) -> [[Action]] {

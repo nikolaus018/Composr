@@ -72,6 +72,24 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         _ = try Changes.apply([["op": "edit_track", "track": "Bass", "group": "none"]], to: &s, Focus())
         #expect(s.linked(to: d.id).isEmpty)
     }
+    @Test func notesAreQuantizedPartWayAndHumanized() throws {
+        var s = beat().toTracks()
+        let k = try s.find(track: "keys", Focus()).id
+        for id in s.regions(on: k).map(\.use.id) { s.delete(regions: [id]) }
+        _ = try Changes.apply(
+            [["op": "notes", "track": "Keys", "bar": 1, "bars": 1, "notes": "1:1.2 C4 0.5, 1:2.8 E4 0.5, 1:4 G4 0.5"]], to: &s, Focus())
+        func times() -> [Double] {
+            MIDIFile.read(MIDIFile.data(s))!.parts.first { $0.name.lowercased().hasPrefix("keys") }!.notes.map {
+                ($0.start * 100).rounded() / 100
+            }
+        }
+        _ = try Changes.apply([["op": "quantize", "track": "Keys", "bar": 1, "grid": "1/4", "strength": 50]], to: &s, Focus())
+        #expect(times() == [0.1, 1.9, 3], "\(times())")
+        _ = try Changes.apply([["op": "quantize", "track": "Keys", "bar": 1, "grid": "1/4"]], to: &s, Focus())
+        #expect(times() == [0, 2, 3])
+        _ = try Changes.apply([["op": "edit_notes", "track": "Keys", "bar": 1, "do": "humanize"]], to: &s, Focus())
+        #expect(times() != [0, 2, 3] && zip(times(), [0.0, 2, 3]).allSatisfy { abs($0 - $1) < 0.08 }, "\(times())")
+    }
     @Test func theTimeSignatureChangesInsideASong() throws {
         var s = beat().toTracks()
         let k = try s.find(track: "keys", Focus()).id

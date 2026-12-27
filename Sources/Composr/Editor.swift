@@ -408,9 +408,17 @@ struct MoreMenu: View {
                 ForEach(AppModel.lengths, id: \.0) { Text($0.1).tag($0.0) }
             }.disabled(!has)
             Button(app.picked.isEmpty ? "Quantize All Notes" : "Quantize Selected Notes") { app.quantize() }.disabled(!has)
+            Picker("Quantize Strength", selection: Bindable(app).quantizeStrength) {
+                ForEach([100, 75, 50, 25], id: \.self) { Text("\($0)%").tag($0) }
+            }
+            Picker("Draw Notes As", selection: Bindable(app).stamp) {
+                Text("Single Notes").tag(Int?.none)
+                Divider()
+                ForEach(Array(NoteEffects.chordNames.enumerated()), id: \.0) { Text($0.1).tag(Int?.some($0.0)) }
+            }
             Button("Capture Last Performance") { app.keepRecent() }
             Divider()
-            Toggle("Fold to Scale (\(app.song.key.name))", isOn: Bindable(app).onlyKeyNotes)
+            Toggle("Fold to Scale (\(app.keyHere.name))", isOn: Bindable(app).onlyKeyNotes)
             Toggle("Ghost Notes from Other Tracks", isOn: Bindable(app).ghosts)
             Divider()
             Button("Chords…") { chords = true }
@@ -432,7 +440,7 @@ struct MoreMenu: View {
         }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().popover(isPresented: $chords, arrowEdge: .bottom) { ChordField() }
     }
 }
-/// The pattern's chords, typed. They light up the matching rows in the piano roll.
+/// The chords under the region, typed. They light up the matching rows in the piano roll.
 struct ChordField: View {
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -442,10 +450,10 @@ struct ChordField: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Field(
                 prompt: "Am7 | F C/E | G",
-                value: app.section?.chords.isEmpty == false
+                value: app.context?.chords.isEmpty == false
                     ? Progression.format(
-                        app.section?.chords ?? [], barLength: app.barHere, length: app.sectionLength,
-                        flats: app.song.key.prefersFlats) : "", width: 360, big: true
+                        app.context?.chords ?? [], barLength: app.barHere, length: app.sectionLength,
+                        flats: app.keyHere.prefersFlats) : "", width: 360, big: true
             ) { t in
                 guard let c = Progression.parse(t, barLength: app.barHere) else { return false }
                 app.setChords(c.filter { $0.beat < app.sectionLength - 0.01 })
