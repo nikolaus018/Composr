@@ -361,40 +361,51 @@ extension SelfTest {
             }
             return Recording(channels: [x], passes: [0], passLength: Double(n) / engineRate, startBeat: from, dropped: 0)
         }
+        /// A song with a beat in it, that long.
+        func beat(_ name: String, bars: Int) async {
+            _ = await a.assistant.handle("songs", ["action": "new", "name": .string(name)], "Claude")
+            let r = await a.assistant.handle(
+                "change",
+                [
+                    "sure": true, "why": "Beat",
+                    "do": [
+                        ["op": "song", "tempo": 120, "key": "E minor"],
+                        ["op": "drums", "track": "Drums", "bar": 1, "bars": .number(Double(bars)), "lines": ["Kick": "X...x...X...x..."]],
+                    ],
+                ], "Claude")
+            if r.failed || a.song.parts[0].kind != .drums || a.song.totalBeats != Double(bars) * 4 {
+                check(false, "a beat to sing over", r.text)
+            }
+        }
+        /// The recordings of a track, from the first on.
+        func sung(_ t: ID) -> [(p: Song.Placed, c: AudioClip)] {
+            a.song.regions(on: t).compactMap { p in a.song.clip(in: p.use.id).map { (p, $0) } }
+        }
+        func told(_ t: ID) -> String {
+            sung(t).map { "\($0.p.start)–\(String(format: "%.1f", $0.p.end)) takes \($0.c.takes.count)" }.joined(separator: ", ")
+        }
+        await beat("Singer", bars: 100)
         _ = await a.assistant.handle(
             "change",
             [
-                "sure": true, "why": "Beat",
+                "why": "Voice",
                 "do": [
-                    ["op": "song", "tempo": 120, "key": "E minor"], ["op": "edit_pattern", "bars": 4, "name": "Beat"],
-                    ["op": "drums", "track": "Drums", "lines": ["Kick": "X...x...X...x..."]],
-                    ["op": "add_track", "kind": "audio", "name": "Vocals"], ["op": "add_pattern", "name": "Vocals", "bars": 100],
-                    [
-                        "op": "playlist",
-                        "blocks": [["pattern": "Beat", "bar": 1, "bars": 100], ["pattern": "Vocals", "bar": 1, "row": 2]],
-                    ], ["op": "lyrics", "mode": "all", "text": "[Verse]\nfirst line here\nsecond line there\nlast one"],
+                    ["op": "add_track", "kind": "audio", "name": "Vocals"],
+                    ["op": "lyrics", "mode": "all", "text": "[Verse]\nfirst line here\nsecond line there\nlast one"],
                 ],
             ], "Claude")
-        check(a.song.sections.last?.bars == 100, "a voice pattern as long as the whole song")
-        let voc = a.song.sections.first { $0.name == "Vocals" }!.id
-        let block = a.song.arrangement.first { $0.section == voc }!.id
-        // Exactly what someone does: click the vocal pattern, choose the channel, press Record, with the switch on Pattern.
-        a.open(pattern: voc)
-        a.trackID = a.song.parts.first { $0.name == "Vocals" }!.id
-        a.loopSection = true
+        let voc = a.song.parts.first { $0.name == "Vocals" }!.id
+        let drums = a.song.parts[0].id
+        a.trackID = voc
+        a.seek(0)
         var from = a.readyVoice()
-        check(!a.loopSection && from == 0, "recording in a vocal pattern plays the song underneath")
+        check(from == 0, "recording begins at the playhead")
         a.keepVoice(sing(from, 32))
         a.stop()
-        func state() -> String {
-            "\(a.song.sections.map(\.name)) \(a.song.arrangement.count) blocks, takes \(a.song.section(voc)?.parts.values.flatMap(\.clips).map(\.takes.count) ?? [])"
-        }
         check(
-            a.song.sections.count == 2 && a.song.arrangement.count == 2 && a.sectionID == voc && a.part?.clips.count == 1,
-            "it lands in that pattern", state())
+            sung(voc).count == 1 && sung(voc)[0].p.start == 0 && a.useID == sung(voc)[0].p.use.id, "it lands there, as a region", told(voc))
         for k in 0..<4 {
-            a.open(pattern: voc)
-            a.trackID = a.song.parts.first { $0.name == "Vocals" }!.id
+            a.trackID = voc
             a.seek(Double(k * 8))
             await wait(0.1)
             from = a.readyVoice()
@@ -402,21 +413,18 @@ extension SelfTest {
             a.stop()
         }
         check(
-            a.song.sections.count == 2 && a.song.arrangement.count == 2 && a.part?.clips.first?.takes.count == 5,
-            "singing it again adds takes, never patterns", state())
-        // The same with the switch on Song, and with the beat selected instead.
-        a.loopSection = false
-        a.select(use: a.song.arrangement.first { $0.id != block }!.id)
-        a.trackID = a.song.parts.first { $0.name == "Vocals" }!.id
+            sung(voc).count == 1 && sung(voc)[0].c.takes.count == 5, "singing it again adds takes, never regions on top of each other",
+            told(voc))
+        // The same with the beat selected before.
+        a.open(region: a.song.regions(on: drums)[0].use.id)
+        a.trackID = voc
         a.seek(4)
         await wait(0.1)
         from = a.readyVoice()
         a.keepVoice(sing(from, 16))
         a.stop()
-        check(
-            a.song.sections.count == 2 && a.song.section(voc)?.parts.values.first?.clips.first?.takes.count == 6,
-            "also with another pattern selected", state())
-        let c = a.song.section(voc)!.parts.values.first!.clips[0]
+        check(sung(voc).count == 1 && sung(voc)[0].c.takes.count == 6, "also with another region selected", told(voc))
+        let c = sung(voc)[0].c
         let loud = c.takes.map { t -> Double in
             var one = c
             one.takes = [t]
@@ -430,28 +438,14 @@ extension SelfTest {
         let n0 = a.undoStack.count
         a.undo()
         check(
-            a.song.section(voc)?.parts.values.first?.clips.first?.takes.count == 5 && a.undoStack.count == n0 - 1, "a take is one undo step"
-        )
+            sung(voc)[0].c.takes.count == 5 && a.undoStack.count == n0 - 1, "a take is one undo step")
         // Part by part, the way songs are really recorded: listen to the first part, then sing the next.
         let singer = a.store!.url
         do {
-            _ = await a.assistant.handle("songs", ["action": "new", "name": "Parts"], "Claude")
-            _ = await a.assistant.handle(
-                "change",
-                [
-                    "sure": true, "why": "Beat",
-                    "do": [
-                        ["op": "song", "tempo": 120, "key": "E minor"], ["op": "edit_pattern", "bars": 4, "name": "Beat"],
-                        ["op": "drums", "track": "Drums", "lines": ["Kick": "X...x...X...x..."]],
-                        ["op": "playlist", "blocks": [["pattern": "Beat", "bar": 1, "bars": 40]]],
-                    ],
-                ], "Claude")
+            await beat("Parts", bars: 40)
             a.addTrack(.audio)
             a.editTrack { $0.name = "Voice" }
-            a.newPattern()
-            let one = a.sectionID!
-            check(a.section?.parts.isEmpty != false, "a pattern made for the voice has no drum rows")
-            a.loopSection = false
+            let v = a.trackID!
             a.seek(17.2)
             await wait(0.1)
             var at = a.readyVoice()
@@ -462,51 +456,33 @@ extension SelfTest {
             check(at == 16, "trying again begins at the same spot", "\(at)")
             a.keepVoice(sing(at, 32, after: 16))
             a.stop()
-            let c = a.song.section(one)!.parts.values.first!.clips[0]
+            let one = sung(v)[0]
             check(
-                a.song.sections.count == 2 && c.takes.count == 2 && c.compRegions.count == 2 && abs(c.compRegions[1].start - 16) < 0.6
-                    && abs(c.length - 32) < 1, "listening first and singing later keeps the first part",
-                "\(c.compRegions.map { "\($0.take.name) \(String(format: "%.1f", $0.start))" })")
-            // The next part in a pattern of its own: it sits where it's sung, and the two never sing over each other at the join.
-            a.newPattern()
-            let two = a.sectionID!
-            a.seek(16)
+                sung(v).count == 2 && one.p.start == 16 && one.p.end <= sung(v)[1].p.start && sung(v)[1].p.start < 32.5
+                    && abs(sung(v)[1].p.end - 48) < 0.6, "listening first and singing later keeps the first part",
+                "\(told(v)) \(one.c.compRegions.map { "\($0.take.name) \(String(format: "%.1f", $0.start))" })")
+            // The next part further on is a region of its own, and only as long as what was sung.
+            a.seek(64)
             await wait(0.1)
             at = a.readyVoice()
-            a.keepVoice(sing(at, 48, after: 31))
+            a.keepVoice(sing(at, 24, after: 7))
             a.stop()
-            let p = a.song.placed.first { $0.use.section == two }!
-            let q = a.song.placed.first { $0.use.section == one }!
-            let n = a.song.section(two)!.parts.values.first!.clips[0]
-            let old = a.song.section(one)!.parts.values.first!.clips[0]
-            check(p.start == 44 && abs(p.start + n.start - 47) < 0.5, "a new part sits where it's sung", "\(p.start) \(n.start)")
             check(
-                q.start + old.start + old.length <= p.start + n.start + 0.01 && old.length > 30, "and the part before stops there",
-                "\(q.start + old.start + old.length) \(p.start + n.start)")
+                sung(v).count == 3 && sung(v)[2].p.start >= 70 && sung(v)[2].p.start < 71.5 && sung(v)[0].c == one.c,
+                "a new part sits where it's sung, and the first stays as it is", told(v))
             // A second voice over the first is left alone.
-            a.newPattern()
+            a.addVoice()
+            let two = a.trackID!
             a.seek(16)
             await wait(0.1)
             at = a.readyVoice()
             a.keepVoice(sing(at, 24))
             a.stop()
-            check(
-                a.song.section(one)!.parts.values.first!.clips[0].length == old.length && a.song.sections.count == 4,
-                "a second voice over it leaves the first alone")
+            check(two != v && sung(two).count == 1 && sung(v)[0].c == one.c, "a second voice over it leaves the first alone", told(two))
         }
         // Recording over a loop, a take nobody can hear, and a crash in the middle of one.
         do {
-            a.newSong(named: "Rounds")
-            a.edit {
-                $0.tempo = 120
-                $0.key = Key(4, .minor)
-            }
-            a.setBars(4)
-            if let k = a.part?.lanes.first?.id { a.editDrum(k) { $0.toggle(step: 0) } }
-            a.edit {
-                $0.pin()
-                $0.arrangement[0].span = 64
-            }
+            await beat("Rounds", bars: 16)
             a.addVoice()
             a.loop(16...32)
             var r = sing(a.readyVoice(), 48)
@@ -519,7 +495,7 @@ extension SelfTest {
             check(
                 a.part?.clips.count == 1 && a.part?.clips.first?.takes.count == 3 && a.stepMark == steps + 1 && a.song.files.count == 1,
                 "every time round is a take, in one step", "\(a.part?.clips.first?.takes.count ?? 0) takes, \(a.stepMark - steps) steps")
-            check(a.song.placed.last.map { abs($0.origin + (a.part?.clips.first?.start ?? 9) - 16) < 0.5 } == true, "where the loop is")
+            check(a.trackID.map { abs(sung($0)[0].p.start - 16) < 0.5 } == true, "where the loop is", told(a.trackID!))
             let used = a.part?.clips.first?.comp
             var hush = sing(16, 16)
             hush.channels = [hush.channels[0].map { $0 * 0.002 }]
@@ -569,28 +545,6 @@ extension SelfTest {
                 aside.count == 1 && a.song.files.count == took
                     && !FileManager.default.fileExists(atPath: u.appendingPathComponent("unfinished.caf").path),
                 "a take that can't be read is kept", a.notice ?? "")
-            // The pattern goes round with a beat in it and has got longer since the last take. That take used to be gone.
-            a.newSong(named: "Longer")
-            a.edit { $0.tempo = 120 }
-            a.setBars(2)
-            if let k = a.part?.lanes.first?.id { a.editDrum(k) { $0.toggle(step: 0) } }
-            a.addVoice()
-            a.loopSection = true
-            func round(_ s: Double) {
-                var r = sing(a.readyVoice(), s * 2)
-                r.passes = [0]
-                r.passLength = s
-                a.keepVoice(r)
-                a.stop()
-            }
-            round(4)
-            a.setBars(4)
-            round(8)
-            let both = a.part?.clips ?? []
-            check(
-                both.count == 1 && both.first?.takes.count == 2 && both.first?.length == 16
-                    && both.first.map { $0.heard($0.takes[1].id) != .none && $0.heard($0.takes[0].id) == .none } == true,
-                "a take stays when the pattern got longer", "\(both.count) recordings, \(both.first?.takes.map(\.name) ?? [])")
             a.newSong()
             let still = a.store!.url
             a.open(u.deletingLastPathComponent().appendingPathComponent("Gone.composr"))
@@ -605,20 +559,18 @@ extension SelfTest {
         do {
             a.newSong(named: "Keys")
             a.addTrack(.instrument, preset: "Grand Piano")
+            a.newRegion(on: a.trackID!, at: 0)
             a.setNotes([(0, 60), (1.5, 64), (2, 67)].map { GridNote(lane: "l", time: $0.0, pitch: $0.1, length: 0.5, exact: true) })
             let f = AppModel.home.appendingPathComponent("tune.mid")
             try? MIDIFile.data(a.song).write(to: f)
             let was = a.gridNotes.map(\.pitch)
             let n = a.stepMark
             let r = await a.assistant.handle("samples", ["action": "use", "path": .string(f.path)], "Claude")
-            check(
-                !r.failed && a.song.sections.contains { $0.name == "tune" } && a.stepMark == n + 1,
-                "a MIDI file becomes a pattern, in one step", r.text)
-            if let x = a.song.sections.first(where: { $0.name == "tune" }) {
-                a.open(pattern: x.id)
-                a.trackID = a.song.parts.first { x.parts[$0.id] != nil }!.id
+            check(!r.failed && a.song.parts.count == 3 && a.stepMark == n + 1, "a MIDI file becomes a track, in one step", r.text)
+            if let t = a.song.parts.last?.id, let p = a.song.regions(on: t).first {
+                a.open(region: p.use.id)
                 check(
-                    a.gridNotes.map(\.pitch) == was && a.gridNotes.map(\.time) == [0, 1.5, 2], "with the same notes",
+                    a.trackID == t && a.gridNotes.map(\.pitch) == was && a.gridNotes.map(\.time) == [0, 1.5, 2], "with the same notes",
                     "\(a.gridNotes.map(\.pitch))")
             }
             let u = a.store!.url
@@ -633,32 +585,14 @@ extension SelfTest {
             for d in [v, f] { try? FileManager.default.removeItem(at: d) }
             a.open(singer)
         }
-        // One pattern, several voices: each on its own channel, with the beat underneath, and never a new pattern.
+        // Several voices, each on its own track, and a new one sounds like the first.
         do {
-            _ = await a.assistant.handle("songs", ["action": "new", "name": "Voices"], "Claude")
-            _ = await a.assistant.handle(
-                "change",
-                [
-                    "sure": true, "why": "Beat",
-                    "do": [
-                        ["op": "song", "tempo": 120, "key": "E minor"], ["op": "edit_pattern", "bars": 4, "name": "Beat"],
-                        ["op": "drums", "track": "Drums", "lines": ["Kick": "X...x...X...x..."]],
-                        ["op": "playlist", "blocks": [["pattern": "Beat", "bar": 1, "bars": 40]]],
-                    ],
-                ], "Claude")
-            a.loopSection = false
-            a.reload(jump: 0)
+            await beat("Voices", bars: 40)
             a.seek(17)
             await wait(0.1)
-            a.newVocalPattern()
+            a.addVoice()
+            check(a.track?.name == "Voice" && a.track.map(a.song.isVoice) == true, "one click makes a track to sing on")
             check(a.voiceStart == 16, "it begins where you clicked", "\(a.voiceStart)")
-            check(
-                a.track?.name == "Voice" && a.section?.name == "Vocals" && a.voiceOnly, "one click makes a pattern to sing in, with a voice"
-            )
-            let v = a.sectionID!
-            a.loopSection = true
-            a.seek(16)
-            await wait(0.1)
             var at = a.readyVoice()
             a.keepVoice(sing(at, 32))
             a.stop()
@@ -667,48 +601,32 @@ extension SelfTest {
                 $0.pan = 10
             }
             let lead = a.trackID!
-            let place = a.song.placed.first { $0.use.section == v }!.start
-            func voices() -> String {
-                "\(a.song.sections.map(\.name)), "
-                    + a.song.parts.filter { $0.kind == .audio }.map { t in
-                        "\(t.name): \(a.song.section(v)?.parts[t.id]?.clips.map { "\($0.start)+\(String(format: "%.1f", $0.length)) takes \($0.takes.count)" } ?? [])"
-                    }.joined(separator: " | ")
-            }
+            let was = a.song.regions(on: lead)
             a.addVoice()
             let two = a.trackID!
             check(
-                a.track?.name == "Voice 2" && a.track?.volume == -3 && a.song.section(v)!.parts[two] == nil
-                    && a.song.tracks.count == Set(a.song.tracks.map(\.id)).count, "another voice sounds like the first and starts empty",
-                voices())
+                a.track?.name == "Voice 2" && a.track?.volume == -3 && sung(two).isEmpty
+                    && a.song.tracks.count == Set(a.song.tracks.map(\.id)).count, "another voice sounds like the first and starts empty")
             for k in 0..<3 {
-                a.open(pattern: v)
                 a.trackID = [two, lead, two][k]
-                a.loopSection = k != 1
+                a.seek(16)
                 at = a.readyVoice()
-                check(!a.loopSection && a.voiceOnly, "the song plays along for every voice", "\(k) \(at)")
                 a.keepVoice(sing(at, 16))
                 a.stop()
             }
             check(
-                a.song.sections.count == 2 && a.song.section(v)!.parts[lead]?.clips.first?.takes.count == 2
-                    && a.song.section(v)!.parts[two]?.clips.first?.takes.count == 2, "several voices share one pattern", voices())
-            // Coming in earlier than the pattern begins: it grows to the front, and the voice that's there stays put in the song.
+                sung(lead)[0].c.takes.count == 2 && sung(two)[0].c.takes.count == 2, "each voice keeps its own takes",
+                told(lead) + " | " + told(two))
+            // Coming in earlier moves nobody.
             a.addVoice()
             let three = a.trackID!
-            let was = place + a.song.section(v)!.parts[lead]!.clips[0].start
-            a.loopSection = false
             a.seek(4)
             await wait(0.1)
-            a.keepVoice(sing(4, 24))
+            a.keepVoice(sing(a.readyVoice(), 24))
             a.stop()
-            let now = a.song.placed.first { $0.use.section == v }!.start
             check(
-                a.song.sections.count == 2 && a.song.section(v)!.parts[three] != nil
-                    && abs(now + a.song.section(v)!.parts[lead]!.clips[0].start - was) < 0.01, "an earlier entry moves nobody else",
-                "\(now) \(voices())")
-            a.trackID = a.song.parts.first { $0.kind == .drums }!.id
-            a.open(pattern: v)
-            check(a.track.map(a.song.isVoice) == true, "opening it chooses a voice")
+                sung(three).count == 1 && sung(three)[0].p.start == 4 && a.song.regions(on: lead).map(\.start) == was.map(\.start),
+                "an earlier entry moves nobody else", told(three))
             let r = await a.assistant.handle(
                 "change", ["why": "Ad-libs", "do": [["op": "add_track", "name": "Ad-libs", "like": "Voice"]]], "Claude")
             check(
@@ -717,22 +635,10 @@ extension SelfTest {
         }
         // A second take over the first: the new one, the one before, or both, all in the recording's own undo step.
         do {
-            _ = await a.assistant.handle("songs", ["action": "new", "name": "Canon"], "Claude")
-            _ = await a.assistant.handle(
-                "change",
-                [
-                    "sure": true, "why": "Beat",
-                    "do": [
-                        ["op": "song", "tempo": 120, "key": "E minor"], ["op": "edit_pattern", "bars": 4, "name": "Beat"],
-                        ["op": "drums", "track": "Drums", "lines": ["Kick": "X...x...X...x..."]],
-                        ["op": "playlist", "blocks": [["pattern": "Beat", "bar": 1, "bars": 24]]],
-                    ],
-                ], "Claude")
-            a.newVocalPattern()
-            let v = a.sectionID!
+            await beat("Canon", bars: 24)
+            a.addVoice()
             let lead = a.trackID!
             check(a.track?.effects.map(\.type) == ["eq", "comp", "deess"], "a new voice has a clean basic chain")
-            a.loopSection = false
             a.seek(0)
             await wait(0.1)
             a.keepVoice(sing(a.readyVoice(), 48))
@@ -740,7 +646,8 @@ extension SelfTest {
             check(a.overlap == nil, "a first take asks nothing")
             for _ in 0..<60 where a.part?.clips.first?.gain == 0 { await wait(0.25) }
             let level = a.part?.clips.first?.gain ?? 0
-            check(level != 0, "it's brought to the level of the beat by itself", "\(level) dB")
+            let placed = Exporter.placing(voice: lead, from: 0, to: 48, in: a.song, store: a.engine.store)
+            check(level != 0, "it's brought to the level of the beat by itself", "\(level) dB, \(placed ?? -99) to go")
             a.editPart { p, _ in
                 p.clips[0].tuning.on = true
                 p.clips[0].tuning.strength = 0.55
@@ -752,7 +659,7 @@ extension SelfTest {
             a.keepVoice(sing(a.readyVoice(), 24))
             a.stop()
             func spans() -> [String] {
-                a.song.section(v)?.parts[lead]?.clips.first?.compRegions.map {
+                sung(lead).first?.c.compRegions.map {
                     "\($0.take.name) \(Int($0.start.rounded()))-\(Int($0.end.rounded()))"
                 } ?? []
             }
@@ -760,7 +667,7 @@ extension SelfTest {
                 a.overlap?.from == 9 && a.overlap?.keep == .new && spans() == ["Take 1 0-32", "Take 2 32-56"],
                 "singing over an earlier take asks which one to hear",
                 "\(a.overlap.map { "bars \($0.from) to \($0.to)" } ?? "nothing asked") \(spans())")
-            func both() -> AudioClip? { a.song.section(v)?.parts[lead]?.clips.first }
+            func both() -> AudioClip? { sung(lead).first?.c }
             a.keep(.both)
             let two = both()
             let first = two?.voices.first?.first
@@ -785,8 +692,7 @@ extension SelfTest {
                     "why": "Canon",
                     "do": [
                         [
-                            "op": "recording", "track": .string(a.song.track(lead)!.name), "pattern": .string(a.song.section(v)!.name),
-                            "hear": "all",
+                            "op": "recording", "track": .string(a.song.track(lead)!.name), "bar": 1, "hear": "all",
                         ]
                     ],
                 ], "Claude")
@@ -798,7 +704,7 @@ extension SelfTest {
                 var o = o
                 o["op"] = "recording"
                 o["track"] = .string(a.song.track(lead)!.name)
-                o["pattern"] = .string(a.song.section(v)!.name)
+                o["bar"] = 1
                 return await a.assistant.handle("change", ["why": "Takes", "do": .array([.object(o)])], "Claude")
             }
             var q = await claude(["silence": ["Take 1"]])
@@ -813,11 +719,11 @@ extension SelfTest {
             q = await claude(["layer": "Take 2"])
             let away = a.song.parts.first { $0.kind == .audio && $0.id != lead }
             check(
-                !q.failed && away != nil && both()?.takes.count == 1 && a.song.section(v)!.parts[away!.id]!.clips[0].denoise == 0.6,
+                !q.failed && away != nil && both()?.takes.count == 1 && sung(away!.id).first?.c.denoise == 0.6,
                 "moved to its own channel, sounding the same", q.text)
             if let away {
                 let op: [String: JSON] = [
-                    "op": "recording", "track": .string(away.name), "pattern": .string(a.song.section(v)!.name),
+                    "op": "recording", "track": .string(away.name), "bar": 9,
                     "into": .string(a.song.track(lead)!.name),
                 ]
                 let back = await a.assistant.handle("change", ["why": "Back", "do": .array([.object(op)])], "Claude")
@@ -858,11 +764,11 @@ extension SelfTest {
                         && fx.first { $0.type == "match" }.map { $0.params["mix"] == 0.6 && $0.params.values.contains { abs($0) > 0.7 } }
                             == true,
                     "a whole chain, and a tone to match", r.text)
-                r = await a.assistant.handle("look", ["track": .string(name), "pattern": .string(a.song.section(v)!.name)], "Claude")
+                r = await a.assistant.handle("look", ["track": .string(name), "bars": "1-14"], "Claude")
                 check(
                     r.text.contains("voice isolated 80%") && r.text.contains("only in bars 2–4") && r.text.contains("Third Above"),
                     "Claude sees all of it", String(r.text.prefix(700)))
-                r = await a.assistant.handle("listen", ["track": .string(name), "pattern": .string(a.song.section(v)!.name)], "Claude")
+                r = await a.assistant.handle("listen", ["track": .string(name), "bars": "1-14"], "Claude")
                 check(
                     r.text.contains("as it's heard now") && r.text.contains("Sound of the recording itself"),
                     "and hears what the voice sounds like", String(r.text.prefix(900)))
@@ -877,44 +783,36 @@ extension SelfTest {
                 a.undo()
                 check(a.song == was, "undone in two steps")
             }
-            // Patterns with different singers open on the one that's heard there.
-            a.newVocalPattern()
-            let w = a.sectionID!
-            let other = a.song.parts.last { $0.kind == .audio }!.id
-            a.trackID = other
+            // The next part on the same track keeps what was set for the first.
+            a.trackID = lead
             a.seek(64)
             await wait(0.1)
             a.keepVoice(sing(a.readyVoice(), 16))
             a.stop()
-            let new = a.song.section(w)?.parts[other]?.clips.first
+            let new = sung(lead).last
             check(
-                new?.gain == level && new?.tuning.on == true, "a voice in another pattern keeps its level and tuning", "\(new?.gain ?? -99)"
-            )
-            a.trackID = lead
-            a.open(pattern: v)
-            a.trackID = lead
-            a.open(pattern: w)
-            check(a.trackID == other, "a pattern opens on the voice that's in it")
-            a.addVoice()
-            let empty = a.trackID
-            if let u = a.song.arrangement.first(where: { $0.section == w }) { a.select(use: u.id) }
-            check(a.trackID == empty, "and leaves a voice you just added selected")
+                sung(lead).count == 2 && new?.c.gain == level && new?.c.tuning.on == true,
+                "the next part keeps the voice's level and tuning",
+                "\(told(lead)) \(new?.c.gain ?? -99)")
             // A tag for every song. What an earlier run left in the test's own folder goes first.
             for n in ["My Tag", "My Tag 2"] {
                 try? FileManager.default.removeItem(at: AppModel.mySamples.appendingPathComponent(n + ".wav"))
             }
-            if let u = a.song.arrangement.first(where: { $0.section == w })?.id {
-                a.change(blocks: [u], label: "Mute") { $0.muted = true }
+            if let u = new?.p.use.id {
+                a.edit(label: "Mute") { s in for i in s.arrangement.indices where s.arrangement[i].id == u { s.arrangement[i].muted = true }
+                }
                 let f = await a.saveSample(block: u, named: "My Tag")
                 let x = f.flatMap { try? AudioFiles.read($0) }
+                let short = x.map { $0.seconds > 6 && $0.seconds < 11 } == true
+                let loud = x?.channels[0].prefix(4800).contains { abs($0) > 0.01 } == true
                 check(
                     f?.lastPathComponent == "My Tag.wav"
-                        && x.map { $0.seconds > 6 && $0.seconds < 11 && $0.channels[0].prefix(4800).contains { abs($0) > 0.01 } } == true
-                        && a.sampleRoots.first == AppModel.mySamples.path, "a block is saved as a sample, without the silence around it",
+                        && short && loud
+                        && a.sampleRoots.first == AppModel.mySamples.path, "a region is saved as a sample, without the silence around it",
                     "\(f?.lastPathComponent ?? "nothing") \(x?.seconds ?? 0) s")
             }
             let t = await a.assistant.handle(
-                "samples", ["action": "save", "pattern": .string(a.song.section(w)!.name), "name": "My Tag"], "Claude")
+                "samples", ["action": "save", "track": .string(a.song.track(lead)!.name), "bar": 17, "name": "My Tag"], "Claude")
             check(!t.failed && t.text.contains("My Tag 2"), "by Claude too, never over an older one", t.text)
             // Several offers beside the lyrics at once, and lines that move.
             a.edit("seed") { $0.lyrics = "one line here\nanother one there\nthe last of them" }
@@ -934,7 +832,6 @@ extension SelfTest {
             let was = a.song
             a.newSong(named: "Between")
             a.open(u)
-            check(!a.loopSection, "a song with a playlist opens ready to play as a song")
             let n = a.history.commits.count
             a.edit { $0.tempo = 121 }
             check(
@@ -947,9 +844,8 @@ extension SelfTest {
         a.leave()
         a.open(singer)
         a.keepVoice(Recording(channels: [[Float](repeating: 0, count: 96000)], passes: [0], passLength: 2, startBeat: 0, dropped: 0))
-        check(a.song.sections.count == 2 && a.notice != nil, "silence isn't kept", a.notice ?? "")
-        a.open(pattern: voc)
-        a.trackID = a.song.parts.first { $0.name == "Vocals" }!.id
+        check(a.song.arrangement.count == 2 && a.notice != nil, "silence isn't kept", a.notice ?? "")
+        a.open(region: sung(voc)[0].p.use.id)
         a.editPart { p, _ in for i in p.clips.indices { p.clips[i].tuning.on = true } }
         await wait(1.5)
         let n1 = a.engine.store.renders
@@ -958,9 +854,9 @@ extension SelfTest {
             a.engine.store.renders == n1, "tuned vocals leave the Mac alone once they're ready",
             "\(a.engine.store.renders - n1) more in 1.5 s")
         // Hearing it, and words that follow
-        var r = await a.assistant.handle("listen", ["track": "Vocals", "pattern": "Vocals"], "Claude")
+        var r = await a.assistant.handle("listen", ["track": "Vocals"], "Claude")
         check(r.text.contains("on the note") && r.text.contains("Notes held"), "Claude hears what was sung", String(r.text.suffix(500)))
-        r = await a.assistant.handle("listen", ["pattern": "song"], "Claude")
+        r = await a.assistant.handle("listen", [:], "Claude")
         check(r.text.contains("while singing"), "and how it sits in the beat")
         r = await a.assistant.handle(
             "change", ["why": "Timed", "do": "[{\"op\": \"lyrics\", \"mode\": \"cues\", \"cues\": {\"2\": \"2:1\", \"3\": \"4:1\"}}]"],
@@ -971,7 +867,7 @@ extension SelfTest {
         a.sing(from: 12)
         await wait(0.5)
         check(
-            a.playing && !a.loopSection && a.prompt(at: a.songBeat).now == 1 && a.prompt(at: a.songBeat).next == 2,
+            a.playing && a.prompt(at: a.songBeat).now == 1 && a.prompt(at: a.songBeat).next == 2,
             "the words follow the song", "\(a.songBeat)")
         a.stop()
         a.startTiming()

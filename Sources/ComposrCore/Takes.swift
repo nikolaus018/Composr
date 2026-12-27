@@ -158,7 +158,12 @@ extension Song {
         own.name = v.name
         v.mute = tracks[ti].mute
         tracks.insert(v, at: ti + 1)
-        sections[i].parts[v.id] = Part(clips: [own])
+        if isTracked {
+            // On its own track it's a region of its own, wherever this one is heard.
+            for p in placed where p.use.section == section { newRecording(own, on: v.id, at: p.origin + own.start, name: sections[i].name) }
+        } else {
+            sections[i].parts[v.id] = Part(clips: [own])
+        }
         var rest = c
         rest.takes.removeAll { $0.id == id }
         rest.dropEdits(of: id)
@@ -192,6 +197,7 @@ extension Song {
     /// The other way round from `layer`: a recording on one channel becomes takes of the recording on another, and is heard where it was, together with what's there. A channel left with nothing goes.
     /// - Returns: false when there's nothing to move.
     @discardableResult public mutating func join(clip id: ID, of from: ID, into t: ID, in section: ID) -> Bool {
+        if isTracked { return joinTracked(from: from, into: t, section) }
         guard from != t, track(t)?.kind == .audio, let i = sectionIndex(section), var source = sections[i].parts[from],
             let n = source.clips.firstIndex(where: { $0.id == id })
         else { return false }
@@ -201,53 +207,7 @@ extension Song {
         if let k = part.clips.indices.filter({ abs(part.clips[$0].tempo - own.tempo) < 1e-6 && shared(part.clips[$0]) > 0 }).max(by: {
             shared(part.clips[$0]) < shared(part.clips[$1])
         }) {
-            var c = part.clips[k]
-            let spb = 60 / c.tempo
-            // Sung before the other one began: that one now starts earlier, with everything in it left where it is.
-            if own.start < c.start {
-                let more = c.start - own.start
-                c.start -= more
-                c.length += more
-                for q in c.takes.indices { c.takes[q].offset -= more * spb }
-                c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }
-                c.shiftEdits(by: more * spb)
-                c.harmonies?.shift(more)
-            }
-            let at = own.start - c.start
-            c.length = max(c.length, at + own.length)
-            var ids: [ID: ID] = [:]
-            for var take in own.takes {
-                let old = take.id
-                if c.takes.contains(where: { $0.id == take.id }) { take.id = newID() }
-                ids[old] = take.id
-                if c.takes.contains(where: { $0.name == take.name }) { take.name = "Take \(c.nextTake)" }
-                take.offset -= at * spb
-                let gain = (take.gain ?? 0) + own.gain - c.gain
-                take.gain = abs(gain) < 1e-9 ? nil : gain
-                c.takes.append(take)
-            }
-            // Moving it changes nothing you hear: where something already sounds on that channel, they go on playing together.
-            func sounds(_ r: AudioClip.Region) -> (Double, Double) {
-                let q = c.reach(of: r.take)
-                return (max(r.start, q.lowerBound), min(r.end, q.upperBound))
-            }
-            let there = c.heard.filter { r in !ids.values.contains(r.take.id) }.map(sounds).filter { $0.1 - $0.0 > 0.05 }
-            for old in own.takes {
-                guard let id = ids[old.id], let n = c.takes.firstIndex(where: { $0.id == id }) else { continue }
-                let r = own.heard.filter { $0.take.id == old.id }
-                guard let a = r.map(\.start).min(), let b = r.map(\.end).max() else { continue }
-                if there.contains(where: { q in r.contains { $0.start + at < q.1 - 0.05 && $0.end + at > q.0 + 0.05 } }) {
-                    c.takes[n].hear = true
-                    c.takes[n].sung = Take.Stretch(old.offset + a * spb, old.offset + b * spb)
-                } else {
-                    c.takes[n].hear = nil
-                    for q in r { c.choose(take: id, from: at + q.start, to: at + q.end) }
-                }
-            }
-            // Notes pinned by hand come along with their takes.
-            c.addEdits(from: own, at: at * spb) { .some($0.flatMap { ids[$0] }) }
-            c.sortTakes()
-            part.clips[k] = c
+            part.clips[k] = AudioClip.joined(own, into: part.clips[k])
         } else {
             part.clips.append(own)
         }
@@ -255,6 +215,32 @@ extension Song {
         sections[i].parts[from] = source
         if sections.allSatisfy({ $0.parts[from]?.isEmpty != false }) { remove(track: from) }
         return true
+    }
+    /// The same for songs made of tracks, where every recording is a region of its own.
+    private mutating func joinTracked(from: ID, into t: ID, _ section: ID) -> Bool {
+        guard from != t, track(t)?.kind == .audio else { return false }
+        var done = false
+        for u in placed.filter({ $0.use.section == section && track(of: $0.use) == from }).map(\.use.id) {
+            for r in regions(on: t) { bake(r.use.id) }
+            bake(u)
+            guard let p = region(u), var own = clip(in: u) else { continue }
+            own.start = p.start
+            func shared(_ r: Placed) -> Double { min(r.end, p.end) - max(r.start, p.start) }
+            let over = regions(on: t).filter { shared($0) > 0 && clip(in: $0.use.id).map { abs($0.tempo - own.tempo) < 1e-6 } == true }
+            if let r = over.max(by: { shared($0) < shared($1) }), var c = clip(in: r.use.id) {
+                c.start = r.start
+                let both = AudioClip.joined(own, into: c)
+                delete(regions: [u, r.use.id])
+                newRecording(both, on: t, at: both.start, name: both.name)
+            } else {
+                let name = self.section(p.use.section)?.name ?? own.name
+                delete(regions: [u])
+                newRecording(own, on: t, at: own.start, name: name)
+            }
+            done = true
+        }
+        if done, regions(on: from).isEmpty { remove(track: from) }
+        return done
     }
     /// The first row under the beat with nothing in the way.
     func freeRow(_ a: Double, _ b: Double) -> Int {
@@ -423,5 +409,58 @@ extension Song {
         sections.append(x)
         arrangement.append(u)
         return Kept(use: u.id, section: x.id, clip: c.id, take: 1)
+    }
+}
+
+extension AudioClip {
+    /// A recording taken into another as takes of it, heard where it was. Both starts count from the same place.
+    static func joined(_ own: AudioClip, into c: AudioClip) -> AudioClip {
+        var c = c
+        let spb = 60 / c.tempo
+        // Sung before the other one began: that one now starts earlier, with everything in it left where it is.
+        if own.start < c.start {
+            let more = c.start - own.start
+            c.start -= more
+            c.length += more
+            for q in c.takes.indices { c.takes[q].offset -= more * spb }
+            c.comp = c.comp.enumerated().map { CompSpan(start: $0.offset == 0 ? 0 : $0.element.start + more, take: $0.element.take) }
+            c.shiftEdits(by: more * spb)
+            c.harmonies?.shift(more)
+        }
+        let at = own.start - c.start
+        c.length = max(c.length, at + own.length)
+        var ids: [ID: ID] = [:]
+        for var take in own.takes {
+            let old = take.id
+            if c.takes.contains(where: { $0.id == take.id }) { take.id = newID() }
+            ids[old] = take.id
+            if c.takes.contains(where: { $0.name == take.name }) { take.name = "Take \(c.nextTake)" }
+            take.offset -= at * spb
+            let gain = (take.gain ?? 0) + own.gain - c.gain
+            take.gain = abs(gain) < 1e-9 ? nil : gain
+            c.takes.append(take)
+        }
+        // Moving it changes nothing you hear: where something already sounds on that channel, they go on playing together.
+        func sounds(_ r: AudioClip.Region) -> (Double, Double) {
+            let q = c.reach(of: r.take)
+            return (max(r.start, q.lowerBound), min(r.end, q.upperBound))
+        }
+        let there = c.heard.filter { r in !ids.values.contains(r.take.id) }.map(sounds).filter { $0.1 - $0.0 > 0.05 }
+        for old in own.takes {
+            guard let id = ids[old.id], let n = c.takes.firstIndex(where: { $0.id == id }) else { continue }
+            let r = own.heard.filter { $0.take.id == old.id }
+            guard let a = r.map(\.start).min(), let b = r.map(\.end).max() else { continue }
+            if there.contains(where: { q in r.contains { $0.start + at < q.1 - 0.05 && $0.end + at > q.0 + 0.05 } }) {
+                c.takes[n].hear = true
+                c.takes[n].sung = Take.Stretch(old.offset + a * spb, old.offset + b * spb)
+            } else {
+                c.takes[n].hear = nil
+                for q in r { c.choose(take: id, from: at + q.start, to: at + q.end) }
+            }
+        }
+        // Notes pinned by hand come along with their takes.
+        c.addEdits(from: own, at: at * spb) { .some($0.flatMap { ids[$0] }) }
+        c.sortTakes()
+        return c
     }
 }

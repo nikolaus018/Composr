@@ -72,6 +72,18 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         _ = try Changes.apply([["op": "edit_track", "track": "Bass", "group": "none"]], to: &s, Focus())
         #expect(s.linked(to: d.id).isEmpty)
     }
+    @Test func aBeatGoesOnForItsBars() throws {
+        var s = beat().toTracks()
+        let d = try s.find(track: "drums", Focus()).id
+        for id in s.regions(on: d).map(\.use.id) { s.delete(regions: [id]) }
+        _ = try Changes.apply(
+            [["op": "drums", "track": "Drums", "bar": 5, "bars": 8, "lines": ["Kick": "X...X...X...X..."]]], to: &s, Focus())
+        func kicks() -> [Double] {
+            MIDIFile.read(MIDIFile.data(s))!.parts.first { $0.name.lowercased().hasPrefix("drums") }!.notes.filter { $0.pitch == 36 }.map(
+                \.start)
+        }
+        #expect(kicks() == (16..<48).map(Double.init), "\(kicks())")
+    }
     @Test func joinedDrumsKeepWhatWasHeard() throws {
         var s = beat().toTracks()
         let d = try s.find(track: "drums", Focus()).id

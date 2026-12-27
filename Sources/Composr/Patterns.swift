@@ -160,6 +160,13 @@ extension AppModel {
 
     /// The other voices a recording could become a take of: those singing over the same stretch of this pattern.
     func joinTargets(_ clip: ID) -> [Track] {
+        if isTracked {
+            guard let u = useID, let p = song.region(u) else { return [] }
+            return song.parts.filter { w in
+                w.id != trackID && w.kind == .audio
+                    && song.regions(on: w.id).contains { $0.start < p.end - 0.01 && $0.end > p.start + 0.01 }
+            }
+        }
         guard let t = trackID, let x = section, let own = x.parts[t]?.clips.first(where: { $0.id == clip }) else { return [] }
         return song.tracks.filter { w in
             w.id != t && x.parts[w.id]?.clips.contains { $0.start < own.start + own.length && own.start < $0.start + $0.length } == true
