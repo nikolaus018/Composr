@@ -80,7 +80,7 @@ public enum Tools {
         - notes {track, bar, bars?, notes: "9:1 C2 1, 9:3 Eb2 0.5 v76", mode?: replace (default) | add | remove, from?: "11:1", to?: "13:1" to touch only that stretch}
         - hits {track, bar, drum, hits: "9:1 v120, 9:2.5 v50, 9:4 r3 c50", mode?} single hits: v velocity 1–127, r roll, c probability in percent
         - drum_row {track, bar, drum, name?, change_to?, muted?, solo?, remove?} · note_length {track, bar, length: legato | staccato | sustain | played, amount?}
-        - groove {track, bar, preset?, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25} · quantize {track, bar, grid?: "1/16", strength?: 1–100} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
+        - groove {track, bar, preset?, like?: another track, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25} · quantize {track, bar, grid?: "1/16", strength?: 1–100} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
         - edit_notes {track, bar, do: legato | remove_overlaps | join | fit_to_key | reverse | flip | half_speed | double_speed | strum_up | strum_down | humanize | vary_velocity | thin_out | mute | unmute, from?: "9:1", to?: "10:1"}
         - controllers {track, bar, pitch_bend?: "9:1 0, 9:2 -2" semitones, mod_wheel?: "9:1 0, 11:1 60", sustain?: "9:1 down, 9:4 up"} "" removes one
         - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony of the song from there. It plays nothing by itself
@@ -408,7 +408,8 @@ public enum Tools {
         ("Write, move, copy, resize and delete notes", "change notes"), ("Move selected notes by pitch or time", "change move_notes"),
         ("Velocity lane", "change notes"), ("Quantize notes", "change quantize"), ("How long notes last", "change note_length"),
         ("Select notes", "show piano roll"), ("Chords of a pattern", "change chords"),
-        ("Groove, swing, delay, quantize, humanize", "change groove"), ("Copy a part or a row to another pattern", "change copy_part"),
+        ("Groove, swing, delay, quantize, humanize, a groove from another track", "change groove"),
+        ("Copy a part or a row to another pattern", "change copy_part"),
         ("Move, copy, trim, loop, split, join, mute, transpose, rename and link regions", "change region"),
         ("Select time across tracks: copy, repeat, move, clear, delete, insert", "change time"),
         ("Name, move and copy parts of the song", "change parts"), ("Tempo changes", "change tempo_track"),

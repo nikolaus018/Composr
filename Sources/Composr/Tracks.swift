@@ -739,6 +739,23 @@ extension AppModel {
         }
     }
 
+    /// Makes a groove out of how a region was played, for any other track to follow.
+    func takeGroove(_ u: ID? = nil) {
+        guard let u = u ?? useID ?? chosenRegions.first,
+            let n = song.region(u).flatMap({ song.track(of: $0.use) }).flatMap({ song.track($0) })?.name
+        else { return }
+        let s = song
+        let st = engine.store
+        Task {
+            guard let f = await Task.detached(operation: { st.groove(of: u, in: s, named: "\(n) Groove") }).value else {
+                notice = "There's too little in this region to hear a groove."
+                return
+            }
+            edit(label: "Make Groove") { $0.feels.append(f) }
+            notice = "\(f.name) is in the Groove menu of every track now."
+        }
+    }
+
     // MARK: Tempo
     func askTempo(at b: Double) {
         named = Notation.short(song.bpm(at: b), 2)
@@ -935,6 +952,7 @@ extension AppModel {
                     p.start, p.end, track: t, only: Set(ids), effects: true,
                     name: p.use.id == region ? self.song.section(p.use.section)?.name ?? "Bounce" : "Bounce", replace: false)
             }
+            m.add("Make a Groove from This") { [weak self] in self?.takeGroove(region) }
             if song.clip(in: region) != nil {
                 m.add("Split into Instruments") { [weak self] in self?.splitPicked(region) }
                 m.sub("Audio to Notes") { n in

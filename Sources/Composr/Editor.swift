@@ -293,13 +293,15 @@ struct RollBar: View {
                                 }
                             }.pickerStyle(.inline).labelsHidden()
                             Divider()
+                            Button("Apply to the Whole Track") { app.shareFeel(all: false) }
                             Button("Apply to All Tracks") { app.shareFeel() }
+                            Button("Make a Groove from This Region") { app.takeGroove() }
                             Button("Quantize, Swing and Humanize…") {
                                 app.side = .part
                                 app.inspecting = true
                                 app.assistant.open = false
                             }
-                        }.fixedSize().help("Swing and feel for this track. The notes themselves stay where you put them.")
+                        }.fixedSize().help("Swing and feel for this region. The notes themselves stay where you put them.")
                     }
                 }
                 MoreMenu()

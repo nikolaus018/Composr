@@ -134,4 +134,51 @@ import Testing
         s.change(clipIn: u) { $0.tuning.transpose = 3 }
         #expect(abs((heard()?.pitch ?? 0) - 60) < 0.4)
     }
+
+    @Test func aGrooveIsTakenFromHowSomethingWasPlayed() throws {
+        // Hats whose second sixteenths come late and soft, and a straight piano that follows them.
+        var s = Song(name: "s", tempo: 120)
+        s.tracked = true
+        s.tracks = [
+            Track(id: "d", name: "Drums", kind: .drums, sound: Sound(preset: "808 Kit")),
+            Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")),
+            Track(id: "master", name: "Master", kind: .master),
+        ]
+        s.feels = FeelLibrary.all
+        let u = s.newRegion(on: "d", at: 0, length: 8)!
+        let i = s.sectionIndex(s.region(u)!.use.section)!
+        var hats: [Hit] = []
+        for k in 0..<32 {
+            let late = k % 2 == 1
+            hats.append(Hit(Double(k) / 4 + (late ? 0.05 : 0), velocity: late ? 0.4 : 0.8, exact: true))
+        }
+        let r = Rhythm(name: "Hat", length: 8, grid: 0.25, hits: hats)
+        s.rhythms.append(r)
+        s.sections[i].parts["d"] = Part(
+            lanes: [Lane(name: "Hat", steps: [NoteStep([42])], rhythm: r.id, articulation: Articulation(.ring), follow: .off)],
+            feel: "straight")
+        let st = AudioStore()
+        let f = st.groove(of: u, in: s, named: "g")
+        #expect(
+            f?.groove.count == 16 && abs((f?.groove[0] ?? 1)) < 0.02 && abs((f?.groove[5] ?? 0) - 0.2) < 0.02,
+            "\(String(describing: f?.groove))")
+        #expect((f?.accents[0] ?? 0) > 1.2 && (f?.accents[1] ?? 1) < 0.8)
+        // The same out of its sound.
+        let x = Exporter.render(s, store: st, tail: 0)
+        st.insert("f", x)
+        s.files = [AudioFile(id: "f", name: "f", seconds: 4, channels: 2)]
+        s.tracks.insert(Track(id: "l", name: "Loop", kind: .audio), at: 2)
+        let l = s.newRecording(
+            AudioClip(name: "Loop", start: 0, length: 8, takes: [Take(name: "L", file: "f", offset: 0)], tempo: 120), on: "l", at: 0,
+            name: "L")
+        let h = st.groove(of: l, in: s, named: "h")
+        #expect(abs((h?.groove[5] ?? 0) - (h?.groove[4] ?? 0) - 0.2) < 0.06, "\(String(describing: h?.groove))")
+        _ = try Changes.apply(
+            [
+                ["op": "notes", "track": "Keys", "bar": 1, "bars": 1, "notes": "1:1 C4 0.2, 1:1.25 D4 0.2, 1:1.5 E4 0.2, 1:1.75 F4 0.2"],
+                ["op": "groove", "track": "Keys", "bar": 1, "like": "Drums"],
+            ], to: &s, Focus(), store: st)
+        let n = MIDIFile.read(MIDIFile.data(s))!.parts.first { $0.name.hasPrefix("Keys") }!.notes
+        #expect(zip(n.map(\.start), [0, 0.3, 0.5, 0.8]).allSatisfy { abs($0 - $1) < 0.02 }, "\(n.map(\.start))")
+    }
 }

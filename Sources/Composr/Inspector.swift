@@ -648,18 +648,20 @@ extension AppModel {
             }
         }
     }
-    func shareFeel() {
-        let id = part?.feel
+    /// Gives the groove of the open region to the rest of its track, or to every track with notes or drums.
+    func shareFeel(all: Bool = true) {
+        guard let id = part?.feel, let mine = trackID else { return }
         let push = part?.push ?? 0
-        guard let t = section?.parts.keys else { return }
-        edit { s in
-            if let i = s.sections.firstIndex(where: { $0.id == self.sectionID }) {
-                for k in t {
+        edit(label: "Apply Groove") { s in
+            for i in s.sections.indices {
+                for k in s.sections[i].parts.keys where all || k == mine {
+                    guard s.sections[i].parts[k]?.lanes.isEmpty == false else { continue }
                     s.sections[i].parts[k]?.feel = id
                     s.sections[i].parts[k]?.push = push
                 }
             }
         }
+        notice = all ? "Every track has this groove now." : "All of \(track?.name ?? "the track") has this groove now."
     }
     func transposeSong(_ n: Int) { edit(label: "Transpose") { $0.transpose(n) } }
 }

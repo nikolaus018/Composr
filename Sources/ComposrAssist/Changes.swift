@@ -634,7 +634,7 @@ public enum Changes {
             c.notes += warn + quiet(c.song, t, at)
             c.said = "\(t.name) in \(c.song.title(at)): \(count) note\(count == 1 ? "" : "s")"
         },
-        "groove": Op(keys: ["track", "pattern", "preset", "swing", "delay", "quantize", "humanize"]) { c in
+        "groove": Op(keys: ["track", "pattern", "preset", "swing", "delay", "quantize", "humanize", "like"]) { c in
             let at = try c.place()
             let every = c.text("track")?.lowercased() == "all"
             let list = every ? c.song.parts.filter { c.song.part($0.id, at)?.isEmpty == false } : [try c.track()]
@@ -642,6 +642,17 @@ public enum Changes {
                 try c.text("preset").map { try feel($0, c.song) } ?? c.song.feel(list.first.flatMap { c.song.part($0.id, at)?.feel })
                 ?? FeelLibrary.all[0]
             var own = false
+            // How another track was played, taken as a groove.
+            if let q = c.text("like") {
+                let t = try c.song.find(track: q, c.focus)
+                let all = c.song.regions(on: t.id)
+                guard let st = c.store,
+                    let u = all.first(where: { $0.start <= Notation.before + 0.01 && $0.end > Notation.before }) ?? all.first,
+                    let g = st.groove(of: u.use.id, in: c.song, named: "\(t.name) Groove")
+                else { throw AssistError("There's too little on \(t.name) to take a groove from.") }
+                f = g
+                c.song.feels.append(g)
+            }
             if let v = try c.number("swing", 50...75) {
                 f.swing = v
                 own = true
@@ -659,8 +670,8 @@ public enum Changes {
                 f.humanVelocity = v / 120
                 own = true
             }
-            guard own || c.text("preset") != nil else {
-                throw AssistError("Give it a preset by name, or swing, delay, quantize or humanize.")
+            guard own || c.text("preset") != nil || c.text("like") != nil else {
+                throw AssistError("Give it a preset by name, another track to be like, or swing, delay, quantize or humanize.")
             }
             if own {
                 f.id = newID()
