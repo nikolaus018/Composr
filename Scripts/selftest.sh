@@ -16,8 +16,6 @@ run() {
 }
 if [ "$1" = mic ]; then run mic self; exit; fi
 export COMPOSR_SILENT=1
-# These go through songs made of patterns, as they were before tracks. `tracks` goes through the window people have.
-[ "$1" = tracks ] || [ -n "$TRACKS" ] || export COMPOSR_PATTERNS=1
 [ "$1" = byhand ] && export COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py"
 if [ "$1" = panels ]; then
   # Every panel over every screen, at three window sizes, with and without a conversation, side by side.

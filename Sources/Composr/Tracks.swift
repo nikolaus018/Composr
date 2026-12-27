@@ -58,6 +58,7 @@ struct TracksView: View {
         }
         let counts = s.arrangement.reduce(into: [ID: Int]()) { $0[$1.section, default: 0] += 1 }
         let content = Dictionary(s.sections.map { ($0.id, $0) }) { a, _ in a }
+        let known = PatternArt.Known(s)
         o.blocks = s.placed.compactMap { p in
             guard let x = content[p.use.section], let t = x.track else { return nil }
             let c = x.parts[t]?.clips.first
@@ -65,7 +66,7 @@ struct TracksView: View {
             return TracksState.Block(
                 id: p.use.id, track: t, content: x.id, name: x.name, hue: x.color, start: p.start, length: p.length, natural: p.natural,
                 skip: p.skip, muted: p.use.muted == true, linked: counts[x.id]! > 1, transpose: p.use.variation.transpose,
-                art: PatternArt.of(p.use.variation.parts.isEmpty ? x : s.effective(p.use) ?? x, s),
+                art: PatternArt.of(p.use.variation.parts.isEmpty ? x : s.effective(p.use) ?? x, s, known),
                 fadeIn: c.map { $0.fadeIn < 0.02 ? 0 : $0.fadeIn / k } ?? 0,
                 fadeOut: c.map { $0.fadeOut < 0.025 ? 0 : $0.fadeOut / k } ?? 0,
                 sound: c != nil)

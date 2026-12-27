@@ -79,10 +79,20 @@ struct PatternArt: Equatable {
     }
     var marks: [Mark] = [], waves: [Wave] = []
     @MainActor private static var memo: [ID: (section: SongSection, rhythms: [Rhythm], hues: [Int], art: PatternArt)] = [:]
-    @MainActor static func of(_ x: SongSection, _ s: Song) -> PatternArt {
-        let used = Set(x.parts.values.flatMap { $0.lanes.map(\.rhythm) })
-        let rs = s.rhythms.filter { used.contains($0.id) }
-        let hues = s.parts.map(\.color)
+    /// What drawing a region needs to know about the song, gathered once when many are drawn.
+    struct Known {
+        let rhythms: [ID: Rhythm], parts: [Track], hues: [Int]
+        init(_ s: Song) {
+            rhythms = Dictionary(s.rhythms.map { ($0.id, $0) }) { a, _ in a }
+            parts = s.parts
+            hues = parts.map(\.color)
+        }
+    }
+    @MainActor static func of(_ x: SongSection, _ s: Song, _ known: Known? = nil) -> PatternArt {
+        let used = x.parts.sorted { $0.key < $1.key }.flatMap { $0.value.lanes.map(\.rhythm) }
+        let k = known ?? Known(s)
+        let rs = used.compactMap { k.rhythms[$0] }
+        let hues = k.hues
         if let m = memo[x.id],
             m.section == x && m.rhythms == rs && m.hues == hues
                 || NSEvent.pressedMouseButtons != 0 && AppModel.shared?.surface is NoteCanvas && x.id == AppModel.shared?.sectionID
@@ -91,7 +101,7 @@ struct PatternArt: Equatable {
         }
         let cx = SectionContext(song: s, section: x)
         var o: [Mark] = []
-        let on = s.parts.filter { x.parts[$0.id]?.isEmpty == false }
+        let on = k.parts.filter { x.parts[$0.id]?.isEmpty == false }
         let drums = on.filter { $0.kind == .drums }
         let rest = on.filter { $0.kind != .drums }
         let split = rest.isEmpty ? 0.0 : drums.isEmpty ? 1.0 : 0.6
@@ -112,7 +122,7 @@ struct PatternArt: Equatable {
         let rows = drums.flatMap { t in (x.parts[t.id]?.lanes ?? []).map { (t, $0.id) } }
         for t in on {
             guard let p = x.parts[t.id], !p.muted else { continue }
-            let n = Resolver.resolve(p, in: cx, rhythms: s.rhythms, feels: [])
+            let n = Resolver.resolve(p, in: cx, rhythms: rs, feels: [])
             let up = busy.isEmpty ? 0 : room
             if t.kind == .drums {
                 for h in n {
@@ -147,7 +157,7 @@ struct PatternArt: Equatable {
         }
         let a = PatternArt(marks: Array(o.prefix(1200)), waves: waves)
         memo[x.id] = (x, rs, hues, a)
-        if memo.count > 200 { memo = [:] }
+        if memo.count > 8000 { memo = [:] }
         return a
     }
 }

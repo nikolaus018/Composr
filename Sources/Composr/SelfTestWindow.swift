@@ -118,9 +118,9 @@ extension SelfTest {
         let sounds = Library.presets.filter { !$0.isDrums }
         let tune = "1:1 C3 1, 1:2.5 Eb3 0.5, 1:4 G3 1, 2:1 Ab3 2, 2:3 G3 0.5, 2:4 F3 1, 3:1 Eb3 1.5, 3:3 D3 1, 4:1 C3 2, 4:3.5 [Eb4 G4] 0.5"
         var ops: [JSON] = [
-            ["op": "edit_pattern", "bars": 4],
+            ["op": "add_pattern", "name": "A", "bars": 4],
             [
-                "op": "drums", "track": "Drums",
+                "op": "drums", "track": "Drums", "pattern": "A",
                 "lines": ["Kick": "X...x...X..x....", "Snare": "....X.......X...", "Hat": "x.x3x.x.x.x4x.xx"],
             ],
         ]
@@ -128,16 +128,15 @@ extension SelfTest {
             ops.append([
                 "op": "add_track", "name": .string("Ch \(i)"), "sound": .string(sounds[(i * 7) % sounds.count].name), "volume": -20,
             ])
-            ops.append(["op": "notes", "track": .string("Ch \(i)"), "notes": .string(tune)])
+            ops.append(["op": "notes", "track": .string("Ch \(i)"), "pattern": "A", "notes": .string(tune)])
         }
-        let r = await a.assistant.handle("change", ["why": "Big", "sure": true, "do": .array(ops)], "Claude")
+        func laid(_ n: Int) -> JSON {
+            ["op": "playlist", "blocks": .array((0..<n).map { ["pattern": "A", "bar": .number(Double($0 * 4 + 1))] })]
+        }
+        let r = await a.assistant.handle("change", ["why": "Big", "sure": true, "do": .array(ops + [laid(40)])], "Claude")
         check(!r.failed, "forty channels", String(r.text.prefix(200)))
-        for _ in 0..<39 { a.newPattern(copy: true) }
-        let ids = a.song.sections.map(\.id)
-        a.edit { s in
-            s.pin()
-            s.arrangement = (0..<240).map { SectionUse(section: ids[$0 % ids.count], at: Double($0 / 3) * 16, row: $0 % 3) }
-        }
+        // Every region has notes of its own: sixteen hundred of them.
+        a.edit { s in for u in s.arrangement.map(\.id) { s.unlink(u) } }
         await wait(1)
         func timed(_ f: () -> Void) -> Double {
             let t = CACurrentMediaTime()
@@ -154,10 +153,11 @@ extension SelfTest {
         let u = a.store!.url
         a.newSong(named: "Other")
         let open = timed { a.open(u) }
-        check(a.song.sections.count == 40 && open < 1500, "it opens", String(format: "%.0f ms", open))
+        check(
+            a.song.arrangement.count == 1600 && open < 1500, "it opens",
+            String(format: "%.0f ms, %d regions", open, a.song.arrangement.count))
         await wait(1)
         a.panelOpen = false
-        a.loopSection = false
         a.reload(jump: 0)
         a.engine.flush()
         a.play(from: 0)
@@ -170,7 +170,7 @@ extension SelfTest {
         }
         print(
             String(
-                format: "playing three patterns of forty channels at once: processor load %.0f%%, dropouts %d", most * 100,
+                format: "playing forty channels at once: processor load %.0f%%, dropouts %d", most * 100,
                 a.engine.renderer.overloads.load(ordering: .relaxed)))
         fflush(stdout)
         var ms: [Double] = []
@@ -192,7 +192,7 @@ extension SelfTest {
         // The same in a song the size people really make.
         a.stop()
         a.newSong(named: "Normal")
-        _ = await a.assistant.handle("change", ["why": "x", "sure": true, "do": .array(Array(ops.prefix(16)))], "Claude")
+        _ = await a.assistant.handle("change", ["why": "x", "sure": true, "do": .array(Array(ops.prefix(16)) + [laid(4)])], "Claude")
         await wait(0.6)
         a.play(from: 0)
         await wait(0.4)
@@ -225,8 +225,10 @@ extension SelfTest {
         check(u0 < 120, "so does undo", String(format: "%.0f ms", u0))
         let m0 = memory()
         for _ in 0..<40 {
-            a.setBars(3)
-            a.setBars(4)
+            if let u = a.useID, let p = a.song.region(u) {
+                a.edit { $0.trim(u, end: p.end - 4) }
+                a.edit { $0.trim(u, end: p.end) }
+            }
             await wait(0.03)
         }
         a.stop()

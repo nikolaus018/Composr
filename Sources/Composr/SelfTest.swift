@@ -42,14 +42,18 @@ import Synchronization
         await wait(0.5)
         let blank = Starter.all[0]
 
+        func regions() -> [[Double]] { a.trackID.map { a.song.regions(on: $0).map { [$0.start, $0.end] } } ?? [] }
+        /// An empty region on the chosen track.
+        func room(_ from: Double = 0) { a.newRegion(on: a.trackID!, at: from) }
+
         // 1. Sit down at a blank song and play the piano: no settings, no fixed length.
-        a.create(blank)
+        a.newSong()
         a.edit { $0.tempo = 200 }
         a.addTrack(.instrument, preset: "Grand Piano")
         a.countIn = false
         check(a.isBlank, "a new song is blank")
         a.record()
-        check(a.openEnded && a.recording == .notes, "the first take is open-ended")
+        check(a.recording == .notes && regions().isEmpty, "recording needs no region first")
         let song: [(Double, [Int])] = [
             (0.05, [38, 57, 62, 65]), (4, [34, 58, 62, 65]), (8.03, [41, 57, 60, 65]), (12, [36, 55, 60, 64]),
         ]
@@ -59,11 +63,10 @@ import Synchronization
         await wait(0.2)
         a.record()
         await wait(0.3)
-        check(a.playing && a.recording == nil, "you hear it back straight away")
-        check(a.section?.bars == 4, "the section fits what was played", "\(a.section?.bars ?? 0) bars")
-        check(
-            a.section?.chords.map { $0.chord.symbol(flats: true) } == ["Dm", "Bb", "F", "C"], "it reads the chords",
-            (a.section?.chords ?? []).map { $0.chord.symbol(flats: true) }.joined(separator: " "))
+        check(a.playing && a.recording == nil && a.engine.beat() < 4, "you hear it back straight away", "\(a.engine.beat())")
+        check(regions() == [[0, 16]], "the region fits what was played", "\(regions())")
+        let heardChords = a.song.chords(from: 0, to: 16).map { $0.chord.symbol(flats: true) }
+        check(heardChords == ["Dm", "Bb", "F", "C"], "it reads the chords", heardChords.joined(separator: " "))
         check([Key(2, .minor), Key(5, .major)].contains(a.song.key), "it finds the key", a.song.key.name)
         check(
             a.gridNotes.count == 16 && Set(a.gridNotes.map(\.pitch)) == Set(song.flatMap(\.1)), "every note is there",
@@ -72,9 +75,11 @@ import Synchronization
 
         // 2. Everything else starts empty. Nothing is written for you.
         a.addSound(Library.preset("808 Kit"))
+        room()
         check(
             a.isDrums && a.pane == .steps && a.part?.lanes.count == 4
-                && a.part!.lanes.allSatisfy { a.song.rhythm($0.rhythm)?.hits.isEmpty == true }, "a kit comes with empty rows")
+                && a.part!.lanes.allSatisfy { a.song.rhythm($0.rhythm)?.hits.isEmpty == true }, "a kit comes with empty rows",
+            "\(a.isDrums) \(a.pane) \(a.part?.lanes.count ?? -1)")
         let kits = a.song.parts.count
         let beat = a.part
         a.use(sound: Library.preset("Trap Kit"))
@@ -95,11 +100,12 @@ import Synchronization
         check(
             a.song.parts.count == melodic + 1 && a.track?.sound?.preset == "Jazz Organ", "an instrument without notes becomes the new sound"
         )
+        let without = a.stepMark
+        room()
         a.addNote(at: 0, 60)
         a.use(sound: Library.preset("Grand Piano"))
         check(a.song.parts.count == melodic + 2, "one with notes is left alone")
-        a.undo()
-        a.undo()
+        while a.stepMark > without { a.undo() }
         a.undo()
         a.undo()
         a.trackID = a.song.parts.last { $0.kind == .drums }!.id
@@ -108,12 +114,13 @@ import Synchronization
         a.editDrum(hat) { r in for k in 0..<8 { r.toggle(step: k * 2) } }
         a.play(from: 0)
         a.addSound(Library.preset("Finger Bass"))
-        check(a.pane == .roll && a.gridNotes.isEmpty && a.playing, "a sound opens an empty piano roll, and the music goes on")
+        check(a.pane == .roll && a.gridNotes.isEmpty && a.playing, "a new sound has no notes yet, and the music goes on")
+        room()
         a.stepSound(1)
         check(a.playing, "changing sounds doesn't stop it")
         for (i, p) in [38, 34, 41, 36].enumerated() { a.addNote(at: Double(i) * 4, p) }
         a.setSwing(60)
-        check(a.section!.parts.values.allSatisfy { a.song.feel($0.feel)?.swing == 60 }, "one swing for the whole pattern")
+        check(a.song.feel(a.part?.feel)?.swing == 60, "swing for the region")
         a.setSwing(50)
 
         // 3. Edit notes directly.
@@ -151,12 +158,9 @@ import Synchronization
         let q0 = a.gridNotes.count
         a.undo()
         check(a.gridNotes.count == q0 && abs(a.gridNotes[0].time - 0.08) < 0.001, "in one step")
-        a.edit {
-            $0.pin()
-            $0.arrangement[0].span = 32
-        }
+        a.edit { s in for u in s.arrangement.map(\.id) { s.trim(u, end: 32) } }
         a.loop(8...16)
-        check(a.loopRange == 8...16 && !a.loopSection, "a stretch of the song loops")
+        check(a.loopRange == 8...16, "a stretch of the song loops")
         a.play()
         await wait(0.25)
         check(a.engine.beat() >= 8 && a.engine.beat() < 16, "and plays from its start", String(format: "%.2f", a.engine.beat()))
@@ -169,21 +173,20 @@ import Synchronization
         a.stop()
         a.seek(20)
         await wait(0.1)
-        let blocks = a.song.arrangement.count
+        let blocks = regions().count
+        a.regionsPicked = a.useID.map { [$0] } ?? []
         a.splitAtPlayhead()
-        check(a.song.arrangement.count == blocks + 1 && a.song.totalBeats == 32, "split at the playhead")
+        check(regions().count == blocks + 1 && a.song.totalBeats == 32, "split at the playhead", "\(regions())")
         a.undo()
         a.toggleCycle()
         check(a.loopRange == nil, "the loop goes off again")
-        a.loopSection = true
-        a.reload(jump: 0)
 
         // 5. Record over a loop several times and choose.
-        a.trackID = a.song.tracks[0].id
         a.addTrack(.instrument, preset: "Electric Piano")
+        a.loop(0...16)
         a.record()
         for (b, p) in [(1.0, 62), (3.0, 65), (6.0, 69)] { await press(a, p, at: b) }
-        await wait(3.6)
+        while a.engine.beat() > 2 { await wait(0.02) }
         for (b, p) in [(1.0, 74), (3.0, 77), (6.0, 81)] { await press(a, p, at: b) }
         a.record()
         check(
@@ -209,6 +212,8 @@ import Synchronization
         a.choosePass(0, keep: true)
         check(a.gridNotes.count == 7, "and back")
         a.review = nil
+        a.loop(nil)
+        a.rewind()
 
         // 6. Play drums with letters or pads.
         a.addTrack(.drums)
@@ -222,25 +227,17 @@ import Synchronization
         check(a.song.rhythm(a.part!.lanes.first { $0.id == kick.id }!.rhythm)!.hitIndex(atStep: 3) != nil, "click a step")
 
         // 7. Turn it into a song.
-        let s0 = a.sectionID!
-        a.newPattern(copy: true)
+        let long = a.song.totalBeats
+        a.span = TimeSpan(a: 0, b: 16, tracks: Set(a.song.parts.map(\.id)))
+        a.repeatSelection(2)
         check(
-            a.song.sections.count == 2 && a.sectionID != s0 && a.section?.parts.isEmpty == false && a.song.arrangement.count == 1,
-            "a copied pattern waits to be placed")
-        let s1 = a.sectionID!
-        a.setBars(8)
-        check(a.section?.bars == 8 && (a.section?.chords.count ?? 0) == 8, "longer patterns keep their chords going")
-        let u1 = a.place(pattern: s1, at: 16, row: 0)!
-        let u2 = a.place(pattern: s0, at: 24, row: 1)!
-        check(a.song.totalBeats == 48 && a.song.placed.count == 3, "patterns can overlap", "\(a.song.totalBeats)")
-        a.change(blocks: [u2], label: "x") { $0.span = 40 }
-        check(a.song.totalBeats == 64, "and repeat for as long as you like")
-        a.makeUnique(u1)
-        check(a.song.sections.count == 3 && a.sectionID != s1, "a block can become its own pattern")
-        a.toggleLoop()
+            a.song.totalBeats == long + 32, "bars repeat as often as you like, and the rest moves along",
+            "\(long), then \(a.song.totalBeats)")
+        a.undo()
+        check(a.song.totalBeats == long, "in one step")
         a.play(from: 0)
         await wait(0.4)
-        check(!a.loopSection && a.engine.beat() > 0.5, "play the whole song")
+        check(a.engine.beat() > 0.5, "play the whole song")
         a.stop()
 
         // Sound that stops by itself comes back by itself.
@@ -272,8 +269,8 @@ import Synchronization
             _ = MIDIEventListAdd(&l, 1024, p, 0, 1, [w])
             MIDIReceivedEventList(src, &l)
         }
-        a.loopSection = true
         a.addTrack(.instrument, preset: "Grand Piano")
+        a.rewind()
         a.record()
         await wait(0.1)
         midi(0x20B0_407F)
@@ -325,14 +322,17 @@ import Synchronization
             String(format: "%.3f, then %.4f", held, after) + " \(down), \(then)")
         a.up(60)
         a.trackID = organ
+        a.rewind()
+        await wait(0.1)
         a.record()
         await press(a, 64, at: 1)
         a.trackID = a.song.parts[0].id
-        let other = a.part
+        func first() -> [Part?] { a.song.regions(on: a.song.parts[0].id).map { a.song.section($0.use.section)?.parts[a.song.parts[0].id] } }
+        let other = first()
         await wait(0.2)
         a.stop()
         check(
-            a.trackID == organ && a.gridNotes.map(\.pitch) == [64] && a.section?.parts[a.song.parts[0].id] == other,
+            a.trackID == organ && a.gridNotes.map(\.pitch) == [64] && first() == other,
             "a take lands on the channel it began on")
         a.record()
         let t0 = a.song.tempo
@@ -363,11 +363,13 @@ import Synchronization
         check(a.song == was, "that undo takes back whole")
         a.redo()
         a.addSample(wav)
+        a.rewind()
+        room()
         check(a.isDrums && a.part?.lanes.count == 1 && a.track?.sound?.sampler != nil, "a sample becomes a row of steps")
         let sm = a.trackID!
         a.editDrum(a.part!.lanes[0].id) { $0.toggle(step: 0) }
         let heard =
-            Exporter.render(a.song, store: a.engine.store, scope: .section(a.sectionID!, use: nil), stem: sm, tail: 0)[0].prefix(48000).map(
+            Exporter.render(a.song, store: a.engine.store, scope: .song, stem: sm, tail: 0)[0].prefix(48000 * 30).map(
                 abs
             ).max() ?? 0
         check(heard > 0.05, "and it sounds", String(format: "%.2f", heard))
@@ -377,7 +379,9 @@ import Synchronization
                 && abs(a.track?.sound?.params["tune"] ?? 9) < 0.5, "or a tune on the keys, at the note it really sounds",
             "\(a.gridNotes.map(\.pitch))")
         a.sampler(a.song.files.first { $0.name == "tone" }!, chop: true)
-        check(a.track?.sound?.sampler?.slices.count == 4, "chop audio into an instrument")
+        check(
+            a.track?.sound?.sampler?.slices.count == 4 && a.gridNotes.map(\.pitch).prefix(4) == [36, 37, 38, 39],
+            "chop audio into an instrument, with its pieces in a row", "\(a.gridNotes.map(\.pitch))")
         a.rename("My Song")
         check(
             a.song.name == "My Song" && a.store!.url.lastPathComponent == "My Song.composr"

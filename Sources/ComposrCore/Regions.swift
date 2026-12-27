@@ -2,7 +2,13 @@ import Foundation
 
 /// Working on regions of a song made of tracks. A region is named by the id of its block.
 extension Song {
-    public func region(_ id: ID) -> Placed? { placed.first { $0.use.id == id } }
+    public func region(_ id: ID) -> Placed? {
+        // One region says itself where it is, so the others needn't be worked out.
+        guard let u = arrangement.first(where: { $0.id == id }), let n = section(u.section).map(length) else { return nil }
+        guard let at = u.at else { return placed.first { $0.use.id == id } }
+        let k = n > 0 ? (u.skip ?? 0).truncatingRemainder(dividingBy: n) : 0
+        return Placed(use: u, start: at, length: u.span ?? n - k, natural: n, skip: k)
+    }
     private func useIndex(_ id: ID) -> Int? { arrangement.firstIndex { $0.id == id } }
     public func trackKind(of u: ID) -> TrackKind? {
         useIndex(u).flatMap { track(of: arrangement[$0]) }.flatMap { track($0)?.kind }

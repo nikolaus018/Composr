@@ -1027,8 +1027,10 @@ public struct Song: Codable, Hashable, Sendable {
     }
     public var placed: [Placed] {
         var next = 0.0
+        // Looked up once for all: a long song has a thousand regions.
+        let long = Dictionary(sections.map { ($0.id, length(of: $0)) }) { a, _ in a }
         return arrangement.compactMap { u in
-            guard let n = section(u.section).map(length) else { return nil }
+            guard let n = long[u.section] else { return nil }
             let k = n > 0 ? (u.skip ?? 0).truncatingRemainder(dividingBy: n) : 0
             let p = Placed(use: u, start: u.at ?? next, length: u.span ?? n - k, natural: n, skip: k)
             next = p.end

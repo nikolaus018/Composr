@@ -1226,6 +1226,8 @@ enum PartTab: String, CaseIterable {
     var loopRange: ClosedRange<Double>? {
         if !loopSection, cycling { return cycle }
         guard song.isTracked, around, recording != .audio else { return nil }
+        // Nothing is there yet to go round, so the first notes can take as long as they like.
+        if recording == .notes, isBlank { return nil }
         // While a song is only a few bars long it goes round by itself: that's how a beat gets made.
         let bar = song.barLength
         let end = song.totalBeats
@@ -2157,6 +2159,7 @@ enum PartTab: String, CaseIterable {
         asOne(chop ? "Chop" : "Make Instrument") {
             edit { s in s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count) }
             trackID = t.id
+            if isTracked { newRegion(on: t.id, at: (max(0, engine.beat()) / song.barLength).rounded(.down) * song.barLength) }
             let r = Rhythm(name: "Chops", pattern: chop ? "x.x.x.x.x.x.x.x." : "x...............")!
             let l = Lane(
                 name: "Line 1", steps: chop ? sl.indices.prefix(8).map { NoteStep([36 + $0]) } : [NoteStep([60])], rhythm: r.id,

@@ -165,7 +165,7 @@ extension AppModel {
 
     /// Nothing has been written anywhere yet.
     var isBlank: Bool {
-        song.arrangement.count <= 1
+        (isTracked || song.arrangement.count <= 1)
             && song.sections.allSatisfy { s in
                 s.parts.values.allSatisfy { p in
                     p.clips.isEmpty
@@ -218,6 +218,10 @@ extension AppModel {
         if playing { return }  // join in where the music is
         openEnded = isBlank && !isTracked
         if openEnded { openUp() }
+        if isTracked, isBlank {
+            reload()
+            engine.flush()
+        }
         let bar = song.barLength
         let here = isTracked ? ((max(0, engine.beat()) + 0.3) / bar).rounded(.down) * bar : nil
         recordingFrom = loopRange?.lowerBound ?? here ?? 0
@@ -257,10 +261,13 @@ extension AppModel {
             return
         }
         if isTracked {
+            let first = isBlank
             keepOnTrack(
                 got.map {
                     ($0.beat, max(0.05, (HostTime.seconds($0.off) - HostTime.seconds($0.on)) * beatsPerSecond), $0.pitch, $0.velocity)
                 })
+            // You hear the first thing you played straight away, from its beginning.
+            if first, !stop { reload(jump: recordingFrom) }
             return
         }
         var offset = 0.0
@@ -345,9 +352,9 @@ extension AppModel {
         span = nil
         keepTurned()
         write(
-            all.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - p.origin), length: $0.length, velocity: $0.velocity) }.sorted {
-                $0.start < $1.start
-            }, open: false)
+            // In the order they were played: that's how the rounds of a loop are told apart.
+            all.map { PlayedNote(pitch: $0.pitch, start: max(0, $0.beat - p.origin), length: $0.length, velocity: $0.velocity) },
+            open: false)
         joinSteps(from: n + 1)
     }
     private func write(_ all: [PlayedNote], open: Bool) {
@@ -415,12 +422,17 @@ extension AppModel {
                 if k != s.key { said.append("in \(k.name)") }
                 s.key = k
             }
-            if t.kind == .instrument, let i = s.sectionIndex(sid), s.sections[i].chords.isEmpty,
-                Set(notes.map { mod($0.pitch, 12) }).count >= 3
-            {
+            let place = isTracked ? useID.flatMap { s.region($0) } : nil
+            let named = place.map { !s.chords(from: $0.start, to: $0.end).isEmpty } ?? (s.section(sid)?.chords.isEmpty == false)
+            if t.kind == .instrument, let i = s.sectionIndex(sid), !named, Set(notes.map { mod($0.pitch, 12) }).count >= 3 {
                 let c = Listen.chords(notes, length: len, bar: bar, key: s.key)
                 if !c.isEmpty {
-                    s.sections[i].chords = c
+                    if let place {
+                        let at = c.map { ChordEvent(beat: $0.beat + place.origin - place.start, chord: $0.chord) }
+                        s.setHarmony(at, from: place.start, to: place.end)
+                    } else {
+                        s.sections[i].chords = c
+                    }
                     said.append("chords " + c.map { $0.chord.symbol(flats: s.key.prefersFlats) }.joined(separator: ", "))
                 }
             }
