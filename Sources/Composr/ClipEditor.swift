@@ -647,6 +647,48 @@ final class ClipCanvas: TimeCanvas {
         let o = t.offset * engineRate / 128
         let mid = y + h / 2
         guard x1 > x0 else { return }
+        // Close up there's less than one step of the outline for each point on the screen, so the wave itself is drawn.
+        if k < 1, let st = app?.engine.store {
+            func place(_ x: CGFloat) -> Double {
+                c.source((Double(x) / Double(beatW) - c.start) * spb(c), bend) * engineRate + t.offset * engineRate
+            }
+            let e = [place(x0), place(x1)].sorted()
+            let from = Int(e[0]) - 2
+            let n = Int(e[1]) - from + 4
+            // Moved by hand it may reach further than its ends say; then the outline has to do.
+            if n > 0, n < 400_000, let v = st.samples(t.file, from: from, count: n) {
+                let line = NSBezierPath()
+                line.lineWidth = 1.2
+                line.lineJoinStyle = .round
+                let tall = h / 2 - 3
+                var x = x0
+                var begun = false
+                while x <= x1 {
+                    let a = place(x)
+                    let b = place(x + 1)
+                    let g = gain((a - t.offset * engineRate) / engineRate)
+                    func y(_ s: Float) -> CGFloat { mid - CGFloat(min(1, max(-1, s * g))) * tall }
+                    let i = min(n - 2, max(0, Int(a) - from))
+                    let j = min(n - 1, max(i, Int(b) - from))
+                    if j - i < 2 {
+                        let f = Float(a - a.rounded(.down))
+                        let q = NSPoint(x: x, y: y(v[i] + (v[i + 1] - v[i]) * f))
+                        if begun { line.line(to: q) } else { line.move(to: q) }
+                    } else {
+                        // Several samples to a point: from the lowest to the highest of them.
+                        let s = v[i...j]
+                        let top = NSPoint(x: x, y: y(s.max()!))
+                        if begun { line.line(to: top) } else { line.move(to: top) }
+                        line.line(to: NSPoint(x: x, y: y(s.min()!)))
+                    }
+                    begun = true
+                    x += 1
+                }
+                color.setStroke()
+                line.stroke()
+                return
+            }
+        }
         color.setFill()
         var x = x0
         let path = NSBezierPath()

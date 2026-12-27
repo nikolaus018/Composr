@@ -73,7 +73,7 @@ struct ClipSettings: View {
         if let t = app.track {
             SwiftUI.Section("Input") {
                 Picker(
-                    "Track",
+                    "Channel",
                     selection: Binding(
                         get: { t.stereoInput ? t.input + 100 : t.input },
                         set: { v in

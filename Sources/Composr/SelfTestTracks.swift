@@ -462,6 +462,17 @@ extension SelfTest {
         }
         a.undo()
         try? FileManager.default.removeItem(at: file)
+        // Hidden, a track goes on playing and still moves along when time is put in.
+        let shown = a.rows.count
+        a.hide(g2)
+        await wait(0.2)
+        check(a.rows.count == shown - 1 && a.song.track(g2)?.mute == false && a.trackID != g2, "a hidden track is only out of sight")
+        a.span = TimeSpan(a: 0, b: 4, tracks: Set(a.rows.map(\.id)))
+        check(a.span?.tracks.contains(g2) == true, "all one can see means the whole song")
+        a.span = nil
+        a.undo()
+        await wait(0.1)
+        check(a.rows.count == shown, "and is back")
         // Going back several steps at once, and what a version still needs is never called unused.
         let whole = a.song
         for k in 1...3 { a.editTrack(g1, label: "Step \(k)") { $0.pan = Double(k) / 10 } }

@@ -383,7 +383,7 @@ public enum Changes {
         },
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "mute", "solo", "reverb", "echo", "sends", "output", "position", "color", "input",
-            "stereo_input", "hear_input", "group", "sends_before_fader",
+            "stereo_input", "hear_input", "group", "sends_before_fader", "hidden", "notes",
         ]) { c in
             let t = try c.track(any: true)
             var did: [String] = []
@@ -1062,6 +1062,14 @@ public enum Changes {
             }
             try c.edit(id) { $0.sends[b.id] = v < 1.5 ? nil : Send.db(v) }
             did.append("\(b.name) \(Int(v))%")
+        }
+        if let b = c.o["hidden"].bool {
+            try c.edit(id) { $0.hidden = b ? true : nil }
+            did.append(b ? "hidden, and still playing" : "shown again")
+        }
+        if let n = c.text("notes") {
+            try c.edit(id) { $0.notes = n.isEmpty ? nil : n }
+            did.append("notes written")
         }
         if let g = c.text("group") {
             let n = g.trimmingCharacters(in: .whitespaces)

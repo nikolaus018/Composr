@@ -31,7 +31,7 @@ struct TracksView: View {
         let s = app.song
         let _ = app.moves
         var o = TracksState()
-        let lanes = s.tracks.filter { $0.kind != .master && $0.kind != .bus }
+        let lanes = app.rows
         let soloing = s.tracks.contains { $0.solo }
         o.lanes = lanes.map { TracksState.Lane(id: $0.id, kind: $0.kind, hue: $0.color, off: $0.mute || soloing && !$0.solo) }
         o.bar = s.barLength
@@ -96,6 +96,11 @@ struct TracksCorner: View {
                     Text("Medium").tag(CGFloat(60))
                     Text("Large").tag(CGFloat(104))
                 }.pickerStyle(.inline)
+                let away = app.song.parts.filter { $0.hidden == true }.count
+                if away > 0 {
+                    Divider()
+                    Toggle("Show \(away) Hidden Track\(away == 1 ? "" : "s")", isOn: $app.showsHidden)
+                }
             }.menuStyle(.borderlessButton).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help(
                 "What regions snap to, and how tall the tracks are. Hold Control while dragging to move freely.")
         }.padding(.horizontal, 10).frame(width: 232, height: TracksCanvas.top).background(Look.desk).overlay(alignment: .bottom) {
@@ -126,7 +131,7 @@ struct AddTrackItems: View {
 struct TrackHeaders: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let tracks = app.song.parts
+        let tracks = app.rows
         let kinds = Dictionary(app.song.sections.compactMap { x in x.track.map { ($0, 1) } }) { a, _ in a }
         VStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.1.id) { i, t in
@@ -297,6 +302,7 @@ struct TrackHeader: View, @MainActor Equatable {
         Button("Duplicate Track") { app.duplicateTrack(t.id) }
         Button("New Track with the Same Sound") { app.duplicateTrack(t.id, regions: false) }
         Divider()
+        Button(t.hidden == true ? "Don\u{2019}t Hide" : "Hide Track") { app.hide(t.id) }
         Button("Move Up") { app.moveTrack(t.id, by: -1) }
         Button("Move Down") { app.moveTrack(t.id, by: 1) }
         Menu("Color") {

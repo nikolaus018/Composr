@@ -185,7 +185,22 @@ enum PartTab: String, CaseIterable {
     private var looseSection: ID?
     /// Regions chosen in the tracks, or a stretch of time across them. One or the other.
     var regionsPicked: Set<ID> = []
-    var span: TimeSpan?
+    var span: TimeSpan? {
+        didSet {
+            // All the tracks one can see means the whole song, the hidden ones too, or they'd be left behind when time moves.
+            guard let t = span, t != oldValue else { return }
+            let away = song.parts.filter { $0.hidden == true && !showsHidden }.map(\.id)
+            guard !away.isEmpty, !away.allSatisfy(t.tracks.contains), rows.allSatisfy({ t.tracks.contains($0.id) }) else { return }
+            span!.tracks.formUnion(away)
+        }
+    }
+    var showsHidden = false
+    /// The tracks as they're listed.
+    var rows: [Track] { showsHidden ? song.parts : song.parts.filter { $0.hidden != true } }
+    func hide(_ t: ID) {
+        editTrack(t, label: "Hide Track") { $0.hidden = $0.hidden == true ? nil : true }
+        if trackID == t, !showsHidden, let o = rows.first { trackID = o.id }
+    }
     /// What was copied from the tracks. It can be pasted into another song too.
     @ObservationIgnored var regionClip: Excerpt?
     /// Asks how often something should repeat.

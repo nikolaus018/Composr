@@ -214,6 +214,11 @@ public final class AudioStore: @unchecked Sendable {
             return c
         }
     }
+    /// A few samples of a recording's first side, for drawing. What lies outside is silent.
+    public func samples(_ id: ID, from a: Int, count n: Int) -> [Float]? {
+        guard n > 0, let d = data(id) else { return nil }
+        return (a..<a + n).map { $0 >= 0 && $0 < d.count ? d.l[$0] : 0 }
+    }
     func data(_ id: ID) -> AudioData? {
         if let d = lock.withLock({ files[id] }) { return d }
         guard channels(id) != nil else { return nil }

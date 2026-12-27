@@ -140,6 +140,25 @@ private struct NameField: View {
         draft = n
     }
 }
+/// Free words about a track. Kept once they're written, and Claude can read them.
+private struct NotesField: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    @State private var draft = ""
+    @FocusState private var focus: Bool
+    var body: some View {
+        TextField("Notes", text: $draft, prompt: Text("Microphone, ideas, things to do"), axis: .vertical).lineLimit(1...6).focused($focus)
+            .onAppear { draft = track.notes ?? "" }.onChange(of: track.notes) { if !focus { draft = track.notes ?? "" } }.onChange(
+                of: focus
+            ) {
+                if !focus { keep() }
+            }.onDisappear(perform: keep)
+    }
+    private func keep() {
+        guard let t = app.song.track(track.id), draft != (t.notes ?? "") else { return }
+        app.editTrack(track.id, label: "Track Notes") { $0.notes = draft.isEmpty ? nil : draft }
+    }
+}
 struct ParamRow: View {
     var spec: ParamSpec, value: Float, def: Float? = nil, over: (track: ID, target: String)? = nil, set: (Double) -> Void
     var body: some View {
@@ -271,6 +290,7 @@ struct TrackSettings: View {
                 text: abs(track.pan) < 0.02 ? "Center" : "\(Int((abs(track.pan) * 100).rounded())) \(track.pan < 0 ? "Left" : "Right")",
                 neutral: 0, over: (track.id, "pan")
             ) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
+            NotesField(track: track).id("notes" + track.id)
         }
     }
 }

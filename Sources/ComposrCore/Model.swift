@@ -897,6 +897,10 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var sends: [ID: Double]  // bus → dB
     /// Sends that leave before the fader, so it doesn't change them.
     public var preSends: Set<ID>?
+    /// Not shown among the tracks. It plays all the same.
+    public var hidden: Bool?
+    /// What somebody wrote down about it: settings of a microphone, ideas, things to do.
+    public var notes: String?
     /// Tracks with the same group move their faders, mutes and solos together.
     public var group: String?
     public var output: ID?  // nil is the master

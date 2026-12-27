@@ -658,7 +658,7 @@ struct AudioSettingsView: View {
                 Picker("Input", selection: bind(\.input)) {
                     Text("System Default").tag(String?.none)
                     ForEach(devices.filter { $0.inputs > 0 }) {
-                        Text("\($0.name) (\($0.inputs) track\($0.inputs == 1 ? "" : "s"))").tag(String?.some($0.uid))
+                        Text("\($0.name) (\($0.inputs) channel\($0.inputs == 1 ? "" : "s"))").tag(String?.some($0.uid))
                     }
                 }
                 Picker("Buffer Size", selection: bind(\.buffer)) {
