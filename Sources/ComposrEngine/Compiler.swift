@@ -264,6 +264,8 @@ public final class Compiler: @unchecked Sendable {
                         var job = AudioStore.Job(
                             clip: c, tempo: bpm, feel: feel, chords: pl.section.chords, key: keyed, startInSection: c.start)
                         job.concert = song.tuning?.shift ?? 0
+                        // A tempo change in the middle of it: the recording goes along from there.
+                        if c.stretch != .off { job.flow = tempo.flow(from: pl.start + c.start, c.length) }
                         if c.harmonies?.chords == true {
                             job.around = Compiler.chords(around: pl.section, in: song, at: o.scope == .song ? pl.start : nil, pl.transpose)
                         }
@@ -292,7 +294,10 @@ public final class Compiler: @unchecked Sendable {
                         guard let d = own?.data ?? store.ready(job, wait: o.wait) else { continue }
                         let source = own?.source ?? 0
                         let push = c.useFeel ? (feel?.push ?? part.push) : part.push
-                        let len = c.stretch == .off ? Int(c.length * 60 / c.tempo * engineRate) : Int(c.length * 60 / bpm * engineRate)
+                        let len =
+                            c.stretch == .off
+                            ? Int(c.length * 60 / c.tempo * engineRate)
+                            : Int((job.flow?.seconds(c.length) ?? c.length * 60 / bpm) * engineRate)
                         let room = pl.limit.isFinite ? Int(tempo.sample(pl.start + pl.limit) - tempo.sample(pl.start + c.start)) : Int.max
                         // The block's front may be cut in the middle of a recording. Then it starts further in, with a short fade against the click.
                         let cut = pl.skip > c.start ? Int(tempo.sample(pl.from) - tempo.sample(pl.start + c.start)) : 0

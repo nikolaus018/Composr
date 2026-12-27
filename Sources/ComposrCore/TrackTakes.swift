@@ -5,15 +5,20 @@ extension Song {
     /// - Parameters: `offset` is where it begins in the file, in seconds. `use` is false for something too quiet to replace what's there.
     @discardableResult public mutating func keep(
         onTrack t: ID, take file: AudioFile, offset: Double, start: Double, beats: Double, tempo: Double, gain: Double?,
-        use choose: Bool = true
+        use choose: Bool = true, bent: [(at: Double, to: Double)] = []
     ) -> Kept? {
         guard isTracked, let k = track(t), k.kind == .audio, beats > 0.01 else { return nil }
         if !files.contains(where: { $0.id == file.id }) { files.append(file) }
         let spb = 60 / tempo
         let end = start + beats
         var one = Take(name: "Take 1", file: file.id, offset: offset)
+        /// Sung while the tempo changed: which second belongs where.
+        func bend(_ c: inout AudioClip, from s: Double) {
+            guard !bent.isEmpty else { return }
+            c.timing = (c.timing ?? []) + bent.map { TimeEdit(at: s + $0.at, to: s + $0.to, take: one.id) }
+        }
         one.gain = gain
-        one.sung = Take.Stretch(offset, offset + beats * spb)
+        one.sung = Take.Stretch(offset, offset + (bent.last?.at ?? beats * spb))
         // Going on where the last part ends: a breath of the old one under the new one isn't another take, so it stops there.
         for p in regions(on: t)
         where p.start < start - barLength(at: start) / 2 && p.end > start + 0.02 && p.end - start <= barLength(at: start) && end > p.end {
@@ -28,6 +33,7 @@ extension Song {
         guard let main = under.max(by: { shared($0) < shared($1) }) else {
             var c = AudioClip(name: k.name, start: 0, length: beats, takes: [one], tempo: tempo, stretch: .voice).styled(takeStyle(of: t))
             c.fadeOut = 0.02
+            bend(&c, from: 0)
             let u = newRecording(c, on: t, at: start, name: k.name)
             guard let p = region(u), let id = clip(in: u)?.id else { return nil }
             return Kept(use: u, section: p.use.section, clip: id, take: 1)
@@ -79,6 +85,7 @@ extension Song {
         one.name = "Take \(c.nextTake)"
         one.offset = offset - at * spb
         c.takes.append(one)
+        bend(&c, from: at * spb)
         if choose { c.choose(take: one.id, from: at, to: at + beats) }
         guard let k2 = arrangement.firstIndex(where: { $0.id == u }), let s = sectionIndex(arrangement[k2].section) else { return nil }
         c.start = 0

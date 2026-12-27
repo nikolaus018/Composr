@@ -8,7 +8,9 @@ extension Changes {
         "\"sung_notes\" is a list like [{\"at\": \"3:2.5\", \"length\": 2}, {\"at\": \"5:1\", \"to\": \"4:4.75\"}]. Each takes at, to, ms, length, level, split (a place inside it), join (true: with the note after it), formant, reset and take."
     /// Whether single sung notes have to be found first. That means listening to the recording, which takes a moment.
     public static func needsSinging(_ list: [JSON]) -> Bool {
-        list.contains { $0["op"].text == "recording" && (!$0["sung_notes"].isNull || !$0["quantize_notes"].isNull) }
+        list.contains {
+            $0["op"].text == "recording" && (!$0["sung_notes"].isNull || !$0["quantize_notes"].isNull || !$0["tune"]["notes"].isNull)
+        }
     }
     /// The recordings such a request is about.
     public static func sungClips(_ list: [JSON], _ s: Song, _ f: Focus) -> [AudioClip] {
@@ -62,7 +64,7 @@ extension Changes {
             if j["reset"].bool == true {
                 x.unplace(n.span, among: spans, take: id, voice: v)
                 x.level(nil, from: n.entry, to: n.end, take: id)
-                x.tuning.edits.removeAll { abs($0.time - n.start) < 0.05 && ($0.take == nil || $0.take == id) }
+                for k in [nil, .formant, .split, .join] as [PitchEdit.Kind?] { x.forget(k, at: n.start, take: id) }
                 did.append("\(name) as it was sung")
             }
             var start = try place(j, "to").map(seconds)
@@ -108,8 +110,8 @@ extension Changes {
                 guard let g = j["formant"].number, (-6...6).contains(g) else {
                     throw AssistError("\"formant\" goes from -6, deeper, to 6, brighter.")
                 }
-                x.tuning.edits.removeAll { $0.kind == .formant && abs($0.time - n.start) < 0.05 && ($0.take == nil || $0.take == id) }
-                if g != 0 { x.tuning.edits.append(PitchEdit(time: n.start, pitch: g, take: id, kind: .formant)) }
+                x.forget(.formant, at: n.start, take: id)
+                if g != 0 { x.tuning.edits.append(PitchEdit(time: n.start, pitch: g, take: id, kind: .formant, until: n.end)) }
                 did.append("\(name) formant \(Notation.short(g, 1))")
             }
             x.tuning.edits.sort { $0.time < $1.time }

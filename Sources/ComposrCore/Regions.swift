@@ -442,17 +442,23 @@ extension Song {
             guard var c = clip(in: all[0].use.id) else { return nil }
             for p in all.dropFirst() {
                 guard let d = clip(in: p.use.id), d.tempo == c.tempo, d.gain == c.gain, d.takes.count == c.takes.count,
-                    d.backwards == c.backwards, d.timing == nil, c.timing == nil
+                    d.backwards == c.backwards, let c0 = c.takes.first, let d0 = d.takes.first
                 else { return nil }
                 let gap = (p.start - a) * 60 / c.tempo
-                guard zip(c.takes, d.takes).allSatisfy({ $0.file == $1.file && abs($0.offset + gap - $1.offset) < 0.0005 }) else {
-                    return nil
+                // Where time was bent by hand, the second piece goes on where the first one stopped in the recording.
+                let on = d0.offset - c0.offset
+                let bent = c.timing != nil || d.timing != nil
+                guard abs((bent ? c.bend.sung(gap) : gap) - on) < (bent ? 0.004 : 0.0005),
+                    zip(c.takes, d.takes).allSatisfy({ $0.file == $1.file && abs($1.offset - $0.offset - on) < 0.0005 })
+                else { return nil }
+                if bent, abs(on - gap) > 0.001, c.timing?.contains(where: { abs($0.at - on) < 0.002 }) != true {
+                    c.timing = (c.timing ?? []) + [TimeEdit(at: on, to: gap)]
                 }
                 c.length = p.start - a + d.length
                 c.fadeOut = d.fadeOut
                 c.fadeOutCurve = d.fadeOutCurve
                 let names = Dictionary(zip(d.takes.map(\.id), c.takes.map(\.id))) { a, _ in a }
-                c.addEdits(from: d, at: gap) { .some($0.flatMap { names[$0] }) }
+                c.addEdits(from: d, at: gap, sung: on) { .some($0.flatMap { names[$0] }) }
             }
             unlink(all[0].use.id)
             edit(clipOf: all[0].use.id) { $0 = c }

@@ -27,7 +27,30 @@ public struct TempoMap: Equatable {
         return s.beat + (sample - s.sample) / engineRate * s.bpm / 60
     }
     public func tempo(_ beat: Double) -> Double { (segs.last { $0.beat <= beat } ?? segs[0]).bpm }
+    /// How time runs over a stretch in which the tempo changes, counted from its beginning. Nil where it doesn't change.
+    public func flow(from a: Double, _ long: Double) -> Flow? {
+        let z = a + long
+        let inside = segs.filter { $0.beat > a + 1e-6 && $0.beat < z - 1e-6 }
+        guard !inside.isEmpty else { return nil }
+        let t = sample(a)
+        let all = [a] + inside.map(\.beat) + [z]
+        return Flow(beats: all.map { $0 - a }, secs: all.map { (sample($0) - t) / engineRate })
+    }
     public static func == (a: TempoMap, b: TempoMap) -> Bool { a.segs.count == b.segs.count && zip(a.segs, b.segs).allSatisfy { $0 == $1 } }
+}
+
+/// Where the beats of a stretch fall in time, in seconds from where it begins.
+public struct Flow: Hashable, Sendable {
+    var beats: [Double], secs: [Double]
+    private static func at(_ x: Double, _ a: [Double], _ b: [Double]) -> Double {
+        let i = min(max(a.partitionIndex { $0 > x } - 1, 0), a.count - 2)
+        let d = a[i + 1] - a[i]
+        return b[i] + (d > 0 ? (x - a[i]) / d : 0) * (b[i + 1] - b[i])
+    }
+    public func seconds(_ beat: Double) -> Double { Flow.at(beat, beats, secs) }
+    public func beat(_ s: Double) -> Double { Flow.at(s, secs, beats) }
+    /// A recording made while the tempo changed: which second of it belongs where, at one tempo all through.
+    public func bends(at bpm: Double) -> [(at: Double, to: Double)] { zip(secs, beats).map { ($0, $1 * 60 / bpm) } }
 }
 
 /// Fixed-size storage the audio thread can walk without touching reference counts of its elements.

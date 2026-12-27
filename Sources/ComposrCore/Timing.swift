@@ -104,7 +104,7 @@ extension AudioClip {
 
     /// Everything edited by hand on the takes, moved by so many seconds because the recording now begins earlier or later.
     mutating func shiftEdits(by d: Double) {
-        for i in tuning.edits.indices { tuning.edits[i].time += d }
+        for i in tuning.edits.indices { tuning.edits[i].shift(d) }
         timing = timing?.map { TimeEdit(at: $0.at + d, to: $0.to + d, take: $0.take) }
         levels = levels?.map { LevelEdit(from: $0.from + d, to: $0.to + d, gain: $0.gain, take: $0.take, mend: $0.mend) }
     }
@@ -118,15 +118,24 @@ extension AudioClip {
         tidyEdits()
     }
     /// Takes over what was edited by hand on takes of another recording, which begins `at` seconds into this one.
-    mutating func addEdits(from o: AudioClip, at: Double, _ name: (ID?) -> ID??) {
+    /// - Parameter sung: how much further on in the recording that is, when time was bent before it.
+    mutating func addEdits(from o: AudioClip, at: Double, sung: Double? = nil, _ name: (ID?) -> ID??) {
+        let s = sung ?? at
         for e in o.tuning.edits {
-            if let t = name(e.take) { tuning.edits.append(PitchEdit(time: e.time + at, pitch: e.pitch, take: t, kind: e.kind)) }
+            guard let t = name(e.take) else { continue }
+            var n = e
+            n.shift(s)
+            n.take = t
+            // The other half of a note that was cut brings the same correction.
+            if !tuning.edits.contains(where: { $0.kind == n.kind && $0.take == n.take && abs($0.time - n.time) < 0.01 }) {
+                tuning.edits.append(n)
+            }
         }
         tuning.edits.sort { $0.time < $1.time }
-        for e in o.timing ?? [] { if let t = name(e.take) { timing = (timing ?? []) + [TimeEdit(at: e.at + at, to: e.to + at, take: t)] } }
+        for e in o.timing ?? [] { if let t = name(e.take) { timing = (timing ?? []) + [TimeEdit(at: e.at + s, to: e.to + at, take: t)] } }
         for e in o.levels ?? [] {
             if let t = name(e.take) {
-                levels = (levels ?? []) + [LevelEdit(from: e.from + at, to: e.to + at, gain: e.gain, take: t, mend: e.mend)]
+                levels = (levels ?? []) + [LevelEdit(from: e.from + s, to: e.to + s, gain: e.gain, take: t, mend: e.mend)]
             }
         }
         tidyEdits()

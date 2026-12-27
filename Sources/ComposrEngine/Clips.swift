@@ -296,7 +296,21 @@ public final class AudioStore: @unchecked Sendable {
         // A note that was silenced by hand is still there, or nobody could take hold of it again.
         var clip = clip
         clip.levels = clip.levels?.filter { $0.mend == true }
-        let t = VoiceAnalysis.track(flatten(clip, r)[0])
+        var x = flatten(clip, r)[0]
+        // Cut in the middle of a note, the first moments can't be told on their own. What was sung just before helps.
+        let before = 16 * PitchTrack.hop
+        var known = 0
+        if goesOn(clip, r), let f = r.first, f.start < 1e-6, let s = source(f.take.file, clip)?.first {
+            let at = Int(f.take.offset * engineRate)
+            if at >= before, at <= s.count {
+                let g = Float(pow(10, (f.take.gain ?? 0) / 20))
+                x = s[at - before..<at].map { $0 * g } + x
+                known = 16
+            }
+        }
+        var t = VoiceAnalysis.track(x)
+        t.midi.removeFirst(min(known, t.midi.count))
+        t.level.removeFirst(min(known, t.level.count))
         lock.withLock { tracks[k] = t }
         return t
     }
@@ -307,6 +321,8 @@ public final class AudioStore: @unchecked Sendable {
         var around: [ChordEvent] = [], lead: [AudioClip] = []
         /// Semitones the song's A is higher than 440 Hz. Corrected singing goes along.
         var concert = 0.0
+        /// The song's tempo changes under it, if there are any. Then `tempo` is only where it begins.
+        var flow: Flow?
     }
     /// A recording that plays as it is, from one take, needs no copy of its own: where it starts in the file, in samples.
     func direct(_ j: Job) -> (data: AudioData, source: Int)? {
@@ -338,7 +354,7 @@ public final class AudioStore: @unchecked Sendable {
         !aligned(j) && !bent(j.clip)
             && !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0
                 || j.clip.tuning.edits.contains { $0.kind == .formant })
-            && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel))
+            && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel && j.flow == nil))
     }
 
     static func aligned(_ j: Job) -> Bool { (j.clip.align?.amount ?? 0) > 0.005 && !j.lead.isEmpty }
@@ -364,7 +380,7 @@ public final class AudioStore: @unchecked Sendable {
         let key =
             String(decoding: (try? e.encode(c)) ?? Data(), as: UTF8.self)
             + "|\(AudioStore.plain(j) ? 0 : j.tempo)|\(j.clip.useFeel ? "\(j.feel?.hashValue ?? 0)\(j.startInSection)" : "")|\(c.tuning.on ? "\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")|\(c.harmonies != nil ? "\(j.around.hashValue)\(j.chords.hashValue)\(j.key)\(j.startInSection)" : "")|\(AudioStore.aligned(j) ? "\(j.lead.map { "\($0.takes)\($0.comp)\($0.start)\($0.length)\($0.tempo)" }.hashValue)\(j.startInSection)" : "")"
-            + (j.concert == 0 ? "" : "|\(j.concert)")
+            + (j.concert == 0 ? "" : "|\(j.concert)") + (j.flow.map { "|flow\($0.hashValue)" } ?? "")
         // What's still in use moves to the back of the line, so a song with many recordings never throws away what it's playing.
         if let d = lock.withLock({ () -> AudioData? in
             guard let d = done[key] else { return nil }
@@ -458,8 +474,10 @@ public final class AudioStore: @unchecked Sendable {
         let flat = flatten(j.clip, AudioStore.still(j) ? j.clip.heard : regions)
         if AudioStore.still(j) { return AudioData(flat) }
         let secs = Double(flat[0].count) / engineRate
-        let ratio = j.clip.stretch == .off ? 1 : j.clip.tempo / j.tempo
-        let outLen = Int((AudioStore.bent(j.clip) ? j.clip.seconds : secs) * ratio * engineRate)
+        // Over tempo changes it's first timed at its own tempo, and then laid along the song's.
+        let pace = j.flow == nil ? j.tempo : j.clip.tempo
+        let ratio = j.clip.stretch == .off ? 1 : j.clip.tempo / pace
+        var outLen = Int((AudioStore.bent(j.clip) ? j.clip.seconds : secs) * ratio * engineRate)
         var map = TimeMap(out: [0, secs * ratio], src: [0, secs])
         if j.clip.useFeel, let feel = j.feel, j.clip.stretch != .off {
             var still = feel
@@ -470,8 +488,8 @@ public final class AudioStore: @unchecked Sendable {
             var s = [0.0]
             for (i, t) in on.enumerated() where t > 0.02 && t < secs - 0.05 {
                 let beat = t * sb + j.startInSection
-                let moved = still.time(beat, tempo: j.tempo, seed: UInt64(i)) - j.startInSection
-                let out = moved * 60 / j.tempo
+                let moved = still.time(beat, tempo: pace, seed: UInt64(i)) - j.startInSection
+                let out = moved * 60 / pace
                 // Keep every stretch between ×⅓ and ×3 so bunched onsets can't turn inside out.
                 let d = t - s.last!
                 let e = min(max(out - o.last!, d * ratio / 3), d * ratio * 3)
@@ -489,6 +507,25 @@ public final class AudioStore: @unchecked Sendable {
         if !bend.isStraight {
             map = AudioStore.bend(map, bend, ratio: ratio, track: j.clip.stretch == .instrument ? nil : pitch(j.clip, voice: voice))
         }
+        var straight = false
+        if let flow = j.flow, j.clip.stretch != .off {
+            let end = Double(outLen) / engineRate
+            let marks = (map.out + flow.beats.map { $0 * 60 / j.clip.tempo } + [end]).filter { $0 >= 0 && $0 <= end + 1e-9 }.sorted()
+            var o: [Double] = []
+            var s: [Double] = []
+            for m in marks where o.isEmpty || m > marks[0] {
+                let x = flow.seconds(m * j.clip.tempo / 60)
+                if let l = o.last, x < l + 1e-6 { continue }
+                o.append(x)
+                s.append(map.source(m))
+            }
+            if o.count > 1 {
+                map = TimeMap(out: o, src: s)
+                outLen = Int(flow.seconds(end * j.clip.tempo / 60) * engineRate)
+                // Sung over these very changes: it already fits, and is played as it is.
+                straight = zip(o, s).allSatisfy { abs($0 - $1) < 0.001 }
+            }
+        }
         let tu = j.clip.tuning
         let own = j.clip.marks(in: regions).filter { $0.kind == .formant }
         let pitched = tu.on || tu.transpose != 0 || tu.formant != 0 || !own.isEmpty
@@ -503,10 +540,12 @@ public final class AudioStore: @unchecked Sendable {
         var out: [[Float]]
         if AudioStore.unmoved(j) {
             out = flat
+        } else if straight, !pitched, !AudioStore.aligned(j) {
+            out = flat.map { Array($0.prefix(outLen)) + [Float](repeating: 0, count: max(0, outLen - $0.count)) }
         } else if j.clip.stretch == .tape {
             // Like a tape at another speed. A transposition on top is one of its own, or it wouldn't fit the bars any more.
             let k = Double(flat[0].count) / Double(max(1, outLen))
-            out = flat.map { Stretcher.resample($0, by: k, length: outLen) }
+            out = flat.map { j.flow == nil ? Stretcher.resample($0, by: k, length: outLen) : Stretcher.follow($0, map, length: outLen) }
             if tu.transpose != 0 {
                 let up = pow(2, tu.transpose / 12)
                 let long = Double(outLen) / engineRate
@@ -522,7 +561,7 @@ public final class AudioStore: @unchecked Sendable {
             out = y.map { c in Stretcher.resample(c, by: k, length: outLen) }
         } else if j.clip.stretch != .instrument || pitched || AudioStore.aligned(j) {
             let tr = pitch(j.clip, voice: voice)
-            var curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, beat: beat)
+            var curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, going: goesOn(j.clip, regions), beat: beat)
             if tu.on, j.concert != 0 { for i in curve.indices { curve[i] += Float(j.concert) } }
             let size = Tuner.formants(tr, set, own)
             out = Stretcher.voice(
@@ -558,7 +597,7 @@ public final class AudioStore: @unchecked Sendable {
                         pitch: Tuner.harmony(to: $0.goal, steps: q.steps, key: j.key, chord: h.chords ? $0.chord : nil) + sin(
                             $0.note.start * 7 + Double(v) * 2) * 0.05)
                 } + set.edits.filter { $0.kind == .split || $0.kind == .join }
-            var c = Tuner.curve(tr, tuning: t, key: j.key, chords: chords, beat: beat)
+            var c = Tuner.curve(tr, tuning: t, key: j.key, chords: chords, going: goesOn(j.clip, regions), beat: beat)
             if j.concert != 0 { for i in c.indices { c[i] += Float(j.concert) } }
             let late = 0.009 + 0.007 * Double(v % 4)
             let wait = TimeMap(out: still.out.map { $0 + late }, src: still.src)
@@ -568,8 +607,9 @@ public final class AudioStore: @unchecked Sendable {
                 let edge = 1440
                 var i = 0
                 for s in on + [Harmonies.Stretch(.infinity, .infinity)] {
-                    let a = s.from.isFinite ? min(n, max(i, Int(s.from * per))) : n
-                    let z = s.to.isFinite ? min(n, Int(s.to * per)) : n
+                    func here(_ b: Double) -> Int { j.flow.map { Int($0.seconds(b) * engineRate) } ?? Int(b * per) }
+                    let a = s.from.isFinite ? min(n, max(i, here(s.from))) : n
+                    let z = s.to.isFinite ? min(n, here(s.to)) : n
                     for k in i..<a { y[k] = 0 }
                     if z > a {
                         for k in 0..<min(edge, (z - a) / 2) {
@@ -595,6 +635,16 @@ public final class AudioStore: @unchecked Sendable {
             }
         }
         return AudioData(l: l, r: r)
+    }
+    /// Whether somebody is already singing where a recording was cut: just before it's about as loud as just after.
+    private func goesOn(_ c: AudioClip, _ v: [AudioClip.Region]) -> Bool {
+        guard let r = v.first, c.backwards != true, let x = channels(r.take.file)?.first else { return false }
+        let at = Int((r.take.offset + r.start * 60 / c.tempo) * engineRate)
+        let n = Int(0.03 * engineRate)
+        guard at >= n, at + n <= x.count else { return false }
+        func loud(_ a: Int) -> Float { x[a..<a + n].reduce(0) { $0 + $1 * $1 } }
+        let (a, b) = (loud(at - n), loud(at))
+        return b > 1e-5 * Float(n) && a > b * 0.1
     }
     /// Where each moment of a recording belongs to fall together with the voice it follows, in its own seconds.
     private func moved(_ x: [Float], _ j: Job, _ regions: [AudioClip.Region]) -> [(at: Double, to: Double)] {
@@ -631,8 +681,10 @@ public final class AudioStore: @unchecked Sendable {
 
 public enum Tuner {
     /// Semitones to move each analysis frame.
-    public static func curve(_ t: PitchTrack, tuning: PitchCorrection, key: Key, chords: [ChordEvent], beat: (Double) -> Double) -> [Float]
-    {
+    /// - Parameter going: the first note was cut in the middle, so its correction doesn't start anew.
+    public static func curve(
+        _ t: PitchTrack, tuning: PitchCorrection, key: Key, chords: [ChordEvent], going: Bool = false, beat: (Double) -> Double
+    ) -> [Float] {
         var out = [Float](repeating: Float(tuning.transpose), count: t.midi.count)
         guard tuning.on else { return out }
         let h = Double(PitchTrack.hop) / engineRate
@@ -654,7 +706,7 @@ public enum Tuner {
                 // Move the note's centre, then flatten what remains around it by however much vibrato should go.
                 let wobble = t.midi[i] - Float(n.pitch)
                 let want = Float(goal - n.pitch) - wobble * Float(1 - tuning.vibrato)
-                off += (want - off) * smooth
+                off = going && i == a && n.start < 0.03 ? want : off + (want - off) * smooth
                 out[i] = off * much + Float(tuning.transpose)
             }
         }

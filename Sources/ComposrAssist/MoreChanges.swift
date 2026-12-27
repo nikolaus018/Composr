@@ -730,6 +730,13 @@ extension Changes {
                         }
                 }
                 x.tuning = g
+                if u["notes"]?.text != nil, let st = c.store {
+                    // Where each of them ends, so a cut through one keeps its pitch on both sides.
+                    let all = x.voices.indices.flatMap { st.sung(x, voice: $0).notes }
+                    for i in x.tuning.edits.indices where x.tuning.edits[i].kind == nil {
+                        x.tuning.edits[i].until = all.first { abs($0.start - x.tuning.edits[i].time) < 0.05 }?.end
+                    }
+                }
                 if g.on, x.stretch == .off { x.stretch = .voice }
                 did.append(g.on ? "pitch corrected" : "pitch as sung")
             }

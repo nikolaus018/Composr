@@ -407,11 +407,18 @@ public struct PitchEdit: Codable, Hashable, Sendable {
     public var take: ID?
     /// Nil is a pinned pitch.
     public var kind: Kind?
-    public init(time: Double, pitch: Double, take: ID? = nil, kind: Kind? = nil) {
+    /// Where the note ends. A note that's cut in the middle keeps what was done to it in both halves.
+    public var until: Double?
+    public init(time: Double, pitch: Double, take: ID? = nil, kind: Kind? = nil, until: Double? = nil) {
         self.time = time
         self.pitch = pitch
         self.take = take
         self.kind = kind
+        self.until = until
+    }
+    mutating func shift(_ d: Double) {
+        time += d
+        until = until.map { $0 + d }
     }
 }
 
@@ -653,7 +660,7 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     public mutating func nudge(_ id: ID, by seconds: Double) {
         if let i = takes.firstIndex(where: { $0.id == id }) {
             takes[i].offset -= seconds
-            for k in tuning.edits.indices where tuning.edits[k].take == id { tuning.edits[k].time += seconds }
+            for k in tuning.edits.indices where tuning.edits[k].take == id { tuning.edits[k].shift(seconds) }
             timing = timing?.map { $0.take == id ? TimeEdit(at: $0.at + seconds, to: $0.to + seconds, take: id) : $0 }
             levels = levels?.map {
                 $0.take == id ? LevelEdit(from: $0.from + seconds, to: $0.to + seconds, gain: $0.gain, take: id, mend: $0.mend) : $0
@@ -665,8 +672,28 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     /// Everything done by hand to single notes of a voice.
     public func marks(in v: [Region]) -> [PitchEdit] {
         let spb = 60 / tempo
-        return tuning.edits.filter { e in
-            e.take == nil || v.contains { $0.take.id == e.take && e.time >= $0.start * spb - 0.06 && e.time <= $0.end * spb + 0.06 }
+        return tuning.edits.compactMap { e in
+            if e.take == nil && e.time > -0.06 { return e }
+            for r in v where e.take == nil || r.take.id == e.take {
+                let from = r.start * spb
+                if e.time >= from - 0.06, e.time <= r.end * spb + 0.06 { return e }
+                // The note began before this stretch and goes on in it.
+                if e.kind == nil || e.kind == .formant, e.time < from, e.until ?? 0 > from + 0.05 {
+                    var e = e
+                    e.time = from
+                    return e
+                }
+            }
+            return nil
+        }
+    }
+    /// Takes away what was done by hand to the note that begins at a moment, also when it began before a cut.
+    public mutating func forget(_ kind: PitchEdit.Kind?, at t: Double, take: ID?) {
+        let spb = 60 / tempo
+        let cut = t < 0.06 || compRegions.contains { abs($0.start * spb - t) < 0.06 }
+        tuning.edits.removeAll {
+            $0.kind == kind && ($0.take == nil || $0.take == take)
+                && (abs($0.time - t) < 0.05 || cut && $0.time < t && $0.until ?? 0 > t + 0.05)
         }
     }
     /// Notes pinned in songs from before belonged to nobody. They were made for the take that's heard there.

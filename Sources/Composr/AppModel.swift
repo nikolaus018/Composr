@@ -1539,7 +1539,8 @@ enum PartTab: String, CaseIterable {
         /// The tracks that recorded along, and which input the first channel in the file is.
         var others: [ID]?, first: Int?
     }
-    @ObservationIgnored private var together: [ID] = [], firstInput = 0
+    @ObservationIgnored private var together: [ID] = []
+    @ObservationIgnored private var firstInput = 0
     /// The disk was full while recording, and that was said.
     @ObservationIgnored private var warned = false
     private func unfinished(_ ext: String) -> URL? { store?.url.appendingPathComponent("unfinished." + ext) }
@@ -1750,7 +1751,10 @@ enum PartTab: String, CaseIterable {
         }
         engine.store.insert(id, r.channels)
         // Every take is brought to the same loudness, so singing closer or further away doesn't change the mix.
-        let tempo = song.bpm(at: max(0, r.startBeat))
+        // Sung over tempo changes, a second isn't worth the same everywhere. The song's own map says which beat was heard when.
+        let clock = Compiler.tempoMap(song, .song)
+        let zero = clock.sample(r.startBeat)
+        func beat(_ s: Double) -> Double { clock.beat(zero + s * engineRate) }
         let even = Exporter.evening(r.channels)
         let clipped = r.channels.contains { c in
             var run = 0
@@ -1774,7 +1778,7 @@ enum PartTab: String, CaseIterable {
         // Too quiet to tell. It's kept all the same, but it doesn't push aside what's already there.
         let faint = sung.isEmpty
         if faint { sung = [(r.passes[0], max(0, r.passes[0])...max(long, r.passes[0] + 0.1))] }
-        let start = r.startBeat + (sung[0].part.lowerBound - sung[0].pass) * tempo / 60
+        let start = beat(sung[0].part.lowerBound - sung[0].pass)
         var kept: Song.Kept?
         let earlier = song
         let bars = punch
@@ -1782,19 +1786,26 @@ enum PartTab: String, CaseIterable {
         edit(label: "Record") { s in
             for q in sung {
                 do {
-                    var at = r.startBeat + (q.part.lowerBound - q.pass) * tempo / 60
-                    var long = (q.part.upperBound - q.part.lowerBound) * tempo / 60
+                    var at = beat(q.part.lowerBound - q.pass)
+                    var end = beat(q.part.upperBound - q.pass)
                     var offset = q.part.lowerBound
                     if let p = bars {
                         // Exactly the chosen bars, also where the singing began earlier or went on.
-                        let a = p.lowerBound
-                        offset += (a - at) * 60 / tempo
-                        at = a
-                        long = p.upperBound - a
+                        offset += (clock.sample(p.lowerBound) - clock.sample(at)) / engineRate
+                        at = p.lowerBound
+                        end = p.upperBound
                     }
+                    let long = end - at
+                    // As fast as what's already there, so it can become a take of it.
+                    let there = s.regions(on: t.id).filter { $0.start < end && $0.end > at }.max {
+                        min($0.end, end) - max($0.start, at) < min($1.end, end) - max($1.start, at)
+                    }
+                    let tempo =
+                        clock.flow(from: at, long) == nil
+                        ? song.bpm(at: at) : there.flatMap { s.clip(in: $0.use.id)?.tempo } ?? song.bpm(at: at)
                     kept = s.keep(
                         onTrack: t.id, take: file, offset: max(0, offset), start: at, beats: long, tempo: tempo, gain: even,
-                        use: !faint)
+                        use: !faint, bent: clock.flow(from: at, long)?.bends(at: tempo) ?? [])
                 }
             }
         }
@@ -1814,7 +1825,7 @@ enum PartTab: String, CaseIterable {
         useID = kept.use
         clipID = kept.clip
         if !faint, earlier.takeStyle(of: t.id) == nil {
-            place(kept, t.id, from: start, beats: (sung[0].part.upperBound - sung[0].part.lowerBound) * tempo / 60)
+            place(kept, t.id, from: start, beats: beat(sung[0].part.upperBound - sung[0].pass) - start)
         }
         if faint {
             notice =

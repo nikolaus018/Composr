@@ -1114,7 +1114,7 @@ final class TuneCanvas: TimeCanvas {
             e.removeAll { $0.kind == .join && abs($0.time - t) < 0.05 }
             e.append(PitchEdit(time: t, pitch: 0, take: own, kind: .split))
             // A note that was moved by hand stays there in both halves.
-            if let goal { e.append(PitchEdit(time: t, pitch: goal, take: own)) }
+            if let goal { e.append(PitchEdit(time: t, pitch: goal, take: own, until: n.end)) }
         }
         picked = [t]
     }
@@ -1136,12 +1136,17 @@ final class TuneCanvas: TimeCanvas {
     }
     /// A larger or smaller voice for the chosen notes. Their pitch stays.
     private func size(_ k: [Int], _ v: Double) {
-        let own = k.map { (s.notes[$0].start, owner(s.notes[$0])) }
-        marks { e in
-            for (t, w) in own {
-                e.removeAll { $0.kind == .formant && abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == w) }
-                if v != 0 { e.append(PitchEdit(time: t, pitch: v, take: w, kind: .formant)) }
+        let own = k.map { (s.notes[$0].start, s.notes[$0].end, owner(s.notes[$0])) }
+        serial += 1
+        let id = s.clip.id
+        app?.editPart(nil, key) { p, _ in
+            guard let c = p.clips.firstIndex(where: { $0.id == id }) else { return }
+            for (t, z, w) in own {
+                p.clips[c].forget(.formant, at: t, take: w)
+                if v != 0 { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: v, take: w, kind: .formant, until: z)) }
             }
+            p.clips[c].tuning.edits.sort { $0.time < $1.time }
+            if p.clips[c].stretch == .off { p.clips[c].stretch = .voice }
         }
     }
     /// Puts the starts of the chosen notes, or of all, on the grid, all the way or only closer to it.
@@ -1173,6 +1178,7 @@ final class TuneCanvas: TimeCanvas {
     private func set(_ v: [Double: Double?], _ k: String? = nil) {
         let id = s.clip.id
         let whose = Dictionary(v.keys.map { ($0, s.take(at: $0)) }) { a, _ in a }
+        let ends = Dictionary(s.notes.map { ($0.start, $0.end) }) { a, _ in a }
         for i in s.notes.indices { if let q = v[s.notes[i].start], let g = q { s.goals[i] = g } }
         app?.editPart(nil, k ?? key) { p, _ in
             guard let c = p.clips.firstIndex(where: { $0.id == id }) else { return }
@@ -1182,8 +1188,8 @@ final class TuneCanvas: TimeCanvas {
             }
             for (t, g) in v {
                 let own = whose[t] ?? nil
-                p.clips[c].tuning.edits.removeAll { $0.kind == nil && abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == own) }
-                if let g { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: g, take: own)) }
+                p.clips[c].forget(nil, at: t, take: own)
+                if let g { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: g, take: own, until: ends[t])) }
             }
         }
     }

@@ -20,8 +20,8 @@ extension AudioClip {
         }
         while comp.count > 1, comp[1].start <= 1e-6 { comp.removeFirst() }
         if !comp.isEmpty { comp[0].start = 0 }
-        for i in tuning.edits.indices { tuning.edits[i].time -= sung }
-        tuning.edits.removeAll { $0.time < -0.05 }
+        for i in tuning.edits.indices { tuning.edits[i].shift(-sung) }
+        tuning.edits.removeAll { $0.time < -0.05 && $0.until ?? 0 <= 0.05 }
         timing = timing?.compactMap {
             $0.at < sung - 0.001 ? nil : TimeEdit(at: $0.at - sung, to: $0.to - d * secondsPerBeat, take: $0.take)
         }

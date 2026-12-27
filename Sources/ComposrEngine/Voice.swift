@@ -379,6 +379,17 @@ enum Stretcher {
     }
 
     /// Plays a sound `k` times as fast, with nothing left above what the speakers can carry.
+    /// Like a tape whose speed changes on the way.
+    static func follow(_ x: [Float], _ map: TimeMap, length: Int) -> [Float] {
+        (0..<max(0, length)).map { i in
+            let p = map.source(Double(i) / engineRate) * engineRate
+            let k = Int(p.rounded(.down))
+            func at(_ i: Int) -> Float { x.indices.contains(i) ? x[i] : 0 }
+            let f = Float(p - Double(k))
+            let (a, b, c, d) = (at(k - 1), at(k), at(k + 1), at(k + 2))
+            return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))
+        }
+    }
     static func resample(_ x: [Float], by k: Double, length: Int) -> [Float] {
         let n = x.count
         let taps = 16
