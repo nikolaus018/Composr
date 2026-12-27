@@ -1531,3 +1531,55 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
 private enum TrackWordsProbe {
     static func says(_ s: Song, _ t: String) -> Bool { Describe.overview(s, Focus()).contains(t) }
 }
+
+struct StingingTests {
+    /// Four seconds of held tone with an S as loud as the singing in the second bar, the region repeated linked.
+    private func song() -> (Song, AudioStore, ID) {
+        var seed: UInt64 = 7
+        var high = 0.0
+        var last = 0.0
+        let x: [Float] = (0..<192_000).map { i in
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            let noise = Double(Int64(bitPattern: seed) >> 40) / Double(1 << 23)
+            high = 0.45 * (high + noise - last)
+            last = noise
+            return (120_000..<124_800).contains(i) ? Float(high * 0.7) : Float(sin(Double(i) * 2 * .pi * 220 / 48000) * 0.25)
+        }
+        let st = AudioStore()
+        st.insert("f", [x])
+        var s = Song(name: "s", tempo: 120)
+        s.tracked = true
+        s.files = [AudioFile(id: "f", name: "f", seconds: 4, channels: 1)]
+        s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
+        let c = AudioClip(name: "Take", start: 0, length: 8, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice)
+        let u = s.newRecording(c, on: "v", at: 0, name: "Take")
+        _ = s.repeated([u], times: 1, linked: true)
+        return (s, st, u)
+    }
+    @Test func aMomentInLinkedRegionsIsToldAndSoftenedOnce() throws {
+        var (s, st, u) = song()
+        let spots = Stinging.find(s.tracks[0], in: s, store: st)
+        #expect(spots.count == 1 && spots.first?.region == u, "\(spots)")
+        guard let q = spots.first else { return }
+        #expect(abs(q.from - 5) < 0.1, "beat \(q.from)")
+        let said = Stinging.report(s.tracks[0], spots, s).joined(separator: "\n")
+        #expect(said.contains("2:2") && said.contains("\"level\": \"soften\""), "\(said)")
+        var clip = s.clip(in: u)!
+        Stinging.soften(spots, in: &clip)
+        var lighter = spots
+        lighter[0].cut = -2
+        Stinging.soften(lighter, in: &clip)
+        #expect(clip.levels?.count == 1 && clip.levels?.first?.gain == q.cut, "asked again, it came back up: \(clip.levels ?? [])")
+        // The change it asks for works as written.
+        _ = try Changes.apply(
+            [["op": "recording", "track": "Voice", "bar": 2.25, "level_at": [["from": "2:2", "to": "2:2.2", "level": "soften"]]]],
+            to: &s, Focus(), store: st)
+        #expect(s.clip(in: u)!.levels?.first?.soften == 4200)
+    }
+    @Test func aStretchListenedToAloneTellsPlacesAsTheRulerHasThem() {
+        let (s, st, _) = song()
+        let part = s.excerptForBounce(s.beat(bar: 2), s.beat(bar: 3))
+        let said = Notation.$before.withValue(s.beat(bar: 2)) { Ear.listen(part, store: st, scope: .song, title: "bar 2") }
+        #expect(said.contains("2:2") && said.contains("bar: 2."), "\(said)")
+    }
+}

@@ -9,6 +9,8 @@ public struct Stinging: Sendable {
     /// In beats of the song.
     public var from: Double, to: Double
     public var clip: ID
+    /// The region it was heard in. Linked regions share a recording; a moment is told once, in the first of them.
+    public var region: ID
     /// The same stretch in seconds of the recording, as it was sung.
     public var sung: ClosedRange<Double>
     /// The line of the lyrics being sung there, if the lyrics say where they are.
@@ -31,7 +33,7 @@ public struct Stinging: Sendable {
         let lines = (song.lyrics ?? "").components(separatedBy: "\n")
         let cues = Lyrics.cues(song.lyrics ?? "", song.barLines)
         let placed = song.placed
-        return Hurts.find(x).compactMap { q in
+        let heard: [Stinging] = Hurts.find(x).compactMap { q in
             let a = beat(q.from)
             let b = beat(q.to)
             for p in placed where a >= p.start - 0.01 && a < p.end {
@@ -43,16 +45,30 @@ public struct Stinging: Sendable {
                     let hi = bend.sung(min(c.length, b - at) * 60 / c.tempo)
                     guard hi > lo else { continue }
                     let line = cues.last { $0.beat <= a + 0.5 && a - $0.beat < song.barLength(at: a) * 2 }.map { Lyrics.words(lines[$0.line]) }
-                    return Stinging(kind: q.kind, over: q.over, cut: q.cut, from: a, to: b, clip: c.id, sung: lo...hi, line: line)
+                    return Stinging(kind: q.kind, over: q.over, cut: q.cut, from: a, to: b, clip: c.id, region: p.use.id, sung: lo...hi, line: line)
                 }
             }
             return nil
         }
+        var once: [Stinging] = []
+        for q in heard.sorted(by: { $0.from < $1.from }) {
+            guard let i = once.firstIndex(where: { $0.clip == q.clip && $0.sung.overlaps(q.sung) }) else {
+                once.append(q)
+                continue
+            }
+            if q.over > once[i].over { (once[i].over, once[i].cut, once[i].kind) = (q.over, q.cut, q.kind) }
+        }
+        return once.sorted { $0.over > $1.over }
     }
     /// Turns down only these moments.
     public static func soften(_ spots: [Stinging], in clip: inout AudioClip) {
         for q in spots where q.clip == clip.id {
-            clip.soften(q.cut, above: q.kind.above, from: q.sung.lowerBound, to: q.sung.upperBound, take: nil)
+            var (cut, from, to) = (q.cut, q.sung.lowerBound, q.sung.upperBound)
+            // Asked again, what's already turned down never comes back up.
+            for e in clip.levels ?? [] where e.soften == q.kind.above && e.from < to && e.to > from {
+                (cut, from, to) = (min(cut, e.gain), min(from, e.from), max(to, e.to))
+            }
+            clip.soften(cut, above: q.kind.above, from: from, to: to, take: nil)
         }
     }
     /// How they're told to an assistant, with what takes away exactly them.
@@ -66,12 +82,21 @@ public struct Stinging: Sendable {
         o += some.map {
             "- \(at($0.from)) \($0.kind.title), \(Int($0.over.rounded())) dB over" + ($0.line.map { ", in the line \"\($0)\"" } ?? "")
         }
-        let fix = some.map {
-            "{\"from\": \"\(at($0.from))\", \"to\": \"\(at($0.to))\", \"level\": \"soften\", \"above\": \(Int($0.kind.above)), \"cut\": \(Int(-$0.cut))}"
+        // One change for every recording, since a moment can only be turned down in the one it's in.
+        var told: Set<ID> = []
+        let changes = some.compactMap { first -> String? in
+            guard told.insert(first.region).inserted else { return nil }
+            let spots = some.filter { $0.region == first.region }.map {
+                "{\"from\": \"\(at($0.from))\", \"to\": \"\(at($0.to))\", \"level\": \"soften\", \"above\": \(Int($0.kind.above)), \"cut\": \(Int(-$0.cut))}"
+            }
+            // The bar as the ruler counts it, with its fraction, so it falls inside this recording and no other.
+            let b = first.from + Notation.before
+            let bar = (Notation.lines.map { $0.number(b) } ?? b / song.barLength(at: first.from)) + 1
+            return
+                "{op: \"recording\", track: \"\(t.name)\", bar: \(Notation.short((bar * 1000).rounded(.down) / 1000, 3)), level_at: [\(spots.joined(separator: ", "))]}"
         }
-        let bar = Int(song.bar(some[0].from) + 0.001)
         o.append(
-            "If something stings or an S or breath hurts, turn down only these, and leave the voice otherwise as it is: change recording {track: \"\(t.name)\", bar: \(bar), level_at: [\(fix.joined(separator: ", "))]}. Measuring can't tell whether it still hurts them, so say what you turned down and ask."
+            "If something stings or an S or breath hurts, turn down only these, and leave the voice otherwise as it is: change do [\(changes.joined(separator: ", "))]. Measuring can't tell whether it still hurts them, so say what you turned down and ask."
         )
         return o
     }

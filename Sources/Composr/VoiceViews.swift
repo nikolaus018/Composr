@@ -30,7 +30,10 @@ struct RepairSection: View {
             LabeledContent("Sharp Spots") {
                 HStack {
                     if soft {
-                        Button("Reset") { change(nil) { $0.levels?.removeAll { $0.soften != nil } } }
+                        Button("Reset") { change(nil) { c in
+                            let left = c.levels?.filter { $0.soften == nil } ?? []
+                            c.levels = left.isEmpty ? nil : left
+                        } }
                     }
                     Button("Soften") {
                         app.sharpSpots(of: clip.id) { found in change(nil) { Stinging.soften(found, in: &$0) } }

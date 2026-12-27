@@ -542,9 +542,12 @@ import SwiftUI
             let like = target
             // Places are told as they are on the ruler, also when only a stretch was rendered.
             let before = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, app.song)?.from ?? 0
+            let lines = app.song.meterTrack == nil ? nil : app.song.barLines
             return await Task.detached {
-                Notation.$before.withValue(before) {
-                    Ear.listen(heard, store: store, scope: .song, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
+                Notation.$lines.withValue(lines) {
+                    Notation.$before.withValue(before) {
+                        Ear.listen(heard, store: store, scope: .song, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
+                    }
                 }
             }.value
         case "reference":
