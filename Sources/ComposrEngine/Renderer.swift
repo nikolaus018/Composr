@@ -648,6 +648,8 @@ public final class Renderer: @unchecked Sendable {
         st.trail = max(0, st.trail - n)
     }
 
+    public let monoCheck = Atomic(false)
+    private var monoNow: Float = 0
     private func finish(_ l: Buf, _ r: Buf, _ outL: Buf, _ outR: Buf, _ n: Int, _ p: Plan) {
         turn.run(l, r, n)
         if hard {
@@ -666,6 +668,18 @@ public final class Renderer: @unchecked Sendable {
         if playing { for i in 0..<n { master.push(SIMD2(outL[i], outR[i])) } }
         if let c = compared.load(ordering: .acquiring) {
             Unmanaged<Comparison>.fromOpaque(c).takeUnretainedValue().mix(outL, outR, n, playing: playing)
+        }
+        // Only for listening: how it holds up on a phone or in a club.
+        let to: Float = monoCheck.load(ordering: .relaxed) ? 1 : 0
+        if to > 0 || monoNow > 0 {
+            let by = (to - monoNow) / Float(n)
+            for i in 0..<n {
+                monoNow += by
+                let m = (outL[i] + outR[i]) * 0.5
+                outL[i] += (m - outL[i]) * monoNow
+                outR[i] += (m - outR[i]) * monoNow
+            }
+            monoNow = to
         }
         if playing, metronome || pos < startAt { click(outL, outR, n, p) } else { clickEnv = 0 }
         var a: Float = 0

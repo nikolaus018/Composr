@@ -453,7 +453,8 @@ extension Changes {
         },
         "recording": Op(keys: [
             "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "quantize", "use_takes",
-            "hear", "silence", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "harmonies", "harmonies_follow",
+            "hear", "silence", "name_takes", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "harmonies",
+            "harmonies_follow",
             "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "sung_notes", "quantize_notes", "quantize_strength",
             "level_at", "fade_shape",
             "reverse", "normalize", "phrases", "remove",
@@ -585,6 +586,17 @@ extension Changes {
             }
             let on = try names("hear")
             let off = try names("silence")
+            for (old, new) in c.o["name_takes"].object ?? [:] {
+                guard let i = x.takes.firstIndex(where: { $0.name.lowercased() == old.lowercased() }) else {
+                    throw AssistError(
+                        "There's no take called \"\(old)\" in \(x.name). Takes: \(x.takes.map(\.name).joined(separator: ", ")).")
+                }
+                guard let n = new.text?.trimmingCharacters(in: .whitespaces), !n.isEmpty else {
+                    throw AssistError("\"name_takes\" gives each take a new name.")
+                }
+                did.append("\(x.takes[i].name) is called \(n)")
+                x.takes[i].name = String(n.prefix(60))
+            }
             for k in on { x.hear(k.id, true) }
             for k in off { x.hear(k.id, false) }
             if !on.isEmpty { did.append("all of \(on.map(\.name).joined(separator: ", ")) is heard") }

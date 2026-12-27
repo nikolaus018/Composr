@@ -246,6 +246,7 @@ struct MainToolbar: ToolbarContent {
                 HStack(spacing: 10) {
                     Position()
                     Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit()
+                    if app.pace != 1 { Text("\(Int((app.pace * 100).rounded()))%").foregroundStyle(.tint).monospacedDigit() }
                     if !app.compact { Text(printed(app.head.key.name)).foregroundStyle(.secondary) }
                 }.padding(.horizontal, 6)
             }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) {
@@ -331,6 +332,18 @@ struct SongSettings: View {
                     ).labelsHidden()
                 }
             }
+            LabeledContent("Playback Speed") {
+                HStack {
+                    Slider(value: Binding(get: { app.pace }, set: { app.pace = ($0 * 20).rounded() / 20 }), in: 0.5...1.5).resets {
+                        app.pace = 1
+                    }
+                    .accessibilityLabel("Playback Speed").disabled(app.recording != nil)
+                    Text("\(Int((app.pace * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
+                        width: 42, alignment: .trailing)
+                }
+            }.help(
+                "Plays slower or faster without changing the song or its pitch. Sing something hard at 80%: at full speed it fits by itself."
+            )
             Toggle("Metronome", isOn: Bindable(app).metronome)
             Picker("Clicks", selection: Bindable(app).click.split) {
                 Text("Every Beat").tag(1)

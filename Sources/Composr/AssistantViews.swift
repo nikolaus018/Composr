@@ -624,6 +624,8 @@ struct HelpView: View {
                 [
                     ("Space", "Play or stop, also a sound you're trying in the browser. While you tap in the lyrics, it taps"),
                     ("Esc", "Silence a sound that rings on"), ("Return", "Go to the beginning, or to the start of the loop"),
+                    ("⌘G", "Go to a bar, a beat or a part of the song"), ("⌥⌘← →", "One bar back or on"),
+                    ("⌃⌘← →", "To the part before or after"),
                     ("← and →", "With nothing selected, move the playhead by a bar. ⌥ moves by a beat"),
                     ("⇧⌘L", "Loop part of the song. Drag across the bar numbers to choose which"), ("⇧⌘M", "Metronome"),
                     ("⌘R", "Record on the selected track. In a loop, every time round is a take"),

@@ -50,4 +50,29 @@ struct AloneTests {
         #expect(was > 1500 && now < 300, "\(was) \(now)")
         #expect(c.compile(s, CompileOptions()).latency == was)
     }
+    /// Played at another speed, everything goes along, and the song itself stays as it is.
+    @Test func everythingGoesAlongWithTheSpeed() {
+        let (s, st, _) = CorrectionTests.sung()
+        let slow = CorrectionTests.heard(s.played(at: 0.8), st)
+        let was = CorrectionTests.heard(s, st)
+        #expect(
+            slow.count == was.count
+                && zip(slow, was).allSatisfy { abs($0.start - $1.start / 0.8) < 0.06 && abs($0.pitch - $1.pitch) < 0.2 }, "\(slow)")
+        #expect(s.played(at: 1) == s)
+    }
+    @Test func monoIsOnlyForListening() {
+        let r = Renderer()
+        let s = Library.song(Starter.all[1]).toTracks()
+        r.publish(Compiler(store: AudioStore()).compile(s, CompileOptions(wait: true)))
+        r.monoCheck.store(true, ordering: .relaxed)
+        r.commands.push(Command(.play, 0))
+        var l = [Float](repeating: 0, count: 96000)
+        var q = l
+        l.withUnsafeMutableBufferPointer { a in
+            q.withUnsafeMutableBufferPointer { b in
+                for k in stride(from: 0, to: 96000 - 512, by: 512) { r.render(a.baseAddress! + k, b.baseAddress! + k, 512) }
+            }
+        }
+        #expect(l.map(abs).max()! > 0.01 && zip(l.dropFirst(512), q.dropFirst(512)).allSatisfy { abs($0 - $1) < 1e-5 })
+    }
 }

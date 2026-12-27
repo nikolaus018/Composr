@@ -588,6 +588,51 @@ extension SelfTest {
             try? FileManager.default.removeItem(at: u)
             a.open(singer)
         }
+        // Sung at three quarters of the speed, it's a take of what's there, on the same beats, and at full speed it fits.
+        do {
+            await beat("Slowly", bars: 16)
+            a.addVoice()
+            a.seek(16)
+            await wait(0.1)
+            var at = a.readyVoice()
+            a.keepVoice(sing(at, 16), play: false)
+            a.pace = 0.75
+            at = a.readyVoice()
+            let slow = sing(at, 16)
+            // The same beats take a third longer.
+            var long = slow
+            long.channels = [
+                (0..<Int(Double(slow.channels[0].count) / 0.75)).map { i in
+                    let q = Double(i) * 0.75
+                    let k = Int(q)
+                    return k + 1 < slow.channels[0].count ? slow.channels[0][k] : 0
+                }
+            ]
+            long.passLength = slow.passLength / 0.75
+            a.keepVoice(long, play: false)
+            let c = a.part?.clips.first
+            check(
+                a.part?.clips.count == 1 && c?.takes.count == 2 && a.song.regions(on: a.trackID!).count == 1
+                    && abs((c?.length ?? 0) - 16) < 0.8,
+                "sung slowly, it's a take of the same bars", "\(c?.takes.count ?? 0) takes, \(c?.length ?? 0) beats")
+            let was = a.song
+            a.pace = 1
+            check(a.song == was, "and the speed changes nothing in the song")
+            check(a.position("5") == 16 && a.position("5.3") == 18 && a.position("nowhere") == nil, "a position can be typed")
+            a.seek(17)
+            await wait(0.1)
+            a.step(bars: -1)
+            await wait(0.1)
+            let one = a.engine.beat()
+            a.step(bars: -1)
+            await wait(0.1)
+            check(
+                abs(one - 16) < 0.01 && abs(a.engine.beat() - 12) < 0.01, "back goes to the start of the bar, then to the one before",
+                "\(one) \(a.engine.beat())")
+            let u = a.store!.url
+            a.open(singer)
+            try? FileManager.default.removeItem(at: u)
+        }
         // What takes a while belongs to the song it was started in, also when another one is opened meanwhile.
         do {
             await beat("Slow", bars: 8)

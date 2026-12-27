@@ -524,6 +524,20 @@ final class ClipCanvas: TimeCanvas {
                     }
                 }
             }
+            m.add("Rename \(t.name)…") { [weak self] in
+                guard let app = self?.app else { return }
+                app.named = t.name
+                app.naming = AppModel.Naming(title: "Rename Take", ask: "Like Best One, or Whispered") { n in
+                    app.editPart(label: "Rename Take") { p, _ in
+                        guard let k = p.clips.firstIndex(where: { $0.id == c.id }),
+                            let j = p.clips[k].takes.firstIndex(where: { $0.id == t.id })
+                        else {
+                            return
+                        }
+                        p.clips[k].takes[j].name = n
+                    }
+                }
+            }
             m.add("Move \(t.name) to a Track of Its Own") { [weak self] in self?.app?.separate(t.id, of: c.id) }
             edit("Delete \(t.name)") { $0.removeTake(t.id) }
             m.line()

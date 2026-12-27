@@ -136,6 +136,23 @@ extension Song {
         if b < 0.01 { tempo = v }
         tempoTrack = t.count > 1 ? t : nil
     }
+    /// The same song faster or slower. The notes, the beats and what's recorded all go along; only sounds that never follow the tempo don't.
+    public func played(at pace: Double) -> Song {
+        guard abs(pace - 1) > 0.001 else { return self }
+        var s = self
+        s.tempo *= pace
+        s.tempoTrack = tempoTrack?.map { TempoChange(beat: $0.beat, bpm: $0.bpm * pace, glide: $0.glide == true) }
+        for i in s.sections.indices { s.sections[i].tempo = s.sections[i].tempo.map { $0 * pace } }
+        for i in s.arrangement.indices { s.arrangement[i].variation.tempo = s.arrangement[i].variation.tempo.map { $0 * pace } }
+        for i in s.sections.indices {
+            for k in s.sections[i].parts.keys {
+                for c in s.sections[i].parts[k]!.clips.indices where s.sections[i].parts[k]!.clips[c].stretch == .off {
+                    if abs(s.sections[i].parts[k]!.clips[c].tempo - tempo) < 0.01 { s.sections[i].parts[k]!.clips[c].stretch = .instrument }
+                }
+            }
+        }
+        return s
+    }
     /// What can change along the ruler.
     public enum Sign: String, Sendable {
         case tempo = "Tempo"

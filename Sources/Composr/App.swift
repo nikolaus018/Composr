@@ -139,12 +139,26 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(a.recording != nil ? "Stop Recording" : "Record", id: "Record", "r", ai: "play record") { a.record() },
                 Action("Capture Last Performance", "r", [.command, .shift], ai: "play keep_last") { a.keepRecent() },
                 Action("Go to Beginning", ai: "play song") { a.rewind() },
+                Action("Go to Position…", "g", ai: "play song", on: a.isOpen) { a.askPosition() },
+                Action("Previous Bar", .leftArrow, [.command, .option], ai: "play song", on: a.isOpen) { a.step(bars: -1) },
+                Action("Next Bar", .rightArrow, [.command, .option], ai: "play song", on: a.isOpen) { a.step(bars: 1) },
+                Action("Previous Part", .leftArrow, [.command, .control], ai: "play song", on: a.isOpen) { a.step(parts: -1) },
+                Action("Next Part", .rightArrow, [.command, .control], ai: "play song", on: a.isOpen) { a.step(parts: 1) },
                 Action("Play Selection", ai: "play part", on: a.selectedTime != nil) { if let t = a.selectedTime { a.play(from: t.a) } },
             ],
             [
                 Action(a.loopRange != nil ? "Turn Loop Off" : "Loop", id: "Loop", "l", [.command, .shift], ai: "play loop") {
                     a.toggleCycle()
                 }
+            ],
+            [
+                Action("Play Slower", ai: "settings playback_speed", on: a.pace > 0.51 && a.recording == nil) {
+                    a.pace = max(0.5, a.pace - 0.1)
+                },
+                Action("Play Faster", ai: "settings playback_speed", on: a.pace < 1.49 && a.recording == nil) {
+                    a.pace = min(1.5, a.pace + 0.1)
+                },
+                Action("Normal Speed", ai: "settings playback_speed", on: a.pace != 1 && a.recording == nil) { a.pace = 1 },
             ],
             [
                 Action(

@@ -32,6 +32,8 @@ struct MixBar: View {
             }.fixedSize().help(
                 "Move any control while the song plays and it’s written down. Touch: until you let go. Latch: until the song stops.")
             ReferenceSwitch()
+            Toggle("Mono", isOn: $app.hearsMono).toggleStyle(.button).help(
+                "Hear the mix in mono, as on a phone. Nothing in the song changes, and exports stay in stereo.")
             Spacer(minLength: 0)
             LoudnessReadout()
         }.controlSize(.small).padding(.horizontal, 14).frame(height: 36)

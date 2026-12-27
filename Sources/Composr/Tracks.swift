@@ -984,6 +984,43 @@ extension AppModel {
         tracksCanvas?.zoom(to: t.a, t.b)
     }
 
+    // MARK: Getting around
+    func step(bars n: Int) {
+        let l = song.barLines
+        let now = engine.beat()
+        let k = l.number(max(0, now) + 0.01).rounded(.down)
+        // Back goes to the start of this bar first, unless the playhead is about there already.
+        seek(l.beat(max(0, n < 0 && now - l.beat(k) > (playing ? 0.8 : 0.05) ? k : k + Double(n))))
+    }
+    func step(parts n: Int) {
+        let now = engine.beat()
+        let all = ([0] + (song.markers ?? []).flatMap { [$0.at, $0.end] }).sorted()
+        if let b = n < 0 ? all.last(where: { $0 < now - (playing ? 0.8 : 0.05) }) : all.first(where: { $0 > now + 0.05 }) { seek(b) }
+    }
+    func askPosition() {
+        named = "\(Int(song.bar(max(0, engine.beat())) + 0.001))"
+        naming = Naming(title: "Go to Position", ask: "A bar like 17, a beat in it like 17.3, or a part like Hook") { [weak self] t in
+            guard let self else { return }
+            guard let b = position(t) else {
+                NSSound.beep()
+                return
+            }
+            seek(b)
+        }
+    }
+    /// "17", "17.3", "17:3" or the name of a part.
+    func position(_ t: String) -> Double? {
+        let t = t.trimmingCharacters(in: .whitespaces)
+        if let m = song.markers?.first(where: { $0.name.localizedCaseInsensitiveCompare(t) == .orderedSame }) { return m.at }
+        let p = t.replacingOccurrences(of: ":", with: ".").replacingOccurrences(of: ",", with: ".").split(separator: ".")
+        guard let n = p.first.flatMap({ Int($0) }), n >= 1, p.count < 3 else { return nil }
+        let l = song.barLines
+        let a = l.beat(Double(n - 1))
+        guard p.count == 2 else { return a }
+        guard let q = Int(p[1]), q >= 1 else { return nil }
+        return min(l.beat(Double(n)) - 0.01, a + Double(q - 1) * l.run(at: a).unit)
+    }
+
     // MARK: Tempo
     func askTempo(at b: Double) {
         named = Notation.short(song.bpm(at: b), 2)

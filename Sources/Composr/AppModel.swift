@@ -136,6 +136,15 @@ enum PartTab: String, CaseIterable {
     var ghosts = UserDefaults.standard.object(forKey: "ghosts") as? Bool ?? true {
         didSet { UserDefaults.standard.set(ghosts, forKey: "ghosts") }
     }
+    /// Hears the mix in mono. It changes nothing in the song, and exports stay as they are.
+    var hearsMono = false { didSet { engine.renderer.monoCheck.store(hearsMono, ordering: .relaxed) } }
+    /// How fast the song is played, without changing it: for practicing, or for singing something hard more slowly. What's recorded goes along afterwards.
+    var pace = 1.0 {
+        didSet {
+            guard pace != oldValue else { return }
+            reload()
+        }
+    }
     /// Takes nobody hears don't take up room in the editor.
     var hidesSilentTakes = UserDefaults.standard.bool(forKey: "hidesSilentTakes") {
         didSet { UserDefaults.standard.set(hidesSilentTakes, forKey: "hidesSilentTakes") }
@@ -706,6 +715,7 @@ enum PartTab: String, CaseIterable {
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
         sitting += 1
+        pace = 1
         if case .part(_, .audio) = rowClip { rowClip = nil }
         marked = true
         store = st
@@ -1303,7 +1313,7 @@ enum PartTab: String, CaseIterable {
         } else {
             var o = CompileOptions(scope: .song, loop: loopRange, slot: 0, jump: jump)
             o.direct = direct
-            engine.load(song, o)
+            engine.load(song.played(at: pace), o)
         }
         updateMIDITarget()
     }
@@ -1520,7 +1530,7 @@ enum PartTab: String, CaseIterable {
             s.repeatTime(0, under, tracks: s.everything, times: Int(1600 / under), moving: false, linked: true)
             var o = CompileOptions(scope: .song, loop: nil, slot: 0, jump: from)
             o.direct = direct
-            engine.load(s, o)
+            engine.load(s.played(at: pace), o)
             engine.flush()
         }
         engine.metronome(metronome || countIn && song.tracks.allSatisfy { $0.kind == .audio })
@@ -1767,7 +1777,7 @@ enum PartTab: String, CaseIterable {
         engine.store.insert(id, r.channels)
         // Every take is brought to the same loudness, so singing closer or further away doesn't change the mix.
         // Sung over tempo changes, a second isn't worth the same everywhere. The song's own map says which beat was heard when.
-        let clock = Compiler.tempoMap(song, .song)
+        let clock = Compiler.tempoMap(song.played(at: pace), .song)
         let zero = clock.sample(r.startBeat)
         func beat(_ s: Double) -> Double { clock.beat(zero + s * engineRate) }
         let even = Exporter.evening(r.channels)
@@ -1815,12 +1825,17 @@ enum PartTab: String, CaseIterable {
                     let there = s.regions(on: t.id).filter { $0.start < end && $0.end > at }.max {
                         min($0.end, end) - max($0.start, at) < min($1.end, end) - max($1.start, at)
                     }
-                    let tempo =
-                        clock.flow(from: at, long) == nil
-                        ? song.bpm(at: at) : there.flatMap { s.clip(in: $0.use.id)?.tempo } ?? song.bpm(at: at)
+                    let own = song.bpm(at: at) * pace
+                    let other = there.flatMap { s.clip(in: $0.use.id) }.flatMap { $0.stretch == .off ? nil : $0.tempo }
+                    let tempo = other ?? own
+                    // Sung at another speed than what's there, or while the tempo changed: which second belongs where.
+                    let secs = long * 60 / own
+                    let bent =
+                        clock.flow(from: at, long)?.bends(at: tempo)
+                        ?? (abs(tempo - own) < 1e-6 ? [] : [(at: 0, to: 0), (at: secs, to: secs * own / tempo)])
                     kept = s.keep(
                         onTrack: t.id, take: file, offset: max(0, offset), start: at, beats: long, tempo: tempo, gain: even,
-                        use: !faint, bent: clock.flow(from: at, long)?.bends(at: tempo) ?? [])
+                        use: !faint, bent: bent)
                 }
             }
         }

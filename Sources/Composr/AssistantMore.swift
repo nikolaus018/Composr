@@ -434,6 +434,11 @@ extension Assistant {
             }
             switch k {
             case "metronome": app.metronome = try on()
+            case "mono": app.hearsMono = try on()
+            case "playback_speed":
+                guard let n = v.number, (50...150).contains(n) else { throw AssistError("\"playback_speed\" goes from 50 to 150 percent.") }
+                guard app.recording == nil else { throw AssistError("The musician is recording right now.") }
+                app.pace = n / 100
             case "count_in":
                 if let n = v.number, [1, 2, 4].contains(n) {
                     app.countIn = true
@@ -520,13 +525,14 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
+                    "There's no setting called \"\(k)\". Settings: metronome, mono, playback_speed, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
                 )
             }
         }
         func name(_ u: String?) -> String { u.flatMap { u in all.first { $0.uid == u }?.name } ?? "system default" }
         return [
-            "metronome: \(app.metronome ? "on" : "off")",
+            "metronome: \(app.metronome ? "on" : "off")", "mono: \(app.hearsMono ? "on" : "off")",
+            "playback_speed: \(Int((app.pace * 100).rounded()))",
             "count_in: \(app.countIn ? "\(app.countInBars) bar\(app.countInBars == 1 ? "" : "s")" : "off")",
             "record_automation: \(app.autoWrite.rawValue)", "automation_on_tracks: \(app.showsCurves ? "on" : "off")",
             "shortcuts of their own: "
