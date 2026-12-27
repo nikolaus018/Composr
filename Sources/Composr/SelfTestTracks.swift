@@ -377,6 +377,28 @@ extension SelfTest {
         a.undo()
         await wait(0.1)
         check(a.song.track(fader)!.automation?.isEmpty != false && a.song.track(fader)!.volume == set, "both undone")
+        // Layers, and a sound kept for every song.
+        a.trackID = fader
+        a.addLayer(Library.preset("Warm Analog Pad"), to: fader)
+        a.split(fader, at: 60)
+        a.inspecting = true
+        await wait(0.3)
+        check(a.track?.layers?.count == 1 && a.track?.low == 60 && a.track?.layers?.first?.high == 59, "a layer below a split")
+        a.saveSound(fader, named: "Self Test")
+        a.undo()
+        a.undo()
+        a.useMine("Self Test", on: fader)
+        check(a.track?.layers?.count == 1 && a.track?.low == 60, "a kept sound comes with its layers")
+        a.undo()
+        let count = a.song.tracks.count
+        a.useMine("Self Test")
+        await wait(0.2)
+        check(a.song.tracks.count == count + 1 && a.track?.name == "Self Test", "and makes a track of its own")
+        a.undo()
+        a.forgetSound("Self Test")
+        a.notice = nil
+        a.inspecting = false
+        a.trackID = fader
         // A group's faders move together, also when they write automation.
         let g1 = a.song.parts[0].id
         let g2 = a.song.parts[1].id

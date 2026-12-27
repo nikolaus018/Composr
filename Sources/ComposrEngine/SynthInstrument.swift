@@ -9,6 +9,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
         case ampA, ampD, ampS, ampR, fltA, fltD, fltS, fltR, pEnv, pDecay
         case lfoRate, lfoShape, lfoDelay, lfoPitch, lfoCut, lfoAmp, lfoPos
         case mono, glide, velocity, breath, level
+        case lfoSync, lfo2Rate, lfo2Sync, lfo2Shape, lfo2Delay, lfo2Pitch, lfo2Cut, lfo2Pos, lfo2Amp, lfo2Pan, drift
     }
     static let filterNames = ["Low-pass 24", "Low-pass 12", "Band-pass", "High-pass", "Notch", "Vowel"]
     static let specs: [ParamSpec] = {
@@ -54,6 +55,14 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             s(.mono, "Mono", 0, 1, 0, .toggle, "", "Playing"), s(.glide, "Glide", 0, 1, 0.0, .linear, "s", "Playing"),
             s(.velocity, "Velocity to loudness", 0, 1, 0.6, .linear, "%", "Playing"),
             s(.breath, "Breath", 0, 1, 0, .linear, "%", "Playing"), s(.level, "Level", -24, 12, 0, .linear, "dB", "Playing"),
+            s(.lfoSync, "In time", 0, Float(syncNames.count), 0, .choice(["Off"] + syncNames), "", "Movement"),
+            s(.lfo2Rate, "Rate", 0.05, 30, 0.3, .log, "Hz", "Movement 2"),
+            s(.lfo2Sync, "In time", 0, Float(syncNames.count), 0, .choice(["Off"] + syncNames), "", "Movement 2"),
+            s(.lfo2Shape, "Shape", 0, 4, 0, .choice(["Sine", "Triangle", "Saw", "Square", "Random"]), "", "Movement 2"),
+            s(.lfo2Delay, "Fade in", 0, 3, 0, .linear, "s", "Movement 2"), s(.lfo2Pitch, "To pitch", 0, 12, 0, .linear, "st", "Movement 2"),
+            s(.lfo2Cut, "To filter", 0, 1, 0, .linear, "%", "Movement 2"), s(.lfo2Pos, "To shape", 0, 1, 0, .linear, "%", "Movement 2"),
+            s(.lfo2Amp, "Tremolo", 0, 1, 0, .linear, "%", "Movement 2"), s(.lfo2Pan, "To pan", 0, 1, 0, .linear, "%", "Movement 2"),
+            s(.drift, "Drift", 0, 1, 0, .linear, "%", "Playing"),
         ]
         precondition(list.map(\.id) == P.allCases.map { "\($0)" })
         return list
@@ -63,6 +72,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
         var amp = Env(), flt = Env()
         var note: Float = 60, target: Float = 60, vel: Float = 1
         var pEnv: Float = 0, lfo: Float = 0, lfoHold: Float = 0, lfoFade: Float = 0
+        var lfo2: Float = 0, lfo2Hold: Float = 0, lfo2Fade: Float = 0, off: Float = 0, offTo: Float = 0, pan: Float = 0
         var noise = Noise(), nz: Float = 0, subPhase: Float = 0
         var f1L = SVF(), f1R = SVF(), f2L = SVF(), f2R = SVF(), f3L = SVF(), f3R = SVF()
         var gain: Float = 0
@@ -134,6 +144,8 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
         v.pointee.pEnv = 1
         v.pointee.lfoFade = 0
         v.pointee.lfo = 0
+        v.pointee.lfo2Fade = 0
+        v.pointee.lfo2 = 0
         v.pointee.amp.start()
         v.pointee.flt.level = 0
         v.pointee.flt.start()
@@ -205,6 +217,15 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
         let shape = Int(p(.lfoShape))
         let drive = p(.drive)
         let breath = p(.breath)
+        // In time with the song, or as fast as it's set.
+        func rate(_ sync: P, _ free: P) -> Float {
+            let k = Int(p(sync))
+            return k == 0 ? p(free) : bpm / 60 / syncBeats(k - 1, 4)
+        }
+        let rate1 = rate(.lfoSync, .lfoRate)
+        let rate2 = rate(.lfo2Sync, .lfo2Rate)
+        let two = p(.lfo2Pitch) + p(.lfo2Cut) + p(.lfo2Pos) + p(.lfo2Amp) + p(.lfo2Pan) > 0.0001
+        let drift = p(.drift)
         var done = 0
         while done < n {
             let m = min(16, n - done)
@@ -216,7 +237,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
                 v.pointee.note = v.pointee.target
             }
             v.pointee.pEnv *= exp(-dt * 5 / p(.pDecay))
-            v.pointee.lfo += dt * p(.lfoRate)
+            v.pointee.lfo += dt * rate1
             if v.pointee.lfo >= 1 {
                 v.pointee.lfo -= 1
                 v.pointee.lfoHold = v.pointee.noise.next()
@@ -232,7 +253,33 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             default: w = v.pointee.lfoHold
             }
             w *= v.pointee.lfoFade
-            let note = v.pointee.note + bend * 2 + w * (p(.lfoPitch) + mod * 0.5) + p(.pEnv) * v.pointee.pEnv
+            var w2: Float = 0
+            if two {
+                v.pointee.lfo2 += dt * rate2
+                if v.pointee.lfo2 >= 1 {
+                    v.pointee.lfo2 -= 1
+                    v.pointee.lfo2Hold = v.pointee.noise.next()
+                }
+                v.pointee.lfo2Fade = min(1, v.pointee.lfo2Fade + dt / max(0.001, p(.lfo2Delay)))
+                let y = v.pointee.lfo2
+                switch Int(p(.lfo2Shape)) {
+                case 0: w2 = sinCycles(y, sine)
+                case 1: w2 = 1 - 4 * abs(y - 0.5)
+                case 2: w2 = 1 - 2 * y
+                case 3: w2 = y < 0.5 ? 1 : -1
+                default: w2 = v.pointee.lfo2Hold
+                }
+                w2 *= v.pointee.lfo2Fade
+            }
+            if drift > 0.001 {
+                // Slowly wanders off, each voice its own way, like oscillators made of parts that warm up.
+                if abs(v.pointee.offTo - v.pointee.off) < 0.02 { v.pointee.offTo = v.pointee.noise.next() }
+                v.pointee.off += (v.pointee.offTo - v.pointee.off) * dt * 1.5
+            }
+            let note =
+                v.pointee.note + bend * 2 + w * (p(.lfoPitch) + mod * 0.5) + p(.pEnv) * v.pointee.pEnv + w2 * p(.lfo2Pitch) + v.pointee.off
+                * drift
+                * 0.22
             let hz = 440 * exp2((note - 69) / 12)
             let fe = v.pointee.flt.level
             for k in 0..<m {
@@ -243,7 +290,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             let bl = p(.bLevel)
             let fm = p(.fm)
             let bInc = min(0.45, hz * exp2(p(.bOct) + (p(.bSemi) + p(.bFine) * 0.01) / 12) / sr)
-            let posMod = p(.posEnv) * fe + p(.lfoPos) * w * 0.5
+            let posMod = p(.posEnv) * fe + p(.lfoPos) * w * 0.5 + p(.lfo2Pos) * w2 * 0.5
             if fm > 0 {
                 // As a modulator, B is a single clean wave.
                 var q = ph[15]
@@ -293,7 +340,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             let oct =
                 p(.fEnv) * fe * 7 + p(.fVel) * (v.pointee.vel - 0.7) * 3 + p(.lfoCut) * w * 2.5 + p(.keytrack) * (note - 60) / 12 + mod
                 * 0.6
-            let fc = p(.cutoff) * exp2(oct)
+            let fc = p(.cutoff) * exp2(oct + p(.lfo2Cut) * w2 * 2.5 + v.pointee.off * drift * 0.15)
             let res = p(.reso)
             switch type {
             case 0:
@@ -345,7 +392,10 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
                     }
                 }
             }
-            let trem = 1 - p(.lfoAmp) * 0.5 * (1 + w)
+            let trem = (1 - p(.lfoAmp) * 0.5 * (1 + w)) * (1 - p(.lfo2Amp) * 0.5 * (1 + w2))
+            let pan0 = v.pointee.pan
+            let pan1 = p(.lfo2Pan) * w2
+            v.pointee.pan = pan1
             let g1 = outGain * trem
             let g0 = v.pointee.gain == 0 ? g1 : v.pointee.gain
             v.pointee.gain = g1
@@ -353,8 +403,9 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
                 let e = v.pointee.amp.tick()
                 _ = v.pointee.flt.tick()
                 let g = e * (g0 + (g1 - g0) * Float(k) / Float(m))
-                l[done + k] += tmpL[k] * g
-                r[done + k] += tmpR[k] * g
+                let q = pan0 + (pan1 - pan0) * Float(k) / Float(m)
+                l[done + k] += tmpL[k] * g * min(1, 1 - q)
+                r[done + k] += tmpR[k] * g * min(1, 1 + q)
             }
             done += m
         }

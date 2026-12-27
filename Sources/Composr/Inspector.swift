@@ -95,6 +95,7 @@ struct Inspector: View {
                     if app.screen == .mix { EffectSettings(track: t) }
                     if t.kind == .instrument { NoteEffectSettings(track: t) }
                     if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
+                    if t.kind == .instrument { LayerSettings(track: t) }
                     if app.screen == .song { if t.kind == .audio { ClipSettings() } else if app.isPlayable { PartSettings() } }
                     if app.screen == .song, app.pane == .roll, t.kind == .instrument { SelectedNotes() }
                     if app.screen != .mix { EffectSettings(track: t) }
@@ -293,6 +294,7 @@ struct SoundSettings: View {
                     say: { n in sp.map { $0.text($0.value(Float(n))) } ?? "" }
                 ) { app.setMacro(i, $0) }
             }
+            MySoundsMenu(track: track)
             if !sound.macros.isEmpty || !sound.params.isEmpty {
                 Button("Reset Sound") {
                     app.editTrack {
@@ -313,7 +315,7 @@ struct SoundSettings: View {
             }
         } else {
             SwiftUI.Section("All Controls") {
-                ForEach(p.specs.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }, id: \.self) { g in
+                ForEach(groups(p), id: \.self) { g in
                     DisclosureGroup(
                         g, isExpanded: Binding(get: { open.contains(g) }, set: { if $0 { open.insert(g) } else { open.remove(g) } })
                     ) {
@@ -324,6 +326,11 @@ struct SoundSettings: View {
                 }
             }
         }
+    }
+    /// What belongs together stands together, how it's played last.
+    private func groups(_ p: Preset) -> [String] {
+        let all = p.specs.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
+        return all.filter { $0 != "Playing" } + all.filter { $0 == "Playing" }
     }
 }
 struct SamplerRows: View {

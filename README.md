@@ -8,7 +8,7 @@ correction. It starts empty, and nothing is written for you unless you ask.
 If you do ask, Claude works in the song you have open, with the same features you have. Every change is one step you can undo.
 **It never makes voices.** Every vocal is a person at a microphone.
 
-- **Everything included:** 187 sounds and 40 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
+- **Everything included:** 213 sounds and 40 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
 - **Made for the Mac:** SwiftUI and AppKit, light and dark, trackpad gestures, VoiceOver.
 - **An audio engine of its own,** in Swift: sample-accurate, with no locks and no memory allocated while it plays.
 
@@ -76,6 +76,7 @@ later take has them.
 
 - **Sing a few bars again:** drag across them on the track and record. Everything around them stays.
 - **Over a short beat** you can sing as long as you like: it goes on under your voice.
+- **Your own sounds:** *Save Sound* keeps a track's sound with its effects under My Sounds, for every song. **Layers** put several sounds on the same keys, or split the keyboard.
 - **Mixing:** turn on *Transport > Record Automation* and every control you move while the song plays is written down. Tracks can be grouped, sends can leave before the fader, the EQ shows the live spectrum, and the mixer measures loudness and true peak while it plays.
 - **Playing in:** pitch bend and the modulation wheel are recorded with the notes; click the name under the piano roll to draw them, or the sustain pedal. *Edit > Change Notes* has legato, strum, reverse and more, and **note effects** in the track settings arpeggiate or turn one key into a chord.
 - **Several microphones at once:** ⌥-click the record button of each track that should record along. The **tuner** is in the Track menu.

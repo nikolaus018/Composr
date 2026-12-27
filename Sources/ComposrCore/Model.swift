@@ -787,6 +787,63 @@ public struct Sound: Codable, Hashable, Sendable {
     }
 }
 
+/// Another sound that plays along on a track, on some or all of the keys.
+public struct Layer: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var sound: Sound
+    public var volume: Double
+    /// The keys it answers to, both included, and how far its notes are moved.
+    public var low: Int, high: Int, transpose: Int
+    /// How hard a key has to be played, from 0 to 1.
+    public var softest: Double, hardest: Double
+    public var mute: Bool
+    public init(
+        id: ID = newID(), _ sound: Sound, volume: Double = -6, low: Int = 0, high: Int = 127, transpose: Int = 0, softest: Double = 0,
+        hardest: Double = 1, mute: Bool = false
+    ) {
+        self.id = id
+        self.sound = sound
+        self.volume = volume
+        self.low = low
+        self.high = high
+        self.transpose = transpose
+        self.softest = softest
+        self.hardest = hardest
+        self.mute = mute
+    }
+}
+/// A track's sound with everything that belongs to it, kept for every song.
+public struct SavedSound: Codable, Hashable, Sendable {
+    public var sound: Sound, effects: [EffectSlot], noteEffects: [NoteEffect]?, layers: [Layer]?, low: Int?, high: Int?
+    public init(_ t: Track) {
+        sound = t.sound ?? Sound(preset: "")
+        effects = t.effects
+        for i in effects.indices { effects[i].sidechain = nil }
+        noteEffects = t.noteEffects
+        layers = t.layers
+        low = t.low
+        high = t.high
+    }
+    public func apply(to t: inout Track) {
+        t.sound = sound
+        t.effects = effects.map { EffectSlot($0.type, $0.params, bypass: $0.bypass) }
+        t.noteEffects = noteEffects
+        t.layers = layers?.map {
+            var l = $0
+            l.id = newID()
+            return l
+        }
+        t.low = low
+        t.high = high
+    }
+    /// Sounds made of recordings that lie in one song can't move to another.
+    public static func can(_ t: Track) -> Bool {
+        guard let s = t.sound, t.kind == .instrument || t.kind == .drums else { return false }
+        func own(_ s: Sound) -> Bool { s.sampler != nil || s.pads?.isEmpty == false }
+        return !own(s) && t.layers?.contains { own($0.sound) } != true
+    }
+}
+
 public struct SamplerSource: Codable, Hashable, Sendable {
     public var file: ID
     public var root: Int
@@ -823,6 +880,10 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var color: Int
     public var sound: Sound?
     public var effects: [EffectSlot]
+    /// More sounds on the same track, and the keys its own sound answers to; nil is all of them.
+    public var layers: [Layer]?
+    public var low: Int?
+    public var high: Int?
     /// What changes the notes before the instrument plays them.
     public var noteEffects: [NoteEffect]?
     public var volume: Double  // dB

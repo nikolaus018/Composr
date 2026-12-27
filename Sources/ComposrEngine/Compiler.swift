@@ -30,6 +30,7 @@ public final class Compiler: @unchecked Sendable {
     public let store: AudioStore
     private struct Held<T> { var kind: String, node: T }
     private var keyStates: [String: KeyState] = [:]
+    private var layerNodes: [String: LayerNode] = [:]
     private var instruments: [String: Held<Instrument>] = [:], strips: [String: Held<Strip>] = [:], effects: [String: Held<Effect>] = [:],
         aligns: [String: Align] = [:]
     public init(store: AudioStore) { self.store = store }
@@ -169,7 +170,8 @@ public final class Compiler: @unchecked Sendable {
             let key = prefix + t.id
             let preset = t.sound.map { Library.preset($0.preset) }
             var ins: Instrument?
-            if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums {
+            /// The instrument for a sound, the one from last time if it's still the same kind.
+            func node(_ s: Sound, _ p: Preset, _ key: String) -> Instrument {
                 let kind: String
                 if let sm = s.sampler {
                     kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)"
@@ -196,8 +198,9 @@ public final class Compiler: @unchecked Sendable {
                     }
                     instruments[key] = Held(kind: kind, node: node)
                 }
-                ins = instruments[key]!.node
+                return instruments[key]!.node
             }
+            if let s = t.sound, let p = preset, t.kind == .instrument || t.kind == .drums { ins = node(s, p, key) }
             live.insert(key + "/strip")
             let sk = buses.joined()
             if strips[key]?.kind != sk { strips[key] = Held(kind: sk, node: Strip(buses: buses)) }
@@ -401,6 +404,19 @@ public final class Compiler: @unchecked Sendable {
                 let p = s.sampler != nil ? Presets.sampler : preset!
                 ins.params.apply(p.resolve(s), skip: driven[ObjectIdentifier(ins.params)] ?? [])
             }
+            // Everything that plays along, each on its own keys.
+            var playing = ins
+            if let ins, t.kind == .instrument, t.layers?.isEmpty == false || t.low != nil || t.high != nil {
+                let all = (t.layers ?? []).map { l -> (node: LayerNode, layer: Layer) in
+                    let k = key + "/layer/" + l.id
+                    let p = Library.preset(l.sound.preset)
+                    let n = node(l.sound, p, k)
+                    n.params.apply((l.sound.sampler != nil ? Presets.sampler : p).resolve(l.sound))
+                    if layerNodes[k]?.instrument !== n { layerNodes[k] = LayerNode(n) }
+                    return (layerNodes[k]!, l)
+                }
+                playing = InstrumentStack(ins, low: t.low ?? 0, high: t.high ?? 127, layers: all)
+            }
             var mix: [String: Float] = ["volume": o.stem != nil && t.kind == .master ? 0 : Float(t.volume), "pan": Float(t.pan)]
             for (b, v) in t.sends { mix["send." + b] = Float(v) }
             strip.params.apply(mix, skip: driven[ObjectIdentifier(strip.params)] ?? [])
@@ -433,13 +449,14 @@ public final class Compiler: @unchecked Sendable {
             }
             out.append(
                 PlanTrack(
-                    id: t.id, kind: t.kind, instrument: ins, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
+                    id: t.id, kind: t.kind, instrument: playing, strip: strip, effects: chains[i].map(\.1), slots: chains[i].map(\.0.id),
                     side: side, notes: notes, controls: wheels, keys: held,
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio, keep: keep))
         }
         // Forget nodes no plan of this version uses any more. Plans still playing hold their own references.
         for k in instruments.keys where k.hasPrefix(prefix) && !live.contains(k) { instruments[k] = nil }
+        for k in layerNodes.keys where k.hasPrefix(prefix) && !live.contains(k) { layerNodes[k] = nil }
         for k in keyStates.keys where k.hasPrefix(prefix) && !live.contains(k) { keyStates[k] = nil }
         for k in strips.keys where k.hasPrefix(prefix) && !live.contains(k + "/strip") { strips[k] = nil }
         for k in effects.keys where k.hasPrefix(prefix) && !live.contains(k) { effects[k] = nil }

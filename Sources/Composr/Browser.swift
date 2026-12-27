@@ -95,7 +95,13 @@ struct BrowserView: View {
                 }
                 .contextMenu(forSelectionType: String.self) { s in
                     if let x = s.first {
-                        if Library.exists(x) {
+                        if x.hasPrefix(AppModel.mine) {
+                            let n = String(x.dropFirst(AppModel.mine.count))
+                            Button("Use for \(app.track?.name ?? "")") { app.useMine(n, on: app.trackID) }.disabled(!app.isPlayable)
+                            Button("Add as New Track") { app.useMine(n) }
+                            Divider()
+                            Button("Remove from My Sounds", role: .destructive) { app.forgetSound(n) }
+                        } else if Library.exists(x) {
                             if app.isPlayable, Library.preset(x).isDrums == app.isDrums {
                                 Button("Use for \(app.track?.name ?? "")") { app.swap(app.trackID ?? "", Library.preset(x)) }
                             }
@@ -152,12 +158,17 @@ struct BrowserView: View {
     @ViewBuilder private func sounds(_ b: Browser) -> some View {
         if !b.query.isEmpty {
             let l = SoundNotes.named(b.query)
-            if l.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }
+            let mine = Shelf.now.soundNames.filter { $0.localizedCaseInsensitiveContains(b.query) }
+            if l.isEmpty, mine.isEmpty { Text("No sounds found").foregroundStyle(.secondary) }
+            ForEach(mine, id: \.self) { own($0) }
             ForEach(l) { sound($0) }
         } else {
             if !b.stars.isEmpty {
                 SwiftUI.Section("Favorites") { ForEach(Library.presets.filter { b.stars.contains($0.name) }) { sound($0) } }
             }
+            let _ = b.saved
+            let mine = Shelf.now.soundNames
+            if !mine.isEmpty { SwiftUI.Section("My Sounds") { ForEach(mine, id: \.self) { own($0) } } }
             SwiftUI.Section("All Sounds") {
                 ForEach(["Drums"] + Library.categories.filter { $0 != "Drums" }, id: \.self) { c in
                     DisclosureGroup(
@@ -178,6 +189,11 @@ struct BrowserView: View {
         let now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil
         return now.flatMap { n in b.open.contains(Library.preset(n).category) ? n : nil }
             ?? Library.presets.first { b.stars.contains($0.name) || b.open.contains($0.category) }?.name
+    }
+    private func own(_ n: String) -> some View {
+        Label(n, systemImage: "star").lineLimit(1).tag(AppModel.mine + n).onDrag {
+            NSItemProvider(object: "composr-\(AppModel.mine)\(n)" as NSString)
+        }
     }
     private func sound(_ p: Preset) -> some View {
         HStack {
@@ -237,7 +253,13 @@ struct BrowserView: View {
     }
     private func use(_ x: String) {
         Preview.shared.stop()
-        if Library.exists(x) { app.use(sound: Library.preset(x)) } else { app.use(sample: URL(fileURLWithPath: x)) }
+        if x.hasPrefix(AppModel.mine) {
+            app.useMine(String(x.dropFirst(AppModel.mine.count)))
+        } else if Library.exists(x) {
+            app.use(sound: Library.preset(x))
+        } else {
+            app.use(sample: URL(fileURLWithPath: x))
+        }
     }
 }
 /// What's being heard from the list above, with a way to stop it.

@@ -117,6 +117,64 @@ extension Changes {
             guard !did.isEmpty else { throw AssistError("Say what to change: name, change_to, muted, solo or remove.") }
             c.said = "\(d.name): " + did.joined(separator: ", ")
         },
+        "layer": Op(keys: ["track", "sound", "which", "volume", "low", "high", "transpose", "softest", "remove", "main_low", "main_high"]) {
+            c in
+            let t = try c.track()
+            guard t.kind == .instrument else { throw AssistError("Only instruments can have layers, and \(t.name) isn't one.") }
+            var l = t.layers ?? []
+            func key(_ k: String) throws -> Int? {
+                try c.text(k).map { q in
+                    guard let p = Notation.pitch(q) else { throw AssistError("\"\(k)\" is a key like C3.") }
+                    return p
+                }
+            }
+            var did: [String] = []
+            let a = try key("main_low")
+            let b = try key("main_high")
+            if a != nil || b != nil {
+                try c.edit(t.id) {
+                    if let a { $0.low = a <= 0 ? nil : a }
+                    if let b { $0.high = b >= 127 ? nil : b }
+                }
+                did.append("its own sound plays \(a.map { "from \(Pitch.name($0))" } ?? "")\(b.map { " up to \(Pitch.name($0))" } ?? "")")
+            }
+            let w = try c.number("which", 1...16).map { Int($0) - 1 }
+            let name = c.text("sound")
+            if let w { guard l.indices.contains(w) else { throw AssistError("\(t.name) has \(l.count) layer\(l.count == 1 ? "" : "s").") } }
+            if name != nil || w != nil {
+                let p = try name.map { try sound($0) }
+                if let p, p.isDrums { throw AssistError("\(p.name) is a drum kit. Drums belong on a track of their own.") }
+                var i = w ?? l.firstIndex { $0.sound.preset == p?.name } ?? -1
+                if c.o["remove"].bool == true {
+                    guard i >= 0 else { throw AssistError("There's no such layer on \(t.name).") }
+                    let gone = l.remove(at: i)
+                    try c.edit(t.id) {
+                        $0.layers = l.isEmpty ? nil : l
+                        if l.isEmpty {
+                            $0.low = nil
+                            $0.high = nil
+                        }
+                    }
+                    c.said = "\(t.name): the layer \(gone.sound.preset) is gone"
+                    return
+                }
+                if i < 0 {
+                    l.append(Layer(Sound(preset: p!.name)))
+                    i = l.count - 1
+                } else if let p, l[i].sound.preset != p.name {
+                    l[i].sound = Sound(preset: p.name)
+                }
+                if let v = try c.number("volume", -60...12) { l[i].volume = v }
+                if let v = try key("low") { l[i].low = v }
+                if let v = try key("high") { l[i].high = v }
+                if let v = try c.number("transpose", -36...36) { l[i].transpose = Int(v) }
+                if let v = try c.number("softest", 0...100) { l[i].softest = v / 100 }
+                did.append("\(l[i].sound.preset) plays along at \(Notation.short(l[i].volume, 1)) dB")
+                try c.edit(t.id) { $0.layers = l }
+            }
+            guard !did.isEmpty else { throw AssistError("Say which sound to add, or which layer to change.") }
+            c.said = "\(t.name): " + did.joined(separator: ", ")
+        },
         "note_effect": Op(keys: ["track", "effect", "set", "on", "remove", "write_notes"]) { c in
             let t = try c.track()
             guard t.kind == .instrument else { throw AssistError("Note effects are for instruments, and \(t.name) isn't one.") }

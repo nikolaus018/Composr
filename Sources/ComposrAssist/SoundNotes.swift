@@ -5,6 +5,32 @@ import Foundation
 public enum SoundNotes {
     static let text: [String: String] = Dictionary(
         uniqueKeysWithValues: """
+            808 Long|very long, round 808 that rings under a whole bar; emo rap, cloud, slow trap
+            808 Punch|short 808 with a hard front; busy trap patterns, kicks that need a tail
+            Drill Slide|dark 808 made to glide; UK and NY drill. Overlap notes to slide
+            Tape Bass|warm analog bass that drifts a little; R&B, neo-soul, lo-fi
+            Rolling Bass|low techno bass whose filter opens and shuts in sixteenths by itself; hold long notes
+            Foghorn|loud distorted low growl; halftime and drum and bass drops, one note at a time
+            Melodic Drill Lead|hollow, slightly unstable lead; drill and dark trap melodies
+            Cloud Lead|soft round lead in echo and reverb that wanders left and right; cloud and emo rap
+            Tape Lead|muffled wobbling saw lead; lo-fi, R&B
+            Trance Gate Lead|wide saws chopped in sixteenths by themselves; hold chords
+            Siren|dancehall air siren that goes up and down in time; an effect, not a melody
+            Dark Pluck|short dull pluck with dark echo; trap and drill arpeggios in minor
+            Crystal Pluck|bright clean pluck with a glassy ring; pop, R&B, emo rap
+            Afro Pluck|very short knocking pluck; afrobeats, amapiano, dancehall offbeats
+            Pulse Arp|analog arpeggio sound whose filter slowly moves; synthwave, melodic techno
+            Night Pad|dark, slowly moving pad; trap, cloud, R&B beds
+            Breathing Pad|voice-like pad that swells once a bar by itself
+            Pulsing Pad|saw pad that pumps in eighths by itself; melodic techno, trance
+            Wide Drift Pad|very wide soft pad that never stands still; ambient, film
+            Villain Strings|low synthetic strings, menacing; trap and drill
+            Shape Shifter|evolving digital pad; film, intros
+            Soft Tines|gentle FM electric piano; R&B, neo-soul
+            Emo Keys|sad detuned keys on worn tape in reverb; emo rap, cloud
+            Horror Bell|out-of-tune metallic bell in a cathedral; phonk, horrorcore, one hit at a time
+            Slow Weather|wind and noise that moves by itself; intros and breaks, far back
+            Engine Room|industrial drone that stutters in eighths; dark techno intros
             Grand Piano|real grand, rich and serious; ballads, sad rap loops when darkened
             Bright Grand|real grand, compressed and bright; pop and house chords
             Concert Hall Grand|real grand in a hall; cinematic, too wet for tight beats

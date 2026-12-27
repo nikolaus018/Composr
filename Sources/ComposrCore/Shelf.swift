@@ -5,7 +5,10 @@ public struct Shelf: Codable, Sendable, Equatable {
     /// By kind of effect, then by name.
     public var settings: [String: [String: [String: Double]]] = [:]
     public var chains: [String: [EffectSlot]] = [:]
+    /// Sounds with their effects, by name.
+    public var sounds: [String: SavedSound]?
     public init() {}
+    public var soundNames: [String] { (sounds ?? [:]).keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
     public func names(_ kind: String) -> [String] {
         (settings[kind] ?? [:]).keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }

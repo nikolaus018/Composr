@@ -150,7 +150,7 @@ public final class Renderer: @unchecked Sendable {
             // What was bent when its curve was taken away goes back to rest.
             for q in o.tracks where q.controls.count > 0 {
                 guard let ins = q.instrument else { continue }
-                for t in new.tracks where t.instrument === ins && t.controls.count == 0 { hands(ins, SIMD3(repeating: 0)) }
+                for t in new.tracks where t.strip === q.strip && t.controls.count == 0 { hands(ins, SIMD3(repeating: 0)) }
             }
             rewire(from: o, to: new)
         }
@@ -377,7 +377,10 @@ public final class Renderer: @unchecked Sendable {
                 }
             }
             if let k = t.keys, let ins = t.instrument { k.run(ins, p, at: pos, n, playing: sounding) }
-            t.instrument?.process(l, r, n)
+            if let ins = t.instrument {
+                ins.bpm = cx.tempo
+                ins.process(l, r, n)
+            }
             if t.regions.count > 0 || st.clipGain > 0 || st.trail > 0 { clips(t, n, sounding) }
             if t.monitor, let f = input { f.add(t.input, t.stereoInput, l, r, n) }
 

@@ -86,6 +86,15 @@ public enum Describe {
         for (b, v) in t.sends.sorted(by: { $0.key < $1.key }) where v > -59 {
             if let n = s.track(b)?.name { d.append("\(n) \(Send.text(v))\(t.preSends?.contains(b) == true ? " before the fader" : "")") }
         }
+        if let l = t.layers, !l.isEmpty {
+            d.append(
+                "layers: "
+                    + l.map {
+                        "\($0.sound.preset) \(Notation.short($0.volume, 1)) dB"
+                            + ($0.low > 0 || $0.high < 127 ? " \(Pitch.name($0.low))–\(Pitch.name($0.high))" : "")
+                            + ($0.mute ? " (off)" : "")
+                    }.joined(separator: ", "))
+        }
         if let n = t.noteEffects, !n.isEmpty {
             d.append("note effects: " + n.map { $0.kind.title + ($0.bypass ? " (off)" : "") }.joined(separator: ", "))
         }
@@ -291,13 +300,17 @@ public enum Catalog {
         case "how": return Tools.how
         case "craft": return Craft.find(q)
         case "sounds":
+            let own = Shelf.now.soundNames.filter { ok("my sounds", $0) }
+            let kept = own.isEmpty ? "" : "SAVED BY THE MUSICIAN (sound op, use): \(own.joined(separator: ", "))\n"
             let hit = SoundNotes.search(q ?? "")
+            if hit.isEmpty, !kept.isEmpty { return kept }
             if hit.isEmpty { return "No sounds match \"\(q ?? "")\". Categories: \(Library.categories.joined(separator: ", "))." }
             if words.isEmpty {
-                return Library.categories.map { c in "\(c): " + hit.filter { $0.category == c }.map(\.name).joined(separator: ", ") }
+                return kept
+                    + Library.categories.map { c in "\(c): " + hit.filter { $0.category == c }.map(\.name).joined(separator: ", ") }
                     .joined(separator: "\n") + "\nSearch with a word or two to read what they're like."
             }
-            return hit.prefix(24).map { "- \($0.name) (\($0.category)): \(SoundNotes.about($0))" }.joined(separator: "\n")
+            return kept + hit.prefix(24).map { "- \($0.name) (\($0.category)): \(SoundNotes.about($0))" }.joined(separator: "\n")
                 + (hit.count > 24 ? "\nand \(hit.count - 24) more" : "")
         case "grooves": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "grooves")
         case "effects":

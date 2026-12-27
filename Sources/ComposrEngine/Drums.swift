@@ -631,8 +631,15 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         ParamSpec("crush", "Lo-fi", 0, 1, 0, .linear, "%", group: "Filter"), .flag("mono", "Mono", group: "Playing"),
         ParamSpec("velocity", "Velocity to loudness", 0, 1, 0.6, .linear, "%", group: "Playing"),
         ParamSpec("level", "Level", -24, 12, 0, .linear, "dB", group: "Playing"),
+        ParamSpec("loopA", "Loop start", 0, 0.99, 0, .linear, "%", group: "Sample"),
+        ParamSpec("loopB", "Loop end", 0.01, 1, 1, .linear, "%", group: "Sample"),
+        ParamSpec("loopX", "Loop crossfade", 0, 1, 0, .linear, "s", group: "Sample"),
+        ParamSpec("fEnv", "Envelope", -1, 1, 0, .linear, "%", group: "Filter"),
+        ParamSpec("fDecay", "Envelope decay", 0.01, 8, 0.4, .log, "s", group: "Filter"),
+        ParamSpec("fVel", "Velocity", 0, 1, 0, .linear, "%", group: "Filter"),
     ]
     struct Voice {
+        var bright: Float = 1
         var pos = 0.0, lo = 0.0, hi = 0.0, rate = 1.0, vel: Float = 1, env = Env(), fl = SVF(), fr = SVF(), holdL: Float = 0,
             holdR: Float = 0, hold: Float = 1
         /// What it last put out, and what's left of the note it took over from.
@@ -684,16 +691,24 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         var v = vs[i]
         if v.env.stage == .off { return false }
         v.env.set(params[5], params[6], params[7], params[8])
-        v.fl.set(params[9], 0.6 + params[10] * params[10] * 10)
+        let sweep = params[18] * 6 * v.bright + params[20] * (v.vel - 0.7) * 3
+        v.bright *= exp(-Float(n) / sr * 5 / params[19])
+        v.fl.set(min(20000, params[9] * exp2(sweep)), 0.6 + params[10] * params[10] * 10)
         v.fr.copyCoefs(v.fl)
         let dir: Double = params[2] > 0.5 ? -1 : 1
         let step = v.rate * exp2(Double(params[1]) / 12 + Double(bend) / 6) * dir
         let g = dbToGain(params[14]) * (1 - params[13] + params[13] * v.vel * v.vel)
         let crush = params[11]
         let loop = params[3] > 0.5
+        // The stretch that goes round while a key is held. As it always was, that's all of it, with no crossfade.
+        let la = v.lo + (v.hi - v.lo) * Double(min(params[15], params[16] - 0.005))
+        let lb = params[16] >= 0.999 ? v.hi : v.lo + (v.hi - v.lo) * Double(params[16])
+        let inner = loop && dir > 0 && (params[15] > 0.0005 || params[16] < 0.999 || params[17] > 0.0005)
+        let cross = inner ? min(Double(params[17] * sr), (lb - la) * 0.5, max(0, la - v.lo)) : 0
         let hs = 1 / (1 + crush * crush * 14)
         let lv = exp2(16 - crush * 11)
         for k in 0..<n {
+            if inner, v.pos >= lb - 2 { v.pos = la + max(0, v.pos - (lb - 2)) }
             if v.pos >= v.hi - 2 || v.pos < v.lo {
                 if loop {
                     v.pos = dir > 0 ? v.lo : v.hi - 3
@@ -706,6 +721,19 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
             let f = Float(v.pos - Double(j))
             var x = data.l[j] + (data.l[j + 1] - data.l[j]) * f
             var y = data.r[j] + (data.r[j + 1] - data.r[j]) * f
+            if cross > 1, v.pos > lb - 2 - cross {
+                // What comes before the loop fades in over its end, so going round isn't heard.
+                let u = Float((v.pos - (lb - 2 - cross)) / cross)
+                let q = v.pos - (lb - 2 - la)
+                if q >= 0 {
+                    let a = Int(q)
+                    let h = Float(q - Double(a))
+                    let c = cos(u * .pi / 2)
+                    let d = sin(u * .pi / 2)
+                    x = x * c + (data.l[a] + (data.l[a + 1] - data.l[a]) * h) * d
+                    y = y * c + (data.r[a] + (data.r[a + 1] - data.r[a]) * h) * d
+                }
+            }
             if crush > 0.001 {
                 v.hold += hs
                 if v.hold >= 1 {

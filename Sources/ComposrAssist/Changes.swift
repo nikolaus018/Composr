@@ -779,8 +779,30 @@ public enum Changes {
             c.song.editPart(t.id, at) { p, _ in p.muted = m }
             c.said = "\(t.name) \(m ? "sits out" : "plays in") \(c.song.title(at))"
         },
-        "sound": Op(keys: ["track", "set", "reset"]) { c in
+        "sound": Op(keys: ["track", "set", "reset", "save", "use"]) { c in
             let t = try c.track()
+            if let n = c.text("save") {
+                guard SavedSound.can(t) else {
+                    throw AssistError("\(t.name) is made of recordings in this song, so only this song can play it.")
+                }
+                Shelf.change { $0.sounds = ($0.sounds ?? [:]).merging([n: SavedSound(t)]) { $1 } }
+                c.said = "The sound of \(t.name) is kept for every song as \(n)"
+                return
+            }
+            if let q = c.text("use") {
+                let all = Shelf.now.soundNames
+                guard let n = all.first(where: { $0.lowercased() == q.lowercased() }), let s = Shelf.now.sounds?[n] else {
+                    throw AssistError(
+                        "There's no saved sound called \"\(q)\". "
+                            + (all.isEmpty ? "None are saved yet." : "Saved: \(all.joined(separator: ", "))."))
+                }
+                guard Library.preset(s.sound.preset).isDrums == (t.kind == .drums) else {
+                    throw AssistError("\(n) is \(t.kind == .drums ? "an instrument, not a drum kit" : "a drum kit, not an instrument").")
+                }
+                try c.edit(t.id) { s.apply(to: &$0) }
+                c.said = "\(t.name) plays \(n) now, one of the musician's own sounds"
+                return
+            }
             guard let s = t.sound else { throw AssistError("\(t.name) has no sound controls.") }
             let p = s.sampler == nil ? Library.preset(s.preset) : .userAudio
             var did: [String] = []

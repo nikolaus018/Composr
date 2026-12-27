@@ -30,6 +30,8 @@ public class Instrument: @unchecked Sendable {
     private var clock: UInt32 = 0
     private(set) var pedal = false
     var bend: Float = 0, mod: Float = 0
+    /// How fast the song is, for what moves in time with it.
+    var bpm: Float = 120
     private let heldKeys: UnsafeMutablePointer<Int32>
     private var heldCount = 0
     /// Samples since anything sounded; lets the renderer skip silent tracks.
@@ -60,7 +62,7 @@ public class Instrument: @unchecked Sendable {
     func prepare(_ n: Int) {}
     func finish(_ l: Buf, _ r: Buf, _ n: Int) {}
 
-    @inline(__always) func send(_ e: NoteEvent) {
+    func send(_ e: NoteEvent) {
         guard queued < 256 else { return }
         // Insertion keeps the queue in time order; notes at the same sample keep arrival order.
         var i = queued
@@ -72,7 +74,7 @@ public class Instrument: @unchecked Sendable {
         queued += 1
     }
 
-    final func process(_ l: Buf, _ r: Buf, _ n: Int) {
+    func process(_ l: Buf, _ r: Buf, _ n: Int) {
         params.smooth()
         prepare(n)
         var at = 0

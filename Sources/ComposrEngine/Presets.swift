@@ -168,7 +168,7 @@ enum Presets {
     /// Recordings replace the synthesised versions they outclass. Without the packs, the synthesised ones still play.
     static let all: [Preset] = {
         let made =
-            keys + organs + mallets + guitars + basses + orchestral + winds + choirs + pads + leads + plucks + world + effectsSounds
+            keys + organs + mallets + guitars + basses + orchestral + winds + choirs + pads + leads + plucks + world + effectsSounds + more
             + kits.map(kitPreset)
         guard SamplePack.folder != nil else { return made }
         let names = Set(recorded.map(\.name))

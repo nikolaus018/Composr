@@ -262,6 +262,8 @@ struct TrackHeader: View, @MainActor Equatable {
             Task { @MainActor in
                 if x.hasPrefix("composr-channel:") {
                     app.moveTrack(String(x.dropFirst(16)), to: t.id)
+                } else if x.hasPrefix("composr-" + AppModel.mine) {
+                    app.useMine(String(x.dropFirst(8 + AppModel.mine.count)), on: t.id)
                 } else if x.hasPrefix("composr-sound:") {
                     let p = Library.preset(String(x.dropFirst(14)))
                     if p.isDrums == (t.kind == .drums), t.kind != .audio { app.swap(t.id, p) } else { app.addTrack(sound: p) }
@@ -290,6 +292,7 @@ struct TrackHeader: View, @MainActor Equatable {
             app.regionsPicked = Set(app.song.regions(on: t.id).map(\.use.id))
             app.span = nil
         }
+        if t.kind != .audio { Button("Save Sound\u{2026}") { app.saveSound(t.id) }.disabled(!SavedSound.can(t)) }
         Button("Duplicate Track") { app.duplicateTrack(t.id) }
         Button("New Track with the Same Sound") { app.duplicateTrack(t.id, regions: false) }
         Divider()

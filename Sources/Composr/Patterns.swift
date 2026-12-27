@@ -538,6 +538,10 @@ extension AppModel {
     func play(_ x: String) {
         stop()
         what = x
+        if x.hasPrefix(AppModel.mine), let s = Shelf.now.sounds?[String(x.dropFirst(AppModel.mine.count))] {
+            play(Library.preset(s.sound.preset), s)
+            return
+        }
         if Library.exists(x) {
             play(Library.preset(x))
             return
@@ -619,14 +623,15 @@ extension AppModel {
         while !Task.isCancelled, player?.isPlaying == true { try? await Task.sleep(for: .milliseconds(80)) }
         if !Task.isCancelled { stop() }
     }
-    private func play(_ p: Preset) {
+    private func play(_ p: Preset, _ mine: SavedSound? = nil) {
         playing = true
         job = Task {
             let d = await Task.detached { () -> Data? in
                 var s = Song(name: "p", tempo: 120, key: Key(0, .minor))
-                let t = Track(
+                var t = Track(
                     id: "t", name: "t", kind: p.isDrums ? .drums : .instrument, sound: Sound(preset: p.name),
                     effects: p.effects.map { EffectSlot($0.type, $0.params) }, volume: -4)
+                mine?.apply(to: &t)
                 s.tracks = [t, Track(id: Song.masterID, name: "M", kind: .master)]
                 var x = SongSection(id: "s", name: "s", bars: 1)
                 func hit(_ n: Int, _ at: Double, _ l: Double) -> Lane {

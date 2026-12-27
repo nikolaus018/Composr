@@ -167,7 +167,7 @@ public final class AudioStore: @unchecked Sendable {
         for i in 0..<n { top = max(top, abs(c[0][i]), abs(r[i])) }
         guard top > 0.0001 else { return nil }
         let first = max(0, ((0..<n).first { max(abs(c[0][$0]), abs(r[$0])) > top * 0.02 } ?? 0) - 24)
-        let end = min(n, first + Int(12 * engineRate))
+        let end = min(n, first + Int(120 * engineRate))
         let g = 0.9 / top
         return AudioData(l: c[0][first..<end].map { $0 * g }, r: r[first..<end].map { $0 * g })
     }

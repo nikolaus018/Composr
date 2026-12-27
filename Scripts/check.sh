@@ -10,6 +10,6 @@ Scripts/selftest.sh copy
 t tracks Scripts/selftest.sh tracks & t hands Scripts/selftest.sh hands & t byhand Scripts/selftest.sh byhand & t assist Scripts/selftest.sh assist & t voice Scripts/selftest.sh voice & t panels Scripts/selftest.sh panels & COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py" t window Scripts/selftest.sh window &
 [ "$1" = fast ] || t monkey Scripts/selftest.sh monkey ${RANDOM:0:3} &
 wait
-# Playing in time and measuring speed need the Mac to themselves.
-if [ "$1" != fast ]; then t self Scripts/selftest.sh self; t quick Scripts/selftest.sh quick; t big Scripts/selftest.sh big; fi
+# Playing in time and measuring speed need the Mac to themselves, and a moment after everything else has quit.
+if [ "$1" != fast ]; then sleep 4; t self Scripts/selftest.sh self; t quick Scripts/selftest.sh quick; t big Scripts/selftest.sh big; fi
 ! grep -hE "FAIL|✘|↳|ended with|Fatal" build/check/*.log
