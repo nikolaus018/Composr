@@ -18,7 +18,7 @@ public final class LoudnessMeter {
     private var tail = [[Float]](repeating: [Float](repeating: 0, count: 11), count: 2)
     private static let hop = 4800
     /// Three points between each two samples, twelve taps each.
-    private static let between: [[Float]] = (1...3).map { p in
+    static let between: [[Float]] = (1...3).map { p in
         let d = Double(p) / 4
         let h = (0..<12).map { i -> Double in
             let x = Double(i) - 5 - d

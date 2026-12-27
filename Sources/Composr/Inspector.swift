@@ -504,7 +504,7 @@ struct EffectSection: View {
                         MatchCurve(slot: slot).frame(height: 90)
                         MatchMenu(track: track)
                     }
-                    if ["comp", "gate", "vocoder"].contains(k.id) {
+                    if ["comp", "gate", "expander", "vocoder"].contains(k.id) {
                         Picker(
                             k.id == "vocoder" ? "Carrier" : "Sidechain",
                             selection: Binding(get: { slot.sidechain ?? "" }, set: { v in change { $0.sidechain = v.isEmpty ? nil : v } })
@@ -515,7 +515,8 @@ struct EffectSection: View {
                             }
                         }
                     }
-                    ForEach(k.specs) { sp in
+                    if k.id == "steps" { StepBars(slot: slot) { id, v in change("steps") { $0.params[id] = v } }.frame(height: 70) }
+                    ForEach(k.specs.filter { k.id != "steps" || !$0.id.hasPrefix("s") || $0.id == "smooth" }) { sp in
                         ParamRow(spec: sp, value: Float(slot.params[sp.id] ?? Double(sp.def)), over: (track.id, "fx.\(slot.id).\(sp.id)")) {
                             v in change(sp.id) { $0.params[sp.id] = v }
                         }
@@ -583,7 +584,7 @@ struct AddEffect: View {
                 Menu(c == "Colour" ? "Color" : c) {
                     ForEach(EffectKind.all.filter { $0.category == c }) { k in
                         Button(k.name) {
-                            let e = EffectSlot(k.id)
+                            let e = EffectSlot.fresh(k.id)
                             app.editTrack(track.id, label: "Add \(k.name)") { t in
                                 if t.kind == .master, k.id != "limiter", let i = t.effects.firstIndex(where: { $0.type == "limiter" }) {
                                     t.effects.insert(e, at: i)
@@ -638,7 +639,7 @@ extension AppModel {
 
 /// How far an effect is turning the sound down right now.
 struct Reduction: View {
-    static let kinds: Set<String> = ["comp", "limiter", "deess", "multiband", "resonance"]
+    static let kinds: Set<String> = ["comp", "limiter", "deess", "multiband", "resonance", "clip", "expander"]
     @Environment(AppModel.self) private var app
     var track: ID, slot: ID
     var body: some View {

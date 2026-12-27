@@ -857,7 +857,7 @@ public enum Changes {
                 c.said = "\(t.name): \(k.name) removed"
                 return
             }
-            var e = had ?? EffectSlot(k.id)
+            var e = had ?? .fresh(k.id)
             var did: [String] = []
             if c.o["reset"].bool == true {
                 e.params = [:]
@@ -884,8 +884,8 @@ public enum Changes {
                 did.append(b ? "on" : "off")
             }
             if let d = c.text("duck_to") ?? c.text("carrier") {
-                guard ["comp", "gate", "vocoder"].contains(k.id) else {
-                    throw AssistError("Only a Compressor, Gate or Vocoder can listen to another track.")
+                guard ["comp", "gate", "expander", "vocoder"].contains(k.id) else {
+                    throw AssistError("Only a Compressor, Gate, Expander or Vocoder can listen to another track.")
                 }
                 if d.lowercased() == "none" {
                     e.sidechain = nil

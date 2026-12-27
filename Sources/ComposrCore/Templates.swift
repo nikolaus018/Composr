@@ -300,7 +300,7 @@ public struct Starter: Identifiable, Sendable {
             id: Song.masterID, name: "Master", kind: .master, color: 10,
             effects: [
                 EffectSlot("eq"), EffectSlot("comp", ["threshold": -14, "ratio": 1.8, "attack": 0.03, "release": 0.2, "makeup": 1]),
-                EffectSlot("limiter", ["gain": 2, "ceiling": -0.8]),
+                EffectSlot("limiter", ["gain": 2, "ceiling": -1, "tp": 1]),
             ])
         var verse = Section(name: "Verse", bars: bars, color: 0)
         var hook = Section(name: "Chorus", bars: bars, color: 1)

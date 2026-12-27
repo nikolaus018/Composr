@@ -9,6 +9,8 @@ struct FXContext {
     var sideR: Buf?
     /// The notes of the chord the song is on, one bit for each of the twelve.
     var chord: UInt16 = 0
+    /// The notes of the song's key, the same way.
+    var scale: UInt16 = 0xFFF
 }
 
 public struct EffectKind: Sendable, Identifiable {
@@ -27,6 +29,8 @@ public class Effect: @unchecked Sendable {
     var latency: Int { 0 }
     init(_ k: EffectKind) { params = ParamBlock(k.specs) }
     func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {}
+    /// Called away from the audio thread whenever its controls were set, for what takes long to work out.
+    func ready() {}
     @inline(__always) final func p(_ i: Int) -> Float { params[i] }
 }
 
@@ -55,7 +59,7 @@ enum EffectLibrary {
     static let kinds: [EffectKind] =
         [
             EffectKind(
-                id: "eq", name: "EQ", category: "Tone", about: "Cuts, shelves and two bells",
+                id: "eq", name: "EQ", category: "Tone", about: "Cuts, shelves and four bells, with the live spectrum",
                 specs: [
                     ParamSpec("lowCut", "Low cut", 10, 2000, 10, .log, "Hz"), ParamSpec("lowF", "Low freq", 30, 800, 110, .log, "Hz"),
                     ParamSpec("lowG", "Low", -18, 18, 0, .linear, "dB"),
@@ -65,6 +69,12 @@ enum EffectLibrary {
                     ParamSpec("mid2Q", "Mid 2 width", 0.3, 8, 1, .log, "Q"),
                     ParamSpec("highF", "High freq", 1000, 16000, 8000, .log, "Hz"), ParamSpec("highG", "High", -18, 18, 0, .linear, "dB"),
                     ParamSpec("highCut", "High cut", 400, 22000, 22000, .log, "Hz"),
+                    .pick("lowSlope", "Low cut slope", ["12 dB", "24 dB", "48 dB"]),
+                    .pick("highSlope", "High cut slope", ["12 dB", "24 dB", "48 dB"]),
+                    ParamSpec("mid3F", "Mid 3 freq", 40, 16000, 900, .log, "Hz"), ParamSpec("mid3G", "Mid 3", -18, 18, 0, .linear, "dB"),
+                    ParamSpec("mid3Q", "Mid 3 width", 0.3, 16, 1, .log, "Q"),
+                    ParamSpec("mid4F", "Mid 4 freq", 40, 18000, 6000, .log, "Hz"), ParamSpec("mid4G", "Mid 4", -18, 18, 0, .linear, "dB"),
+                    ParamSpec("mid4Q", "Mid 4 width", 0.3, 16, 1, .log, "Q"),
                 ]
             ) { EQ($0) },
             EffectKind(
@@ -84,6 +94,8 @@ enum EffectLibrary {
                     ParamSpec("knee", "Knee", 0, 18, 6, .linear, "dB"), ParamSpec("makeup", "Make-up", 0, 24, 0, .linear, "dB"),
                     ParamSpec("scHP", "Detector low cut", 10, 500, 10, .log, "Hz"), mixSpec(1),
                     ParamSpec("scLP", "Detector high cut", 60, 20000, 20000, .log, "Hz"),
+                    .pick("model", "Character", ["Clean", "Punchy", "Smooth", "Glue"]), .flag("auto", "Automatic Release"),
+                    ParamSpec("drive", "Saturation", 0, 1, 0, .linear, "%"), .flag("listen", "Hear the Detector"),
                 ]
             ) { Compressor($0) },
             EffectKind(
@@ -99,7 +111,7 @@ enum EffectLibrary {
                 id: "limiter", name: "Limiter", category: "Dynamics", about: "Loudness with a hard ceiling",
                 specs: [
                     ParamSpec("gain", "Loudness", 0, 24, 0, .linear, "dB"), ParamSpec("ceiling", "Ceiling", -12, 0, -0.8, .linear, "dB"),
-                    ParamSpec("release", "Release", 0.01, 1, 0.12, .log, "s"),
+                    ParamSpec("release", "Release", 0.01, 1, 0.12, .log, "s"), .flag("tp", "True Peak"),
                 ]
             ) { Limiter($0) },
             EffectKind(
@@ -213,6 +225,7 @@ enum EffectLibrary {
                     .flag("pingpong", "Ping-pong", true), ParamSpec("lowCut", "Low cut", 20, 2000, 180, .log, "Hz"),
                     ParamSpec("highCut", "High cut", 500, 20000, 5500, .log, "Hz"),
                     ParamSpec("wobble", "Wobble", 0, 1, 0.1, .linear, "%"), ParamSpec("duck", "Duck", 0, 1, 0, .linear, "%"), mixSpec(0.25),
+                    .pick("right", "Right time", ["Same as Left"] + syncNames), ParamSpec("tape", "Tape", 0, 1, 0, .linear, "%"),
                 ]
             ) { Delay($0) },
             EffectKind(
@@ -239,49 +252,77 @@ enum EffectLibrary {
                     .flag("swap", "Swap Left and Right"), .flag("flipL", "Invert Left"), .flag("flipR", "Invert Right"),
                 ]
             ) { Width($0) },
-        ] + VoiceEffects.kinds
+        ] + MoreEffects.kinds + VoiceEffects.kinds
 }
 
 // MARK: - Tone
 
-/// The EQ's six filters in order, also used to draw its curve.
+/// The EQ's filters in order, also used to draw its curve: the first six as they always were, then what steeper cuts add, then two more bells.
+let eqCount = 14
 func eqSet(_ f: UnsafeMutablePointer<Biquad>, _ p: (Int) -> Float) {
-    f[0].set(.high, p(0), 0.707)
+    let a = Int(p(12))
+    let b = Int(p(13))
+    f[0].set(.high, p(0), a == 0 ? 0.707 : a == 1 ? 0.541 : 0.51)
     f[1].set(.lowShelf, p(1), 0.7, p(2))
     f[2].set(.peak, p(3), p(5), p(4))
     f[3].set(.peak, p(6), p(8), p(7))
     f[4].set(.highShelf, p(9), 0.7, p(10))
-    f[5].set(.low, min(p(11), 22000), 0.707)
+    let top = min(p(11), 22000)
+    f[5].set(.low, top, b == 0 ? 0.707 : b == 1 ? 0.541 : 0.51)
+    if a > 0 { f[6].set(.high, p(0), a == 1 ? 1.307 : 0.601) }
+    if a > 1 {
+        f[7].set(.high, p(0), 0.9)
+        f[8].set(.high, p(0), 2.563)
+    }
+    if b > 0 { f[9].set(.low, top, b == 1 ? 1.307 : 0.601) }
+    if b > 1 {
+        f[10].set(.low, top, 0.9)
+        f[11].set(.low, top, 2.563)
+    }
+    f[12].set(.peak, p(14), p(16), p(15))
+    f[13].set(.peak, p(17), p(19), p(18))
+}
+/// Which of them do nothing right now.
+func eqIdle(_ k: Int, _ p: (Int) -> Float) -> Bool {
+    switch k {
+    case 0: p(0) <= 11
+    case 1: abs(p(2)) < 0.02
+    case 2: abs(p(4)) < 0.02
+    case 3: abs(p(7)) < 0.02
+    case 4: abs(p(10)) < 0.02
+    case 5: p(11) >= 21900
+    case 6: p(0) <= 11 || p(12) < 0.5
+    case 7, 8: p(0) <= 11 || p(12) < 1.5
+    case 9: p(11) >= 21900 || p(13) < 0.5
+    case 10, 11: p(11) >= 21900 || p(13) < 1.5
+    case 12: abs(p(15)) < 0.02
+    default: abs(p(18)) < 0.02
+    }
 }
 public func eqResponse(_ values: [String: Double], at hz: [Float]) -> [Float] {
     let specs = EffectKind.find("eq")!.specs
     let v = specs.map { Float(values[$0.id] ?? Double($0.def)) }
-    var f = [Biquad](repeating: Biquad(), count: 6)
+    var f = [Biquad](repeating: Biquad(), count: eqCount)
     f.withUnsafeMutableBufferPointer { eqSet($0.baseAddress!) { v[$0] } }
-    return hz.map { h in
-        (v[0] <= 11 ? 0 : f[0].response(h)) + f[1...4].reduce(0) { $0 + $1.response(h) } + (v[11] >= 21900 ? 0 : f[5].response(h))
-    }
+    let on = (0..<eqCount).filter { !eqIdle($0) { v[$0] } }
+    return hz.map { h in on.reduce(0) { $0 + f[$1].response(h) } }
 }
 final class EQ: Effect, @unchecked Sendable {
     let f: UnsafeMutablePointer<Biquad>
     override init(_ k: EffectKind) {
-        f = .allocate(capacity: 12)
-        f.initialize(repeating: Biquad(), count: 12)
+        f = .allocate(capacity: eqCount * 2)
+        f.initialize(repeating: Biquad(), count: eqCount * 2)
         super.init(k)
     }
     deinit { f.deallocate() }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         eqSet(f) { params[$0] }
-        eqSet(f + 6) { params[$0] }
-        for b in 0..<6 {
-            if b == 0 && p(0) <= 11 || b == 5 && p(11) >= 21900 || b == 1 && abs(p(2)) < 0.02 || b == 2 && abs(p(4)) < 0.02
-                || b == 3 && abs(p(7)) < 0.02 || b == 4 && abs(p(10)) < 0.02
-            {
-                continue
-            }
+        eqSet(f + eqCount) { params[$0] }
+        for b in 0..<eqCount {
+            if eqIdle(b, { params[$0] }) { continue }
             for i in 0..<n {
                 l[i] = f[b].tick(l[i])
-                r[i] = f[b + 6].tick(r[i])
+                r[i] = f[b + eqCount].tick(r[i])
             }
         }
     }
@@ -328,11 +369,18 @@ final class FilterFX: Effect, @unchecked Sendable {
     return -slope * q * q / (2 * max(knee, 0.01))
 }
 final class Compressor: Effect, @unchecked Sendable {
-    var gr: Float = 0, hp = SVF(), hr = SVF(), lp = SVF(), lr = SVF()
+    var gr: Float = 0, slow: Float = 0, rms: Float = 0, hp = SVF(), hr = SVF(), lp = SVF(), lr = SVF()
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         let slope = 1 - 1 / p(1)
-        let at = pole(p(2))
-        let rl = pole(p(3))
+        let model = Int(p(9))
+        // Punchy grabs faster and lets the corner be harder, like the transistor ones. Smooth takes its time, like the optical ones.
+        let at = pole(p(2) * (model == 1 ? 0.35 : model == 2 ? 1.6 : 1))
+        let rl = pole(p(3) * (model == 2 ? 0.5 : 1))
+        let knee = p(4) * (model == 1 ? 0.4 : 1) + (model == 2 ? 6 : 0)
+        let auto = p(10) > 0.5 || model >= 2
+        let creep = pole(max(0.25, p(3) * 6))
+        let sat = p(11) + (model == 1 ? 0.12 : 0)
+        let listen = p(12) > 0.5
         let mk = p(5)
         let mix = p(7)
         let sl = cx.sideL ?? l
@@ -354,11 +402,35 @@ final class Compressor: Effect, @unchecked Sendable {
                 a = lp.tick(a).lp
                 b = lr.tick(b).lp
             }
-            let want = compCurve(gainToDb(max(abs(a), abs(b))), p(0), slope, p(4))
+            if listen {
+                l[i] = a
+                r[i] = b
+                continue
+            }
+            var lev = max(abs(a), abs(b))
+            if model == 3 {
+                // Glue listens to the average, not to every peak.
+                rms += (lev * lev * 2 - rms) * 0.004
+                lev = max(rms.squareRoot(), lev * 0.5)
+            }
+            let want = compCurve(gainToDb(lev), p(0), slope, knee)
             gr += (want - gr) * (want < gr ? at : rl)
-            let g = dbToGainFine(gr + mk) * mix + 1 - mix
-            l[i] *= g
-            r[i] *= g
+            var now = gr
+            if auto {
+                // After a short peak it's back at once; what's been held down for long comes back slowly.
+                slow += (gr - slow) * creep
+                now = min(gr, slow * 0.75)
+            }
+            let g = dbToGainFine(now + mk)
+            var u = l[i] * g
+            var v = r[i] * g
+            if sat > 0.001 {
+                let d = 1 + sat * 4
+                u += (softclip(u * d) / d - u) * min(1, sat * 2)
+                v += (softclip(v * d) / d - v) * min(1, sat * 2)
+            }
+            l[i] = u * mix + l[i] * (1 - mix)
+            r[i] = v * mix + r[i] * (1 - mix)
         }
         meter.value = gr
     }
@@ -404,9 +476,14 @@ final class Limiter: Effect, @unchecked Sendable {
     static let look = 96
     var dl = DelayLine(256), dr = DelayLine(256), g: Float = 1, sum = Float(Limiter.look), w = 0
     let box = allocate(Limiter.look), dqV = allocate(256), dqI = UnsafeMutablePointer<Int>.allocate(capacity: 256)
-    var head = 0, tail = 0, t = 0
+    var head = 0, tail = 0, t = 0, long = Limiter.look
+    /// Three moments between each two samples, twelve taps each, from the newest on.
+    private let taps = allocate(36)
+    /// How much later a peak between the samples is known.
+    private static let wait = 6
     override init(_ k: EffectKind) {
         for i in 0..<Limiter.look { box[i] = 1 }
+        for (p, h) in LoudnessMeter.between.enumerated() { for i in 0..<12 { taps[p * 12 + i] = h[i] } }
         super.init(k)
     }
     deinit {
@@ -415,6 +492,7 @@ final class Limiter: Effect, @unchecked Sendable {
         box.deallocate()
         dqV.deallocate()
         dqI.deallocate()
+        taps.deallocate()
     }
     override var latency: Int { Limiter.look - 1 }  // every averaged gain then already knows about the sample leaving
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
@@ -422,10 +500,32 @@ final class Limiter: Effect, @unchecked Sendable {
         let ceil = dbToGainFine(p(1))
         let rel = pole(p(2))
         var low: Float = 1
+        // What's between the samples is known a little later, so the gain is averaged over that much less.
+        let tp = p(3) > 0.5
+        let span = tp ? Limiter.look - Limiter.wait : Limiter.look
+        if span != long {
+            long = span
+            w = 0
+            for k in 0..<Limiter.look { box[k] = g }
+            sum = g * Float(span)
+        }
         for i in 0..<n {
             let a = l[i] * inG
             let b = r[i] * inG
-            let pk = max(abs(a), abs(b))
+            dl.write(a)
+            dr.write(b)
+            var pk = max(abs(a), abs(b))
+            if tp {
+                for q in 0..<3 {
+                    var u: Float = 0
+                    var v: Float = 0
+                    for k in 0..<12 {
+                        u += taps[q * 12 + k] * dl.at(k + 1)
+                        v += taps[q * 12 + k] * dr.at(k + 1)
+                    }
+                    pk = max(pk, max(abs(u), abs(v)))
+                }
+            }
             let need = pk > ceil ? ceil / pk : 1
             while tail > head, dqV[(tail - 1) & 255] >= need { tail -= 1 }
             dqV[tail & 255] = need
@@ -439,14 +539,12 @@ final class Limiter: Effect, @unchecked Sendable {
             sum += g - box[w]
             box[w] = g
             w += 1
-            if w == Limiter.look {
+            if w >= span {
                 w = 0
                 sum = 0
-                for k in 0..<Limiter.look { sum += box[k] }
+                for k in 0..<span { sum += box[k] }
             }  // stops rounding error building up
-            let q = min(sum / Float(Limiter.look), 1)
-            dl.write(a)
-            dr.write(b)
+            let q = min(sum / Float(span), 1)
             l[i] = clampf(dl.at(Limiter.look) * q, -ceil, ceil)
             r[i] = clampf(dr.at(Limiter.look) * q, -ceil, ceil)
             low = min(low, q)
@@ -877,7 +975,8 @@ final class BeatRepeat: Effect, @unchecked Sendable {
 // MARK: - Space
 
 final class Delay: Effect, @unchecked Sendable {
-    var dl = DelayLine(400_000), dr = DelayLine(400_000), t: Float = 0, ph: Float = 0, a = (SVF(), SVF(), SVF(), SVF()), env: Float = 0
+    var dl = DelayLine(400_000), dr = DelayLine(400_000), t: Float = 0, tr: Float = 0, ph: Float = 0, a = (SVF(), SVF(), SVF(), SVF()),
+        env: Float = 0
     let sine = Wavetable.sine
     deinit {
         dl.free()
@@ -885,21 +984,33 @@ final class Delay: Effect, @unchecked Sendable {
     }
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         let want = min(390_000, syncBeats(Int(p(0)), cx.bar) * 60 / cx.tempo * sr)
+        let own = Int(p(8))
+        let other = own == 0 ? want : min(390_000, syncBeats(own - 1, cx.bar) * 60 / cx.tempo * sr)
+        let tape = p(9)
         let fb = p(1)
         let pp = p(2) > 0.5
         let m = p(7)
-        if t == 0 { t = want }
+        if t == 0 {
+            t = want
+            tr = other
+        }
         a.0.set(p(3), 0.6)
         a.1.copyCoefs(a.0)
         a.2.set(p(4), 0.6)
         a.3.copyCoefs(a.2)
         for i in 0..<n {
             t += (want - t) * 0.0004
+            tr += (other - tr) * 0.0004
             ph += 0.4 / sr
             if ph >= 1 { ph -= 1 }
-            let d = max(2, t + sinCycles(ph, sine) * p(5) * 60)
-            let x = a.2.tick(a.0.tick(dl.read(d)).hp).lp
-            let y = a.3.tick(a.1.tick(dr.read(d)).hp).lp
+            let sway = sinCycles(ph, sine) * p(5) * 60
+            var x = a.2.tick(a.0.tick(dl.read(max(2, t + sway))).hp).lp
+            var y = a.3.tick(a.1.tick(dr.read(max(2, tr + sway))).hp).lp
+            if tape > 0.001 {
+                // Every time round it gets a little thicker, as on tape.
+                x += (softclip(x * (1 + tape * 5) + tape * 0.08) / (1 + tape * 2.5) - x) * tape
+                y += (softclip(y * (1 + tape * 5) + tape * 0.08) / (1 + tape * 2.5) - y) * tape
+            }
             env += (max(abs(l[i]), abs(r[i])) - env) * (max(abs(l[i]), abs(r[i])) > env ? 0.01 : 0.0001)
             if pp {
                 let s = (l[i] + r[i]) * 0.6

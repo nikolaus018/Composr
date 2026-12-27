@@ -111,7 +111,7 @@ public enum Exporter {
             let lim = k.make(k)
             let n = x[0].count
             let g = Float(pow(10, min(0, gain) / 20))
-            lim.params.apply(["gain": Float(max(0, gain)), "ceiling": Float(ceiling), "release": 0.15])
+            lim.params.apply(["gain": Float(max(0, gain)), "ceiling": Float(ceiling), "release": 0.15, "tp": 1])
             var padL = x[0].map { $0 * g } + [Float](repeating: 0, count: Limiter.look)
             var padR = x[1].map { $0 * g } + [Float](repeating: 0, count: Limiter.look)
             let total = n + Limiter.look

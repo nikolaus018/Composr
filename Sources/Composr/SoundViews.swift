@@ -6,7 +6,9 @@ import SwiftUI
 struct EQCurve: View {
     var slot: EffectSlot, tint: Color, track: ID, set: (String, Double) -> Void
     @State private var grab: Int?
-    static let bands = [("lowF", "lowG"), ("midF", "midG"), ("mid2F", "mid2G"), ("highF", "highG")]
+    static let bands = [
+        ("lowF", "lowG"), ("midF", "midG"), ("mid2F", "mid2G"), ("highF", "highG"), ("mid3F", "mid3G"), ("mid4F", "mid4G"),
+    ]
     private func v(_ i: String) -> Double { slot.params[i] ?? Double(EffectKind.find("eq")!.specs.first { $0.id == i }!.def) }
     private func x(_ f: Double, _ W: CGFloat) -> CGFloat { log(f / 20) / log(1000) * W }
     private func y(_ d: Double, _ H: CGFloat) -> CGFloat { H / 2 - d / 20 * H / 2 }
@@ -191,5 +193,38 @@ struct ClipSettings: View {
     }
     private func change(_ c: AudioClip, _ key: String? = nil, _ f: @escaping (inout AudioClip) -> Void) {
         app.editPart(nil, key.map { "clip" + $0 }) { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { f(&p.clips[i]) } }
+    }
+}
+
+/// Sixteen steps to draw across, for the step gate.
+struct StepBars: View {
+    var slot: EffectSlot, set: (String, Double) -> Void
+    private static let start = Dictionary(uniqueKeysWithValues: EffectKind.find("steps")!.specs.map { ($0.id, Double($0.def)) })
+    private func v(_ i: Int) -> Double { slot.params["s\(i + 1)"] ?? Self.start["s\(i + 1)"] ?? 0 }
+    var body: some View {
+        GeometryReader { g in
+            Canvas { c, s in
+                let w = s.width / 16
+                for i in 0..<16 {
+                    let r = CGRect(x: CGFloat(i) * w + 1, y: 0, width: w - 2, height: s.height)
+                    c.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(.primary.opacity(i % 4 == 0 ? 0.12 : 0.07)))
+                    let h = s.height * v(i)
+                    c.fill(
+                        Path(roundedRect: CGRect(x: r.minX, y: s.height - h, width: r.width, height: h), cornerRadius: 3),
+                        with: .color(.accentColor))
+                }
+            }.contentShape(Rectangle()).gesture(
+                DragGesture(minimumDistance: 0).onChanged { d in
+                    let i = min(15, max(0, Int(d.location.x / g.size.width * 16)))
+                    let y = 1 - d.location.y / g.size.height
+                    // A click switches a step on or off, a drag draws.
+                    let still = hypot(d.translation.width, d.translation.height) < 3
+                    if still, d.location == d.startLocation {
+                        set("s\(i + 1)", v(i) > 0.5 ? 0 : 1)
+                    } else if !still {
+                        set("s\(i + 1)", min(1, max(0, y > 0.94 ? 1 : y < 0.06 ? 0 : y)))
+                    }
+                })
+        }.help("Click a step to switch it, or drag across to draw").accessibilityLabel("Steps")
     }
 }

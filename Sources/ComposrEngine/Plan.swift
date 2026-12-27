@@ -252,13 +252,15 @@ public final class Plan: @unchecked Sendable {
     let latency: Int
     /// Which version this is. A different slot means a different set of instruments.
     let slot: Int
+    let scale: UInt16
     let chords: Block<ChordMark>
     /// Move here when adopted (beats).
     var jump: Double?
     init(
         tracks: [PlanTrack], tempo: TempoMap, bar: Double, unit: Double = 1, lengthBeats: Double, loop: ClosedRange<Double>?, slot: Int,
-        jump: Double?, latency: Int = 0, chords: [ChordMark] = []
+        jump: Double?, latency: Int = 0, chords: [ChordMark] = [], scale: UInt16 = 0xFFF
     ) {
+        self.scale = scale
         self.chords = Block(chords)
         self.tracks = ContiguousArray(tracks)
         self.tempo = tempo

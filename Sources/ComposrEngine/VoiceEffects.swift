@@ -269,14 +269,20 @@ final class Doubler: Effect, @unchecked Sendable {
 
 /// Moves the pitch and the size of the throat separately, one cycle of the voice at a time.
 /// It has to know a little of what comes next, so it runs late, and the other channels wait for it.
-final class VocalTransformer: Effect, @unchecked Sendable {
+class VocalTransformer: Effect, @unchecked Sendable {
     static let late = 1920
     private struct Mark { var at = 0, period: Float = 240, voiced = false }
     private var inL = DelayLine(8192), inR = DelayLine(8192), now = 0, outAt = 0.0
     private let sumL = allocate(8192), sumR = allocate(8192), marks = UnsafeMutablePointer<Mark>.allocate(capacity: 128),
         low = allocate(1024), d = allocate(260), periods = allocate(64)
     private var count = 0, fill = 0, lp = Biquad(), lp2 = Biquad(), wet: Float = 0, held: Float = 0, lost = 0
-    override var latency: Int { VocalTransformer.late }
+    final override var latency: Int { VocalTransformer.late }
+    /// How far to move a cycle this long, as a ratio.
+    func turn(_ period: Float) -> Float { semis(p(0)) }
+    /// The voice stopped, or has no pitch.
+    func rest() {}
+    var shape: Float { semis(p(1)) }
+    var amount: Float { abs(p(0)) < 0.02 && abs(p(1)) < 0.02 ? 0 : p(2) }
     override init(_ k: EffectKind) {
         marks.initialize(repeating: Mark(), count: 128)
         super.init(k)
@@ -366,8 +372,7 @@ final class VocalTransformer: Effect, @unchecked Sendable {
         }
         let first = now - n - L
         let end = first + n
-        let up = semis(p(0))
-        let size = semis(p(1))
+        let size = shape
         // Marks on the strongest point of every cycle, a little further than the grains reach.
         while true {
             let last = count > 0 ? marks[(count - 1) & 127] : Mark(at: max(0, first - 800))
@@ -400,7 +405,8 @@ final class VocalTransformer: Effect, @unchecked Sendable {
             let half = Int(m.period)
             let o = Int(outAt)
             guard o - half < end else { break }
-            let ratio = m.voiced ? up : 1
+            if !m.voiced { rest() }
+            let ratio = m.voiced ? turn(m.period) : 1
             let step = m.period / ratio
             let fr = m.voiced ? size : 1
             let g = min(1.4, max(0.7, step / m.period))
@@ -414,7 +420,7 @@ final class VocalTransformer: Effect, @unchecked Sendable {
             }
             outAt += Double(max(8, step))
         }
-        let on: Float = abs(p(0)) < 0.02 && abs(p(1)) < 0.02 ? 0 : p(2)
+        let on = amount
         for i in 0..<n {
             let k = (first + i) & 8191
             let back = L + n - i

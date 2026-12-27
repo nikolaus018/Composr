@@ -406,6 +406,7 @@ public final class Compiler: @unchecked Sendable {
             strip.params.apply(mix, skip: driven[ObjectIdentifier(strip.params)] ?? [])
             for (slot, fx) in chains[i] {
                 fx.params.apply(slot.params.mapValues { Float($0) }, skip: driven[ObjectIdentifier(fx.params)] ?? [])
+                fx.ready()
             }
 
             let edges: [Edge] =
@@ -445,7 +446,8 @@ public final class Compiler: @unchecked Sendable {
         for k in aligns.keys where k.hasPrefix(prefix) && !live.contains(k) { aligns[k] = nil }
         return Plan(
             tracks: out, tempo: tempo, bar: song.barLength, unit: song.beatUnit, lengthBeats: Compiler.length(song, o.scope), loop: o.loop,
-            slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo))
+            slot: o.slot, jump: o.jump, latency: leave[master], chords: Compiler.chords(song, places, tempo),
+            scale: Compiler.bits(song.key.scale.steps.map { $0 + song.key.tonic }))
     }
 
     private static func bits(_ pcs: [Int], _ up: Int = 0) -> UInt16 { pcs.reduce(0) { $0 | 1 << UInt16(mod($1 + up, 12)) } }

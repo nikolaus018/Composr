@@ -812,6 +812,8 @@ public struct EffectSlot: Codable, Hashable, Identifiable, Sendable {
         self.bypass = bypass
         self.sidechain = sidechain
     }
+    /// One that's just been added. Controls that came later than the effect start out the better way here, and stay as they were in songs from before.
+    public static func fresh(_ type: String) -> EffectSlot { EffectSlot(type, type == "limiter" ? ["tp": 1, "ceiling": -1] : [:]) }
 }
 
 public struct Track: Codable, Hashable, Identifiable, Sendable {
