@@ -12,7 +12,16 @@ fi
 rmdir $L 2> /dev/null; [ "$1" = copy ] && exit
 run() {
   mkdir -p testhome/$2; [[ $1 = assist || $1 = window ]] && rm -rf testhome/$2/*.(composr)(N) testhome/$2/Exports
-  COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $T/Contents/MacOS/Composr
+  # Each has settings of its own. When all copies shared them, a random user could switch something off for everyone.
+  local A=build/copies/$2.app id=win.ringtwo.composr.test.$2 c
+  if [ ! -e $A ] || [ $T/Contents/MacOS/Composr -nt $A/Contents/MacOS/Composr ]; then
+    mkdir -p build/copies; rm -rf $A; cp -Rc $T $A; plutil -replace CFBundleIdentifier -string $id $A/Contents/Info.plist; codesign -f -s - $A 2> /dev/null; touch $A/Contents/MacOS/Composr
+  fi
+  defaults delete $id > /dev/null 2>&1
+  COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $A/Contents/MacOS/Composr; c=$?
+  # Nothing of it stays on this Mac.
+  defaults delete $id > /dev/null 2>&1; rm -f ~/Library/Preferences/$id.plist
+  return $c
 }
 if [ "$1" = mic ]; then run mic self; exit; fi
 export COMPOSR_SILENT=1

@@ -339,10 +339,12 @@ extension SelfTest {
         a.play(from: 0)
         await wait(0.9)
         beat()
+        await until { find(RackCanvas.self)?.head.isHidden == false && (find(TracksCanvas.self)?.head.frame.minX ?? 0) > 1 }
         let over = find(TracksCanvas.self)?.head
         check(
             over?.isHidden == false && over!.frame.minX > 1 && find(RackCanvas.self)?.head.isHidden == false,
-            "the playhead moves over the tracks and through the open region")
+            "the playhead moves over the tracks and through the open region",
+            "\(over?.isHidden == false) \(over?.frame.minX ?? -1) \(find(RackCanvas.self)?.head.isHidden == false) \(a.pane) \(a.engine.beat()) \(a.playing)")
         a.stop()
         a.rewind()
         await wait(0.3)

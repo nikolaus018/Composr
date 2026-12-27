@@ -154,7 +154,7 @@ final class GridHost: NSView {
         let v = scroll.contentView.bounds
         guard v.height > 20 else { return }
         mid = v.midY / canvas.rowH
-        inside = canvas.notesInView
+        inside = canvas.notesNearlyInView
     }
     override func layout() {
         laying = true
@@ -624,6 +624,12 @@ final class NoteCanvas: NSView {
         let v = enclosingScrollView?.contentView.bounds ?? visibleRect
         return r.lowerBound >= v.minY - 1 && r.upperBound <= v.maxY + 1
     }
+    /// Like that, but a note that's cut off a little at the edge still counts as one people see.
+    var notesNearlyInView: Bool {
+        guard let r = noteRows else { return false }
+        let v = (enclosingScrollView?.contentView.bounds ?? visibleRect).insetBy(dx: 0, dy: -rowH * 0.7)
+        return r.lowerBound >= v.minY && r.upperBound <= v.maxY
+    }
     func centerRows() { if let r = noteRows { scrollTo(y: (r.lowerBound + r.upperBound) / 2 - view.height / 2) } }
     /// Zooms around a point, which stays under the fingers.
     func zoom(_ kx: CGFloat, _ ky: CGFloat, at p: CGPoint) {
@@ -664,7 +670,7 @@ final class NoteCanvas: NSView {
         super.viewWillMove(toWindow: w)
         if w == nil, window != nil, let v = enclosingScrollView?.contentView.bounds, v.width > 20 {
             app?.places["roll" + state.place] = AppModel.Place(
-                zoomX: zoomX, zoomY: zoomY, at: CGPoint(x: v.minX, y: v.midY / rowH), notesInView: notesInView)
+                zoomX: zoomX, zoomY: zoomY, at: CGPoint(x: v.minX, y: v.midY / rowH), notesInView: notesNearlyInView)
         }
     }
     private var pinch = (x: true, y: true)
