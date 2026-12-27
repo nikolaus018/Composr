@@ -435,6 +435,20 @@ extension Assistant {
                 } else {
                     throw AssistError("note_repeat is off, \(AppModel.repeats.map(\.name).joined(separator: ", ")).")
                 }
+            case "mix_reference":
+                let q = v.text ?? (v.bool == true ? "on" : "off")
+                switch q.lowercased() {
+                case "on", "off":
+                    guard app.mixReference.name != nil else {
+                        throw AssistError("This song has no reference track yet. Give the path of an audio file on this Mac.")
+                    }
+                    app.mixReference.hear(q.lowercased() == "on", app)
+                case "none": app.mixReference.clear(app)
+                default:
+                    let u = URL(fileURLWithPath: (q as NSString).expandingTildeInPath)
+                    guard FileManager.default.fileExists(atPath: u.path) else { throw AssistError("There's no file at \(q).") }
+                    app.mixReference.choose(u, app, play: false)
+                }
             case "fold_to_scale": app.onlyKeyNotes = try on()
             case "ghost_notes": app.ghosts = try on()
             case "shortcuts": try shortcuts(v)
@@ -489,6 +503,7 @@ extension Assistant {
                         separator: ", ")),
             "click_sound: \(["click", "wood block", "tone"][min(2, app.click.sound)])", "click_split: \(app.click.split)",
             "click_volume: \(Int(app.click.volume * 100))",
+            "mix_reference: \(app.mixReference.name.map { "\($0), \(app.mixReference.on ? "on" : "off")" } ?? "none")",
             "note_repeat: \(AppModel.repeats.first { $0.beats == app.noteRepeat }?.name ?? "off")",
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",
             "ghost_notes: \(app.ghosts ? "on" : "off")", "keyboard: \(app.keysOpen ? "on" : "off")",

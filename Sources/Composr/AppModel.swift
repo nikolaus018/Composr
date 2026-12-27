@@ -449,6 +449,7 @@ enum PartTab: String, CaseIterable {
     var mixFilter = MixFilter.all
     /// How loud the song has been since it was started.
     @ObservationIgnored let loudness = LoudnessMeter()
+    let mixReference = MixReference()
     @ObservationIgnored private var wasPlaying = false
     @ObservationIgnored var writtenTo = 0.0
     var referencing = false
@@ -690,6 +691,7 @@ enum PartTab: String, CaseIterable {
         Keys.letGo()
         recoverTake()
         findSinging()
+        mixReference.opened(self)
         Memory.giveBack()
         let used = s.audioInUse
         let gone = s.files.filter {

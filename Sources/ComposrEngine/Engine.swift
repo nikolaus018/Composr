@@ -391,6 +391,14 @@ public final class AudioEngine: @unchecked Sendable {
     public func noteOff(_ t: ID, _ pitch: Int, host: UInt64 = 0, midi: Bool = false) {
         renderer.play(live: NoteEvent(kind: .off, pitch: Int32(pitch)), track: t, host: host, midi: midi)
     }
+    private var comparison: Comparison?
+    /// The finished song the mix can be switched to. The one before stays alive until the audio thread has surely let go of it.
+    public func compare(_ c: Comparison?) {
+        let old = comparison
+        comparison = c
+        renderer.compare(c)
+        if let old { DispatchQueue.global().asyncAfter(deadline: .now() + 2) { withExtendedLifetime(old) {} } }
+    }
     /// Held keys that repeat in time with the song.
     public private(set) lazy var repeating: NoteRepeat = NoteRepeat(
         moment: { [weak self] h in

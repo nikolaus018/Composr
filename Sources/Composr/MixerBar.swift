@@ -31,6 +31,7 @@ struct MixBar: View {
                 ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.fixedSize().help(
                 "Move any control while the song plays and it's written down. Touch: until you let go. Latch: until the song stops.")
+            ReferenceSwitch()
             Spacer(minLength: 0)
             LoudnessReadout()
         }.controlSize(.small).padding(.horizontal, 14).frame(height: 36)

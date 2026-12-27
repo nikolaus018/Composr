@@ -48,6 +48,12 @@ public final class Renderer: @unchecked Sendable {
     /// Rolling mono tap for the spectrum display.
     /// What comes out of the master, without the metronome, for the loudness meter.
     public let master = Ring<SIMD2<Float>>(capacity: 32768)
+    /// A finished song that's heard instead of this one while it's switched on.
+    private let compared = Atomic<UnsafeRawPointer?>(nil)
+    /// Whoever sets it keeps it alive for a moment after it's been replaced.
+    func compare(_ c: Comparison?) {
+        compared.store(c.map { UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque()) }, ordering: .releasing)
+    }
     /// One track after its effects, for the spectrum behind its EQ. 0 is none.
     public let watched = Ring<Float>(capacity: 16384), watch = Atomic<UInt64>(0)
 
@@ -586,6 +592,9 @@ public final class Renderer: @unchecked Sendable {
         lastL = outL[n - 1]
         lastR = outR[n - 1]
         if playing { for i in 0..<n { master.push(SIMD2(outL[i], outR[i])) } }
+        if let c = compared.load(ordering: .acquiring) {
+            Unmanaged<Comparison>.fromOpaque(c).takeUnretainedValue().mix(outL, outR, n, playing: playing)
+        }
         if playing, metronome || pos < startAt { click(outL, outR, n, p) } else { clickEnv = 0 }
         var a: Float = 0
         var b: Float = 0
