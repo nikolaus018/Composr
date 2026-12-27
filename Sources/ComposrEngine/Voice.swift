@@ -156,6 +156,32 @@ public enum VoiceAnalysis {
         }
         return out
     }
+    /// The notes as they were heard, then cut and joined the way somebody did by hand.
+    public static func notes(_ t: PitchTrack, _ edits: [PitchEdit]) -> [SungNote] {
+        var o = notes(t)
+        let h = Double(PitchTrack.hop) / engineRate
+        /// The middle of what's sung between two moments.
+        func pitch(_ a: Double, _ b: Double, _ or: Double) -> Double {
+            let i = max(0, Int(a / h))
+            let j = min(t.midi.count, Int(b / h))
+            guard j > i else { return or }
+            let v = t.midi[i..<j].filter { $0 > 0 }.sorted()
+            return v.isEmpty ? or : Double(v[v.count / 2])
+        }
+        for e in edits.filter({ $0.kind == .split || $0.kind == .join }).sorted(by: { $0.time < $1.time }) {
+            if e.kind == .split {
+                guard let i = o.firstIndex(where: { $0.start < e.time - 0.05 && $0.end > e.time + 0.05 }) else { continue }
+                let n = o[i]
+                o[i] = SungNote(start: n.start, end: e.time, pitch: pitch(n.start, e.time, n.pitch))
+                o.insert(SungNote(start: e.time, end: n.end, pitch: pitch(e.time, n.end, n.pitch)), at: i + 1)
+            } else {
+                guard let i = o.firstIndex(where: { abs($0.start - e.time) < 0.05 }), i > 0 else { continue }
+                let n = o.remove(at: i)
+                o[i - 1] = SungNote(start: o[i - 1].start, end: n.end, pitch: pitch(o[i - 1].start, n.end, o[i - 1].pitch))
+            }
+        }
+        return o
+    }
     public static func notes(_ t: PitchTrack) -> [SungNote] {
         let h = Double(PitchTrack.hop) / engineRate
         var out: [SungNote] = []
@@ -283,7 +309,9 @@ extension Array {
 
 enum Stretcher {
     /// Pitch-synchronous overlap-add: moves pitch and time of a single voice while keeping its character.
-    static func voice(_ chans: [[Float]], track: PitchTrack, map: TimeMap, length: Int, shift: (Double) -> Double, formant: Double)
+    static func voice(
+        _ chans: [[Float]], track: PitchTrack, map: TimeMap, length: Int, shift: (Double) -> Double, formant: (Double) -> Double
+    )
         -> [[Float]]
     {
         let mono = chans[0]
@@ -319,7 +347,6 @@ enum Stretcher {
         var out = chans.map { _ in [Float](repeating: 0, count: length + 4096) }
         var pos = 0.0
         var j = 0
-        let fr = pow(2, formant / 12)
         while pos < Double(length) {
             let s = map.source(pos / engineRate) * engineRate
             while j + 1 < marks.count, abs(Double(marks[j + 1]) - s) <= abs(Double(marks[j]) - s) { j += 1 }
@@ -327,6 +354,7 @@ enum Stretcher {
             let p = periods[j]
             let ratio = voiced[j] ? pow(2, shift(s / engineRate) / 12) : 1
             let step = p / ratio
+            let fr = voiced[j] ? pow(2, formant(s / engineRate) / 12) : 1
             // Grains span two source periods; their spacing sets the new pitch.
             let half = Int(p)
             let c = marks[j]
@@ -337,7 +365,7 @@ enum Stretcher {
                     let di = o + k
                     guard di >= 0, di < length else { continue }
                     let w = 0.5 + 0.5 * cos(Float(k) / Float(half + 1) * .pi)
-                    let sp = Double(c) + Double(k) * (voiced[j] ? fr : 1)
+                    let sp = Double(c) + Double(k) * fr
                     let si = Int(sp.rounded(.down))
                     guard si >= 0, si + 1 < n else { continue }
                     let f = Float(sp - Double(si))

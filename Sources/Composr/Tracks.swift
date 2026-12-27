@@ -659,6 +659,86 @@ extension AppModel {
         }
     }
 
+    /// Writes down what a recording plays, as notes or drums on a new track at the same place. The original stays, muted.
+    /// - Parameter kind: nil listens for what it is.
+    /// - Returns: what was found, in words.
+    @discardableResult func notes(from u: ID, as kind: AudioToNotes.Kind? = nil) async throws -> String {
+        guard let p = song.region(u), let t = song.track(of: p.use), let k = song.track(t), let c = song.clip(in: u) else {
+            throw AssistError("Only a recording can be turned into notes.")
+        }
+        guard finishing == nil else { throw AssistError("Something else is being worked out right now.") }
+        finishing = "Listening for notes…"
+        defer { finishing = nil }
+        let st = engine.store
+        let whole = store?.url
+        let key = song.key(at: p.start)
+        let (what, got) = try await Task.detached { () -> (AudioToNotes.Kind, [AudioToNotes.Note]) in
+            let x = st.flatten(c)
+            let what = kind ?? AudioToNotes.kind(x[0])
+            return (what, what == .drums ? try AudioToNotes.drums(x) : AudioToNotes.melody(st.sung(c).notes, in: x[0], key: key))
+        }.value
+        guard store?.url == whole, song.region(u) != nil else {
+            throw AssistError("The song changed in the meantime, so nothing was added.")
+        }
+        guard !got.isEmpty else {
+            throw AssistError(what == .drums ? "No clear hits were heard in \(k.name)." : "No held notes were heard in \(k.name).")
+        }
+        let beats = c.tempo / 60
+        let played = got.map { PlayedNote(pitch: $0.pitch, start: $0.start * beats, length: $0.length * beats, velocity: $0.velocity) }
+            .filter { $0.start < p.length - 0.02 }
+        let preset = Library.preset(what == .drums ? "808 Kit" : "Grand Piano")
+        var new = Track(
+            name: freeName(k.name + (what == .drums ? " Drums" : " Notes")), kind: what == .drums ? .drums : .instrument,
+            color: (k.color + 1) % 10, sound: Sound(preset: preset.name), volume: -6)
+        new.effects = freshEffects(preset)
+        if what == .melody { new.sends = song.track("reverb") == nil ? [:] : ["reverb": -20] }
+        var made: ID?
+        edit(label: "Audio to Notes") { s in
+            s.tracks.insert(new, at: s.trackIndex(t)! + 1)
+            guard let r = s.newRegion(on: new.id, at: p.start, length: p.length, name: new.name), let q = s.region(r),
+                let i = s.sectionIndex(q.use.section), let cx = s.regionContext(r)
+            else { return }
+            made = r
+            var part = Part(feel: "straight")
+            if what == .drums {
+                for (pitch, hits) in Dictionary(grouping: played, by: \.pitch).sorted(by: { $0.key < $1.key }) {
+                    let name = DrumKit.slots.first { $0.0 == pitch }?.1 ?? "Pad"
+                    let y = Rhythm(
+                        name: name, length: p.length, grid: 0.25, hits: hits.map { Hit($0.start, velocity: $0.velocity, exact: true) })
+                    s.rhythms.append(y)
+                    part.lanes.append(
+                        Lane(name: name, steps: [NoteStep([pitch])], rhythm: y.id, articulation: Articulation(.ring), follow: .off))
+                }
+            } else {
+                let l = Lane(name: "Played", rhythm: "", articulation: Articulation(.played), follow: .off)
+                let (l2, y) = NoteEdit.write(
+                    played.map {
+                        GridNote(lane: l.id, time: $0.start, pitch: $0.pitch, velocity: $0.velocity, length: $0.length, exact: true)
+                    }, to: l, in: cx, grid: 0.25, name: "Played")
+                s.rhythms.append(y)
+                part.lanes = [l2]
+            }
+            s.sections[i].parts[new.id] = part
+            if let i = s.arrangement.firstIndex(where: { $0.id == u }) { s.arrangement[i].muted = true }
+        }
+        if let made {
+            regionsPicked = [made]
+            span = nil
+            open(region: made)
+        }
+        return "\(played.count) \(what == .drums ? "hits" : "notes") on the new track \(new.name)"
+    }
+    func notesFromPicked(as kind: AudioToNotes.Kind? = nil) {
+        guard let u = chosenRegions.first else { return }
+        Task {
+            do { notice = try await notes(from: u, as: kind) + ". The recording is muted. Choose any sound for it." } catch let e
+                as AssistError
+            {
+                notice = e.message
+            } catch { notice = "It couldn't be turned into notes: \(error.localizedDescription)" }
+        }
+    }
+
     // MARK: Tempo
     func askTempo(at b: Double) {
         named = Notation.short(song.bpm(at: b), 2)
@@ -855,7 +935,13 @@ extension AppModel {
                     p.start, p.end, track: t, only: Set(ids), effects: true,
                     name: p.use.id == region ? self.song.section(p.use.section)?.name ?? "Bounce" : "Bounce", replace: false)
             }
-            if song.clip(in: region) != nil { m.add("Split into Instruments") { [weak self] in self?.splitPicked(region) } }
+            if song.clip(in: region) != nil {
+                m.add("Split into Instruments") { [weak self] in self?.splitPicked(region) }
+                m.sub("Audio to Notes") { n in
+                    n.add("Melody") { [weak self] in self?.notesFromPicked(as: .melody) }
+                    n.add("Drums") { [weak self] in self?.notesFromPicked(as: .drums) }
+                }
+            }
             m.add("Save as Sample") { [weak self] in
                 guard let self else { return }
                 self.keepSample { await self.saveSample(use: region) }

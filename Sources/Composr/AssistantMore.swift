@@ -2,6 +2,7 @@ import AppKit
 import ComposrAssist
 import ComposrCore
 import ComposrEngine
+import ComposrReference
 
 /// What reaches past the song itself: samples on disk, the transport, what's on screen, versions and the app's own settings.
 extension Assistant {
@@ -163,7 +164,7 @@ extension Assistant {
             }
             app.pane = was.2
             return said
-        case "split", "bounce":
+        case "split", "bounce", "to_notes":
             guard app.isOpen else { throw AssistError("No song is open.") }
             let t = try app.song.find(track: a["track"].text, focus)
             let L = app.song.barLength
@@ -192,13 +193,26 @@ extension Assistant {
                 throw AssistError(
                     "Say which recording, with bar: \(hit.map { "\(Int(app.song.bar($0.start) + 0.001))" }.joined(separator: ", ")).")
             }
+            if a["action"].text == "to_notes" {
+                let kind = try a["as"].text.map { q in
+                    guard let k = AudioToNotes.Kind(rawValue: q.lowercased()) else {
+                        throw AssistError("For to_notes \"as\" is melody or drums. Leave it out to have it listen for what it is.")
+                    }
+                    return k
+                }
+                chat.step("Listening for notes…")
+                let said = try await app.notes(from: first.use.id, as: kind)
+                app.markSteps(from: n, by: who, label: "Notes from \(t.name)")
+                wrote(who, "Notes from \(t.name)", old, app.song)
+                return said + ", at the same place. The recording is muted. Read them with look, and give the track a fitting sound."
+            }
             chat.step("Taking it apart…")
             let names = try await app.split(recording: first.use.id)
             app.markSteps(from: n, by: who, label: "Split \(t.name)")
             wrote(who, "Split \(t.name)", old, app.song)
             return
                 "\(t.name) is split into \(names.joined(separator: ", ")), each on its own track at the same place. The original is muted."
-        default: throw AssistError("\"action\" is find, use, save, split, bounce, folders, add_folder or remove_folder.")
+        default: throw AssistError("\"action\" is find, use, save, split, bounce, to_notes, folders, add_folder or remove_folder.")
         }
     }
 

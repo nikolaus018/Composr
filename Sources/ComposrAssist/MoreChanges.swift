@@ -430,7 +430,8 @@ extension Changes {
         "recording": Op(keys: [
             "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "quantize", "use_takes",
             "hear", "silence", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "harmonies", "harmonies_follow",
-            "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "sung_notes", "quantize_notes", "level_at", "fade_shape",
+            "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "sung_notes", "quantize_notes", "quantize_strength",
+            "level_at", "fade_shape",
             "reverse", "normalize", "phrases", "remove",
         ]) { c in
             let t = try c.track()
@@ -684,20 +685,24 @@ extension Changes {
                 if let v = try n("transpose", -24...24) { g.transpose = v }
                 if let v = try n("formant", -6...6) { g.formant = v }
                 if let v = u["notes"]?.text {
-                    g.edits = try v.split(separator: ",").map { i in
-                        let w = i.split(whereSeparator: \.isWhitespace).map(String.init)
-                        guard w.count == 2, let b = Notation.beat(w[0], bar: L).map({ $0 - x.start }), let p = Notation.pitch(w[1]) else {
-                            throw AssistError("Tuned notes look like \"1:2.5 C4, 2:1 Eb4\".")
+                    let kept = g.edits.filter { $0.kind != nil }
+                    g.edits =
+                        try kept
+                        + v.split(separator: ",").map { i in
+                            let w = i.split(whereSeparator: \.isWhitespace).map(String.init)
+                            guard w.count == 2, let b = Notation.beat(w[0], bar: L).map({ $0 - x.start }), let p = Notation.pitch(w[1])
+                            else {
+                                throw AssistError("Tuned notes look like \"1:2.5 C4, 2:1 Eb4\".")
+                            }
+                            guard b > -0.05, b < x.length else {
+                                throw AssistError(
+                                    "\(w[0]) isn't in \(x.name), which goes from \(Notation.position(x.start, bar: L)) to \(Notation.position(x.start + x.length, bar: L))."
+                                )
+                            }
+                            return PitchEdit(
+                                time: b * 60 / x.tempo, pitch: Double(p),
+                                take: (x.compRegions.last { $0.start <= b + 0.02 } ?? x.compRegions.first)?.take.id)
                         }
-                        guard b > -0.05, b < x.length else {
-                            throw AssistError(
-                                "\(w[0]) isn't in \(x.name), which goes from \(Notation.position(x.start, bar: L)) to \(Notation.position(x.start + x.length, bar: L))."
-                            )
-                        }
-                        return PitchEdit(
-                            time: b * 60 / x.tempo, pitch: Double(p),
-                            take: (x.compRegions.last { $0.start <= b + 0.02 } ?? x.compRegions.first)?.take.id)
-                    }
                 }
                 x.tuning = g
                 if g.on, x.stretch == .off { x.stretch = .voice }

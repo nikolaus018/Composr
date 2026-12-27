@@ -74,7 +74,7 @@ extension AudioStore {
         guard v.indices.contains(n) else { return (t, []) }
         var clip = clip
         clip.levels = nil
-        return (t, VoiceAnalysis.entries(VoiceAnalysis.notes(t), in: flatten(clip, v[n])[0]))
+        return (t, VoiceAnalysis.entries(VoiceAnalysis.notes(t, clip.marks(in: v[n])), in: flatten(clip, v[n])[0]))
     }
 }
 

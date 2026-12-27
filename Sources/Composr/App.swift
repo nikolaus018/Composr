@@ -231,6 +231,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     "Split into Instruments", ai: "samples split",
                     on: a.finishing == nil && a.chosenRegions.count == 1 && a.chosenRegions.first.flatMap { a.song.clip(in: $0) } != nil
                 ) { a.splitPicked() },
+                Action(
+                    "Audio to Notes", ai: "samples to_notes",
+                    on: a.finishing == nil && a.chosenRegions.count == 1 && a.chosenRegions.first.flatMap { a.song.clip(in: $0) } != nil
+                ) { a.notesFromPicked() },
                 Action("Move to Playhead", ai: "change region", on: !a.regionsPicked.isEmpty) {
                     let ids = Array(a.regionsPicked)
                     let to = max(0, a.engine.beat())

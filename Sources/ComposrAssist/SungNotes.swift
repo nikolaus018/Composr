@@ -5,7 +5,7 @@ import Foundation
 /// Taking hold of single sung notes, the way the pitch editor does it by hand.
 extension Changes {
     static let sungHelp =
-        "\"sung_notes\" is a list like [{\"at\": \"3:2.5\", \"length\": 2}, {\"at\": \"5:1\", \"to\": \"4:4.75\"}]. Each takes at, to, ms, length, level, reset and take."
+        "\"sung_notes\" is a list like [{\"at\": \"3:2.5\", \"length\": 2}, {\"at\": \"5:1\", \"to\": \"4:4.75\"}]. Each takes at, to, ms, length, level, split (a place inside it), join (true: with the note after it), formant, reset and take."
     /// Whether single sung notes have to be found first. That means listening to the recording, which takes a moment.
     public static func needsSinging(_ list: [JSON]) -> Bool {
         list.contains { $0["op"].text == "recording" && (!$0["sung_notes"].isNull || !$0["quantize_notes"].isNull) }
@@ -40,7 +40,9 @@ extension Changes {
         }
         for j in c.o["sung_notes"].list ?? (c.o["sung_notes"].isNull ? [] : [c.o["sung_notes"]]) {
             guard let o = j.object else { throw AssistError(sungHelp) }
-            if let e = o.keys.first(where: { !["at", "to", "ms", "length", "level", "reset", "take"].contains($0) }) {
+            if let e = o.keys.first(where: {
+                !["at", "to", "ms", "length", "level", "split", "join", "formant", "reset", "take"].contains($0)
+            }) {
                 throw AssistError("A sung note doesn't take \"\(e)\". \(sungHelp)")
             }
             guard let at = try place(j, "at") else { throw AssistError("Say which note with \"at\". \(sungHelp)") }
@@ -60,6 +62,7 @@ extension Changes {
             if j["reset"].bool == true {
                 x.unplace(n.span, among: spans, take: id, voice: v)
                 x.level(nil, from: n.entry, to: n.end, take: id)
+                x.tuning.edits.removeAll { abs($0.time - n.start) < 0.05 && ($0.take == nil || $0.take == id) }
                 did.append("\(name) as it was sung")
             }
             var start = try place(j, "to").map(seconds)
@@ -82,6 +85,35 @@ extension Changes {
                     "\(name) goes from \(Notation.position(beat(r.start), bar: L)) for \(Notation.short((r.end - r.start) * x.tempo / 60, 2)) beats"
                         + (short ? ", because the notes beside it need the rest" : ""))
             }
+            if let b = try place(j, "split") {
+                let t = x.bend(in: v).sung(seconds(b))
+                guard t > n.start + 0.05, t < n.end - 0.05 else {
+                    throw AssistError(
+                        "\"split\" is a place inside the note, which goes from \(Notation.position(from, bar: L)) to \(Notation.position(to, bar: L))."
+                    )
+                }
+                x.tuning.edits.append(PitchEdit(time: t, pitch: 0, take: id, kind: .split))
+                did.append("\(name) split at \(Notation.position(b, bar: L))")
+            }
+            if j["join"].bool == true {
+                guard let k = all.firstIndex(where: { $0.start == n.start }), k + 1 < all.count else {
+                    throw AssistError("No note comes after \(name), so there's nothing to join it with.")
+                }
+                let t = all[k + 1].start
+                x.tuning.edits.removeAll { abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == id) }
+                x.tuning.edits.append(PitchEdit(time: t, pitch: 0, take: id, kind: .join))
+                did.append("\(name) joined with the next")
+            }
+            if !j["formant"].isNull {
+                guard let g = j["formant"].number, (-6...6).contains(g) else {
+                    throw AssistError("\"formant\" goes from -6, deeper, to 6, brighter.")
+                }
+                x.tuning.edits.removeAll { $0.kind == .formant && abs($0.time - n.start) < 0.05 && ($0.take == nil || $0.take == id) }
+                if g != 0 { x.tuning.edits.append(PitchEdit(time: n.start, pitch: g, take: id, kind: .formant)) }
+                did.append("\(name) formant \(Notation.short(g, 1))")
+            }
+            x.tuning.edits.sort { $0.time < $1.time }
+            if x.tuning.edits.contains(where: { $0.kind != nil }), x.stretch == .off { x.stretch = .voice }
             if !j["level"].isNull {
                 let g = j["level"].text?.lowercased() == "silent" ? LevelEdit.silent : j["level"].number
                 guard let g, (-60...24).contains(g) else { throw AssistError("\"level\" is decibels from -60 to 24, or \"silent\".") }
@@ -93,17 +125,18 @@ extension Changes {
             guard let t = c.text("quantize_notes"), let g = try? Notation.grid(t) else {
                 throw AssistError("\"quantize_notes\" is a grid like \"1/8\", \"1/16\" or \"1/8T\".")
             }
+            let much = (try c.number("quantize_strength", 1...100) ?? 100) / 100
             var count = 0
             for (v, all) in voices {
                 for n in all {
                     let b = beat(x.bend(in: v).heard(n.start))
-                    let to = (b / g).rounded() * g
+                    let to = b + ((b / g).rounded() * g - b) * much
                     guard abs(to - b) > 0.01 else { continue }
                     x.place(n.span, start: seconds(to), among: all.map(\.span), take: whose(n, v), voice: v)
                     count += 1
                 }
             }
-            did.append("\(count) sung notes put on the grid")
+            did.append("\(count) sung notes put on the grid\(much < 1 ? ", \(Int(much * 100))% of the way" : "")")
         }
         return did
     }

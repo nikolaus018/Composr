@@ -7,11 +7,11 @@ extension Tuner {
     static func goals(_ t: PitchTrack, tuning: PitchCorrection, key: Key, chords: [ChordEvent], beat: (Double) -> Double) -> [(
         note: SungNote, goal: Double, chord: Chord?
     )] {
-        VoiceAnalysis.notes(t).map { n in
+        VoiceAnalysis.notes(t, tuning.edits).map { n in
             let c = chords.last { $0.beat <= beat((n.start + n.end) / 2) }?.chord ?? chords.first?.chord
             return (
                 n,
-                tuning.edits.min { abs($0.time - n.start) < abs($1.time - n.start) }.flatMap {
+                tuning.edits.filter { $0.kind == nil }.min { abs($0.time - n.start) < abs($1.time - n.start) }.flatMap {
                     abs($0.time - n.start) < 0.05 ? $0.pitch : nil
                 } ?? target(n.pitch, tuning.target, key, c), c
             )

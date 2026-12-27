@@ -858,7 +858,7 @@ struct TuningView: View {
         .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
         .task(
             id:
-                "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(app.tuneVoice)"
+                "\(clip.id)\(clip.comp)\(clip.takes)\(clip.length)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(app.tuneVoice)\(clip.tuning.edits.filter { $0.kind == .split || $0.kind == .join })"
         ) {
             let s = app.engine.store
             let c = clip
@@ -1072,8 +1072,63 @@ final class TuneCanvas: TimeCanvas {
             p.clips[i].stretch = c.stretch
         }
     }
-    /// Puts the starts of the chosen notes, or of all, on the grid.
-    func quantize() {
+    /// Changes what was done to single notes by hand, besides their pitch.
+    private func marks(_ f: @escaping (inout [PitchEdit]) -> Void) {
+        serial += 1
+        let id = s.clip.id
+        app?.editPart(nil, key) { p, _ in
+            guard let c = p.clips.firstIndex(where: { $0.id == id }) else { return }
+            f(&p.clips[c].tuning.edits)
+            p.clips[c].tuning.edits.sort { $0.time < $1.time }
+            if p.clips[c].stretch == .off { p.clips[c].stretch = .voice }
+        }
+    }
+    /// Cuts a note in two where the pointer is, so each half can have a pitch and a place of its own.
+    private func split(_ i: Int, at p: CGPoint) {
+        let n = s.notes[i]
+        let t = bend.sung((Double(p.x) / Double(beatW) - s.clip.start) * 60 / s.clip.tempo)
+        guard t > n.start + 0.05, t < n.end - 0.05 else {
+            NSSound.beep()
+            return
+        }
+        let own = owner(n)
+        let goal = edited(i) ? s.goals[i] : nil
+        marks { e in
+            e.removeAll { $0.kind == .join && abs($0.time - t) < 0.05 }
+            e.append(PitchEdit(time: t, pitch: 0, take: own, kind: .split))
+            // A note that was moved by hand stays there in both halves.
+            if let goal { e.append(PitchEdit(time: t, pitch: goal, take: own)) }
+        }
+        picked = [t]
+    }
+    /// Makes one note of the chosen ones that follow each other.
+    private func join(_ k: [Int]) {
+        let own = k.map { ($0, owner(s.notes[$0])) }
+        let notes = s.notes
+        marks { e in
+            for (i, w) in own.dropFirst() {
+                let t = notes[i].start
+                e.removeAll { abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == w) }
+                e.append(PitchEdit(time: t, pitch: 0, take: w, kind: .join))
+            }
+        }
+        picked = [notes[k[0]].start]
+    }
+    private func size(of i: Int) -> Double {
+        s.clip.marks(in: s.voice).first { $0.kind == .formant && abs($0.time - s.notes[i].start) < 0.05 }?.pitch ?? 0
+    }
+    /// A larger or smaller voice for the chosen notes. Their pitch stays.
+    private func size(_ k: [Int], _ v: Double) {
+        let own = k.map { (s.notes[$0].start, owner(s.notes[$0])) }
+        marks { e in
+            for (t, w) in own {
+                e.removeAll { $0.kind == .formant && abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == w) }
+                if v != 0 { e.append(PitchEdit(time: t, pitch: v, take: w, kind: .formant)) }
+            }
+        }
+    }
+    /// Puts the starts of the chosen notes, or of all, on the grid, all the way or only closer to it.
+    func quantize(_ much: Double = 1) {
         serial += 1
         was = s.clip
         let some = picked.isEmpty ? s.notes : s.notes.filter { picked.contains($0.start) }
@@ -1081,7 +1136,7 @@ final class TuneCanvas: TimeCanvas {
         var c = was
         for n in some {
             let at = c.start + c.bend(in: s.voice).heard(n.start) * c.tempo / 60
-            let to = (at / snap).rounded() * snap
+            let to = at + ((at / snap).rounded() * snap - at) * much
             c.place(n.span, start: (to - c.start) * 60 / c.tempo, among: all, take: owner(n), voice: s.voice)
         }
         keep(c)
@@ -1110,7 +1165,7 @@ final class TuneCanvas: TimeCanvas {
             }
             for (t, g) in v {
                 let own = whose[t] ?? nil
-                p.clips[c].tuning.edits.removeAll { abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == own) }
+                p.clips[c].tuning.edits.removeAll { $0.kind == nil && abs($0.time - t) < 0.05 && ($0.take == nil || $0.take == own) }
                 if let g { p.clips[c].tuning.edits.append(PitchEdit(time: t, pitch: g, take: own)) }
             }
         }
@@ -1131,7 +1186,9 @@ final class TuneCanvas: TimeCanvas {
         let n = s.notes[i]
         return abs(bend.heard(n.start) - n.start) > 0.002 || abs(bend.heard(n.end) - n.end) > 0.002
     }
-    private func edited(_ i: Int) -> Bool { s.clip.pins(in: s.voice).contains { abs($0.time - s.notes[i].start) < 0.05 } }
+    private func edited(_ i: Int) -> Bool {
+        s.clip.marks(in: s.voice).contains { $0.kind != .split && $0.kind != .join && abs($0.time - s.notes[i].start) < 0.05 }
+    }
     override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         if let i = grab, !moved {
             if clicks % 2 == 0 {
@@ -1190,7 +1247,17 @@ final class TuneCanvas: TimeCanvas {
             m.add("Reset Pitch", on: k.contains(where: edited)) { [weak self] in _ = self?.dropSelection() }
             each("Keep Original Pitch") { [s] in s.notes[$0].pitch }
             m.line()
-            m.add("Quantize Timing") { [weak self] in self?.quantize() }
+            m.add("Split Note Here") { [weak self] in self?.split(i, at: p) }
+            m.add("Join Notes", on: k.count > 1 && zip(k, k.dropFirst()).allSatisfy { $1 == $0 + 1 }) { [weak self] in self?.join(k) }
+            m.sub("Formant") { n in
+                for (v, t) in [(-4.0, "Much Deeper"), (-2, "Deeper"), (0, "As Sung"), (2, "Brighter"), (4, "Much Brighter")] {
+                    n.add(t, check: k.allSatisfy { size(of: $0) == v }) { [weak self] in self?.size(k, v) }
+                }
+            }
+            m.line()
+            m.sub("Quantize Timing") { n in
+                for v in [100, 75, 50, 25] { n.add("\(v)%") { [weak self] in self?.quantize(Double(v) / 100) } }
+            }
             m.add("Reset Timing", on: k.contains(where: retimed)) { [weak self] in
                 guard let self else { return }
                 self.serial += 1

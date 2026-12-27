@@ -113,7 +113,7 @@ public enum Tools {
     static let voices = """
         What to do. For what was sung or recorded:
         - recording {track, bar or part, recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | off, tempo?: the bpm it was played at, or "find" to hear it out, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the song, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, level_at?: [{from: "57:1", to: "61:1", level: dB, silent or reset}] for a bump, a cough or a word that's too quiet, fade_shape?: straight | slow | fast | smooth, reverse?, normalize?, phrases?: true cuts it where nobody sings and drops the silence, remove?}. Recordings on one track that overlap after a move crossfade by themselves
-        - recording also takes hold of single sung notes, found at the place they're heard: sung_notes?: [{at: "3:2.5", length?: 2 holds it for two beats or cuts it short, also past the end or into a gap left by a cut, to?: "3:2" or ms?: -40 moves only this one, level?: dB or silent, reset?}], quantize_notes?: "1/8" puts all of them on the grid, only when asked: it takes the feel out of a voice
+        - recording also takes hold of single sung notes, found at the place they're heard: sung_notes?: [{at: "3:2.5", length?: 2 holds it for two beats or cuts it short, also past the end or into a gap left by a cut, to?: "3:2" or ms?: -40 moves only this one, level?: dB or silent, split?: "3:3" cuts it there, join?: true with the next, formant?: -6–6, reset?}], quantize_notes?: "1/8" (quantize_strength?: 1–100) puts all of them on the grid, only when asked: it takes the feel out of a voice
         - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
         - match_takes {track, like?: take} makes takes from other days, distances or microphones equally loud and alike in colour, in one step; off?: true undoes it
         - vocal_preset {track, preset} sets a whole vocal chain; find effects names them · match_tone {track, to: "balanced" | another voice | a real song by name and artist, amount?} listens to both and sets a Match EQ · the Vocoder effect sings the song's chords, or takes carrier?: track
@@ -249,23 +249,31 @@ public enum Tools {
         Tool(
             name: "samples", title: "Samples",
             about:
-                "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, then use by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the song in its tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes regions on a track for each part. Files stay where they are; the song gets a copy. save keeps a region (track, bar) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off. split takes a recording in the song (track, bar) apart into voice, drums, bass, guitar, piano and rest, each on a track of its own. bounce plays a track or some bars of it into a new recording, with its effects unless effects is false.",
+                "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, then use by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the song in its tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes regions on a track for each part. Files stay where they are; the song gets a copy. save keeps a region (track, bar) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off. split takes a recording in the song (track, bar) apart into voice, drums, bass, guitar, piano and rest, each on a track of its own. to_notes writes down what a recording plays, a hummed melody as notes or beatboxing as drums, on a new track. bounce plays a track or some bars of it into a new recording, with its effects unless effects is false.",
             input: o(
                 [
-                    ("action", t("What to do", ["find", "use", "save", "split", "bounce", "folders", "add_folder", "remove_folder"])),
+                    (
+                        "action",
+                        t("What to do", ["find", "use", "save", "split", "bounce", "to_notes", "folders", "add_folder", "remove_folder"])
+                    ),
                     ("name", t("For save: what to call it")),
                     ("query", t("For find: one or two words, like \"trap\", \"guitar dark\", \"piano jazz\"")),
                     ("kind", t("For find: only these", ["kit", "loop", "hit"])),
                     ("tempo", n("For find: the tempo you're going to use, so loops that fit come first. Default: the song's")),
                     ("key", t("For find: the key you're going to use, like \"C minor\"")),
                     ("path", t("For use: the name as find gives it, or a full path. For folders: the path")),
-                    ("as", t("For use", ["kit", "loop", "chops", "channel", "instrument", "drum", "recording"])),
+                    (
+                        "as",
+                        t(
+                            "For use, and melody or drums for to_notes",
+                            ["kit", "loop", "chops", "channel", "instrument", "drum", "recording", "melody", "drums"])
+                    ),
                     (
                         "song_follows",
                         b("For loop: true sets the song to the loop's tempo and key. Good when the loop is the heart of a new beat")
-                    ), ("track", t("For kit and drum: which drum track. For split and bounce: which track")),
+                    ), ("track", t("For kit and drum: which drum track. For split, bounce and to_notes: which track")),
                     ("drum", t("For drum: which one, like Snare")),
-                    ("bar", n("Where it starts, in bars of the song. For save, split and bounce: the region there")),
+                    ("bar", n("Where it starts, in bars of the song. For save, split, bounce and to_notes: the region there")),
                     ("bars", t("For bounce: these bars, like \"9-16\"")),
                     ("part", t("For bounce: this part of the song")),
                     ("effects", b("For bounce: false leaves the effects on the new track instead of in the sound")),
@@ -422,7 +430,8 @@ public enum Tools {
         ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
-        ("Choose your own shortcuts", "settings shortcuts"), ("Find the tempo of a recording", "change recording"),
+        ("Choose your own shortcuts", "settings shortcuts"), ("Turn a recording into notes or drums", "samples to_notes"),
+        ("Find the tempo of a recording", "change recording"),
         ("Change the key inside a song", "change key_track"), ("Change the time signature inside a song", "change meter_track"),
         ("Split a recording into its instruments", "samples split"),
         ("Bounce in place", "samples bounce"),

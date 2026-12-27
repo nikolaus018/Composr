@@ -174,10 +174,11 @@ public enum Describe {
             if c.tuning.on, c.tuning.strength > 0.005 {
                 d.append("pitch corrected \(Int((c.tuning.strength * 100).rounded()))% to the \(c.tuning.target.rawValue)")
             }
-            if !c.tuning.edits.isEmpty {
+            let pins = c.tuning.edits.filter { $0.kind == nil }
+            if !pins.isEmpty {
                 d.append(
                     "notes tuned by hand: "
-                        + c.tuning.edits.sorted { $0.time < $1.time }.map {
+                        + pins.sorted { $0.time < $1.time }.map {
                             "\(Notation.position(c.start + $0.time * c.tempo / 60, bar: cx.bar)) \(Pitch.name(Int($0.pitch.rounded()), flats: s.key.prefersFlats))"
                         }.joined(separator: ", ") + " (tune's notes replaces them all, so name the ones to keep)")
             }

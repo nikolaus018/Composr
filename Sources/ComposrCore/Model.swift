@@ -398,14 +398,20 @@ public struct CompSpan: Codable, Hashable, Sendable {
 }
 
 public struct PitchEdit: Codable, Hashable, Sendable {
+    /// Besides pinning a note to a pitch: cutting a note in two at a moment, joining the note that begins there to the one before, or giving it a formant of its own.
+    public enum Kind: String, Codable, Sendable { case split, join, formant }
     public var time: Double  // seconds into the clip
+    /// The pitch, or for a formant its semitones.
     public var pitch: Double
     /// Whose note it is. Another take at the same place has notes of its own, which this one mustn't bend.
     public var take: ID?
-    public init(time: Double, pitch: Double, take: ID? = nil) {
+    /// Nil is a pinned pitch.
+    public var kind: Kind?
+    public init(time: Double, pitch: Double, take: ID? = nil, kind: Kind? = nil) {
         self.time = time
         self.pitch = pitch
         self.take = take
+        self.kind = kind
     }
 }
 
@@ -652,7 +658,9 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
         }
     }
     /// The notes pinned by hand that belong to what a voice sings.
-    public func pins(in v: [Region]) -> [PitchEdit] {
+    public func pins(in v: [Region]) -> [PitchEdit] { marks(in: v).filter { $0.kind == nil } }
+    /// Everything done by hand to single notes of a voice.
+    public func marks(in v: [Region]) -> [PitchEdit] {
         let spb = 60 / tempo
         return tuning.edits.filter { e in
             e.take == nil || v.contains { $0.take.id == e.take && e.time >= $0.start * spb - 0.06 && e.time <= $0.end * spb + 0.06 }

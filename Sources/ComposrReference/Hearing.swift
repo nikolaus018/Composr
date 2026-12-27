@@ -169,7 +169,8 @@ enum Hearing {
     // MARK: Drums
 
     /// Every hit, and whether the backbeat is more of a clap than a snare.
-    static func hits(_ x: [Float]) -> ([Heard.Hit], Bool) {
+    /// - Parameter close: also finds a kick that comes while the last one still rings, by its click. For drums on their own; in a whole song a bass note would be taken for one.
+    static func hits(_ x: [Float], close: Bool = false) -> ([Heard.Hit], Bool) {
         let hop = 256
         let n = x.count / hop
         let sp = Spectrum(size: 2048)
@@ -214,7 +215,18 @@ enum Hearing {
         let sp1 = top(1, 0.998)
         let hp = top(3, 0.998)
         func v(_ l: Float, _ p: Float) -> Double { Double(max(0.15, min(1, pow(10, (l - p) / 28)))) }
-        let kicks = attacks(0, rise: 9, depth: 15)
+        var kicks = attacks(0, rise: 9, depth: 15)
+        if close {
+            let body = top(4, 0.998)
+            for k in attacks(4, rise: 7, depth: 22) where !kicks.contains(where: { abs($0.f - k.f) < 12 }) {
+                // Low and loud right after it, and no crack above: that's another kick.
+                let low = b[0][k.f...min(n - 1, k.f + 8)].max()!
+                let crack = b[2][k.f...min(n - 1, k.f + 6)].max()!
+                guard low > kp - 8, crack - top(2, 0.998) < k.level - body - 3 else { continue }
+                kicks.append((k.f, low, k.up))
+            }
+            kicks.sort { $0.f < $1.f }
+        }
         for k in kicks { out.append(Heard.Hit(t: Double(k.f) * dt, drum: .kick, v: v(k.level, kp))) }
         var bodies: [Float] = []
         let cp = top(2, 0.998)

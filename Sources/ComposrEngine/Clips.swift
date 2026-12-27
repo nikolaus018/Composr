@@ -329,7 +329,9 @@ public final class AudioStore: @unchecked Sendable {
     /// Neither its pitch nor its timing changes.
     static func still(_ j: Job) -> Bool { j.clip.harmonies?.voices.isEmpty != false && unmoved(j) }
     static func unmoved(_ j: Job) -> Bool {
-        !aligned(j) && !bent(j.clip) && !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0)
+        !aligned(j) && !bent(j.clip)
+            && !(j.clip.tuning.on || j.clip.tuning.transpose != 0 || j.clip.tuning.formant != 0
+                || j.clip.tuning.edits.contains { $0.kind == .formant })
             && (j.clip.stretch == .off || (abs(j.clip.tempo - j.tempo) < 1e-6 && !j.clip.useFeel))
     }
 
@@ -345,7 +347,11 @@ public final class AudioStore: @unchecked Sendable {
         c.fadeOut = 0
         c.name = ""
         c.start = 0
-        if !c.useFeel && !c.tuning.on { c.tuning = c.tuning.transpose == 0 && c.tuning.formant == 0 ? PitchCorrection() : c.tuning }
+        if !c.useFeel && !c.tuning.on {
+            c.tuning =
+                c.tuning.transpose == 0 && c.tuning.formant == 0 && !c.tuning.edits.contains { $0.kind == .formant }
+                ? PitchCorrection() : c.tuning
+        }
         // The order has to be fixed. Without that the same recording got another name every time, was never found again, and was worked out for ever.
         let e = JSONEncoder()
         e.outputFormatting = .sortedKeys
@@ -477,10 +483,11 @@ public final class AudioStore: @unchecked Sendable {
             map = AudioStore.bend(map, bend, ratio: ratio, track: j.clip.stretch == .instrument ? nil : pitch(j.clip, voice: voice))
         }
         let tu = j.clip.tuning
-        let pitched = tu.on || tu.transpose != 0 || tu.formant != 0
+        let own = j.clip.marks(in: regions).filter { $0.kind == .formant }
+        let pitched = tu.on || tu.transpose != 0 || tu.formant != 0 || !own.isEmpty
         let beat = { (t: Double) in bend.heard(t) * j.clip.tempo / 60 + j.startInSection }
         var pins = tu
-        pins.edits = j.clip.pins(in: regions)
+        pins.edits = j.clip.marks(in: regions)
         let set = pins
         func at(_ c: [Float], _ s: Double) -> Double {
             let i = Int(s * engineRate / Double(PitchTrack.hop))
@@ -499,7 +506,10 @@ public final class AudioStore: @unchecked Sendable {
         } else if j.clip.stretch != .instrument || pitched || AudioStore.aligned(j) {
             let tr = pitch(j.clip, voice: voice)
             let curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, beat: beat)
-            out = Stretcher.voice(flat, track: tr, map: map, length: outLen, shift: { at(curve, $0) }, formant: tu.formant)
+            let size = Tuner.formants(tr, set, own)
+            out = Stretcher.voice(
+                flat, track: tr, map: map, length: outLen, shift: { at(curve, $0) },
+                formant: { t in size.isEmpty ? tu.formant : size.last { $0.at <= t }?.by ?? tu.formant })
         } else {
             out = Stretcher.instrument(flat, map: map, length: outLen)
         }
@@ -523,16 +533,17 @@ public final class AudioStore: @unchecked Sendable {
             t.vibrato = 0.7
             t.formant = q.formant
             t.transpose = tu.transpose
-            t.edits = goals.map {
-                PitchEdit(
-                    time: $0.note.start,
-                    pitch: Tuner.harmony(to: $0.goal, steps: q.steps, key: j.key, chord: h.chords ? $0.chord : nil) + sin(
-                        $0.note.start * 7 + Double(v) * 2) * 0.05)
-            }
+            t.edits =
+                goals.map {
+                    PitchEdit(
+                        time: $0.note.start,
+                        pitch: Tuner.harmony(to: $0.goal, steps: q.steps, key: j.key, chord: h.chords ? $0.chord : nil) + sin(
+                            $0.note.start * 7 + Double(v) * 2) * 0.05)
+                } + set.edits.filter { $0.kind == .split || $0.kind == .join }
             let c = Tuner.curve(tr, tuning: t, key: j.key, chords: chords, beat: beat)
             let late = 0.009 + 0.007 * Double(v % 4)
             let wait = TimeMap(out: still.out.map { $0 + late }, src: still.src)
-            var y = Stretcher.voice([mono], track: tr, map: wait, length: n, shift: { at(c, $0) }, formant: q.formant)[0]
+            var y = Stretcher.voice([mono], track: tr, map: wait, length: n, shift: { at(c, $0) }, formant: { _ in q.formant })[0]
             if let on = h.only {
                 let per = Double(n) / max(0.01, j.clip.length)
                 let edge = 1440
@@ -607,11 +618,12 @@ public enum Tuner {
         guard tuning.on else { return out }
         let h = Double(PitchTrack.hop) / engineRate
         let smooth = tuning.glide < 1 ? 1 : Float(1 - exp(-h * 1000 / tuning.glide))
-        for n in VoiceAnalysis.notes(t) {
+        let pins = tuning.edits.filter { $0.kind == nil }
+        for n in VoiceAnalysis.notes(t, tuning.edits) {
             let a = Int(n.start / h)
             let b = min(t.midi.count, Int(n.end / h))
             // A note moved by hand goes all the way there. The amount is for the ones that are only corrected; it once held both back, so a moved note was drawn in tune and sounded flat.
-            let put = tuning.edits.min { abs($0.time - n.start) < abs($1.time - n.start) }.flatMap {
+            let put = pins.min { abs($0.time - n.start) < abs($1.time - n.start) }.flatMap {
                 abs($0.time - n.start) < 0.05 ? $0.pitch : nil
             }
             let much = Float(put == nil ? tuning.strength : 1)
@@ -628,6 +640,14 @@ public enum Tuner {
             }
         }
         return out
+    }
+    /// Where the size of the voice changes, for notes that have a formant of their own.
+    static func formants(_ t: PitchTrack, _ tuning: PitchCorrection, _ own: [PitchEdit]) -> [(at: Double, by: Double)] {
+        guard !own.isEmpty else { return [] }
+        return VoiceAnalysis.notes(t, tuning.edits).flatMap { n -> [(at: Double, by: Double)] in
+            guard let e = own.min(by: { abs($0.time - n.start) < abs($1.time - n.start) }), abs(e.time - n.start) < 0.05 else { return [] }
+            return [(n.start, tuning.formant + e.pitch), (n.end, tuning.formant)]
+        }
     }
     public static func target(_ p: Double, _ t: PitchCorrection.Target, _ key: Key, _ chord: Chord?) -> Double {
         let pcs: Set<Int>

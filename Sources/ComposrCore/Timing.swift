@@ -116,7 +116,9 @@ extension AudioClip {
     }
     /// Takes over what was edited by hand on takes of another recording, which begins `at` seconds into this one.
     mutating func addEdits(from o: AudioClip, at: Double, _ name: (ID?) -> ID??) {
-        for e in o.tuning.edits { if let t = name(e.take) { tuning.edits.append(PitchEdit(time: e.time + at, pitch: e.pitch, take: t)) } }
+        for e in o.tuning.edits {
+            if let t = name(e.take) { tuning.edits.append(PitchEdit(time: e.time + at, pitch: e.pitch, take: t, kind: e.kind)) }
+        }
         tuning.edits.sort { $0.time < $1.time }
         for e in o.timing ?? [] { if let t = name(e.take) { timing = (timing ?? []) + [TimeEdit(at: e.at + at, to: e.to + at, take: t)] } }
         for e in o.levels ?? [] {

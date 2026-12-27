@@ -249,6 +249,11 @@ extension SelfTest {
             a.keepVoice(Recording(channels: [x], passes: [0], passLength: Double(n) / engineRate, startBeat: from, dropped: 0))
             await wait(1)
         // What Claude does, the way Claude does it: `tool change {"why": "…", "do": […]}`.
+        // Talking to the Claude in the panel, and what was said: `ask words`, `talk`.
+        case "ask": a.assistant.chat.ask(p.dropFirst().joined(separator: " "))
+        case "talk":
+            let c = a.assistant.chat
+            return (c.busy ? "BUSY \(c.doing)\n" : "DONE\n") + c.lines.suffix(6).map { "- \($0.text.prefix(1200))" }.joined(separator: "\n")
         case "tool":
             guard p.count > 1 else { return "which tool?" }
             let j = JSON.parse(Data(p.dropFirst(2).joined(separator: " ").utf8)) ?? .object([:])
