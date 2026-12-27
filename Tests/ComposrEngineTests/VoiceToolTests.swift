@@ -385,3 +385,38 @@ private let scale = [57.0, 59, 60, 62, 64, 62, 60, 59, 57, 60, 64, 60]
         #expect(w.takes?.repair == a.repair && w.takes?.harmonies == nil && w.takes?.align == nil)
     }
 }
+
+struct HurtTests {
+    /// A held tone for two seconds with one hiss, an S as loud as the singing, in the middle.
+    private func voice() -> [Float] {
+        var seed: UInt64 = 7
+        var f = SVF()
+        f.set(6500, 0.7)
+        return (0..<96000).map { i in
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            let noise = Float(Int64(bitPattern: seed) >> 40) / Float(1 << 23)
+            let tone = Float(sin(Double(i) * 2 * .pi * 220 / engineRate)) * 0.25
+            return (48000..<52800).contains(i) ? f.tick(noise).hp * 0.5 : tone
+        }
+    }
+    @Test func theSharpMomentIsFoundWhereItIs() {
+        let found = Hurts.find(voice())
+        #expect(found.count == 1, "\(found)")
+        guard let q = found.first else { return }
+        #expect(q.kind == .hiss && abs(q.from - 1) < 0.04 && abs(q.to - 1.1) < 0.04)
+    }
+    @Test func softeningTouchesOnlyThatMoment() {
+        let x = voice()
+        var y = x
+        Hurts.soften(&y, 48000, 52800, above: 4200, gain: -10)
+        #expect(Array(y[..<48000]) == Array(x[..<48000]) && Array(y[52800...]) == Array(x[52800...]))
+        #expect(db(y[49000..<52000]) < db(x[49000..<52000]) - 6)
+        #expect(Hurts.find(y).allSatisfy { $0.over < Hurts.find(x)[0].over })
+    }
+    @Test func anotherVoicesColourCantSpoilThisOne() {
+        var nasal = VoiceTone.balanced
+        for i in 9...12 { nasal[i] += 10 }
+        let v = VoiceTone.match(VoiceTone.balanced, to: nasal)
+        #expect(!VoiceTone.spoils(VoiceTone.balanced, VoiceEffects.matchBands.indices.map { v["b\($0)"] ?? 0 }))
+    }
+}

@@ -276,6 +276,10 @@ public final class AudioStore: @unchecked Sendable {
                 for ch in 0..<2 { Repair.mend(&out[ch], a, b) }
                 continue
             }
+            if let hz = e.soften {
+                for ch in 0..<2 { Hurts.soften(&out[ch], a, b, above: hz, gain: e.gain) }
+                continue
+            }
             let g = e.gain <= LevelEdit.silent ? 0 : Float(pow(10, e.gain / 20))
             let edge = min(480, (b - a) / 2)
             for i in a..<b {

@@ -540,8 +540,12 @@ import SwiftUI
             let ti = title
             let heard = s
             let like = target
+            // Places are told as they are on the ruler, also when only a stretch was rendered.
+            let before = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, app.song)?.from ?? 0
             return await Task.detached {
-                Ear.listen(heard, store: store, scope: .song, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
+                Notation.$before.withValue(before) {
+                    Ear.listen(heard, store: store, scope: .song, title: t.map { "\($0.name) in \(ti)" } ?? ti, only: t, like: like)
+                }
             }.value
         case "reference":
             let q = a["song"].text ?? ""

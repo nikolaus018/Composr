@@ -32,6 +32,8 @@ public struct Singing: Sendable {
     public var clipped = 0, loudness = -120.0, peak = -120.0
     public var seconds = 0.0
     public var key = Key(0, .minor), bar = 4.0, tempo = 120.0
+    /// Beats of the song left of what was listened to, so places are told as the ruler has them.
+    public var before = 0.0
 
     /// - Parameters:
     ///   - at: where the recording starts in the song, in beats. `within`: the part of the song it can be heard in, if some of it is cut away.
@@ -188,7 +190,7 @@ public struct Singing: Sendable {
     /// Loud enough to hear between the words once the voice is compressed.
     public var noisy: Bool { room.map { $0 < 42 } ?? false }
     private func place(_ b: Double) -> String {
-        let b = (b * 2).rounded() / 2
+        let b = ((b + before) * 2).rounded() / 2
         let n = Int((b / bar + 1e-6).rounded(.down))
         return "bar \(n + 1), beat \(String(format: "%g", b - Double(n) * bar + 1))"
     }
@@ -289,7 +291,7 @@ public struct Singing: Sendable {
         o.append(
             "- Notes held, with cents off: "
                 + notes.filter { $0.length * 60 / tempo >= 0.2 }.prefix(90).map {
-                    let b = ($0.beat * 10).rounded() / 10
+                    let b = (($0.beat + before) * 10).rounded() / 10
                     let n = Int((b / bar + 1e-6).rounded(.down))
                     return
                         "\(n + 1):\(String(format: "%.1f", b - Double(n) * bar + 1)) \(name($0.to))\(abs($0.cents) < 15 ? "" : String(format: "%+.0f", $0.cents))"

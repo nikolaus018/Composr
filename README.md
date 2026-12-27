@@ -85,6 +85,7 @@ later take has them.
 - **Track alternatives** keep several versions of one track to switch between. Groups fold into one row, and a locked track can't be changed by accident.
 - **A reference track** in the mixer switches between your mix and a finished song, equally loud. Every effect can be compared the same way, *Mono* checks the mix as a phone plays it, and effects can be dragged from track to track.
 - **Audio to Notes** writes a hummed melody down as notes and a beatboxed rhythm as drums. **Repair Selection** takes a bump, click or cough out of a take and leaves the word.
+- **Sharp Spots:** Composr finds the single S sounds, breaths and shrill moments that hurt, and **Soften** turns down only those, so the rest of the voice stays as it was sung. **Soften Selection** does the same to a stretch you pick.
 - **Find Tempo** hears how fast a recording was played, and the song can follow it. **Shortcuts** in Settings lets you change the keys of every command.
 - **Match Takes** makes recordings from different days, distances or microphones equally loud and alike in color. **Master** sets tone, glue and loudness for the whole song, and **Check Before Release** tells you what's still wrong: peaks, noise, distortion, muted tracks.
 - **Finishing:** export the song, selected bars or stems (with or without effects) as WAV, AIFF, FLAC or AAC, and as MP3 when the free LAME encoder is installed (`brew install lame`). Titles and artist are written into the file. *Save as Template* keeps your setup for new songs.

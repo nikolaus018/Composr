@@ -204,7 +204,7 @@ public enum Describe {
             if let e = c.timing, !e.isEmpty { d.append("some notes moved or held by hand") }
             for e in (c.levels ?? []).prefix(12) {
                 d.append(
-                    "\(Notation.position(c.start + c.bend.heard(e.from) * c.tempo / 60, bar: cx.bar)) to \(Notation.position(c.start + c.bend.heard(e.to) * c.tempo / 60, bar: cx.bar)) \(e.mend == true ? "repaired" : e.gain <= LevelEdit.silent ? "silent" : Notation.short(e.gain, 1) + " dB")"
+                    "\(Notation.position(c.start + c.bend.heard(e.from) * c.tempo / 60, bar: cx.bar)) to \(Notation.position(c.start + c.bend.heard(e.to) * c.tempo / 60, bar: cx.bar)) \(e.mend == true ? "repaired" : e.soften != nil ? "softened" : e.gain <= LevelEdit.silent ? "silent" : Notation.short(e.gain, 1) + " dB")"
                 )
             }
             if let n = c.denoise, n > 0 { d.append("noise reduced \(Int((n * 100).rounded()))%") }
@@ -392,9 +392,11 @@ public enum Ear {
             (x.parts[t.id]?.clips ?? []).filter { $0.stretch == .voice }.map { c in
                 let q = s.placed.first { $0.use.section == x.id }
                 let at = q?.origin ?? 0
+                var sung = Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store, within: q.map { $0.start...$0.end })
+                sung.before = Notation.before
                 return
                     "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). "
-                    + Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store, within: q.map { $0.start...$0.end }).detail
+                    + sung.detail
             }
         }
     }
@@ -586,6 +588,7 @@ public enum Ear {
                 o.append("Sound of \(v.name) as it's heard now, through its effects: \(VoiceTone.describe(VoiceTone.traits(t))).")
             }
             o += sung(s, v, secs, store)
+            o += Stinging.report(v, Stinging.find(v, in: s, store: store), s)
         }
         // What the notes say, which no meter shows.
         if only == nil {

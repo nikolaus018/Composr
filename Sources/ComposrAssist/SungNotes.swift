@@ -146,7 +146,7 @@ extension Changes {
     static func stretches(_ c: Call, _ x: inout AudioClip, bar L: Double) throws -> [String] {
         guard !c.o["level_at"].isNull else { return [] }
         let help =
-            "\"level_at\" is a list like [{\"from\": \"57:1\", \"to\": \"61:1\", \"level\": \"silent\"}]. Level is decibels, silent, repair (takes a bump, click or cough down to what's around it), or reset."
+            "\"level_at\" is a list like [{\"from\": \"57:1\", \"to\": \"61:1\", \"level\": \"silent\"}]. Level is decibels, silent, repair (takes a bump, click or cough down to what's around it), soften (turns down only the upper part, for a sharp S, a breath or a shrill moment; cut -8 and above 4200 Hz unless said), or reset."
         guard let l = c.o["level_at"].list ?? (c.o["level_at"].object != nil ? [c.o["level_at"]] : nil) else { throw AssistError(help) }
         return try l.map { j in
             guard let a = j["from"].text.flatMap({ Notation.beat($0, bar: L) }),
@@ -170,9 +170,24 @@ extension Changes {
                 x.mend(true, from: x.bend.sung(lo * 60 / x.tempo), to: x.bend.sung(hi * 60 / x.tempo), take: nil)
                 return "\(j["from"].text!) to \(j["to"].text!) repaired"
             }
+            if w == "soften" {
+                let cut = j["cut"].number.map { -abs($0) } ?? -8
+                let hz = j["above"].number ?? Hurts.Kind.hiss.above
+                guard (hi - lo) * 60 / x.tempo <= 2, (-18 ... -1).contains(cut), (1000...9000).contains(hz) else {
+                    throw AssistError(
+                        "soften is for a short moment, up to two seconds, with \"cut\" from -1 to -18 and \"above\" from 1000 to 9000 Hz. For S sounds all through, use a De-esser."
+                    )
+                }
+                let bend = x.bend
+                x.soften(cut, above: hz, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil)
+                return "\(j["from"].text!) to \(j["to"].text!) softened"
+            }
             guard w == "reset" || g.map({ (-60...24).contains($0) }) == true else { throw AssistError(help) }
             let bend = x.bend
-            if w == "reset" { x.mend(false, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil) }
+            if w == "reset" {
+                x.mend(false, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil)
+                x.soften(nil, above: 0, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil)
+            }
             x.level(w == "reset" ? nil : g, from: bend.sung(lo * 60 / x.tempo), to: bend.sung(hi * 60 / x.tempo), take: nil)
             return
                 "\(j["from"].text!) to \(j["to"].text!) \(w == "reset" ? "at its own level" : g! <= LevelEdit.silent ? "silent" : "\(Notation.short(g!, 1)) dB")"

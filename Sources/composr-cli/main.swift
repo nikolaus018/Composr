@@ -469,6 +469,28 @@ case "sung":
             }
         }
     }
+case "hurts":
+    // hurts <song.composr> <track>: the moments of a voice that sting, and what's left after softening only them.
+    let a = Array(args)
+    let at = URL(fileURLWithPath: a[1])
+    var s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json")))
+    let st = AudioStore(folder: at.appendingPathComponent("audio"))
+    guard let t = s.tracks.first(where: { $0.name == a[2] }) else { exit(1) }
+    func list(_ found: [Stinging]) {
+        print(found.count, "spots")
+        for q in found.sorted(by: { $0.from < $1.from }) {
+            print(String(format: "  beat %.2f–%.2f  %@  %.0f dB over  %@", q.from, q.to, q.kind.rawValue, q.over, q.line ?? ""))
+        }
+    }
+    let found = Stinging.find(t, in: s, store: st)
+    list(found)
+    for i in s.sections.indices {
+        for k in s.sections[i].parts.keys {
+            for n in s.sections[i].parts[k]!.clips.indices { Stinging.soften(found, in: &s.sections[i].parts[k]!.clips[n]) }
+        }
+    }
+    print("softened:")
+    list(Stinging.find(t, in: s, store: st))
 case "place":
     // How much louder or quieter a voice would have to be to sit in its beat: place <song.composr>
     let at = URL(fileURLWithPath: Array(args)[1])

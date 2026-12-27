@@ -62,7 +62,10 @@ extension Changes {
         let all = c.song.regions(on: t.id)
         var hit: Song.Placed?
         if let a {
-            hit = all.first { $0.start <= a + 0.01 && $0.end > a + 0.01 }
+            // A recording can come in partway through the bar it's called by.
+            hit =
+                all.first { $0.start <= a + 0.01 && $0.end > a + 0.01 }
+                ?? (making.contains(op) ? nil : all.first { $0.start < a + c.song.barLength(at: a) - 0.01 && $0.end > a + 0.01 })
         } else if let u = c.focus.use, let p = c.song.region(u), c.song.track(of: p.use) == t.id {
             hit = p
         } else if all.count == 1 {
@@ -116,7 +119,10 @@ extension Changes {
         }
         if let b = try c.number("bar", 1...4000) {
             let at = c.song.beat(bar: b)
-            guard let p = all.first(where: { $0.start <= at + 0.01 && $0.end > at + 0.01 }) else {
+            guard
+                let p = all.first(where: { $0.start <= at + 0.01 && $0.end > at + 0.01 })
+                    ?? all.first(where: { $0.start < at + c.song.barLength(at: at) - 0.01 && $0.end > at + 0.01 })
+            else {
                 throw AssistError("Nothing is there. " + list(t, c.song))
             }
             return [p.use.id]

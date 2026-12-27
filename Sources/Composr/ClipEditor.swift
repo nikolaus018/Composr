@@ -1,4 +1,5 @@
 import AppKit
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
 import SwiftUI
@@ -573,7 +574,7 @@ final class ClipCanvas: TimeCanvas {
             level("Louder", 2)
             level("Quieter", -2)
             level("Silence", LevelEdit.silent)
-            if c.levels?.contains(where: { $0.mend != true }) == true { level("Reset Level", nil) }
+            if c.levels?.contains(where: \.isLevel) == true { level("Reset Level", nil) }
             let there = c.levels?.contains { $0.mend == true && $0.to > ends[0] && $0.from < ends[1] } == true
             m.add(there ? "Remove Repair" : "Repair Selection", on: there || ends[1] - ends[0] <= 2) { [weak self] in
                 guard let self else { return }
@@ -582,7 +583,24 @@ final class ClipCanvas: TimeCanvas {
                 self.id = c.id
                 self.change { $0.mend(!there, from: ends[0], to: ends[1], take: nil) }
             }
+            let soft = c.levels?.contains { $0.soften != nil && $0.to > ends[0] && $0.from < ends[1] } == true
+            m.add(soft ? "Remove Softening" : "Soften Selection", on: soft || ends[1] - ends[0] <= 2) { [weak self] in
+                guard let self else { return }
+                self.serial += 1
+                self.base = self.s.clips
+                self.id = c.id
+                self.change { $0.soften(soft ? nil : -8, above: Hurts.Kind.hiss.above, from: ends[0], to: ends[1], take: nil) }
+            }
         } else {
+            m.add("Soften Sharp Spots") { [weak self] in
+                guard let self else { return }
+                self.app?.sharpSpots(of: c.id) { found in
+                    self.serial += 1
+                    self.base = self.s.clips
+                    self.id = c.id
+                    self.change { Stinging.soften(found, in: &$0) }
+                }
+            }
             m.add("Normalize") { [weak self] in self?.normalize(c) }
             m.add("Split into Phrases") { [weak self] in self?.phrases(c) }
         }

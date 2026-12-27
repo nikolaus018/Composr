@@ -26,6 +26,17 @@ struct RepairSection: View {
             row("Room Removal", "room", r.room, \.room, "Takes out the echo of the room you recorded in.")
             if clip.stretch == .voice { row("Breath Control", "br", r.breaths, \.breaths, "Turns down breaths between the words.") }
             row("Pops and Clicks", "pop", r.pops, \.pops, "Softens thumps on P and B, and clicks of the mouth.")
+            let soft = clip.levels?.contains { $0.soften != nil } == true
+            LabeledContent("Sharp Spots") {
+                HStack {
+                    if soft {
+                        Button("Reset") { change(nil) { $0.levels?.removeAll { $0.soften != nil } } }
+                    }
+                    Button("Soften") {
+                        app.sharpSpots(of: clip.id) { found in change(nil) { Stinging.soften(found, in: &$0) } }
+                    }
+                }
+            }.help("Listens for S sounds, breaths and shrill moments that hurt, and turns down only those.")
         } header: {
             HStack {
                 Text("Repair")
@@ -242,6 +253,23 @@ struct MatchMenu: View {
     }
 }
 extension AppModel {
+    /// Finds the moments of a recording that sting and hands them over, or says that none stand out.
+    func sharpSpots(of clip: ID, then use: @escaping @MainActor ([Stinging]) -> Void) {
+        let s = song
+        let st = engine.store
+        guard let t = s.tracks.first(where: { t in s.sections.contains { $0.parts[t.id]?.clips.contains { $0.id == clip } == true } })
+        else { return }
+        notice = "Listening for sharp spots…"
+        Task {
+            let found = await Task.detached { Stinging.find(t, in: s, store: st) }.value.filter { $0.clip == clip }
+            guard !found.isEmpty else {
+                notice = "No single moment stands out as sharp."
+                return
+            }
+            notice = "Softened \(found.count) sharp spot\(found.count == 1 ? "" : "s")."
+            use(found)
+        }
+    }
     /// The settings that bring a channel's tone to that of a balanced voice, another voice in the song, or the voice in a real song.
     func tone(of t: ID, like to: String, say: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (
         name: String, settings: [String: Double]

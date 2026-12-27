@@ -285,7 +285,14 @@ public enum VoiceTone {
             let p = min(Double(hz.count - 1), max(0, log2(Double(f) / 100) * 3))
             let i = min(hz.count - 2, Int(p))
             let v = soft[i] + (soft[i + 1] - soft[i]) * (p - Double(i)) - mid
-            return min(9, max(-9, v))
+            let w = min(9, max(-9, v))
+            // Gentler where a voice is easily spoiled: the body of it stays, and the nose and the edge aren't pushed.
+            return switch f {
+            case 150...350: max(-4, w)
+            case 600...1700: min(3, w)
+            case 1700...5000: min(4, w)
+            default: w
+            }
         }
         // Neighbouring bells add up, so the settings are found by trying.
         var g = want
@@ -294,7 +301,23 @@ public enum VoiceTone {
             let r = matchResponse(v, at: VoiceEffects.matchBands)
             for i in g.indices { g[i] = min(12, max(-12, g[i] + (want[i] - Double(r[i])) * 0.5)) }
         }
-        return Dictionary(uniqueKeysWithValues: g.enumerated().map { ("b\($0)", ($1 * 10).rounded() / 10) })
+        // Another singer's colour can leave this voice nasal or thin. Then less of it is taken.
+        var much = 1.0
+        while much > 0.2, spoils(from, g.map { $0 * much }) { much -= 0.15 }
+        return Dictionary(uniqueKeysWithValues: g.enumerated().map { ("b\($0)", ($1 * much * 10).rounded() / 10) })
+    }
+    /// Whether these settings would leave a voice more nasal, boxy, harsh, thin or muffled than it was.
+    static func spoils(_ from: [Double], _ gains: [Double]) -> Bool {
+        let v = Dictionary(uniqueKeysWithValues: gains.enumerated().map { ("b\($0)", $1) })
+        let r = matchResponse(v, at: hz.map { Float($0) })
+        var after = zip(from, r).map { $0 + Double($1) }
+        let mid = after[3...16].reduce(0, +) / 14
+        after = after.map { $0 - mid }
+        let before = traits(from)
+        return traits(after).contains { t in
+            ["boxy", "nasal", "harsh", "thin", "muffled"].contains(t.name)
+                && t.db.magnitude > (before.first { $0.name == t.name }?.db.magnitude ?? 0) + 1
+        }
     }
     /// The colour of a channel as it reaches one of its effects, or as it leaves the last one. Renders the song, so call it off the main thread.
     public static func of(_ t: ID, in song: Song, store: AudioStore, before effect: ID? = nil) -> [Double]? {

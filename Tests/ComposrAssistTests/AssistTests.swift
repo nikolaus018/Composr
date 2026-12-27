@@ -1107,6 +1107,13 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         _ = try run("sung_notes", [["at": "2:1", "to": "2:1", "length": 5]])
         #expect(abs(s.sections[0].parts["v"]!.clips[0].length - 9) < 0.05)
         #expect(Describe.part(s.tracks[0], Place("p"), s).contains("moved or held"))
+        // A softened moment is no level: it stays when the stretch around it is turned up, and reset takes it away.
+        _ = try run("level_at", [["from": "1:2", "to": "1:2.2", "level": "soften", "cut": -10]])
+        _ = try run("level_at", [["from": "1:1", "to": "1:4", "level": 3]])
+        let soft = s.sections[0].parts["v"]!.clips[0].levels!.filter { $0.soften != nil }
+        #expect(soft.count == 1 && soft[0].gain == -10 && soft[0].soften == 4200)
+        _ = try run("level_at", [["from": "1:1", "to": "1:4", "level": "reset"]])
+        #expect(s.sections[0].parts["v"]!.clips[0].levels?.isEmpty != false)
         _ = try run("level_at", [["from": "1:3", "to": "2:1", "level": "silent"]])
         #expect(Describe.part(s.tracks[0], Place("p"), s).contains("silent"))
         _ = try run("quantize_notes", "1/8")
