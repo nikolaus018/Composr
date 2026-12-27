@@ -141,7 +141,19 @@ extension Song {
             if n != 0, let to = goes[p.use.id] { put(p.use.id, on: to) }
         }
         makeRoom(for: ids)
+        if abs(d) > 1e-6 { moveWords(all, by: d) }
         return true
+    }
+    /// Lines of the lyrics that are sung in recordings that were moved go along, or they'd light up at the old place.
+    private mutating func moveWords(_ from: [Placed], by d: Double) {
+        guard let l = lyrics, !l.isEmpty else { return }
+        let sung = from.filter { p in track(of: p.use).flatMap { track($0) }.map(isVoice) == true }
+        guard !sung.isEmpty else { return }
+        let old = Lyrics.cues(l, barLines)
+        // A line can begin with a breath just before the recording does.
+        let mine = old.filter { c in sung.contains { c.beat >= $0.start - 0.5 && c.beat < $0.end - 0.01 } }
+        guard !mine.isEmpty else { return }
+        lyrics = Lyrics.setting(Dictionary(mine.map { ($0.line, Optional(max(0, $0.beat + d))) }) { a, _ in a }, in: l, barLines)
     }
     private mutating func put(_ u: ID, on to: ID) {
         unlink(u)
@@ -198,6 +210,8 @@ extension Song {
         let g = l > bar * 0.75 ? bar : barLines.run(at: a).unit
         return max(g, ((l / g) - 0.02).rounded(.up) * g)
     }
+    /// Recordings that reach into each other crossfade for a beat at most. Longer, a line would fade in under the end of another one, and nobody would know why it's so quiet.
+    static let meet = 1.0
     /// What lies under regions that were just put there gives way: it's cut back, or goes when it's covered. Recordings that only meet at an edge crossfade.
     public mutating func makeRoom(for ids: [ID]) {
         let top = Set(ids)
@@ -209,9 +223,20 @@ extension Song {
                     _ = split(q.use.id, at: me.end)
                     trim(q.use.id, end: me.start)
                 } else if q.start < me.start - 1e-6 {
-                    if sound { crossfade(q.use.id, u) } else { trim(q.use.id, end: me.start) }
+                    if sound {
+                        // What was just put there is what counts. The other one goes out under its first moment.
+                        if q.end - me.start > Self.meet { trim(q.use.id, end: me.start + Self.meet) }
+                        crossfade(q.use.id, u)
+                    } else {
+                        trim(q.use.id, end: me.start)
+                    }
                 } else if q.end > me.end + 1e-6 {
-                    if sound { crossfade(u, q.use.id) } else { trim(q.use.id, start: me.end) }
+                    if sound {
+                        if me.end - q.start > Self.meet { trim(q.use.id, start: me.end - Self.meet) }
+                        crossfade(u, q.use.id)
+                    } else {
+                        trim(q.use.id, start: me.end)
+                    }
                 } else {
                     arrangement.removeAll { $0.id == q.use.id }
                 }

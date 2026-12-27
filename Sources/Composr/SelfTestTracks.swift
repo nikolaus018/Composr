@@ -710,6 +710,87 @@ extension SelfTest {
             await wait(0.1)
         }
         check(c.sideHost.map { $0.frame.width == 232 && $0.frame.height >= c.frame.height - 1 } ?? false, "the headers go along")
+        // What testers ran into: a region's edge stays under the pointer although the song gets longer by it, and what it plays goes on.
+        do {
+            a.newSong(named: "Testers")
+            await wait(0.6)
+            guard let c = find(main?.contentView) else { exit(1) }
+            func press(_ p: CGPoint, _ q: CGPoint) {
+                func e(_ t: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
+                    n += 1
+                    return NSEvent.mouseEvent(
+                        with: t, location: c.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: c.window!.windowNumber, context: nil, eventNumber: n, clickCount: 1, pressure: 1)!
+                }
+                c.mouseDown(with: e(.leftMouseDown, p))
+                for i in 1...10 {
+                    let k = CGFloat(i) / 10
+                    c.mouseDragged(with: e(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k)))
+                }
+                c.mouseUp(with: e(.leftMouseUp, q))
+            }
+            a.editDrum(a.lane!.id) { $0.toggle(step: 0, velocity: 1) }
+            await wait(0.2)
+            c.zoomToFit()
+            let y = TracksCanvas.top + 0.75 * a.trackHeight
+            // Almost to the right edge of what's in sight, so the song has to get longer.
+            let to = Double(c.visibleRect.width / c.beatW) - 4
+            press(CGPoint(x: 4 * c.beatW - 3, y: y), CGPoint(x: to * c.beatW - 3, y: y))
+            await wait(0.3)
+            let end = a.song.placed.first?.end ?? 0
+            check(abs(end - to) <= 4.01, "a region's edge ends where the pointer let go", "\(end) for \(to)")
+            check(a.song.placed.first.map { $0.length > $0.natural } == true, "and its drums go on")
+            // Notes copied from one region land at the playhead in another, and undo keeps the selection.
+            a.addTrack(.instrument, preset: "Grand Piano")
+            let t = a.trackID!
+            a.newRegion(on: t, at: 0)
+            a.addNote(at: 0, 60)
+            a.addNote(at: 1, 64)
+            a.pickAll()
+            check(a.picked.count == 2, "two notes chosen")
+            a.changePicked("nudge") { $0.pitch += 1 }
+            a.undo()
+            check(a.picked.count == 2, "undo keeps the notes selected", "\(a.picked.count)")
+            a.copyPicked()
+            a.newRegion(on: t, at: 16)
+            a.seek(26)
+            await wait(0.2)
+            a.pasteNotes()
+            check(a.gridNotes.map(\.time) == [10, 11], "notes are pasted at the playhead", "\(a.gridNotes.map(\.time))")
+            a.undo()
+            a.pasteNotes()
+            check(a.gridNotes.map(\.time) == [10, 11], "and at the same place again after undo", "\(a.gridNotes.map(\.time))")
+            // Both halves of a split are their own.
+            a.open(region: a.song.regions(on: t)[0].use.id)
+            a.regionsPicked = [a.song.regions(on: t)[0].use.id]
+            a.splitRegions(at: 1)
+            let r = a.song.regions(on: t)
+            check(
+                r.count == 3 && Set(r.map(\.use.section)).count == 3 && r.allSatisfy { $0.skip == 0 },
+                "both halves of a split are their own", "\(r.map(\.start))")
+            // Every panel fits its width, for every kind of track.
+            a.addVoice()
+            a.panel(.channel, true)
+            for t in a.song.tracks {
+                a.trackID = t.id
+                await wait(0.5)
+                func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
+                let wide = scrolls(main!.contentView!).filter { s in
+                    let x = s.convert(s.bounds, to: nil)
+                    return x.minX > main!.frame.width - 420 && s.documentView != nil
+                        && s.documentView!.frame.width > s.contentView.bounds.width + 1
+                }
+                check(
+                    wide.isEmpty, "the panel fits for \(t.name)",
+                    "\(wide.map { "\($0.documentView!.frame.width) in \($0.contentView.bounds.width)" })")
+            }
+            if let u = a.store?.url {
+                a.leave()
+                try? FileManager.default.removeItem(at: u)
+            }
+            a.open(u)
+            await wait(0.5)
+        }
         // The parts of the song played live, as scenes, and kept.
         do {
             if a.song.markers?.isEmpty != false {

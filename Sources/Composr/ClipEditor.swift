@@ -58,7 +58,7 @@ struct AudioEditor: View {
         app.tuning
             ? "Drag a note up or down to change its pitch, sideways to move it, its ends to hold it longer. Double-click to reset it."
             : c.takes.count > 1
-                ? "Drag across a take to use it there. The speaker beside each take plays it with the others, or silences it."
+                ? "Drag across a take to use it there, or across the bar on top to choose a piece: Delete cuts it out."
                 : "Drag across the waveform to choose a piece: Delete cuts it out, a two-finger click offers more."
     }
 }
@@ -245,11 +245,19 @@ final class ClipCanvas: TimeCanvas {
         let sec = s.seconds
         // Moving and trimming belong to the region above.
         switch zone {
-        case .bar, .left, .right: return
+        case .left, .right: return
         default: break
         }
         switch zone {
         case .none, .speaker: break
+        // Across the bar on top it's what's heard that is chosen, whichever takes that comes from.
+        case .bar where abs(p.x - from.x) > 3:
+            let a = rel(from, c, f)
+            let b = rel(p, c, f)
+            whole = false
+            range = min(a, b)...max(a, b)
+            onStep("\(b)") {}
+        case .bar where true: break
         case .bar:
             let copy = f.contains(.option)
             let to = max(0, min(length - 0.1, snapped(c.start + d, f)))
@@ -817,7 +825,7 @@ final class ClipCanvas: TimeCanvas {
                     k.stroke()
                 }
             }
-            if let g = range, c.takes.count == 1 {
+            if let g = range {
                 box(NSRect(x: (c.start + g.lowerBound) * beatW, y: y0, width: (g.upperBound - g.lowerBound) * beatW, height: h0))
             }
         }

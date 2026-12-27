@@ -104,7 +104,11 @@ struct ChannelStrip: View {
                 }.scrollBounceBehavior(.basedOnSize).frame(height: CGFloat(min(3, app.song.buses.count)) * 19, alignment: .bottom)
             }  // the same height everywhere, so the faders line up
             HStack(spacing: 5) {
-                Text("Pan").font(.caption2).foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
+                Text(abs(track.pan) < 0.02 ? "Pan" : "\(Int((abs(track.pan) * 100).rounded())) \(track.pan < 0 ? "L" : "R")").font(
+                    .caption2
+                ).foregroundStyle(
+                    .secondary
+                ).monospacedDigit().frame(width: 36, alignment: .leading)
                 Following(track: track.id, target: "pan") { n in
                     Slider(
                         value: Binding(
@@ -167,6 +171,18 @@ struct ChannelStrip: View {
                 }
             }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture(count: 2) { if track.kind != .master { naming = true } }
                 .help(track.kind == .master ? "" : "Double-click to rename")
+            // Where it goes, once there's more than one place. Changing it here or in the menu is the same.
+            if !app.song.buses.isEmpty {
+                Menu(track.output.flatMap { o in app.song.track(o)?.name } ?? (track.kind == .master ? " " : "Master")) {
+                    Button("Master") { app.editTrack(track.id, label: "Change Output") { $0.output = nil } }
+                    ForEach(app.song.buses.filter { app.song.canSend(track.id, to: $0.id) || $0.id == track.output }) { b in
+                        Button(b.name) { app.editTrack(track.id, label: "Change Output") { $0.output = b.id } }
+                    }
+                }.menuStyle(.borderlessButton).controlSize(.mini).font(.caption2).frame(maxWidth: .infinity).opacity(
+                    track.kind == .master ? 0 : 1
+                )
+                .disabled(track.kind == .master).help("Output: where this channel goes")
+            }
             // The same height for every channel, so the faders line up.
             if !app.song.groups.isEmpty {
                 Text(track.group.map { "Group: \($0)" } ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(

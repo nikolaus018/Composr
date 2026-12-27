@@ -453,3 +453,48 @@ import Testing
         #expect(a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 1e-5 })
     }
 }
+
+/// What the first round of testers ran into.
+@Suite struct RoundOneTests {
+    static func voices() -> Song {
+        var s = Song(name: "t", tempo: 120)
+        s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: Song.masterID, name: "M", kind: .master)]
+        s.tracked = true
+        func sing(_ id: String, _ at: Double, _ beats: Double) {
+            let c = AudioClip(
+                id: "c" + id, name: id, start: 0, length: beats, takes: [Take(id: "t" + id, name: "Take 1", file: "f" + id, offset: 0)],
+                tempo: 120,
+                stretch: .voice)
+            var x = Section(id: "s" + id, name: id, bars: Int(beats / 4))
+            x.track = "v"
+            x.beats = beats
+            x.parts["v"] = Part(clips: [c])
+            s.sections.append(x)
+            s.arrangement.append(SectionUse(id: id, section: x.id, at: at))
+        }
+        sing("verse", 0, 16)
+        sing("hook", 24, 16)
+        s.lyrics = "▸1.1 one\n▸3.1 two\n▸7.1 three"
+        return s
+    }
+    @Test func wordsGoWithTheRecordingTheyAreSungIn() {
+        var s = Self.voices()
+        s.move(["verse"], by: 4)
+        #expect(Lyrics.cues(s.lyrics!, s.barLines).map(\.beat) == [4, 12, 24], "\(s.lyrics!)")
+        s.move(["hook"], by: -2)
+        #expect(Lyrics.cues(s.lyrics!, s.barLines).map(\.beat) == [4, 12, 22])
+    }
+    @Test func aLongOverlapFadesForABeatAtMost() {
+        var s = Self.voices()
+        // The verse now reaches eight beats into the hook.
+        s.move(["verse"], by: 16)
+        let hook = s.region("hook")!
+        let verse = s.region("verse")!
+        #expect(
+            verse.start == 16 && verse.end == 32 && abs(hook.start - 31) < 0.01 && abs(hook.end - 40) < 0.01, "\(hook.start) \(hook.end)")
+        #expect(abs((s.clip(in: "hook")?.fadeIn ?? 0) - 0.5) < 0.01 && abs((s.clip(in: "verse")?.fadeOut ?? 0) - 0.5) < 0.01)
+        // Pulled back, what was covered is still there.
+        s.trim("hook", start: 24)
+        #expect(abs(s.region("hook")!.start - 24) < 0.01)
+    }
+}

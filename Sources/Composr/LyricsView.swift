@@ -290,7 +290,7 @@ struct LyricsText: NSViewRepresentable {
             let w = (Lyrics.words(l) as NSString).length
             if w < n {
                 lm.addTemporaryAttribute(
-                    .foregroundColor, value: NSColor.tertiaryLabelColor, forCharacterRange: NSRange(location: at, length: n - w))
+                    .foregroundColor, value: NSColor.secondaryLabelColor, forCharacterRange: NSRange(location: at, length: n - w))
             }
             at += n + 1
         }

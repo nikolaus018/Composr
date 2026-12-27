@@ -168,25 +168,29 @@ extension AudioClip {
         var p = (timing ?? []).filter { e in
             (e.take != nil && e.take != take) || e.at < n.entry - 0.0005 || e.at > n.end + 0.0005
         }
-        func pin(_ at: Double, _ to: Double) {
-            p.removeAll { ($0.take == nil || $0.take == take) && abs($0.at - at) < 0.0005 }
-            p.append(TimeEdit(at: at, to: to, take: take))
+        func pin(_ at: Double, _ to: Double, _ whose: ID?) {
+            p.removeAll { ($0.take == nil || $0.take == whose) && abs($0.at - at) < 0.0005 }
+            p.append(TimeEdit(at: at, to: to, take: whose))
         }
+        func pin(_ at: Double, _ to: Double) { pin(at, to, take) }
         // The neighbours are held where they are. Notes sung in one breath share the moment between them, so there the one before is held longer.
+        // Where two takes meet, the neighbour belongs to the other one. Held as part of this one it wasn't held at all, and everything after it moved.
         if let q = before {
-            pin(q.start, was.heard(q.start))
-            if q.end - q.start > 0.2 { pin(q.start + 0.06, was.heard(q.start + 0.06)) }
+            let own = owner(at: q.start, take, v)
+            pin(q.start, was.heard(q.start), own)
+            if q.end - q.start > 0.2 { pin(q.start + 0.06, was.heard(q.start + 0.06), own) }
             if n.entry - q.end > 0.03 {
-                pin(q.end, min(was.heard(q.end), a - lead))
+                pin(q.end, min(was.heard(q.end), a - lead), own)
             } else {
-                p.removeAll { $0.at > q.start + 0.07 && $0.at < n.entry - 0.0005 && $0.take == take }
+                p.removeAll { $0.at > q.start + 0.07 && $0.at < n.entry - 0.0005 && $0.take == own }
             }
         }
         if let q = after {
-            if q.entry - n.end > 0.03 { pin(q.entry, max(was.heard(q.entry), b + 0.001)) }
-            pin(q.end, was.heard(q.end))
+            let own = owner(at: q.start, take, v)
+            if q.entry - n.end > 0.03 { pin(q.entry, max(was.heard(q.entry), b + 0.001), own) }
+            pin(q.end, was.heard(q.end), own)
             if q.start - q.entry > 0.005, q.entry - n.end > 0.03 {
-                pin(q.start, max(was.heard(q.start), max(was.heard(q.entry), b) + (q.start - q.entry) * 0.5))
+                pin(q.start, max(was.heard(q.start), max(was.heard(q.entry), b) + (q.start - q.entry) * 0.5), own)
             }
         }
         if n.start - n.entry > 0.005 { pin(n.entry, a - lead) }
@@ -204,17 +208,24 @@ extension AudioClip {
         if stretch == .off { stretch = .voice }
         return (a, b)
     }
+    /// The take that's heard at a moment. Where there's only one, edits belong to nobody.
+    private func owner(at s: Double, _ take: ID?, _ v: [Region]) -> ID? {
+        guard take != nil else { return nil }
+        let b = s * tempo / 60
+        return (v.last { $0.start <= b + 0.02 } ?? v.first)?.take.id ?? take
+    }
     /// Puts a note back where it was sung. A neighbour that had given way to it gets its room back.
     public mutating func unplace(_ n: SungSpan, among all: [SungSpan], take: ID?, voice v: [Region]) {
         guard timing != nil else { return }
         let was = bend(in: v)
+        let old = self
         let before = all.last { $0.start < n.start - 0.001 }
         let after = all.first { $0.start > n.start + 0.001 }
-        func mine(_ e: TimeEdit) -> Bool { e.take == nil || e.take == take }
+        func mine(_ e: TimeEdit) -> Bool { e.take == nil || e.take == take || e.take == old.owner(at: e.at, take, v) }
         timing?.removeAll { mine($0) && $0.at > n.entry - 0.0005 && $0.at < n.end + 0.0005 }
         func pin(_ at: Double, _ to: Double) {
             timing?.removeAll { mine($0) && abs($0.at - at) < 0.0005 }
-            timing?.append(TimeEdit(at: at, to: to, take: take))
+            timing?.append(TimeEdit(at: at, to: to, take: at < n.entry - 0.0005 || at > n.end + 0.0005 ? old.owner(at: at, take, v) : take))
         }
         for t in Set([n.entry, n.start, n.end]) { pin(t, t) }
         if let q = before, n.entry - q.end > 0.03, was.heard(n.entry) - was.heard(q.end) < 0.012 {

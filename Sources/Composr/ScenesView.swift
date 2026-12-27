@@ -296,7 +296,7 @@ extension AppModel {
     /// Four empty bars with a name at the end of the song.
     func addScene() {
         let at = song.barLines.up(max(song.totalBeats, song.markers?.map(\.end).max() ?? 0) - 0.02)
-        let m = Marker(name: freePartName, at: at, length: song.barLength * 4, color: (song.markers?.count ?? 0) % 10)
+        let m = Marker(name: freePartName(at: at), at: at, length: song.barLength * 4, color: (song.markers?.count ?? 0) % 10)
         edit(label: "Add Scene") { $0.place([m]) }
     }
 }

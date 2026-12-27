@@ -46,7 +46,11 @@ enum PartTab: String, CaseIterable {
     var store: ProjectStore?
     var isOpen: Bool { store != nil }
     /// The song before a change, what the change was, and which assistant made it, if one did.
-    struct Step { var song: Song, label: String?, by: String? }
+    struct Step {
+        var song: Song, label: String?, by: String?
+        /// The notes that were selected then.
+        var picked: Set<NoteKey> = []
+    }
     @ObservationIgnored private(set) var undoStack: [Step] = [] { didSet { names() } }
     @ObservationIgnored private(set) var redoStack: [Step] = [] { didSet { names() } }
     private func names() {
@@ -321,6 +325,10 @@ enum PartTab: String, CaseIterable {
     var picked: Set<NoteKey> = []
     /// Where the next paste lands: the last empty spot you clicked.
     var pasteAt: Double?
+    /// The notes as they were copied, from which region, and where the playhead was.
+    @ObservationIgnored var copied: [GridNote] = []
+    @ObservationIgnored var copiedAt: (use: ID?, beat: Double) = (nil, 0)
+    @ObservationIgnored var copiedFirst: (use: ID?, beat: Double) = (nil, 0)
     /// New notes are as long as the last one you shaped.
     @ObservationIgnored var newLength = 1.0
     var clipboard: [GridNote] = []
@@ -806,7 +814,10 @@ enum PartTab: String, CaseIterable {
     var renaming = false
     /// Asks for a name, for things that are kept for every song.
     struct Naming {
-        var title: String, ask: String, keep: (String) -> Void
+        var title: String, ask: String
+        /// Something that was only just made goes again when it isn't given a name.
+        var drop: (() -> Void)? = nil
+        var keep: (String) -> Void
     }
     var naming: Naming?
     var named = ""
@@ -911,9 +922,9 @@ enum PartTab: String, CaseIterable {
             if !history.isClean(song) { _ = try? history.commit(song, message: "Where you left off", date: opened) }
         }
         // A drag, a sweep and trying out ideas are one step each, however long they take.
-        let whole = ["grid", "erase", "offer"].contains { key?.hasPrefix($0) == true }
+        let whole = ["grid", "erase", "offer", "recordchoice"].contains { key?.hasPrefix($0) == true }
         if key == nil || key != lastKey || Date().timeIntervalSince(lastEdit) > 1.2 && !whole {
-            undoStack.append(Step(song: song, label: label, by: by))
+            undoStack.append(Step(song: song, label: label, by: by, picked: picked))
             if undoStack.count > 1000 {
                 undoStack.removeFirst()
                 forgotten += 1
@@ -921,7 +932,7 @@ enum PartTab: String, CaseIterable {
         } else if let label, !undoStack.isEmpty {
             undoStack[undoStack.count - 1].label = label
         }
-        if key != "record" {
+        if key?.hasPrefix("record") != true {
             if review != nil { review = nil }
             if overlap != nil { overlap = nil }
         }  // choosing another pass now would take this change back
@@ -940,15 +951,15 @@ enum PartTab: String, CaseIterable {
     private var busyRecording: Bool { recording != nil }
     func undo() {
         guard !busyRecording, let s = undoStack.popLast() else { return }
-        redoStack.append(Step(song: song, label: s.label, by: s.by))
+        redoStack.append(Step(song: song, label: s.label, by: s.by, picked: picked))
         if s.by != nil, assistant.offer?.choice == nil { assistant.mark(undone: true) }
-        restore(s.song)
+        restore(s.song, s.picked)
     }
     func redo() {
         guard !busyRecording, let s = redoStack.popLast() else { return }
-        undoStack.append(Step(song: song, label: s.label, by: s.by))
+        undoStack.append(Step(song: song, label: s.label, by: s.by, picked: picked))
         if s.by != nil { assistant.mark(undone: false) }
-        restore(s.song)
+        restore(s.song, s.picked)
     }
     /// Forgets the newest undo step after its change was taken back another way. Only if it's really that one.
     func dropStep(_ label: String, by: String) {
@@ -984,7 +995,7 @@ enum PartTab: String, CaseIterable {
     }
     /// Whatever comes next is a step of its own.
     func endStep() { lastKey = nil }
-    private func restore(_ s: Song) {
+    private func restore(_ s: Song, _ chosen: Set<NoteKey> = []) {
         song = AppModel.asTracks(s)
         edits += 1
         lastKey = nil
@@ -994,6 +1005,12 @@ enum PartTab: String, CaseIterable {
         review = nil
         overlap = nil
         settle()
+        // What was selected before is again, as far as it's there. And what's copied begins from the start.
+        if !chosen.isEmpty, track?.kind == .instrument { picked = chosen.intersection(gridNotes.map(NoteKey.init)) }
+        if !copied.isEmpty {
+            clipboard = copied
+            copiedAt = copiedFirst
+        }
         reload()
         saveSoon()
     }
@@ -1825,12 +1842,11 @@ enum PartTab: String, CaseIterable {
             after: song, section: k.section, use: k.use, track: t, clip: k.clip, take: new.id, was: was, length: end,
             from: Int(song.bar(at) + 0.05), to: max(1, Int((song.bar(origin + c.start + mine.end) - 1.05).rounded(.up))))
     }
-    /// Hears the new take, the one before it, or both at once. It all belongs to the recording's own undo step.
+    /// Hears the new take, the one before it, or both at once. Undo takes back the choice first, and only then the recording.
     func keep(_ k: Overlap.Keep) {
         guard var o = overlap, recording == nil else { return }
         o.keep = k
-        let n = stepMark
-        edit("record") { s in
+        edit("recordchoice", label: "Choose \(k.rawValue)") { s in
             s = o.after
             guard let i = s.sectionIndex(o.section), let c = s.sections[i].parts[o.track]?.clips.firstIndex(where: { $0.id == o.clip })
             else { return }
@@ -1852,7 +1868,6 @@ enum PartTab: String, CaseIterable {
             }
             s.sections[i].parts[o.track]!.clips[c] = x
         }
-        joinSteps(from: n)
         overlap = o
         useID = o.use
         if track?.id != o.track { trackID = o.track }

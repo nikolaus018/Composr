@@ -330,6 +330,11 @@ final class TracksCanvas: TimeCanvas {
                             q.trim(u, start: r.start + to - q0.start)
                         } else if loop {
                             q.loop(u, until: r.end + to - q0.end)
+                        } else if r.end + to - q0.end > r.start + r.natural - r.skip + 0.01, was.clip(in: u) == nil,
+                            !was.isEmptyRegion(r.use)
+                        {
+                            // Notes and drums go on when they're pulled longer, as they do in most programs. An empty region just gets more room.
+                            q.loop(u, until: r.end + to - q0.end)
                         } else {
                             q.trim(u, end: r.end + to - q0.end, seconds: secs)
                         }
@@ -365,9 +370,9 @@ final class TracksCanvas: TimeCanvas {
         case .ruler where !moved: app.seek(max(0, step(p.x / beatW, f.contains(.control) ? f : [], down: false)))
         case .newMarker:
             if moved, var m = part {
-                m.name = app.freePartName
+                m.name = app.freePartName(at: m.at)
                 app.edit(label: "Add Part") { $0.place([m]) }
-                app.rename(marker: m.id)
+                app.rename(marker: m.id, new: true)
             } else if clicks == 2 {
                 app.addPart(at: lines.down(p.x / beatW))
             }
@@ -672,11 +677,14 @@ final class TracksCanvas: TimeCanvas {
             x += 14
         }
         NSAttributedString(
-            string: b.name + (b.transpose == 0 ? "" : String(format: "  %+d", b.transpose)) + (b.muted ? "  muted" : ""),
+            // What's unusual about it comes first: the end is what a short region cuts off.
+            string: (b.muted ? "Muted  " : "") + (b.transpose == 0 ? "" : String(format: "%+d  ", b.transpose)) + b.name,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: NSColor.labelColor.withAlphaComponent(dim),
             ]
-        ).draw(at: NSPoint(x: x, y: r.minY + 0.5))
+        ).draw(
+            with: NSRect(x: x, y: r.minY + 0.5, width: max(0, r.maxX - x - 3), height: title),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         let top = r.minY + title + 2
         let h = r.height - title - 4
         for k in stride(from: -b.skip, to: b.length - 0.001, by: max(0.25, b.natural)) {

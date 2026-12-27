@@ -109,7 +109,7 @@ struct BrowserView: View {
                             Button(b.stars.contains(x) ? "Remove from Favorites" : "Add to Favorites") {
                                 b.stars.formSymmetricDifference([x])
                             }
-                        } else {
+                        } else if x.hasPrefix("/") {
                             let u = URL(fileURLWithPath: x)
                             if SampleKit(u) != nil {
                                 Button("Use as Drum Kit") { app.use(sample: u) }
@@ -178,7 +178,11 @@ struct BrowserView: View {
                     ) {
                         ForEach(Library.presets.filter { $0.category == c }) { sound($0) }
                     } label: {
-                        Label(c == "Drums" ? "Drum Kits" : c, systemImage: SoundList.icon(c))
+                        // The whole row opens it, not only the small arrow.
+                        Label(c == "Drums" ? "Drum Kits" : c, systemImage: SoundList.icon(c)).frame(
+                            maxWidth: .infinity, alignment: .leading
+                        )
+                        .contentShape(Rectangle()).onTapGesture { if b.open.contains(c) { b.open.remove(c) } else { b.open.insert(c) } }
                     }
                 }
             }

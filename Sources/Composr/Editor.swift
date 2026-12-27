@@ -1,3 +1,4 @@
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
 import SwiftUI
@@ -173,10 +174,11 @@ struct StepsBar: View {
     @State private var bars = ""
     var body: some View {
         HStack(spacing: 14) {
-            Menu("\(app.section?.bars ?? 1) Bar\(app.section?.bars == 1 ? "" : "s")") {
+            let n = app.sectionLength / app.barHere
+            Menu("\(Notation.short(n)) Bar\(abs(n - 1) < 0.01 ? "" : "s")") {
                 ForEach([1, 2, 3, 4, 6, 8, 12, 16], id: \.self) { n in Button("\(n) Bar\(n == 1 ? "" : "s")") { app.setBars(n) } }
                 Button("Other…") {
-                    bars = "\(app.section?.bars ?? 1)"
+                    bars = "\(Int(n.rounded()))"
                     asking = true
                 }
                 Divider()
@@ -384,7 +386,8 @@ struct SelectionBar: View {
                         value: Binding(
                             get: { v },
                             set: { x in
-                                let k = x / max(0.02, v)
+                                // From what they are now: this closure is older than the last movement, and would add up.
+                                let k = x / max(0.02, app.pickedNotes.map(\.velocity).max() ?? v)
                                 app.changePicked("velocity", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) }
                             }), in: 0.05...1
                     ) { Text("Velocity") }.labelsHidden().controlSize(.small).frame(width: 90)

@@ -21,7 +21,7 @@ struct NoteGrid: View {
                 sounding: Set(app.sounding.keys), playing: app.playing, busy: app.recording != nil, mark: app.pasteAt,
                 ghosts: app.ghosts ? app.ghostNotes : [], controls: app.part?.controls ?? [], under: app.underNotes,
                 place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.recording == nil)",
-                home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves)
+                home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves, before: app.barsBefore)
         )
         .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil { empty.padding(.leading, KeyNames.width) } }
         .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
@@ -64,6 +64,8 @@ struct GridState: Equatable {
     var controls: [ControlLane] = [], under: ControlLane.Kind?
     /// Changes when a different set of notes is shown, so the view can bring them into sight.
     var place = "", home = 60, moves = 0
+    /// Bars before the region, for the ruler.
+    var before = 0
 }
 
 struct GridSurface: NSViewRepresentable {
@@ -389,8 +391,17 @@ final class VelocityLane: NSView {
             let c = x(base[$0])
             return c >= lo && c <= hi
         }
-        guard !under.isEmpty else { return }
+        guard !under.isEmpty || together?.isEmpty == false else { return }
         let chosen = under.filter { a.picked.contains(NoteKey(base[$0])) }
+        // One stick of several selected notes takes the others along, by as much as itself.
+        if together == nil { together = chosen.count == 1 && a.picked.count > 1 ? base : [] }
+        if let all = together, !all.isEmpty, let i = grabbed ?? chosen.first {
+            grabbed = i
+            let by = v - all[i].velocity
+            for k in all.indices where a.picked.contains(NoteKey(all[k])) { base[k].velocity = min(1, max(0.05, all[k].velocity + by)) }
+            a.setNotes(base, key: "gridvelocity\(serial)")
+            return
+        }
         for i in chosen.isEmpty ? under : chosen {
             let c = x(base[i])
             let k = abs(p.x - q.x) < 1 ? 1 : min(1, max(0, (c - q.x) / (p.x - q.x)))
@@ -399,8 +410,12 @@ final class VelocityLane: NSView {
         }
         a.setNotes(base, key: "gridvelocity\(serial)")
     }
+    /// The notes when one stick of a selection was taken hold of, and which one. Empty when it's drawn across several.
+    private var together: [GridNote]?, grabbed: Int?
     override func mouseUp(with e: NSEvent) {
         base = []
+        together = nil
+        grabbed = nil
         last = nil
         lane = nil
         from = nil
@@ -629,6 +644,15 @@ final class NoteCanvas: NSView {
         guard let r = noteRows else { return false }
         let v = (enclosingScrollView?.contentView.bounds ?? visibleRect).insetBy(dx: 0, dy: -rowH * 0.7)
         return r.lowerBound >= v.minY && r.upperBound <= v.maxY
+    }
+    /// Scrolls just as far as it takes to see the selected notes, after they were moved out of sight.
+    func showPicked() {
+        let r = state.notes.filter { state.picked.contains(NoteKey($0)) }.compactMap { n in state.rows.firstIndex(of: n.pitch) }
+        guard let a = r.min(), let b = r.max() else { return }
+        let v = enclosingScrollView?.contentView.bounds ?? visibleRect
+        let lo = CGFloat(a) * rowH
+        let hi = CGFloat(b + 1) * rowH
+        if lo < v.minY { scrollTo(y: lo - rowH) } else if hi > v.maxY { scrollTo(y: hi + rowH - v.height) }
     }
     func centerRows() { if let r = noteRows { scrollTo(y: (r.lowerBound + r.upperBound) / 2 - view.height / 2) } }
     /// Zooms around a point, which stays under the fingers.

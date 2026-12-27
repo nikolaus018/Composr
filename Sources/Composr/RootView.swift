@@ -65,7 +65,10 @@ struct RootView: View {
                 if !t.isEmpty { n.keep(t) }
                 app.named = ""
             }
-            Button("Cancel", role: .cancel) { app.named = "" }
+            Button("Cancel", role: .cancel) {
+                n.drop?()
+                app.named = ""
+            }
         } message: { n in
             Text(n.ask)
         }
@@ -362,7 +365,7 @@ struct SongSettings: View {
                 "Works out the key from the notes in your song")
             LabeledContent("Tuning (A4)") {
                 HStack {
-                    Field(value: String(format: "%g Hz", app.song.tuning?.a4 ?? 440), width: 76) { t in
+                    Field(value: String(format: "%g Hz", app.song.tuning.map(\.a4) ?? Double(440)), width: 76) { t in
                         guard let v = number(t.replacingOccurrences(of: "Hz", with: "")), (380...480).contains(v) else { return false }
                         app.tune { $0.a4 = v }
                         return true

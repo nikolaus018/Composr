@@ -140,7 +140,8 @@ class TimeCanvas: NSView, EditSurface {
     var least: CGFloat { 0 }
     private var fit: CGFloat { max(least, view.width / max(0.25, length)) }
     func resize() {
-        beatW = min(960, max(fit, zoomX ?? 0))
+        // While something is dragged the zoom stands still, also when the song gets longer by it: what's in hand stays under the pointer.
+        if !held || beatW * length < view.width * 0.5 { beatW = min(960, max(fit, zoomX ?? 0)) }
         setFrameSize(NSSize(width: max(view.width, length * beatW), height: max(view.height, tall(view.height))))
         needsDisplay = true
         if !playing { tick() }
@@ -278,6 +279,7 @@ class TimeCanvas: NSView, EditSurface {
         release(p, e.modifierFlags)
         held = false
         moved = false
+        resize()
         needsDisplay = true
         cursor(at: p).set()
     }
@@ -660,13 +662,16 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     var moves = AppModel.shared?.moves ?? 0
     /// 3/4 and 6/8 have bars of the same length, so the state alone wouldn't tell them apart.
     var meter = AppModel.shared.map { [$0.meterHere] + $0.head.lines.runs } ?? []
+    /// Which bar a region begins at. It moves without anything in the region changing when bars are put in before it.
+    var before = AppModel.shared?.barsBefore ?? 0
     var make: (AppModel) -> V, show: (V, S) -> Void
-    final class Coordinator { var last: S?, meter: [BarLines.Run] = [] }
+    final class Coordinator { var last: S?, meter: [BarLines.Run] = [], before = 0 }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> TimeHost<V> {
         let h = TimeHost(make(app))
         context.coordinator.last = state
         context.coordinator.meter = meter
+        context.coordinator.before = before
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar
         h.ruler.unit = h.canvas.unit
@@ -679,12 +684,13 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     /// Nothing is drawn again unless something changed, or the canvas is being worked in and may have drawn ahead.
     func updateNSView(_ h: TimeHost<V>, context: Context) {
         let c = context.coordinator
-        if c.last == state, c.meter == meter, !h.canvas.held, !h.canvas.touched {
+        if c.last == state, c.meter == meter, c.before == before, !h.canvas.held, !h.canvas.touched {
             h.canvas.runHead()
             return
         }
         c.last = state
         c.meter = meter
+        c.before = before
         if !h.canvas.held { h.canvas.touched = false }
         apply(h.canvas)
         h.ruler.bar = h.canvas.bar

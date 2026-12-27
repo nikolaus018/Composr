@@ -91,6 +91,7 @@ struct Inspector: View {
             ScrollViewReader { sv in
                 Form {
                     TrackSettings(track: t)
+                    if app.song.isVoice(t) { VocalPresets(track: t) }
                     // In the mixer it's the effects you came for, beside a pattern it's the sound.
                     if app.screen == .mix { EffectSettings(track: t) }
                     if t.kind == .instrument { NoteEffectSettings(track: t) }
@@ -290,12 +291,15 @@ struct TrackSettings: View {
                 text: abs(track.pan) < 0.02 ? "Center" : "\(Int((abs(track.pan) * 100).rounded())) \(track.pan < 0 ? "Left" : "Right")",
                 neutral: 0, over: (track.id, "pan")
             ) { v in app.editTrack(track.id, "pan") { $0.pan = abs(v) < 0.03 ? 0 : v } }
-            Toggle(
-                "Pan Both Sides",
-                isOn: Binding(
+            Picker(
+                "Pan Mode",
+                selection: Binding(
                     get: { track.panWhole == true },
-                    set: { v in app.editTrack(track.id, label: "Pan Both Sides") { $0.panWhole = v ? true : nil } })
-            ).help("Moves all of a stereo sound to the side. Off, panning turns the far side down.")
+                    set: { v in app.editTrack(track.id, label: "Pan Mode") { $0.panWhole = v ? true : nil } })
+            ) {
+                Text("Balance").tag(false)
+                Text("Stereo Pan").tag(true)
+            }.help("Balance turns the far side down. Stereo Pan moves both sides over, so nothing of a stereo sound is lost")
             if track.kind == .instrument || track.kind == .drums { MIDIOutRows(track: track) }
             NotesField(track: track).id("notes" + track.id)
         }
@@ -503,32 +507,42 @@ struct EffectSettings: View {
         SwiftUI.Section("Effects") {
             if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }
             HStack {
-                AddEffect(track: track)
+                AddEffect(track: track) { app.effectOpen = $0 }
                 ChainMenu(track: track)
-                if app.song.isVoice(track) {
-                    Menu("Vocal Presets", systemImage: "music.mic") {
-                        ForEach(VocalPreset.all) { p in
-                            Button {
-                                app.edit(label: "Vocal Preset \(p.name)") { $0.apply(p, to: track.id) }
-                            } label: {
-                                Text(p.name)
-                                Text(p.about)
-                            }
-                        }
-                    }.fixedSize().help("A whole chain of effects to start from. It replaces the effects on this track.")
-                }
             }
         }.id(Side.effects)
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }
     }
 }
+/// A finished chain for singing or rapping, up where a singer looks first.
+struct VocalPresets: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        SwiftUI.Section {
+            LabeledContent("Vocal Preset") {
+                Menu("Choose") {
+                    ForEach(VocalPreset.all) { p in
+                        Button {
+                            app.edit(label: "Vocal Preset \(p.name)") { $0.apply(p, to: track.id) }
+                            app.effectOpen = nil
+                        } label: {
+                            Text(p.name)
+                            Text(p.about)
+                        }
+                    }
+                }.fixedSize()
+            }.help("A whole chain of effects to start from. It replaces the effects on this track.")
+        }
+    }
+}
 struct EffectSection: View {
     @Environment(AppModel.self) private var app
     var track: Track, slot: EffectSlot, index: Int
-    /// Folded or unfolded by hand. Otherwise the effect that was clicked is open, and without one all of them are.
+    /// Folded or unfolded by hand. Otherwise only the effect that was clicked or just added is open, so a long chain still fits on a page.
     @State private var byHand: Bool?
     var body: some View {
-        let open = byHand ?? (app.effectOpen == nil || app.effectOpen == slot.id || !track.effects.contains { $0.id == app.effectOpen })
+        let open = byHand ?? (app.effectOpen == slot.id || track.effects.count == 1)
         if let k = EffectKind.find(slot.type) {
             SwiftUI.Section {
                 if open, !slot.bypass {

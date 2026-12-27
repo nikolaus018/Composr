@@ -682,7 +682,7 @@ extension SelfTest {
             let alone = a.song.parts.filter { $0.kind == .audio }.count == 1
             check(
                 two?.voices.count == 2 && first?.take.name == "Take 1" && abs((first?.end ?? 0) - 48) < 0.5 && whole && alone
-                    && a.stepMark == steps + 1, "both play together, on the same channel",
+                    && a.stepMark == steps + 2, "both play together, on the same channel",
                 "\(two?.voices.map { $0.map { "\($0.take.name) \($0.start)-\($0.end)" } } ?? [])")
             check(two?.gain == level && two?.tuning.on == true && two?.tuning.strength == 0.55, "with the same level and tuning")
             a.keep(.old)
@@ -690,6 +690,9 @@ extension SelfTest {
                 spans() == ["Take 1 0-48"] && a.song.parts.filter { $0.kind == .audio }.count == 1, "or only the earlier one", "\(spans())")
             a.keep(.new)
             check(spans() == ["Take 1 0-32", "Take 2 32-56"], "or the new one after all")
+            // The choice is taken back first, and the recording stays. Only then does it go.
+            a.undo()
+            check(spans() == ["Take 1 0-32", "Take 2 32-56"] && a.overlap == nil, "undo takes back the choice first", "\(spans())")
             a.undo()
             check(a.song == before && a.overlap == nil, "and undo takes back the recording")
             a.redo()

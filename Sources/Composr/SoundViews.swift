@@ -33,6 +33,16 @@ struct EQCurve: View {
         let H = s.height
         for f in [50.0, 100, 200, 500, 1000, 2000, 5000, 10000] {
             c.fill(Path(CGRect(x: x(f, W), y: 0, width: 1, height: H)), with: .color(Look.line))
+            if [100.0, 1000, 10000].contains(f) {
+                c.draw(
+                    Text(f < 1000 ? "100" : f < 10000 ? "1k" : "10k").font(.system(size: 9)).foregroundStyle(.tertiary),
+                    at: CGPoint(x: x(f, W) + 3, y: H - 7), anchor: .leading)
+            }
+        }
+        for d in [-12.0, 12] {
+            c.draw(
+                Text(d > 0 ? "+12" : "−12").font(.system(size: 9)).foregroundStyle(.tertiary), at: CGPoint(x: 3, y: y(d, H)),
+                anchor: .leading)
         }
         c.fill(Path(CGRect(x: 0, y: H / 2, width: W, height: 1)), with: .color(.primary.opacity(0.2)))
         let fs = (0...Int(W / 3)).map { (i: Int) -> Float in 20 * powf(1000, Float(i) * 3 / Float(W)) }
@@ -219,14 +229,21 @@ struct ClipSettings: View {
                 Toggle(
                     "Pitch Correction",
                     isOn: Binding(
-                        get: { u.on },
+                        // Notes moved by hand need it running, but that corrects nothing else.
+                        get: { u.on && u.strength > 0.004 },
                         set: { v in
                             change(c) {
-                                $0.tuning.turn(v)
+                                // Switched off, notes that were moved by hand stay where they were put.
+                                if !v, !$0.tuning.edits.isEmpty { $0.tuning.strength = 0 } else { $0.tuning.turn(v) }
                                 if v, $0.stretch == .off { $0.stretch = .voice }
                             }
                         }))
-                if u.on {
+                if !u.edits.isEmpty {
+                    LabeledContent("\(u.edits.count) Note\(u.edits.count == 1 ? "" : "s") Moved by Hand") {
+                        Button("Reset") { change(c) { $0.tuning.edits = [] } }
+                    }
+                }
+                if u.on, u.strength > 0.004 {
                     Picker("Tune To", selection: Binding(get: { u.target }, set: { v in change(c) { $0.tuning.target = v } })) {
                         Text("Scale").tag(PitchCorrection.Target.key)
                         Text("Chords").tag(PitchCorrection.Target.chords)
@@ -252,9 +269,6 @@ struct ClipSettings: View {
                         name: "Vibrato", value: u.vibrato, range: 0...2, reset: 1, text: "\(Int((u.vibrato * 100).rounded()))%",
                         help: "How much of your natural vibrato is kept."
                     ) { v in change(c, "tv") { $0.tuning.vibrato = v } }
-                    if !u.edits.isEmpty {
-                        Button("Undo \(u.edits.count) Moved Note\(u.edits.count == 1 ? "" : "s")") { change(c) { $0.tuning.edits = [] } }
-                    }
                 }
             }
             if c.stretch == .voice {

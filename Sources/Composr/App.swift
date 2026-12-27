@@ -222,7 +222,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             ],
             [
                 Action("Join Regions", "j", [.command, .option], ai: "change region", on: a.regionsPicked.count > 1) { a.joinRegions() },
-                Action("Mute or Unmute Regions", ai: "change region", on: one) {
+                Action("Mute or Unmute Regions", "m", [.command, .control], ai: "change region", on: one) {
                     let ids = Set(a.chosenRegions)
                     let v = a.song.arrangement.contains { ids.contains($0.id) && $0.muted != true }
                     a.edit(label: v ? "Mute Region" : "Unmute Region") { s in
@@ -292,10 +292,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Tuner…", ai: "show tuner") { a.tuner() },
             ],
             [
-                Action(t?.mute == true ? "Unmute" : "Mute", id: "Mute", ai: "change edit_track", on: plays) {
+                Action(t?.mute == true ? "Unmute" : "Mute", id: "Mute", "m", [.control, .shift], ai: "change edit_track", on: plays) {
                     a.editTrack(label: "Mute") { $0.mute.toggle() }
                 },
-                Action(t?.solo == true ? "Unsolo" : "Solo", id: "Solo", ai: "change edit_track", on: plays) {
+                Action(t?.solo == true ? "Unsolo" : "Solo", id: "Solo", "s", [.control, .shift], ai: "change edit_track", on: plays) {
                     if let t = a.trackID { a.solo(t) }
                 },
             ],
@@ -432,6 +432,9 @@ struct Menus: Commands {
             Divider()
             Group {
                 MenuItems(groups: Action.edit(app), live: live)
+                Picker("Quantize Strength", selection: Bindable(app).quantizeStrength) {
+                    ForEach([100, 90, 75, 50, 25], id: \.self) { Text("\($0)%").tag($0) }
+                }
                 Menu("Change Notes") { MenuItems(groups: Action.notes(app), live: live) }
             }.disabled(!live)
         }

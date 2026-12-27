@@ -558,6 +558,8 @@ extension AppModel {
             n = self.moved(n, by: dt, s[NoteKey(n)])
             n.pitch = pitch(n.pitch)
         }
+        // Once the editor has them.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.grid?.showPicked() }
     }
     /// Puts notes exactly on the grid: the selected ones, or all of them. On drums, every hit of the channel.
     func quantize() {
@@ -637,6 +639,9 @@ extension AppModel {
         let p = solidNotes.filter { picked.contains(NoteKey($0)) }
         if !p.isEmpty {
             clipboard = p
+            copied = p
+            copiedAt = (useID, engine.beat())
+            copiedFirst = copiedAt
             pasteAt = nil
         }
     }
@@ -646,7 +651,14 @@ extension AppModel {
         deletePicked()
         pasteAt = at
     }
-    /// Puts copied notes where you last clicked, or right after the ones they came from.
+    /// Where the playhead is in the open region, on the grid, if it was moved there after copying.
+    private var headForPaste: Double? {
+        guard !playing, abs(engine.beat() - copiedAt.beat) > 0.01, let p = useID.flatMap({ song.region($0) }) else { return nil }
+        let b = engine.beat() - p.origin
+        let g = snap > 0.03 ? snap : 0.25
+        return b >= p.skip - 0.01 && b < min(sectionLength, p.skip + p.length) - 0.01 ? max(0, (b / g + 0.001).rounded(.down) * g) : nil
+    }
+    /// Puts copied notes where you last clicked, at the playhead when it was moved, or right after the ones they came from.
     func pasteNotes() {
         guard canPaste, let first = clipboard.map(\.time).min(), let last = clipboard.map({ $0.time + ($0.length ?? 0.25) }).max() else {
             return
@@ -655,8 +667,11 @@ extension AppModel {
         let span = last - first
         let unit = span > bar * 0.75 ? bar : 1
         let base = (first / unit).rounded(.down) * unit
-        let at = pasteAt.map { $0 } ?? base + ((last - base) / unit - 0.01).rounded(.up) * unit
-        let dt = pasteAt == nil ? at - base : at - first
+        // In another region they keep their place in the bar they came from.
+        let other = copiedAt.use != useID && clipboard == copied
+        let to = pasteAt ?? headForPaste
+        let at = to ?? (other ? base : base + ((last - base) / unit - 0.01).rounded(.up) * unit)
+        let dt = to == nil ? at - base : at - first
         let id = lane?.id ?? newID()
         let all = clipboard.map { n -> GridNote in
             var n = n
@@ -673,6 +688,7 @@ extension AppModel {
         setNotes(solidNotes.filter { !k.contains(NoteKey($0)) } + new, select: new)
         clipboard = all
         pasteAt = nil
+        copiedAt = (useID, engine.beat())
         left(all.count - new.count)
     }
     /// Notes past the end of the pattern stay out. Without a word they'd simply be missing.

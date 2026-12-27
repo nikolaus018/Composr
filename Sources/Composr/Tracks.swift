@@ -213,6 +213,16 @@ struct TrackHeaders: View {
                     armed: app.armed.contains(t.id)
                 ).equatable()
             }
+            let away = app.song.parts.filter { $0.hidden == true }.count
+            if away > 0 {
+                Button(
+                    app.showsHidden ? "Hide Them Again" : "\(away) Hidden Track\(away == 1 ? "" : "s")",
+                    systemImage: app.showsHidden ? "eye.slash" : "eye"
+                ) { app.showsHidden.toggle() }.buttonStyle(.borderless).controlSize(.small).foregroundStyle(.secondary).padding(
+                    .vertical, 8
+                ).help(
+                    "Hidden tracks play all the same. Two-finger click one to have it back for good")
+            }
             Spacer(minLength: 0)
         }.padding(.top, TracksCanvas.top).frame(width: 232).frame(maxHeight: .infinity, alignment: .top).overlay(alignment: .trailing) {
             Rectangle().fill(Look.line).frame(width: 1)
@@ -236,7 +246,7 @@ struct TrackHeader: View, @MainActor Equatable {
     var body: some View {
         framed.contentShape(Rectangle())
             .onTapGesture(count: 2) { if folded > 0, let g = t.group { app.fold(g, false) } else { naming = true } }.simultaneousGesture(
-                TapGesture().onEnded { app.pick(track: t.id, NSEvent.modifierFlags) }
+                TapGesture().onEnded { app.pick(track: t.id, NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags) }
             )
             .onDrag { NSItemProvider(object: "composr-channel:\(t.id)" as NSString) }
             .onDrop(of: [.fileURL, .plainText], isTargeted: $over) { take($0) }
@@ -273,9 +283,10 @@ struct TrackHeader: View, @MainActor Equatable {
                             return true
                         }
                     } else {
-                        title.lineLimit(1).truncationMode(.middle).fontWeight(on ? .semibold : .regular).frame(
-                            maxWidth: .infinity, alignment: .leading
-                        ).contentShape(Rectangle()).help(t.name)
+                        (family.map { Text("\(title)  \(Text($0).font(.caption).foregroundStyle(.secondary).fontWeight(.regular))") }
+                            ?? title).lineLimit(1).truncationMode(.middle).fontWeight(on ? .semibold : .regular).frame(
+                                maxWidth: .infinity, alignment: .leading
+                            ).contentShape(Rectangle()).help(t.name)
                     }
                     if t.locked == true {
                         Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(.secondary).help(
@@ -307,6 +318,8 @@ struct TrackHeader: View, @MainActor Equatable {
         guard let a = t.alternatives?.first(where: { $0.id == t.alternative }) else { return Text(t.name) }
         return Text("\(t.name) \(Text(a.name).foregroundStyle(.secondary).fontWeight(.regular))")
     }
+    /// The name of the group, beside its first track.
+    private var family: String? { first && folded == 0 ? t.group : nil }
     private var icon: String {
         switch t.kind {
         case .drums: "circle.grid.2x2.fill"
@@ -655,6 +668,11 @@ extension AppModel {
         var new: [ID] = []
         edit(label: "Repeat") { new = $0.repeated(ids, times: n, linked: linked) }
         regionsPicked = Set(new)
+        // The editor below goes along to the first of them, or one would go on changing the original.
+        let on = trackID
+        if let f = new.compactMap(song.region).filter({ song.track(of: $0.use) == on }).min(by: { $0.start < $1.start }) {
+            open(region: f.use.id)
+        }
         return true
     }
     func insertBars(_ n: Int, at b: Double) {
@@ -673,6 +691,8 @@ extension AppModel {
         let spots = span.map { [$0.a, $0.b] } ?? [b]
         edit(label: "Split") { s in
             for x in spots { for u in ids + new { if let n = s.split(u, at: x) { new.append(n) } } }
+            // Each piece is its own from now on, with just what's heard in it, so changing one leaves the others alone.
+            if !new.isEmpty { for u in ids + new { s.crop(u) } }
         }
         if new.isEmpty {
             notice = "The playhead isn't inside the selected region."
@@ -734,7 +754,12 @@ extension AppModel {
                         n.sends = k.sends
                         s.tracks.insert(n, at: s.trackIndex(t)! + 1)
                         to = n.id
-                        if let i = s.trackIndex(t), only == nil { s.tracks[i].mute = true }
+                        // What was bounced is silent from now on, or both would be heard.
+                        if let i = s.trackIndex(t), only == nil {
+                            s.tracks[i].mute = true
+                        } else if !replace, let only {
+                            for i in s.arrangement.indices where only.contains(s.arrangement[i].id) { s.arrangement[i].muted = true }
+                        }
                     }
                     if replace, let only { s.delete(regions: Array(only)) }
                     let bpm = s.bpm(at: a)
@@ -980,27 +1005,34 @@ extension AppModel {
     }
 
     // MARK: Parts of the song
-    var freePartName: String {
+    var freePartName: String { freePartName(at: 0) }
+    /// An intro is where the song begins, nowhere else.
+    func freePartName(at b: Double) -> String {
         let used = Set((song.markers ?? []).map(\.name))
-        return ["Intro", "Verse", "Hook", "Bridge", "Outro"].first { !used.contains($0) } ?? "Part \((song.markers?.count ?? 0) + 1)"
+        return ((b < 0.01 ? ["Intro"] : []) + ["Verse", "Hook", "Bridge", "Outro"]).first { !used.contains($0) }
+            ?? "Part \((song.markers?.count ?? 0) + 1)"
     }
-    func rename(marker id: ID) {
+    func rename(marker id: ID, new: Bool = false) {
         guard let m = song.markers?.first(where: { $0.id == id }) else { return }
         named = m.name
-        naming = Naming(title: "Name This Part", ask: "Like Intro, Verse or Hook") { [weak self] n in
+        let step = stepMark
+        naming = Naming(
+            title: "Name This Part", ask: "Like Intro, Verse or Hook",
+            drop: new ? { [weak self] in if self?.stepMark == step { self?.undo() } } : nil
+        ) { [weak self] n in
             self?.edit(label: "Rename Part") { s in if let i = s.markers?.firstIndex(where: { $0.id == id }) { s.markers![i].name = n } }
         }
     }
     func addPart(at b: Double) {
         let bar = song.barLength(at: b)
         let next = (song.markers ?? []).filter { $0.at > b + 0.01 }.map(\.at).min() ?? .infinity
-        let m = Marker(name: freePartName, at: b, length: min(8 * bar, next - b), color: song.markers?.count ?? 0)
+        let m = Marker(name: freePartName(at: b), at: b, length: min(8 * bar, next - b), color: song.markers?.count ?? 0)
         edit(label: "Add Part") { $0.place([m]) }
-        rename(marker: m.id)
+        rename(marker: m.id, new: true)
     }
     func repeatPart(_ id: ID) {
         guard let m = song.markers?.first(where: { $0.id == id }) else { return }
-        edit(label: "Repeat \(m.name)") { $0.copy(part: id, to: m.end) }
+        edit(label: "Repeat \(m.name)") { $0.copy(part: id, to: m.end, linked: false) }
     }
     func color(marker id: ID, _ c: Int) {
         edit(label: "Change Color") { s in if let i = s.markers?.firstIndex(where: { $0.id == id }) { s.markers![i].color = c } }

@@ -33,6 +33,24 @@ struct BendTests {
         for i in [0, 2] { #expect(abs(m[i].start - n[i].start) < 0.03 && abs(m[i].end - n[i].end) < 0.03, "\(m)") }
         for (a, b) in zip(m, [57.0, 60, 64]) { #expect(abs(a.pitch - b) < 0.15) }
     }
+    /// Two takes, one after the other: holding the last note of the first leaves the second alone.
+    @Test func holdingANoteWhereTakesMeetMovesNothingElse() {
+        var (c, _, n) = Self.three()
+        var other = c.takes[0]
+        other.id = "b"
+        c.takes.append(other)
+        let cut = (n[1].end + n[2].start) / 2 * c.tempo / 60
+        c.comp = [CompSpan(start: 0, take: "a"), CompSpan(start: cut, take: "b")]
+        let v = c.voices[0]
+        #expect(v.map(\.take.id) == ["a", "b"])
+        c.place(n[1].span, start: n[1].start, end: n[1].end + 0.1, among: n.map(\.span), take: "a", voice: v)
+        let b = c.bend(in: v)
+        for t in [n[0].start, n[2].start, n[2].end, c.seconds - 0.01] { #expect(abs(b.heard(t) - t) < 0.03, "\(t): \(b.heard(t))") }
+        #expect(abs(b.heard(n[1].end) - n[1].end - 0.1) < 0.005)
+        c.unplace(n[1].span, among: n.map(\.span), take: "a", voice: v)
+        let r = c.bend(in: v)
+        for q in n { for t in [q.start, q.end] { #expect(abs(r.heard(t) - t) < 0.002, "\(t): \(r.heard(t))") } }
+    }
     /// The last note can be held past the end of the recording, also three times as long, and stays one even tone.
     @Test func theLastNoteCanBeHeldLong() {
         var (c, s, n) = Self.three()
