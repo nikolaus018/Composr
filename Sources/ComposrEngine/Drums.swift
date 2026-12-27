@@ -1,3 +1,4 @@
+import ComposrCore
 import Foundation
 
 /// How to build one drum hit from scratch. Rendered once, off the audio thread.
@@ -641,14 +642,30 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
     struct Voice {
         var bright: Float = 1
         var pos = 0.0, lo = 0.0, hi = 0.0, rate = 1.0, vel: Float = 1, env = Env(), fl = SVF(), fr = SVF(), holdL: Float = 0,
-            holdR: Float = 0, hold: Float = 1
+            holdR: Float = 0, hold: Float = 1, zone = 0, gain: Float = 1
         /// What it last put out, and what's left of the note it took over from.
         var last = SIMD2<Float>(), rest = SIMD2<Float>()
     }
-    private let vs: UnsafeMutablePointer<Voice>, data: AudioData, root: Int, slices: UnsafeMutablePointer<Double>, sliceCount: Int
-    init(_ d: AudioData, root: Int, slices s: [Double]) {
-        data = d
+    private struct Zone { var data: AudioData, low: Int, high: Int, soft: Float, loud: Float, note: Double, gain: Float }
+    private let vs: UnsafeMutablePointer<Voice>, root: Int, slices: UnsafeMutablePointer<Double>, sliceCount: Int
+    /// All recordings it plays. Without zones it's the one, on every key.
+    private let zones: UnsafeMutablePointer<Zone>, zoneCount: Int
+    private var turn = 0
+    init(_ d: AudioData, root: Int, slices s: [Double], zones z: [(SampleZone, AudioData)] = []) {
         self.root = root
+        var all: [Zone] = []
+        for (q, x) in s.isEmpty ? z : [] {
+            let note = Double(q.root) - (q.tune ?? 0) / 100
+            let gain = Float(pow(10, (q.gain ?? 0) / 20))
+            all.append(
+                Zone(
+                    data: x, low: q.low, high: q.high, soft: (Float(q.soft) - 0.5) / 127, loud: (Float(q.loud) + 0.5) / 127, note: note,
+                    gain: gain))
+        }
+        if all.isEmpty { all = [Zone(data: d, low: 0, high: 127, soft: 0, loud: 2, note: Double(root), gain: 1)] }
+        zones = .allocate(capacity: all.count)
+        zones.initialize(from: all, count: all.count)
+        zoneCount = all.count
         sliceCount = s.count
         slices = .allocate(capacity: s.count + 1)
         for (i, x) in s.enumerated() { slices[i] = x * engineRate }
@@ -660,6 +677,35 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
     deinit {
         vs.deallocate()
         slices.deallocate()
+        zones.deinitialize(count: zoneCount)
+        zones.deallocate()
+    }
+    /// The recording for a key and how hard it's played. Several that fit take turns. Outside all of them the nearest key's plays, so no key is silent.
+    private func zone(_ pitch: Int, _ v: Float) -> Int {
+        guard zoneCount > 1 else { return 0 }
+        var fits = 0
+        for i in 0..<zoneCount where pitch >= zones[i].low && pitch <= zones[i].high && v >= zones[i].soft && v < zones[i].loud {
+            fits += 1
+        }
+        if fits > 0 {
+            turn += 1
+            var k = turn % fits
+            for i in 0..<zoneCount where pitch >= zones[i].low && pitch <= zones[i].high && v >= zones[i].soft && v < zones[i].loud {
+                if k == 0 { return i }
+                k -= 1
+            }
+        }
+        var best = 0
+        var far = Float.greatestFiniteMagnitude
+        for i in 0..<zoneCount {
+            let keys = Float(max(0, zones[i].low - pitch, pitch - zones[i].high))
+            let d = keys * 4 + max(0, zones[i].soft - v, v - zones[i].loud)
+            if d < far {
+                far = d
+                best = i
+            }
+        }
+        return best
     }
     override var isMono: Bool { params[12] > 0.5 }
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
@@ -678,9 +724,11 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
             v.lo = slices[k]
             v.hi = slices[k + 1]
         } else {
+            v.zone = zone(pitch, velocity)
+            v.gain = zones[v.zone].gain
             v.lo = 0
-            v.hi = Double(data.count)
-            v.rate = exp2(Double(pitch - root) / 12)
+            v.hi = Double(zones[v.zone].data.count)
+            v.rate = exp2((Double(pitch) - zones[v.zone].note) / 12)
         }
         v.lo += (v.hi - v.lo) * Double(params[0])
         v.pos = params[2] > 0.5 ? v.hi - 3 : v.lo
@@ -690,6 +738,7 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
     override func render(_ i: Int, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
         var v = vs[i]
         if v.env.stage == .off { return false }
+        let data = zones[v.zone].data
         v.env.set(params[5], params[6], params[7], params[8])
         let sweep = params[18] * 6 * v.bright + params[20] * (v.vel - 0.7) * 3
         v.bright *= exp(-Float(n) / sr * 5 / params[19])
@@ -697,7 +746,7 @@ final class SamplerInstrument: Instrument, @unchecked Sendable {
         v.fr.copyCoefs(v.fl)
         let dir: Double = params[2] > 0.5 ? -1 : 1
         let step = v.rate * exp2(Double(params[1]) / 12 + Double(bend) / 6) * dir
-        let g = dbToGain(params[14]) * (1 - params[13] + params[13] * v.vel * v.vel)
+        let g = dbToGain(params[14]) * (1 - params[13] + params[13] * v.vel * v.vel) * v.gain
         let crush = params[11]
         let loop = params[3] > 0.5
         // The stretch that goes round while a key is held. As it always was, that's all of it, with no crossfade.

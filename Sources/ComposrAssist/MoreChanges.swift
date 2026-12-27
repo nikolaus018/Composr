@@ -839,7 +839,7 @@ extension Changes {
             }
             c.said = "\(t.name): Match EQ set to the tone of \(c.text("name") ?? c.text("to") ?? "it")"
         },
-        "sampler": Op(keys: ["track", "root_note", "slices", "on_keys"]) { c in
+        "sampler": Op(keys: ["track", "root_note", "slices", "on_keys", "zones"]) { c in
             let t = try c.track()
             guard let m = t.sound?.sampler else { throw AssistError("\(t.name) doesn't play a sample.") }
             var did: [String] = []
@@ -854,6 +854,43 @@ extension Changes {
                 let s = v ? VoiceAnalysis.slices(x, from: 0, length: Double(x.count) / engineRate) : []
                 try c.edit(t.id) { $0.sound?.sampler?.slices = s }
                 did.append(v ? "\(s.count) slices, on the keys from C2 up" : "plays the whole sample")
+            }
+            if let l = c.o["zones"].list {
+                var z = m.zones ?? []
+                guard !z.isEmpty else {
+                    throw AssistError("\(t.name) plays one recording. samples use with as: instrument and paths makes one of several.")
+                }
+                func pair(_ j: JSON, _ f: (String) -> Int?) throws -> (Int, Int)? {
+                    guard let s = j.text else { return nil }
+                    // C-1 has a dash of its own, so it's divided at one that follows a number.
+                    let cut = s.indices.dropFirst().first { s[$0] == "-" && s[s.index(before: $0)].isNumber }
+                    let p = cut.map { [String(s[..<$0]), String(s[s.index(after: $0)...])] } ?? [s, s]
+                    guard let a = f(p[0].trimmingCharacters(in: .whitespaces)), let b = f(p[1].trimmingCharacters(in: .whitespaces)), a <= b
+                    else {
+                        throw AssistError("\(s) isn't a range like C2-B3 or 1-64.")
+                    }
+                    return (a, b)
+                }
+                var gone = Set<Int>()
+                for e in l {
+                    guard let k = e["which"].number.map({ Int($0) - 1 }), z.indices.contains(k) else {
+                        throw AssistError("which is the number of a recording, 1 to \(z.count): \(Describe.zones(z, c.song)).")
+                    }
+                    if e["remove"].bool == true { gone.insert(k) }
+                    if let r = e["root_note"].text {
+                        guard let p = Notation.pitch(r) else { throw AssistError("\"root_note\" is a pitch like C4.") }
+                        z[k].root = p
+                    }
+                    if let r = try pair(e["keys"], Notation.pitch) { (z[k].low, z[k].high) = r }
+                    if let r = try pair(e["velocity"], { Int($0).flatMap { (1...127).contains($0) ? $0 : nil } }) {
+                        (z[k].soft, z[k].loud) = r
+                    }
+                    if let g = e["gain"].number { z[k].gain = min(12, max(-24, g)) }
+                }
+                guard gone.count < z.count else { throw AssistError("One recording has to stay.") }
+                z = z.indices.filter { !gone.contains($0) }.map { z[$0] }
+                try c.edit(t.id) { $0.sound?.sampler?.zones = z }
+                did.append("recordings: \(Describe.zones(z, c.song))")
             }
             if c.o["on_keys"].bool == true, t.kind == .drums {
                 try c.edit(t.id) {

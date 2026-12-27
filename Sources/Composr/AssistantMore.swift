@@ -129,6 +129,13 @@ extension Assistant {
             case "channel":
                 app.addSample(p)
                 said = "\(name) is a new track of steps, called \(app.track?.name ?? name). Write its steps with the hits op."
+            case "instrument" where a["paths"].list?.isEmpty == false:
+                var all = [p]
+                for q in a["paths"].list ?? [] { all.append(try await file(q.text ?? "")) }
+                app.instrument(from: all.reduce(into: []) { if !$0.contains($1) { $0.append($1) } })
+                let z = app.track?.sound?.sampler?.zones ?? []
+                said =
+                    "\(app.track?.name ?? name) is one instrument made of \(z.count) recordings: \(Describe.zones(z, app.song)). Write notes for it."
             case "instrument":
                 app.addSample(p)
                 if let t = app.trackID { app.playOnKeys(t) }

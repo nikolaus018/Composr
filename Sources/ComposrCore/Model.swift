@@ -857,11 +857,32 @@ public struct SavedSound: Codable, Hashable, Sendable {
     }
 }
 
+/// One recording of a sampler with several: the keys and velocities that play it.
+public struct SampleZone: Codable, Hashable, Identifiable, Sendable {
+    public var id: ID
+    public var file: ID, root: Int
+    /// Keys from the lowest to the highest, and velocities from 1 to 127.
+    public var low: Int, high: Int, soft: Int, loud: Int
+    /// Decibels and cents.
+    public var gain: Double?, tune: Double?
+    public init(id: ID = newID(), file: ID, root: Int, low: Int = 0, high: Int = 127, soft: Int = 1, loud: Int = 127) {
+        self.id = id
+        self.file = file
+        self.root = root
+        self.low = low
+        self.high = high
+        self.soft = soft
+        self.loud = loud
+    }
+}
 public struct SamplerSource: Codable, Hashable, Sendable {
     public var file: ID
     public var root: Int
     /// Slice boundaries in seconds. Empty plays the whole file pitched across the keyboard.
     public var slices: [Double]
+    /// Several recordings over the keys and velocities. They play instead of the one above.
+    public var zones: [SampleZone]?
+    public var files: [ID] { [file] + (zones ?? []).map(\.file) }
     public init(file: ID, root: Int = 60, slices: [Double] = []) {
         self.file = file
         self.root = root
@@ -1161,19 +1182,7 @@ public struct Song: Codable, Hashable, Sendable {
     }
 
     /// Every recording something in the song plays.
-    public var audioInUse: Set<ID> {
-        func of(_ c: [AudioClip]) -> [ID] { c.flatMap { $0.takes.map(\.file) } }
-        // Step by step: as one expression it's too much for the compiler on a slower Mac.
-        var used = Set<ID>()
-        for x in sections { for p in x.parts.values { used.formUnion(of(p.clips)) } }
-        for u in arrangement { for p in u.variation.parts.values { used.formUnion(of(p.clips)) } }
-        for t in tracks {
-            if let f = t.sound?.sampler?.file { used.insert(f) }
-            if let p = t.sound?.pads { used.formUnion(p.values) }
-            for a in t.alternatives ?? [] { used.formUnion(a.files) }
-        }
-        return used
-    }
+    public var audioInUse: Set<ID> { usedFiles }
     /// How many lanes, across sections and their variations, play this rhythm.
     public func usage(ofRhythm id: ID) -> Int {
         sections.reduce(0) { $0 + $1.parts.values.reduce(0) { $0 + $1.lanes.filter { $0.rhythm == id }.count } }

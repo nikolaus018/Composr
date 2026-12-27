@@ -309,7 +309,10 @@ struct SoundSettings: View {
         let p = sound.sampler != nil ? Preset.userAudio : Library.preset(sound.preset)
         let v = p.resolve(sound)
         SwiftUI.Section(sound.sampler != nil ? "Sound: Your Audio" : "Sound: \(sound.preset)") {
-            if let s = sound.sampler { SamplerRows(source: s) }
+            if let s = sound.sampler {
+                if s.zones?.isEmpty != false { SamplerRows(source: s) }
+                if track.kind == .instrument { ZoneRows(source: s, track: track.id) }
+            }
             ForEach(Array(p.macros.enumerated()), id: \.1.id) { i, m in
                 let d = Double(p.macroDefault(i, sound))
                 let x = sound.macros[i] ?? d

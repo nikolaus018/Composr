@@ -1996,7 +1996,10 @@ enum PartTab: String, CaseIterable {
     func importPanel(asSampler: Bool = false) {
         let p = NSOpenPanel()
         p.allowedContentTypes = asSampler ? [.audio] : [.audio, .midi]
-        if p.runModal() == .OK, let u = p.url { importAudio(u, asSampler: asSampler) }
+        p.allowsMultipleSelection = asSampler
+        if asSampler { p.message = "Choose one recording, or several of the same instrument at different notes" }
+        guard p.runModal() == .OK, let u = p.url else { return }
+        if p.urls.count > 1 { instrument(from: p.urls) } else { importAudio(u, asSampler: asSampler) }
     }
     /// A playable instrument from a recording: pitched, or chopped at its hits.
     func sampler(_ f: AudioFile, chop: Bool = false, offset: Double = 0, length: Double? = nil) {

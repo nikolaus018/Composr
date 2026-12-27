@@ -38,7 +38,7 @@ extension Song {
             return l
         }
         for s in [t.sound].compactMap({ $0 }) + (t.layers ?? []).map(\.sound) {
-            if let f = s.sampler?.file { need.insert(f) }
+            if let m = s.sampler { need.formUnion(m.files) }
             for f in (s.pads ?? [:]).values { need.insert(f) }
         }
         let new = t.id
@@ -83,7 +83,7 @@ extension Song {
     public var usedFiles: Set<ID> {
         var u = Set<ID>()
         func own(_ s: Sound?) {
-            if let f = s?.sampler?.file { u.insert(f) }
+            if let m = s?.sampler { u.formUnion(m.files) }
             for f in (s?.pads ?? [:]).values { u.insert(f) }
         }
         for t in tracks {

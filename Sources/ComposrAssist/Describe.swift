@@ -245,11 +245,19 @@ public enum Describe {
         return d
     }
     /// Current settings of a track's sound and effects.
+    public static func zones(_ z: [SampleZone], _ s: Song) -> String {
+        z.enumerated().map { i, q in
+            let n = s.files.first { $0.id == q.file }?.name ?? "recording"
+            return
+                "\(i + 1) \(n): root \(Pitch.name(q.root)), keys \(Pitch.name(q.low))-\(Pitch.name(q.high)), velocity \(q.soft)-\(q.loud)\(q.gain.map { ", \(Notation.short($0)) dB" } ?? "")"
+        }.joined(separator: "; ")
+    }
     public static func controls(_ t: Track, _ s: Song) -> String {
         var o = [track(t, s)]
         if let x = t.sound {
             let p = x.sampler == nil ? Library.preset(x.preset) : .userAudio
             let v = p.resolve(x)
+            if let z = x.sampler?.zones, !z.isEmpty { o.append("Recordings over the keys: " + zones(z, s)) }
             o.append(
                 "Main controls (0–100): "
                     + p.macros.enumerated().map { i, m in

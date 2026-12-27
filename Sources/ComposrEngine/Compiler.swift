@@ -174,7 +174,11 @@ public final class Compiler: @unchecked Sendable {
             func node(_ s: Sound, _ p: Preset, _ key: String) -> Instrument {
                 let kind: String
                 if let sm = s.sampler {
-                    kind = "sampler:\(sm.file):\(sm.root):\(sm.slices)"
+                    kind =
+                        "sampler:\(sm.file):\(sm.root):\(sm.slices)"
+                        + (sm.zones ?? []).map {
+                            ":\($0.file) \($0.root) \($0.low) \($0.high) \($0.soft) \($0.loud) \($0.gain ?? 0) \($0.tune ?? 0)"
+                        }.joined()
                 } else {
                     if case .samples(let ids) = p.engine {
                         kind = "rec:\(ids)"
@@ -190,7 +194,9 @@ public final class Compiler: @unchecked Sendable {
                     let node: Instrument
                     if let sm = s.sampler {
                         let quiet = [Float](repeating: 0, count: 64)
-                        node = SamplerInstrument(store.data(sm.file) ?? AudioData(l: quiet, r: quiet), root: sm.root, slices: sm.slices)
+                        node = SamplerInstrument(
+                            store.data(sm.file) ?? AudioData(l: quiet, r: quiet), root: sm.root, slices: sm.slices,
+                            zones: (sm.zones ?? []).compactMap { z in store.data(z.file).map { (z, $0) } })
                     } else if case .drums(let k) = p.engine, let own = s.pads, !own.isEmpty {
                         node = DrumInstrument(k, own: own.compactMapValues { store.hit($0) })
                     } else {
