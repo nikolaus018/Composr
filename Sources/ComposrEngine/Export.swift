@@ -10,9 +10,18 @@ public struct ExportOptions: Sendable {
     public var ceiling = -1.0
     /// Room for the last echo and reverb. Silence at the end is cut off again.
     public var tail = 12.0
+    public var rate = engineRate
+    public var mono = false
+    public var tags = SongTags()
+    /// Stems as they're heard, or only what was played and sung, for somebody else to mix.
+    public var stemEffects = true
     public init() {}
 }
-public struct Loudness: Sendable { public var integrated: Double, peak: Double }
+public struct Loudness: Sendable {
+    public var integrated: Double, peak: Double
+    /// The highest peak between the samples as well, when it was measured.
+    public var truePeak: Double?
+}
 
 public enum Exporter {
     /// Renders with the same code as live playback, faster than real time.
@@ -140,17 +149,28 @@ public enum Exporter {
     {
         var x = render(song, store: store, scope: o.scope, tail: o.tail, progress: progress)
         if let t = o.loudness { x = master(x, to: t, ceiling: o.ceiling) }
-        try AudioFiles.write(x, to: url, format: o.format)
-        return measure(x)
+        try AudioFiles.finish(x, to: url, o)
+        var m = measure(x)
+        m.truePeak = Double(gainToDb(x.map(LoudnessMeter.truePeak).max() ?? 0))
+        return m
     }
     /// One file per track, all the same length and start, plus nothing from the master chain.
     public static func stems(_ song: Song, store: AudioStore, to folder: URL, _ o: ExportOptions, progress: ((Double) -> Bool)? = nil)
         throws -> [URL]
     {
+        var song = song
+        if !o.stemEffects {
+            for i in song.tracks.indices {
+                song.tracks[i].effects = []
+                song.tracks[i].sends = [:]
+                if song.tracks[i].kind != .bus { song.tracks[i].output = nil }
+            }
+        }
         let list = song.tracks.filter { $0.kind != .bus && $0.kind != .master && !$0.mute }
         guard !list.isEmpty else { return [] }
         // A few at a time: every one of them holds the whole song in memory. All get the same length, however long each rings.
         let n = Compiler(store: store).compile(song, CompileOptions(scope: o.scope, wait: true)).length + Int(min(o.tail, 6) * engineRate)
+        let whole = song
         let next = Mutex(0)
         let share = Mutex([Double](repeating: 0, count: list.count))
         let failed = Mutex<Error?>(nil)
@@ -169,7 +189,7 @@ public enum Exporter {
                     return k - 1
                 })
             {
-                let x = render(song, store: store, scope: o.scope, stem: list[i].id, tail: min(o.tail, 6)) { v in
+                let x = render(whole, store: store, scope: o.scope, stem: list[i].id, tail: min(o.tail, 6)) { v in
                     let all = share.withLock {
                         $0[i] = v
                         return $0.reduce(0, +) / Double(list.count)
@@ -180,8 +200,10 @@ public enum Exporter {
                 guard !stopped.load(ordering: .relaxed) else { return }
                 share.withLock { $0[i] = 1 }
                 do {
-                    try AudioFiles.write(
-                        x.map { Array($0.prefix(n)) + [Float](repeating: 0, count: max(0, n - $0.count)) }, to: files[i], format: o.format)
+                    var p = o
+                    p.tags.title = o.tags.title.isEmpty ? "" : "\(o.tags.title), \(list[i].name)"
+                    try AudioFiles.finish(
+                        x.map { Array($0.prefix(n)) + [Float](repeating: 0, count: max(0, n - $0.count)) }, to: files[i], p)
                 } catch {
                     failed.withLock { $0 = error }
                     stopped.store(true, ordering: .relaxed)

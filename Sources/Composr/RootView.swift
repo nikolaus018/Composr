@@ -80,6 +80,15 @@ struct RootView: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $app.repeating) { RepeatSheet().environment(app) }
+        .sheet(isPresented: $app.bringing) { BringTracksView().environment(app) }
+        .confirmationDialog(
+            "Move \(AppModel.size(app.cleaning ?? 0)) of unused recordings to the Trash?",
+            isPresented: Binding(get: { app.cleaning != nil }, set: { if !$0 { app.cleaning = nil } })
+        ) {
+            Button("Move to Trash", role: .destructive) { app.cleanUp() }
+        } message: {
+            Text("Neither the song nor any of its versions uses them. Undo steps from before stay whole too.")
+        }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.referencing) { ReferenceView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }

@@ -91,6 +91,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Duplicate Song", ai: "songs duplicate", on: u != nil) {
                     if let u, list { a.duplicate(file: u) } else { a.duplicateSong() }
                 },
+                Action("Save as Template…", ai: "songs save_template", on: !list && a.isOpen) { a.saveTemplate() },
+                Action("Clean Up Unused Recordings…", ai: "songs clean_up", on: !list && a.isOpen && a.recording == nil) { a.askCleanUp() },
                 Action("Show in Finder", ai: "songs list", on: u != nil || many) {
                     NSWorkspace.shared.activateFileViewerSelecting(list ? Array(a.songsPicked) : u.map { [$0] } ?? [])
                 },
@@ -263,6 +265,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.addVoice()
                     a.pane = .roll
                 }, Action("Add Instrument from Audio File…", ai: "samples instrument") { a.importPanel(asSampler: true) },
+                Action("Add Tracks from Another Song…", ai: "songs bring_tracks") { a.bringing = true },
                 Action("Tuner…", ai: "show tuner") { a.tuner() },
             ],
             [
@@ -343,6 +346,15 @@ struct Menus: Commands {
         CommandGroup(replacing: .help) { Button("Composr Help") { window(id: "help") }.keyboardShortcut("?") }
         CommandGroup(replacing: .newItem) {
             MenuItems(groups: Action.new(app), live: !app.sheetUp)
+            let _ = app.setups
+            let ready = AppModel.templateList()
+            Menu("New from Template") {
+                ForEach(ready, id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.newSong(from: u) } }
+                if !ready.isEmpty {
+                    Divider()
+                    Button("Show Templates in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ready[0]]) }
+                }
+            }.disabled(app.sheetUp || ready.isEmpty)
             Menu("Open Recent") {
                 ForEach(app.recents.prefix(12), id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { app.open(u) } }
             }.disabled(app.sheetUp)
@@ -365,6 +377,11 @@ struct Menus: Commands {
             Button(YouTube.shared.inFront ? "Redo" : app.redoName) { typing(true) { app.redo() } }.keyboardShortcut(
                 "z", modifiers: [.command, .shift]
             ).disabled(!YouTube.shared.inFront && !app.writing && (!live || !app.canRedo))
+            Menu("Undo History") {
+                ForEach(Array(app.undoStack.suffix(25).reversed().enumerated()), id: \.offset) { i, s in
+                    Button("Back to Before \(s.label ?? "Change")") { app.undo(steps: i + 1) }
+                }
+            }.disabled(!live || !app.canUndo)
         }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { text(#selector(NSText.cut(_:))) { if app.surface?.cutOut() != true { app.cutPicked() } } }.keyboardShortcut("x")

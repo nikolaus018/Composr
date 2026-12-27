@@ -436,6 +436,43 @@ extension SelfTest {
         a.mixFilter = .all
         a.screen = .song
         await wait(0.2)
+        // Going back several steps at once, and what a version still needs is never called unused.
+        let whole = a.song
+        for k in 1...3 { a.editTrack(g1, label: "Step \(k)") { $0.pan = Double(k) / 10 } }
+        a.undo(steps: 3)
+        check(a.song == whole, "three steps back at once")
+        let stray = a.store!.audio.appendingPathComponent("stray.wav")
+        try? AudioFiles.write([[Float](repeating: 0.1, count: 4800)], to: stray)
+        let loose = Set(a.leftovers().map { $0.url.deletingPathExtension().lastPathComponent })
+        check(loose.contains("stray") && loose.isDisjoint(with: a.song.usedFiles), "only what nobody uses is left over", "\(loose.count)")
+        try? FileManager.default.removeItem(at: stray)
+        // A template has the tracks and not the music, and a track comes over from the song it was made from.
+        let name = "Self Test \(newID())"
+        a.saveTemplate(named: name)
+        a.saveNow()
+        let home = a.store!.url
+        let count2 = a.song.tracks.count
+        if let t = AppModel.templateList().first(where: { $0.lastPathComponent.hasPrefix(name) }) {
+            check(
+                a.newSong(from: t) && a.song.tracks.count == count2 && a.song.arrangement.isEmpty, "a new song from a template",
+                "\(a.song.tracks.count) of \(count2)")
+            let v2 = whole.parts.first { $0.kind == .audio }!.id
+            let got = a.bring(tracks: [v2], from: home, content: true)
+            await wait(0.2)
+            let files = a.song.usedFiles
+            check(
+                got.count == 1 && !files.isEmpty
+                    && files.allSatisfy { FileManager.default.fileExists(atPath: a.store!.audio.appendingPathComponent($0 + ".wav").path) },
+                "a voice comes over with its recordings", "\(got) \(files.count)")
+            let made = a.store!.url
+            a.open(home)
+            await wait(0.3)
+            try? FileManager.default.removeItem(at: made)
+            try? FileManager.default.removeItem(at: t)
+        } else {
+            check(false, "the template is there")
+        }
+        a.notice = nil
         // Everything is saved and comes back.
         let all = a.song
         a.saveNow()

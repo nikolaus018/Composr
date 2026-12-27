@@ -630,8 +630,47 @@ import SwiftUI
                 throw AssistError(app.notice ?? "Couldn't open it.")
             }
             return "Opened.\n\n" + Describe.overview(app.song, focus)
+        case "templates":
+            let l = AppModel.templateList().map { $0.deletingPathExtension().lastPathComponent }
+            return l.isEmpty ? "There are no templates yet." : "Templates: \(l.joined(separator: ", ")). Start with new and template."
+        case "save_template":
+            try need()
+            app.notice = nil
+            app.saveTemplate(named: n.isEmpty ? app.song.name : n)
+            return app.notice ?? "Saved."
+        case "bring_tracks":
+            try need()
+            let u = try which(a["song"].text ?? n)
+            guard let o = try? ProjectStore(opening: u).load().0 else { throw AssistError("That song can't be read.") }
+            let want = a["tracks"].list?.compactMap(\.text) ?? []
+            guard !want.isEmpty else {
+                throw AssistError(
+                    "Say which tracks. It has: \(o.tracks.filter { $0.kind != .master }.map(\.name).joined(separator: ", ")).")
+            }
+            let ids = try want.map { try o.find(track: $0, Focus(), any: true).id }
+            app.notice = nil
+            let names = app.bring(tracks: ids, from: u, content: a["content"].bool == true)
+            guard !names.isEmpty else { throw AssistError(app.notice ?? "They couldn't be copied.") }
+            return
+                "Added \(names.joined(separator: ", ")) from \(u.deletingPathExtension().lastPathComponent)\(a["content"].bool == true ? ", with what's on them" : "")."
+        case "clean_up":
+            try need()
+            let l = app.leftovers()
+            guard !l.isEmpty else { return "There's nothing to clean up. Every recording is used by the song or one of its versions." }
+            app.askCleanUp()
+            return
+                "Composr is asking the musician to confirm moving \(l.count) unused recordings (\(AppModel.size(l.reduce(0) { $0 + $1.bytes }))) to the Trash."
         case "new":
             try await quiet()
+            if let q = a["template"].text, !q.isEmpty {
+                guard
+                    let u = AppModel.templateList().first(where: {
+                        $0.deletingPathExtension().lastPathComponent.lowercased() == q.lowercased()
+                    })
+                else { throw AssistError("There's no template called \"\(q)\".") }
+                guard app.newSong(from: u, named: n.isEmpty ? nil : n) else { throw AssistError(app.notice ?? "It couldn't be started.") }
+                return "Started \"\(app.song.name)\" from the template \(q).\n\n" + Describe.overview(app.song, focus)
+            }
             app.newSong(named: n.isEmpty ? "New Song" : n)
             return "Started \"\(app.song.name)\" with four empty drum rows.\n\n" + Describe.overview(app.song, focus) + "\n\n" + ready
         case "rename":
@@ -668,7 +707,9 @@ import SwiftUI
             else { throw AssistError("There's no song called \"\(n)\".") }
             app.trashing = u
             return "Composr is asking the musician to confirm moving \(u.deletingPathExtension().lastPathComponent) to the Trash."
-        default: throw AssistError("\"action\" is list, open, new, rename, duplicate or trash.")
+        default:
+            throw AssistError(
+                "\"action\" is list, open, new, rename, duplicate, trash, templates, save_template, bring_tracks or clean_up.")
         }
     }
     private func which(_ q: String) throws -> URL {
@@ -700,10 +741,24 @@ import SwiftUI
         }
         var o = ExportOptions()
         let f = a["format"].text ?? "wav"
-        guard let x = ["wav": AudioFiles.Format.wav24, "m4a": .m4a, "flac": .flac, "aiff": .aiff24][f] else {
-            throw AssistError("\"format\" is wav, m4a, flac or aiff.")
+        guard let x = ["wav": AudioFiles.Format.wav24, "wav16": .wav16, "m4a": .m4a, "flac": .flac, "aiff": .aiff24, "mp3": .mp3][f] else {
+            throw AssistError("\"format\" is wav, wav16, m4a, flac, aiff or mp3.")
+        }
+        if x == .mp3, AudioFiles.lame == nil {
+            throw AssistError("MP3 needs the free LAME encoder, which isn't installed. m4a plays everywhere too.")
         }
         o.format = x
+        if let r = a["rate"].number {
+            guard [44100, 48000, 96000].contains(r), r <= x.most else {
+                throw AssistError("\"rate\" is 44100, 48000 or 96000, which mp3 and m4a can't hold.")
+            }
+            o.rate = r
+        }
+        o.mono = a["mono"].bool == true
+        o.stemEffects = a["effects"].bool != false
+        o.tags = SongTags(
+            title: a["title"].text ?? s.name, artist: a["artist"].text ?? UserDefaults.standard.string(forKey: "exportArtist") ?? "",
+            album: a["album"].text ?? "")
         if let l = a["loudness"].number {
             guard (-30 ... -6).contains(l) else { throw AssistError("\"loudness\" goes from -30 to -6 LUFS.") }
             o.loudness = l
@@ -740,7 +795,7 @@ import SwiftUI
                 return "Saved \(n) tracks in \(to.path)"
             default:
                 let m = try Exporter.export(song, store: st, to: to, opt)
-                return String(format: "Saved %@ (%.1f LUFS, peak %.1f dB)", to.path, m.integrated, m.peak)
+                return String(format: "Saved %@ (%.1f LUFS, true peak %.1f dB)", to.path, m.integrated, m.truePeak ?? m.peak)
             }
         }.value
     }

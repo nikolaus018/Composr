@@ -47,28 +47,6 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(s.rhythms.allSatisfy { s.usage(ofRhythm: $0.id) > 0 })
         #expect(Exporter.measure(Exporter.render(s, store: AudioStore(), tail: 0)).integrated > -40)
     }
-    @Test func layersAndKeptSounds() throws {
-        var s = beat()
-        let k = try s.find(track: "keys", Focus())
-        _ = try Changes.apply(
-            [
-                ["op": "layer", "track": "Keys", "sound": "Warm Analog Pad", "volume": -12, "low": "C3"],
-                ["op": "layer", "track": "Keys", "sound": "Pure Sub", "high": "B2", "main_low": "C3"],
-            ], to: &s, Focus())
-        let l = s.track(k.id)!.layers!
-        #expect(l.map(\.sound.preset) == ["Warm Analog Pad", "Pure Sub"] && l[0].low == 48 && l[1].high == 47 && s.track(k.id)!.low == 48)
-        #expect(Describe.overview(s, Focus()).contains("layers: Warm Analog Pad"))
-        Shelf.open(nil)
-        _ = try Changes.apply([["op": "sound", "track": "Keys", "save": "Night Keys"]], to: &s, Focus())
-        _ = try Changes.apply([["op": "layer", "track": "Keys", "which": 1, "remove": true]], to: &s, Focus())
-        #expect(s.track(k.id)!.layers!.count == 1)
-        #expect(try Catalog.find("sounds", nil, track: nil, s).contains("Night Keys"))
-        _ = try Changes.apply([["op": "sound", "track": "Keys", "use": "night keys"]], to: &s, Focus())
-        #expect(s.track(k.id)!.layers!.count == 2 && s.track(k.id)!.sound!.preset == "Grand Piano")
-        fails(["op": "sound", "track": "Drums", "use": "Night Keys"], "not a drum kit", in: s)
-        fails(["op": "layer", "track": "Keys", "sound": "Trap Kit"], "drum kit", in: s)
-        Shelf.open(nil)
-    }
     @Test func groupsAndEarlySends() throws {
         var s = beat()
         _ = try Changes.apply(
@@ -1004,7 +982,30 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
 }
 
 /// Effects that are kept for every song, and copied from one channel to another.
+/// What's kept for every song lies in one place, so these take turns.
 @Suite(.serialized) struct ShelfTests {
+    @Test func layersAndKeptSounds() throws {
+        var s = beat()
+        let k = try s.find(track: "keys", Focus())
+        _ = try Changes.apply(
+            [
+                ["op": "layer", "track": "Keys", "sound": "Warm Analog Pad", "volume": -12, "low": "C3"],
+                ["op": "layer", "track": "Keys", "sound": "Pure Sub", "high": "B2", "main_low": "C3"],
+            ], to: &s, Focus())
+        let l = s.track(k.id)!.layers!
+        #expect(l.map(\.sound.preset) == ["Warm Analog Pad", "Pure Sub"] && l[0].low == 48 && l[1].high == 47 && s.track(k.id)!.low == 48)
+        #expect(Describe.overview(s, Focus()).contains("layers: Warm Analog Pad"))
+        Shelf.open(nil)
+        _ = try Changes.apply([["op": "sound", "track": "Keys", "save": "Night Keys"]], to: &s, Focus())
+        _ = try Changes.apply([["op": "layer", "track": "Keys", "which": 1, "remove": true]], to: &s, Focus())
+        #expect(s.track(k.id)!.layers!.count == 1)
+        #expect(try Catalog.find("sounds", nil, track: nil, s).contains("Night Keys"))
+        _ = try Changes.apply([["op": "sound", "track": "Keys", "use": "night keys"]], to: &s, Focus())
+        #expect(s.track(k.id)!.layers!.count == 2 && s.track(k.id)!.sound!.preset == "Grand Piano")
+        fails(["op": "sound", "track": "Drums", "use": "Night Keys"], "not a drum kit", in: s)
+        fails(["op": "layer", "track": "Keys", "sound": "Trap Kit"], "drum kit", in: s)
+        Shelf.open(nil)
+    }
     @Test func chainsAndSettingsAreKeptAndCopied() throws {
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(newID()).json")
         Shelf.open(f)

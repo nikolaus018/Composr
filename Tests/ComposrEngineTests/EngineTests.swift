@@ -529,7 +529,8 @@ private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt3
     }
     @Test func allFormatsWrite() throws {
         let x = (0..<48000).map { sin(Float($0) * 0.05) * 0.5 }
-        for f in AudioFiles.Format.allCases {
+        // MP3 goes through an encoder of its own: `FinishTests`.
+        for f in AudioFiles.Format.here where f != .mp3 {
             let u = FileManager.default.temporaryDirectory.appendingPathComponent(newID() + "." + f.ext)
             defer { try? FileManager.default.removeItem(at: u) }
             try AudioFiles.write([x, x], to: u, format: f)

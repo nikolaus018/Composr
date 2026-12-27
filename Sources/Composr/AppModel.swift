@@ -44,7 +44,7 @@ enum PartTab: String, CaseIterable {
     /// The song before a change, what the change was, and which assistant made it, if one did.
     struct Step { var song: Song, label: String?, by: String? }
     @ObservationIgnored private(set) var undoStack: [Step] = [] { didSet { names() } }
-    @ObservationIgnored private var redoStack: [Step] = [] { didSet { names() } }
+    @ObservationIgnored private(set) var redoStack: [Step] = [] { didSet { names() } }
     private func names() {
         let u = undoStack.last.map { $0.label.map { "Undo \($0)" } ?? "Undo" }
         let r = redoStack.last.map { $0.label.map { "Redo \($0)" } ?? "Redo" }
@@ -334,6 +334,16 @@ enum PartTab: String, CaseIterable {
     // Panels
     var exporting = false
     var tunerOpen = false
+    /// The sheet for tracks from another song.
+    var bringing = false
+    /// How many bytes of unused recordings wait for a yes.
+    var cleaning: Int?
+    /// Counts saved templates, so menus show them.
+    var setups = 0
+    func clearClips() {
+        audioClip = nil
+        if case .part(_, .audio) = rowClip { rowClip = nil }
+    }
     /// Whether moving a control while the song plays writes automation.
     var autoWrite = AutomationMode.off { didSet { if autoWrite != oldValue { endWriting() } } }
     @ObservationIgnored var inHand: [String: Written] = [:]
@@ -352,13 +362,14 @@ enum PartTab: String, CaseIterable {
                 if sheetUp {
                     exporting = false
                     referencing = false
+                    bringing = false
                     versions = false
                 }
             }
         }
     }
     /// Something in front of the song wants an answer first, so the menus wait, as in every Mac app.
-    var sheetUp: Bool { exporting || referencing || versions }
+    var sheetUp: Bool { exporting || referencing || versions || bringing }
     var notice: String?
     var learn: String?
     /// What the lane under the piano roll shows; nil is velocity.

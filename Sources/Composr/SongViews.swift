@@ -470,6 +470,7 @@ struct ExportView: View {
     @State private var what = What.song
     @State private var o = ExportOptions()
     @AppStorage("exportLoudness") private var loud = Loudest.asMixed
+    @AppStorage("exportArtist") private var artist = ""
     @State private var progress = 0.0
     @State private var busy = false
     @State private var done: (String, URL)?
@@ -503,9 +504,19 @@ struct ExportView: View {
                     }.onChange(of: what) { done = nil }
                     if what != .midi {
                         Picker("Format", selection: $o.format) {
-                            ForEach(AudioFiles.Format.allCases, id: \.self) { Text($0.title).tag($0) }
+                            ForEach(AudioFiles.Format.here, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        Picker("Sample Rate", selection: $o.rate) {
+                            Text("44.1 kHz").tag(44100.0)
+                            Text("48 kHz").tag(48000.0)
+                            if o.format.most > 48000 { Text("96 kHz").tag(96000.0) }
+                        }.onChange(of: o.format) { o.rate = min(o.rate, o.format.most) }
+                        Picker("Channels", selection: $o.mono) {
+                            Text("Stereo").tag(false)
+                            Text("Mono").tag(true)
                         }
                     }
+                    if what == .stems { Toggle("With Effects", isOn: $o.stemEffects) }
                     if what == .song || what == .section {
                         Picker("Loudness", selection: $loud) { ForEach(Loudest.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                     }
@@ -518,9 +529,21 @@ struct ExportView: View {
                                     ? "There are no notes or drum hits in the song yet."
                                     : "Nothing plays in the song yet.")
                     } else if what == .stems {
-                        Text("All files start together, without the master effects, so they line up in any other program.")
+                        Text(
+                            o.stemEffects
+                                ? "All files start together, without the master effects, so they line up in any other program."
+                                : "Only what was played and sung, for somebody else to mix. All files start together.")
                     } else if what == .midi {
                         Text("Every track exactly as it plays.")
+                    }
+                }
+                if what != .midi, o.format != .aiff24 {
+                    SwiftUI.Section {
+                        TextField("Title", text: $o.tags.title, prompt: Text(app.song.name))
+                        TextField("Artist", text: $artist, prompt: Text("Your name"))
+                        TextField("Album", text: $o.tags.album, prompt: Text("Optional"))
+                    } footer: {
+                        Text("Written into the file, for music apps to show.")
                     }
                 }
                 if busy || done != nil || failed != nil {
@@ -586,6 +609,8 @@ struct ExportView: View {
         cancel = flag
         var x = o
         x.loudness = loud.target
+        x.tags.artist = artist
+        if x.tags.title.isEmpty { x.tags.title = song.name }
         x.scope = w == .section && part == nil ? .section(app.sectionID ?? "", use: app.useID) : .song
         busy = true
         progress = 0
@@ -626,7 +651,7 @@ struct ExportView: View {
                         } else {
                             try FileManager.default.moveItem(at: t, to: u)
                         }
-                        return (String(format: "Saved. %.1f LUFS, peak %.1f dB.", m.integrated, m.peak), u)
+                        return (String(format: "Saved. %.1f LUFS, true peak %.1f dB.", m.integrated, m.truePeak ?? m.peak), u)
                     }
                 }
             }.value

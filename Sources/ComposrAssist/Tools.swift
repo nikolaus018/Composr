@@ -318,11 +318,23 @@ public enum Tools {
         Tool(
             name: "songs", title: "Songs",
             about:
-                "List songs with when they were last changed, length, tempo and key; open one, start a new one, rename or copy any of them, or ask to move one to the Trash (the musician confirms). Opening and starting change what they see, so only when they ask. A song still called Untitled that has a beat in it by now may get a fitting short name from you.",
+                "List songs with when they were last changed, length, tempo and key; open one, start a new one, rename or copy any of them, or ask to move one to the Trash (the musician confirms). Templates keep tracks, sounds, effects and levels without the music; bring_tracks takes tracks over from another song. Opening and starting change what they see, so only when they ask. A song still called Untitled that has a beat in it by now may get a fitting short name from you.",
             input: o(
                 [
-                    ("action", t("What to do", ["list", "open", "new", "rename", "duplicate", "trash"])),
-                    ("name", t("The song, or its new name")), ("song", t("For rename: which song, if not the open one")),
+                    (
+                        "action",
+                        t(
+                            "What to do",
+                            [
+                                "list", "open", "new", "rename", "duplicate", "trash", "templates", "save_template", "bring_tracks",
+                                "clean_up",
+                            ])
+                    ),
+                    ("name", t("The song, or its new name")),
+                    ("song", t("For rename: which song, if not the open one. For bring_tracks: the song they come from")),
+                    ("template", t("For new: start with the tracks of this template")),
+                    ("tracks", list("For bring_tracks: which tracks", t("A track"))),
+                    ("content", b("For bring_tracks: also everything on them, at the same bars")),
                 ], need: ["action"]), reads: false),
         Tool(
             name: "versions", title: "Versions",
@@ -348,7 +360,11 @@ public enum Tools {
             input: o([
                 ("what", t("Default: song", ["song", "part", "tracks", "midi"])), ("part", t("This part of the song, like Hook")),
                 ("bars", t("These bars, like \"9-16\"")),
-                ("format", t("Default: wav", ["wav", "m4a", "flac", "aiff"])),
+                ("format", t("Default: wav", ["wav", "wav16", "m4a", "flac", "aiff", "mp3"])),
+                ("rate", n("44100, 48000 (default) or 96000")), ("mono", b("One channel")),
+                ("effects", b("For tracks: false leaves out all effects, for somebody else to mix")),
+                ("title", t("Written into the file. Default: the song's name")), ("artist", t("Written into the file")),
+                ("album", t("Written into the file")),
                 ("loudness", n("Target LUFS, like -14 for streaming. Leave out to keep the mix as it is")),
             ]), reads: false),
     ]
@@ -462,7 +478,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "4.6"
+    static let version = "4.7"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

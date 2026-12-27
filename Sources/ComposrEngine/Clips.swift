@@ -62,7 +62,11 @@ public enum AudioFiles {
         )
     }
     public enum Format: String, CaseIterable, Sendable {
-        case wav16, wav24, wav32, aiff24, flac, m4a
+        case wav16, wav24, wav32, aiff24, flac, m4a, mp3
+        /// The highest sample rate it can hold.
+        public var most: Double { self == .mp3 || self == .m4a ? 48000 : 96000 }
+        /// The ones this Mac can write.
+        public static var here: [Format] { allCases.filter { $0 != .mp3 || AudioFiles.lame != nil } }
         public var title: String {
             switch self {
             case .wav16: "WAV 16-bit"
@@ -71,6 +75,7 @@ public enum AudioFiles {
             case .aiff24: "AIFF 24-bit"
             case .flac: "FLAC lossless"
             case .m4a: "AAC 256 kbps"
+            case .mp3: "MP3 320 kbps"
             }
         }
         public var ext: String {
@@ -79,11 +84,12 @@ public enum AudioFiles {
             case .aiff24: "aiff"
             case .flac: "flac"
             case .m4a: "m4a"
+            case .mp3: "mp3"
             }
         }
     }
-    public static func write(_ chans: [[Float]], to url: URL, format: Format = .wav32) throws {
-        var s: [String: Any] = [AVSampleRateKey: engineRate, AVNumberOfChannelsKey: chans.count]
+    public static func write(_ chans: [[Float]], to url: URL, format: Format = .wav32, rate: Double = engineRate) throws {
+        var s: [String: Any] = [AVSampleRateKey: rate, AVNumberOfChannelsKey: chans.count]
         func pcm(_ bits: Int, float: Bool = false, big: Bool = false) {
             s[AVFormatIDKey] = kAudioFormatLinearPCM
             s[AVLinearPCMBitDepthKey] = bits
@@ -100,7 +106,8 @@ public enum AudioFiles {
             s[AVEncoderBitDepthHintKey] = 24
         case .m4a:
             s[AVFormatIDKey] = kAudioFormatMPEG4AAC
-            s[AVEncoderBitRateKey] = 256_000
+            s[AVEncoderBitRateKey] = chans.count == 1 ? 128_000 : 256_000
+        case .mp3: throw FinishError.noMP3
         }
         try? FileManager.default.removeItem(at: url)
         let f = try AVAudioFile(forWriting: url, settings: s, commonFormat: .pcmFormatFloat32, interleaved: false)
