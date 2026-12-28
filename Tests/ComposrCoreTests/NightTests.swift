@@ -81,4 +81,41 @@ import Testing
         s.deleteTime(8, 16)
         #expect(abs(s.bpm(at: 16) - was) < 0.5, "\(s.tempoTrack!)")
     }
+    @Test func otherVersionsOfATrackKeepUpWithTheSong() throws {
+        var s = Song(name: "x", tempo: 120, key: Key(0, .major))
+        s.tracked = true
+        s.tracks = [
+            Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")), Track(id: Song.masterID, name: "M", kind: .master),
+        ]
+        for at in [0.0, 16, 32] { _ = s.newRegion(on: "k", at: at, length: 16) }
+        s.tracks[0].automation = [AutomationLane(target: "volume", points: [AutomationPoint(16, 0.2), AutomationPoint(32, 0.8)])]
+        s.markers = [Marker(id: "a", name: "Verse", at: 0, length: 16), Marker(id: "b", name: "Hook", at: 16, length: 16)]
+        s.addAlternative(to: "k", copy: true)
+        s.delete(regions: s.regions(on: "k").map(\.use.id))
+        let first = try #require(s.alternatives(of: "k").first?.id)
+        func other(_ s: Song) -> (starts: [Double], curve: [Double]) {
+            var t = s
+            t.switchAlternative(of: "k", to: first)
+            return (t.regions(on: "k").map(\.start), (t.track("k")?.automation?.first?.points.map(\.beat) ?? []).filter { $0 == $0.rounded() })
+        }
+        #expect(other(s) == ([0, 16, 32], [16, 32]))
+        var t = s
+        t.insertTime(at: 0, 8)
+        #expect(other(t) == ([8, 24, 40], [24, 40]))
+        t = s
+        t.deleteTime(0, 16)
+        #expect(other(t).starts == [0, 16])
+        t = s
+        t.repeatTime(0, 16, tracks: t.everything, times: 1, moving: true)
+        #expect(other(t).starts == [0, 16, 32, 48])
+        t = s
+        t.repeatTime(0, 16, tracks: t.everything, times: 1, moving: false)
+        #expect(other(t).starts == [0, 16, 32], "only what plays was repeated")
+        t = s
+        t.move(part: "b", to: 0)
+        #expect(other(t).starts == [0, 16, 32] && t.markers?.first?.name == "Hook")
+        t = s
+        t.setMeter(3, 4)
+        #expect(other(t) == ([0, 12, 24], [12, 24]))
+    }
 }

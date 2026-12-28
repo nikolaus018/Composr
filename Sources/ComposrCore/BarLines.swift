@@ -95,6 +95,7 @@ extension Song {
     /// Another time signature at the very beginning, while the music stays. Regions that are so many bars long count by it, so from here on they say themselves how long they are:
     /// moving a part in three to the front once made every region of a song in four a quarter shorter.
     mutating func begin(in top: Int, _ bottom: Int) {
+        inAlternatives { $0.begin(in: top, bottom) }
         let was = sections.map { length(of: $0) }
         meterTop = top
         meterBottom = bottom

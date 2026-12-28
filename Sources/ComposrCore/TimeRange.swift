@@ -320,6 +320,10 @@ extension Song {
 
     /// Makes room: everything from a beat on goes later, on every track, with automation, chords, tempo, parts and the places of the lyrics.
     public mutating func insertTime(at a: Double, _ l: Double) {
+        inAlternatives { $0.insert(at: a, l) }
+        insert(at: a, l)
+    }
+    private mutating func insert(at a: Double, _ l: Double) {
         guard l > 0 else { return }
         pin()
         split(tracks: everything, at: a)
@@ -327,6 +331,10 @@ extension Song {
     }
     /// Takes a stretch of time out of the song. What comes after moves up.
     public mutating func deleteTime(_ a: Double, _ b: Double) {
+        inAlternatives { $0.cut(a, b) }
+        cut(a, b)
+    }
+    private mutating func cut(_ a: Double, _ b: Double) {
         guard b > a else { return }
         pin()
         clear(a, b, tracks: everything, automation: false)
@@ -387,9 +395,14 @@ extension Song {
     @discardableResult public mutating func repeatTime(
         _ a: Double, _ b: Double, tracks ts: Set<ID>, times n: Int, moving: Bool, linked: Bool = false
     ) -> [ID] {
+        // Without making room it's an edit of the music that plays, and of nothing else.
+        if moving { inAlternatives { _ = $0.again(a, b, tracks: ts, times: n, moving: true, linked: linked) } }
+        return again(a, b, tracks: ts, times: n, moving: moving, linked: linked)
+    }
+    private mutating func again(_ a: Double, _ b: Double, tracks ts: Set<ID>, times n: Int, moving: Bool, linked: Bool) -> [ID] {
         guard b > a, n > 0 else { return [] }
         let e = excerpt(a, b, tracks: ts)
-        if moving { insertTime(at: b, (b - a) * Double(n)) }
+        if moving { insert(at: b, (b - a) * Double(n)) }
         let all = tracks.allSatisfy { ts.contains($0.id) || $0.kind == .bus || $0.kind == .master }
         return (0..<n).flatMap { paste(e, at: b + (b - a) * Double($0), linked: linked, whole: all) }
     }
@@ -398,6 +411,10 @@ extension Song {
 
     /// Moves a part of the song with everything in it. The parts between close up and make room.
     public mutating func move(part id: ID, to beat: Double) {
+        inAlternatives { $0.shift(part: id, to: beat) }
+        shift(part: id, to: beat)
+    }
+    private mutating func shift(part id: ID, to beat: Double) {
         guard let m = markers?.first(where: { $0.id == id }) else { return }
         let to = max(0, beat)
         guard to < m.at - 1e-6 || to > m.end + 1e-6 else { return }
@@ -405,9 +422,9 @@ extension Song {
         // Its words would lose their places with the time that's taken out.
         lyrics = lyrics.map { Lyrics.setting([:], in: $0, barLines) }
         let sung = lyrics.map { Lyrics.cues($0, barLines).filter { $0.beat >= m.at - 1e-6 && $0.beat < m.end - 1e-6 } } ?? []
-        deleteTime(m.at, m.end)
+        cut(m.at, m.end)
         let at = to > m.at ? to - m.length : to
-        insertTime(at: at, m.length)
+        insert(at: at, m.length)
         paste(e, at: at, linked: true, whole: true)
         // It's still the same part, for whoever chose it.
         if let k = markers?.firstIndex(where: { abs($0.at - at) < 1e-6 && $0.name == m.name }) { markers![k].id = m.id }
@@ -417,9 +434,13 @@ extension Song {
     }
     /// Copies a part of the song with everything in it, and makes room for it.
     public mutating func copy(part id: ID, to beat: Double, linked: Bool = true) {
+        inAlternatives { $0.double(part: id, to: beat, linked: linked) }
+        double(part: id, to: beat, linked: linked)
+    }
+    private mutating func double(part id: ID, to beat: Double, linked: Bool) {
         guard let m = markers?.first(where: { $0.id == id }) else { return }
         let e = excerpt(m.at, m.end, tracks: everything)
-        insertTime(at: max(0, beat), m.length)
+        insert(at: max(0, beat), m.length)
         paste(e, at: max(0, beat), linked: linked, whole: true)
     }
 }

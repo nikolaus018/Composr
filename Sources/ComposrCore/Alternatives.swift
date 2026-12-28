@@ -114,4 +114,26 @@ extension Song {
             tracks[i].alternative = nil
         }
     }
+    /// What happens to the time of the song happens to the versions of a track that aren't playing as well. Left behind, they'd come in at the wrong bar when they're switched to.
+    mutating func inAlternatives(_ f: (inout Song) -> Void) {
+        for i in tracks.indices {
+            for k in (tracks[i].alternatives ?? []).indices {
+                let a = tracks[i].alternatives![k]
+                guard a.id != tracks[i].alternative, !a.uses.isEmpty || a.automation?.isEmpty == false else { continue }
+                // The version alone on its track, in this song's bars.
+                var s = self
+                var t = tracks[i]
+                t.alternatives = nil
+                t.alternative = nil
+                t.automation = a.automation
+                s.tracks = [t] + tracks.filter { $0.kind == .master }
+                (s.sections, s.arrangement, s.rhythms, s.feels) = (a.sections, a.uses, a.rhythms, a.feels)
+                (s.lyrics, s.harmony) = (nil, nil)
+                f(&s)
+                var b = a
+                (b.sections, b.uses, b.rhythms, b.feels, b.automation) = (s.sections, s.arrangement, s.rhythms, s.feels, s.tracks[0].automation)
+                tracks[i].alternatives![k] = b
+            }
+        }
+    }
 }

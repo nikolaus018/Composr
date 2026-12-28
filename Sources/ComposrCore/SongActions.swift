@@ -44,6 +44,10 @@ extension Song {
     }
     /// A new time signature. Blocks and chords stay in the bars they were in, and notes keep their timing: only the bar lines move.
     public mutating func setMeter(_ top: Int, _ bottom: Int) {
+        inAlternatives { $0.remeter(top, bottom) }
+        remeter(top, bottom)
+    }
+    private mutating func remeter(_ top: Int, _ bottom: Int) {
         guard (1...32).contains(top), [1, 2, 4, 8, 16, 32].contains(bottom), top != meterTop || bottom != meterBottom else { return }
         let old = barLength
         pin()
