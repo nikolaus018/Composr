@@ -110,4 +110,17 @@ struct PromiseTests {
         #expect(swing("lofi", ["hiss": 0, "crackle": 0, "wow": 0, "flutter": 0, "age": 0]).same)
         #expect(Self.change("lofi", ["age": 1, "hiss": 0, "crackle": 0], hz: 12000, level: -20, rest: ["age": 0, "hiss": 0, "crackle": 0]) < -10)
     }
+    /// Correcting a voice live may move its pitch, and nothing else. It once roughened every voice, like the correction of takes did.
+    @Test func liveVoiceEffectsKeepTheVoiceSmooth() {
+        let x = SlidingTests.voice(50.3, seconds: 3)
+        /// How alike neighbouring cycles are, below 1 kHz and above 4.
+        func alike(_ y: [Float]) -> [Double] {
+            Tuner.texture(Array(y[30_000...])).split(separator: " ").compactMap { Double($0.replacingOccurrences(of: ",", with: "")) }
+        }
+        let own = alike(x)
+        for (n, set) in [("tune", ["speed": 0.03]), ("shifter", ["pitch": 3]), ("shifter", ["pitch": -4]), ("shifter", ["formant": -3])] as [(String, [String: Double])] {
+            let y = alike(Self.through(n, set, x)[0])
+            #expect(y[0] > own[0] - 0.012 && y[1] > own[1] - (set["pitch"] == -4 ? 0.12 : 0.06), "\(n) \(set): \(own) \(y)")
+        }
+    }
 }

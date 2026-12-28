@@ -384,7 +384,7 @@ final class Convolution: Effect, @unchecked Sendable {
 /// Finds the note that's sung and moves it to the nearest one that belongs.
 final class LiveTuner: VocalTransformer, @unchecked Sendable {
     private var allowed: UInt16 = 0xFFF, note = -1, moved: Float = 0
-    override func turn(_ period: Float) -> Float {
+    override func turn(_ period: Float, _ dt: Float) -> Float {
         let sung = 69 + 12 * log2(sr / period / 440)
         func ok(_ n: Int) -> Bool { allowed & (1 << UInt16((n % 12 + 12) % 12)) != 0 }
         // Halfway between two notes it stays with the one it had, or it would flutter.
@@ -400,7 +400,7 @@ final class LiveTuner: VocalTransformer, @unchecked Sendable {
         }
         let want = (Float(note) - sung) * p(2)
         let t = p(0)
-        moved += (want - moved) * (t < 0.002 ? 1 : 1 - exp(-period / sr / t))
+        moved += (want - moved) * (t < 0.002 ? 1 : 1 - exp(-dt / t))
         return semis(moved)
     }
     override func rest() { note = -1 }

@@ -871,7 +871,7 @@ extension Changes {
                 throw AssistError(
                     "There's no vocal preset called \"\(q)\". There are: \(VocalPreset.all.map(\.name).joined(separator: ", ")).")
             }
-            c.song.apply(p, to: t.id)
+            c.song.apply(p, to: t.id, tone: c.store.flatMap { VoiceTone.sung(t.id, in: c.song, store: $0) })
             c.said =
                 "\(t.name): \(p.name). "
                 + (c.song.track(t.id)?.effects.compactMap { EffectKind.find($0.type)?.name }.joined(separator: " → ") ?? "")

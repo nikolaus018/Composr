@@ -70,7 +70,7 @@ public enum Craft {
             also: ["vocal", "voice", "singing", "recording", "autotune", "adlibs", "ad-libs", "vocal chain", "mixing vocals"],
             text: """
                 Order: repairs on the recording first (isolate, noise_reduction, room, pops, breaths, s_sounds), then EQ, Resonance control, De-esser, Vocal leveler, Compressor, then color (Drive, Exciter), then Doubler and space. Correct pitch on the recording itself, not with an effect.
-                - "It hurts", painful S or Z, breaths, one shrill word: `listen` names the moments. A few: soften only those with level_at, level soften. Many S sounds: s_sounds 50–70 on the whole voice, once, not a dozen spots at a time. More EQ, a harder De-esser or breath reduction over the whole take swallows words.
+                - "It hurts", painful S or Z, breaths, one shrill word: `listen` names the moments. A few: soften only those with level_at, level soften. Many S sounds: s_sounds 40–60 on the whole voice, once. Only when they complain or `listen` lists them: in released songs an S peaks just 3 to 4 dB under the loud notes. A lisp, \"biting my tongue\", dull or slurred words mean too much of this: s_sounds 0, De-esser Amount 30 or off, take back softened spots, pops 0. More EQ, a harder De-esser or breath reduction over the whole take swallows words.
                 - Out of tune: `listen` says what's still off after pitch correction. Amount 60–80, retune 25–60 sounds natural and leaves no big miss. Go by "as it's heard now", not by the take before correction.
                 - Never tell them a sound is gone or soft. A meter isn't their ear: say what you turned down, and ask.
                 - match_tone can take the body out of a voice. If they say it got thin, nasal or childish, remove the Match EQ first.
@@ -86,7 +86,7 @@ public enum Craft {
                 - Pop rap: tighter and brighter, less reverb (10–18), echo only at line ends. Rap, dry: reverb 5–10.
                 - Every voice has a track of its own, all through the song: lead, doubles, ad-libs, harmonies. Add one with add_track like the lead, never one per part.
                 - Ad-libs: low cut 300 Hz, high cut 5 kHz, more echo, off to a side, 6–9 dB quieter.
-                - Level against the whole beat while singing: -3 to +1 dB. If words get lost, take 2–3 dB out of the guitar or keys at 2–4 kHz before turning the voice up.
+                - Level against the whole beat while singing: rap -7 to -3 dB, pop -4 to -2, as in released songs. If words get lost, take 2–3 dB out of the guitar or keys at 2–4 kHz before turning the voice up.
                 """),
         Style(
             name: "Emo rap",

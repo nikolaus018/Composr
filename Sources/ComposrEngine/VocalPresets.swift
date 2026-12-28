@@ -70,15 +70,24 @@ public struct VocalPreset: Sendable, Identifiable {
             name: "Deep Voice", about: "The slowed-down, demonic one",
             effects: [
                 ("shifter", ["pitch": -5, "formant": -3]), eq(60, mud: -2, presence: 2, air: 0),
-                ("comp", ["threshold": -24, "ratio": 4, "makeup": 3]), ("drive", ["type": 0, "drive": 0.2]),
+                ("deess", ["amount": 0.6]), ("comp", ["threshold": -24, "ratio": 4, "makeup": 3]), ("drive", ["type": 0, "drive": 0.2]),
             ], reverb: 22, echo: 12, tune: nil),
         VocalPreset(
             name: "Robot", about: "A vocoder that sings the song's chords",
             effects: [
-                ("eq", ["lowCut": 90]), ("comp", ["threshold": -30, "ratio": 6, "attack": 0.002, "makeup": 8]), ("vocoder", [:]),
+                ("eq", ["lowCut": 90]), ("comp", ["threshold": -30, "ratio": 6, "attack": 0.002, "makeup": 8]), ("vocoder", [:]), ("deess", ["amount": 1, "threshold": -45]),
                 ("chorus", ["mix": 0.2]),
             ], reverb: 20, echo: 10, tune: nil),
     ]
+    /// Its effects, with the EQ set for a voice.
+    func fitted(_ tone: [Double]?) -> [(String, [String: Double])] {
+        let boom = tone.map(VoiceTone.boom) ?? 0
+        guard boom > 3 else { return effects }
+        return effects.map { e in
+            guard e.0 == "eq", e.1["lowG"] == nil, e.1["lowCut"] ?? 0 < 200 else { return e }
+            return ("eq", e.1.merging(["lowF": 260, "lowG": -(min(8, boom - 1)).rounded()]) { a, _ in a })
+        }
+    }
     public static func find(_ q: String) -> VocalPreset? {
         func plain(_ s: String) -> String { s.lowercased().filter(\.isLetter) }
         return all.first { plain($0.name) == plain(q) }
@@ -86,10 +95,11 @@ public struct VocalPreset: Sendable, Identifiable {
 }
 extension Song {
     /// Puts a chain on a voice. A Match EQ stays, because it was made for this voice, and so do level, takes and repairs.
-    public mutating func apply(_ p: VocalPreset, to t: ID) {
+    /// - Parameter tone: how the voice sounds as it was sung. A deep one, close to the microphone, has far more below 250 Hz than voices in finished songs, and no preset can know that. The EQ takes out what's too much.
+    public mutating func apply(_ p: VocalPreset, to t: ID, tone: [Double]? = nil) {
         guard let i = trackIndex(t) else { return }
         let match = tracks[i].effects.filter { $0.type == "match" }
-        tracks[i].effects = p.effects.map { EffectSlot($0.0, $0.1) } + match
+        tracks[i].effects = p.fitted(tone).map { EffectSlot($0.0, $0.1) } + match
         for (b, v) in [("reverb", p.reverb), ("echo", p.echo)] where track(b) != nil { tracks[i].sends[b] = v < 1.5 ? nil : Send.db(v) }
         guard let u = p.tune else { return }
         func set(_ x: inout PitchCorrection) {
@@ -105,4 +115,15 @@ extension Song {
             }
         }
     }
+}
+extension Exporter {
+    /// A voice through the effects of a preset, without its reverb and echo, for measuring.
+    public static func through(_ p: VocalPreset, _ x: [Float]) -> [Float] {
+        let y = run(p.fitted(VoiceTone.spectrum(x)).map { EffectSlot($0.0, $0.1) }, on: [x, x])
+        return zip(y[0], y[1]).map { ($0 + $1) / 2 }
+    }
+}
+extension Repair {
+    /// A recording with these repairs, one after the other, as a song plays it.
+    public static func all(_ x: [Float], _ r: VoiceRepair, noise: Double) -> [Float] { steps(r, noise: noise).reduce(x) { $1.run($0) } }
 }

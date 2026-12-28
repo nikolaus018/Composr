@@ -267,33 +267,41 @@ final class Doubler: Effect, @unchecked Sendable {
     }
 }
 
-/// Moves the pitch and the size of the throat separately, one cycle of the voice at a time.
+/// Moves the pitch and the size of the throat separately, while it plays. The voice is played a touch faster or slower and joined at whole cycles, the way corrected takes are,
+/// and a filter puts its colour where it's wanted. Rebuilding it from its cycles, as it was done once, roughened every voice.
 /// It has to know a little of what comes next, so it runs late, and the other channels wait for it.
 class VocalTransformer: Effect, @unchecked Sendable {
     static let late = 1920
-    private struct Mark { var at = 0, period: Float = 240, voiced = false }
-    private var inL = DelayLine(8192), inR = DelayLine(8192), now = 0, outAt = 0.0
-    private let sumL = allocate(8192), sumR = allocate(8192), marks = UnsafeMutablePointer<Mark>.allocate(capacity: 128),
-        low = allocate(1024), d = allocate(260), periods = allocate(64)
-    private var count = 0, fill = 0, lp = Biquad(), lp2 = Biquad(), wet: Float = 0, held: Float = 0, lost = 0
+    private static let size = 1024, step = 256
+    /// How far the slid voice runs ahead of what's heard: a whole picture for the filter.
+    private static let ahead = 896
+    private var inL = DelayLine(8192), inR = DelayLine(8192), now = 0
+    private let slidL = allocate(2048), slidR = allocate(2048), sumL = allocate(2048), sumR = allocate(2048), window = allocate(1024),
+        f = allocate(1024), re = allocate(512), im = allocate(512), re2 = allocate(512), im2 = allocate(512), power = allocate(512), gain = allocate(512),
+        ratios = allocate(64), low = allocate(1024), d = allocate(260), periods = allocate(64)
+    private let fft = vDSP_create_fftsetup(10, FFTRadix(kFFTRadix2))!
+    private let table = Stretcher.Fine.flat
+    private var fill = 0, lp = Biquad(), lp2 = Biquad(), wet: Float = 0, held: Float = 0, lost = 0
+    /// Where the voice is read, where it was read before while two places are blended, and how fast.
+    private var at = 0.0, old = 0.0, left = 0, fade = 1, ratio: Float = 1, last: Float = 1, quiet = 0, look = 0, warm = 0
     final override var latency: Int { VocalTransformer.late }
-    /// How far to move a cycle this long, as a ratio.
-    func turn(_ period: Float) -> Float { semis(p(0)) }
+    /// How far to move a voice whose cycle is this long, as a ratio. `dt` is the time since it was asked last, in seconds.
+    func turn(_ period: Float, _ dt: Float) -> Float { semis(p(0)) }
     /// The voice stopped, or has no pitch.
     func rest() {}
     var shape: Float { semis(p(1)) }
     var amount: Float { abs(p(0)) < 0.02 && abs(p(1)) < 0.02 ? 0 : p(2) }
     override init(_ k: EffectKind) {
-        marks.initialize(repeating: Mark(), count: 128)
         super.init(k)
         lp.set(.low, 3200, 0.6)
         lp2.set(.low, 3200, 0.8)
+        for i in 0..<1024 { window[i] = sin(.pi * (Float(i) + 0.5) / 1024) }
     }
     deinit {
         inL.free()
         inR.free()
-        for b in [sumL, sumR, low, d, periods] { b.deallocate() }
-        marks.deallocate()
+        for b in [slidL, slidR, sumL, sumR, window, f, re, im, re2, im2, power, gain, ratios, low, d, periods] { b.deallocate() }
+        vDSP_destroy_fftsetup(fft)
     }
     // The pitch is read on every third sample, from windows this long.
     private static let W = 360, most = 229, hop = 256, span = W + most + 2
@@ -370,68 +378,186 @@ class VocalTransformer: Effect, @unchecked Sendable {
                 periods[(now / VocalTransformer.hop) & 63] = q
             }
         }
-        let first = now - n - L
-        let end = first + n
-        let size = shape
-        // Marks on the strongest point of every cycle, a little further than the grains reach.
-        while true {
-            let last = count > 0 ? marks[(count - 1) & 127] : Mark(at: max(0, first - 800))
-            let t = last.at + Int(last.period)
-            guard t < end + 760 else { break }
-            let q = period(t)
-            let v = q > 0
-            let per = v ? q : 240
-            var at = t
-            if v {
-                let w = Int(per * (last.voiced ? 0.18 : 0.5))
-                var best = -Float.infinity
-                for k in (t - w)...(t + w) where k < now && k > last.at {
-                    let x = inL.at(now - k) + inR.at(now - k)
-                    if x > best {
-                        best = x
-                        at = k
-                    }
-                }
+        let shape = shape
+        let wants = amount
+        if wants == 0, wet < 0.0005 {
+            wet = 0
+            warm = 0
+            for i in 0..<n {
+                l[i] = inL.at(n - i + L)
+                r[i] = inR.at(n - i + L)
             }
-            marks[count & 127] = Mark(at: max(last.at + 8, at), period: per, voiced: v)
-            count += 1
+            return
         }
-        if outAt < Double(first - 800) { outAt = Double(first) }
-        while count > 0 {
-            // The cycle nearest to where the next one is due.
-            var j = count - 1
-            while j > max(0, count - 120), abs(marks[(j - 1) & 127].at - Int(outAt)) <= abs(marks[j & 127].at - Int(outAt)) { j -= 1 }
-            let m = marks[j & 127]
-            let half = Int(m.period)
-            let o = Int(outAt)
-            guard o - half < end else { break }
-            if !m.voiced { rest() }
-            let ratio = m.voiced ? turn(m.period) : 1
-            let step = m.period / ratio
-            let fr = m.voiced ? size : 1
-            let g = min(1.4, max(0.7, step / m.period))
-            for k in -half...half where o + k >= first {
-                let pos = Float(now - m.at) - Float(k) * fr
-                guard pos >= 2, pos < 8000 else { continue }
-                let w = (0.5 + 0.5 * cos(Float(k) / Float(half + 1) * .pi)) * g
-                let i = (o + k) & 8191
-                sumL[i] += inL.linear(pos) * w
-                sumR[i] += inR.linear(pos) * w
+        if warm == 0 {
+            at = Double(now - n - VocalTransformer.ahead)
+            left = 0
+            ratio = 1
+            last = 1
+            for i in 0..<2048 {
+                slidL[i] = 0
+                slidR[i] = 0
+                sumL[i] = 0
+                sumR[i] = 0
             }
-            outAt += Double(max(8, step))
         }
-        let on = amount
         for i in 0..<n {
-            let k = (first + i) & 8191
-            let back = L + n - i
-            wet += (on - wet) * 0.003
-            let a = inL.at(back)
-            let b = inR.at(back)
-            l[i] = a + (sumL[k] - a) * wet
-            r[i] = b + (sumR[k] - b) * wet
-            sumL[k] = 0
-            sumR[k] = 0
+            let t = now - n - VocalTransformer.ahead + i
+            if t & 15 == 0 { steer(t) }
+            last += (ratio - last) * 0.06
+            var x = read(inL, at)
+            var y = read(inR, at)
+            if left > 0 {
+                let g = 0.5 - 0.5 * cos(Float(fade - left) / Float(fade) * .pi)
+                x = x * g + read(inL, old) * (1 - g)
+                y = y * g + read(inR, old) * (1 - g)
+                left -= 1
+            }
+            at += Double(last)
+            old += Double(last)
+            slidL[t & 2047] = x
+            slidR[t & 2047] = y
+            if t & 63 == 0 { ratios[(t >> 6) & 63] = last }
+            warm += 1
+            if (t + 1) & (VocalTransformer.step - 1) == 0 { colour(t, shape) }
+            let o = (t - VocalTransformer.size) & 2047
+            // Until a whole picture went through, there's nothing to blend with.
+            wet += ((warm > 2048 ? wants : 0) - wet) * 0.002
+            let a = inL.at(n - i + L)
+            let b = inR.at(n - i + L)
+            l[i] = a + (sumL[o] - a) * wet
+            r[i] = b + (sumR[o] - b) * wet
+            sumL[o] = 0
+            sumR[o] = 0
         }
+    }
+    /// A place between the samples of what came in, counted from the beginning.
+    @inline(__always) private func read(_ x: DelayLine, _ at: Double) -> Float {
+        let b = Int(at.rounded(.down))
+        let row = table + Int(((at - Double(b)) * Double(Stretcher.Fine.phases)).rounded()) * Stretcher.Fine.taps
+        let first = b - Stretcher.Fine.taps / 2 + 1
+        guard first >= 0, first + Stretcher.Fine.taps <= now else { return 0 }
+        var y: Float = 0
+        for k in 0..<Stretcher.Fine.taps { y += x.buf[(first + k) & x.mask] * row[k] }
+        return y
+    }
+    /// Sets how fast the voice is read, and jumps by whole cycles when it ran ahead or fell behind.
+    private func steer(_ t: Int) {
+        let q = period(t)
+        if q > 0 {
+            quiet = 0
+            ratio = turn(q, 16 / sr)
+        } else {
+            // A cycle or two without a pitch is still the same note.
+            quiet += 1
+            if quiet > 110 {
+                rest()
+                ratio = 1
+            }
+        }
+        guard left == 0, t >= look else { return }
+        let drift = at - Double(t)
+        let cycle = Double(q)
+        guard q > 0 ? abs(drift) > cycle * 0.55 : abs(drift) > 200 else { return }
+        let from = Int(at)
+        let goal = q > 0 ? from - Int(((drift > 0 ? 1 : -1) * max(1, (abs(drift) / cycle).rounded()) * cycle).rounded()) : t
+        let long = q > 0 ? Int(q * 1.2) : 240
+        let reach = q > 0 ? max(3, Int(q * 0.12)) : 120
+        // Only what has already come in can be compared, so it's what lies before both places.
+        guard goal - reach - long > max(0, now - 8000), max(from, goal + reach) + 13 < now else { return }
+        var best: Float = -2
+        var to = goal
+        let m = inL.mask
+        for g in stride(from: goal - reach, through: goal + reach, by: q > 0 ? 1 : 4) {
+            var s: Float = 0
+            var a: Float = 1e-9
+            var b: Float = 1e-9
+            for k in stride(from: 1, through: long, by: 2) {
+                let u = inL.buf[(from - k) & m] + inR.buf[(from - k) & m]
+                let v = inL.buf[(g - k) & m] + inR.buf[(g - k) & m]
+                s += u * v
+                a += u * u
+                b += v * v
+            }
+            let c = s / (a * b).squareRoot()
+            if c > best {
+                best = c
+                to = g
+            }
+        }
+        guard q <= 0 || best > 0.93 || abs(drift) > cycle * (best > 0.8 ? 0.7 : 0.9) else {
+            look = t + Int(q * 0.25)
+            return
+        }
+        old = at
+        at += Double(to - from)
+        fade = q > 0 ? max(48, Int(q * 0.8)) : 200
+        left = fade
+    }
+    /// The last picture of the slid voice, with its colour moved, added to what's heard.
+    private func colour(_ t: Int, _ shape: Float) {
+        let N = VocalTransformer.size
+        let mid = t - N / 2
+        let q = period(mid)
+        let turned = max(0.2, ratios[(mid >> 6) & 63])
+        let moved = 12 * log2(turned)
+        // From one semitone to two the filter comes in, so nothing switches.
+        let back = moved * min(1, max(0, abs(moved) - 1))
+        let by = semis(back) / (q > 0 ? shape : 1)
+        let from = t - N + 1
+        guard abs(by - 1) > 0.001 else {
+            for i in 0..<N {
+                let g = window[i] * window[i] * 0.5
+                sumL[(from + i) & 2047] += slidL[(from + i) & 2047] * g
+                sumR[(from + i) & 2047] += slidR[(from + i) & 2047] * g
+            }
+            return
+        }
+        let H = N / 2
+        func look(_ x: Buf, _ a: Buf, _ b: Buf) {
+            for i in 0..<N { f[i] = x[(from + i) & 2047] * window[i] }
+            var s = DSPSplitComplex(realp: a, imagp: b)
+            f.withMemoryRebound(to: DSPComplex.self, capacity: H) { vDSP_ctoz($0, 2, &s, 1, vDSP_Length(H)) }
+            vDSP_fft_zrip(fft, &s, 1, 10, FFTDirection(FFT_FORWARD))
+        }
+        look(slidL, re, im)
+        look(slidR, re2, im2)
+        power[0] = re[0] * re[0] + re2[0] * re2[0]
+        for k in 1..<H { power[k] = re[k] * re[k] + im[k] * im[k] + re2[k] * re2[k] + im2[k] * im2[k] }
+        let wide = max(1.5, (q > 0 ? sr / q * turned : 200) / (sr / Float(N)))
+        let W = Int(wide)
+        for k in 0..<H {
+            var sum: Float = 0
+            var all: Float = 0
+            for j in max(0, k - W)...min(H - 1, k + W) {
+                let g = 1 - Float(abs(j - k)) / (wide + 0.001)
+                sum += power[j] * g
+                all += g
+            }
+            gain[k] = sum / all + 1e-12
+        }
+        var now: Float = 1
+        for k in 1..<H {
+            let x = Float(k) * by
+            if x < Float(H - 2) {
+                let b = Int(x)
+                let e = gain[b] + (gain[b + 1] - gain[b]) * (x - Float(b))
+                now = min(8, max(0.125, (e / gain[k]).squareRoot()))
+            }
+            re[k] *= now
+            im[k] *= now
+            re2[k] *= now
+            im2[k] *= now
+        }
+        let g = 1 / Float(N * 4)
+        func add(_ x: Buf, _ a: Buf, _ b: Buf) {
+            var s = DSPSplitComplex(realp: a, imagp: b)
+            vDSP_fft_zrip(fft, &s, 1, 10, FFTDirection(FFT_INVERSE))
+            f.withMemoryRebound(to: DSPComplex.self, capacity: H) { vDSP_ztoc(&s, 1, $0, 2, vDSP_Length(H)) }
+            for i in 0..<N { x[(from + i) & 2047] += f[i] * window[i] * g }
+        }
+        add(sumL, re, im)
+        add(sumR, re2, im2)
     }
 }
 
@@ -525,7 +651,7 @@ final class Vocoder: Effect, @unchecked Sendable {
         hs.0.set(5200, 0.7)
         hs.1.copyCoefs(hs.0)
         for i in 0..<n {
-            let s = hs.0.tick(voice[i]).hp * p(2) * 1.4
+            let s = hs.0.tick(voice[i]).hp * p(2) * 0.6
             l[i] += (sumL[i] + s - l[i]) * m
             r[i] += (sumR[i] + s - r[i]) * m
         }

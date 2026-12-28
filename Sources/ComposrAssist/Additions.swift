@@ -36,6 +36,19 @@ public struct Added: Codable, Hashable, Identifiable, Sendable {
 }
 
 public enum Additions {
+    /// Whether somebody asked for a real song as it is. Then the original is right, also where it repeats for 32 bars or two notes rub.
+    /// Rules for writing something new once sent such copies back until they were no copies any more.
+    public static func copies(_ said: String) -> Bool {
+        let s = " " + plain(said) + " "
+        // "1:1" is also the first beat of the song, so "at 1:1" and "bar 1:1" don't count.
+        let w = said.lowercased().split(whereSeparator: { $0.isWhitespace || ",.!?()\"".contains($0) }).map(String.init)
+        for (i, x) in w.enumerated() where ["1:1", "1-1", "1zu1", "1to1"].contains(x) && !(i > 0 && ["at", "bar", "from", "bei", "ab", "takt"].contains(w[i - 1])) && !(i + 1 < w.count && ["to", "bis"].contains(w[i + 1])) { return true }
+        if s.contains(" 1 zu 1 ") || s.contains(" 1 to 1 ") { return true }
+        return [
+            "clone", "cloned", "exact copy", "copy this song", "copy that song", "remake", "recreate", "replicate", "note for note", "nachbauen", "nachbau",
+            "eins zu eins", "exactly like the original", "genau wie das original", "cover of",
+        ].contains { s.contains(" " + $0 + " ") }
+    }
     /// Effects you hear as an effect. Levels, tone and space belong to mixing.
     static func colours(_ type: String) -> Bool {
         type == "pitch" || EffectKind.all.first { $0.id == type }.map { ["Colour", "Movement"].contains($0.category) } == true

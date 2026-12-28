@@ -35,8 +35,8 @@ extension Exporter {
 
 /// Listens to the whole song and sets the effects on the master, the way one would finish it for release.
 public enum Mastering {
-    /// How finished records are balanced from 100 Hz up, in thirds of an octave against their middle.
-    static let balanced: [Double] = [4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5, 0, -0.5, -1, -1.5, -2, -2.5, -3, -4, -5, -6, -7, -8.5, -10]
+    /// How finished records are balanced from 100 Hz up, in thirds of an octave against their middle. Drawn through the middle of 34 released songs, measured in five bands.
+    static let balanced: [Double] = [5, 4.5, 4, 3.5, 3, 2.5, 2, 1, 0.5, 0, -0.5, -1.5, -2.5, -3.5, -4.5, -5.5, -6.5, -7, -7.5, -7.5, -7.5, -8]
     public struct Result: Sendable {
         public var effects: [EffectSlot], volume: Double, before: Loudness, after: Loudness
     }
@@ -98,12 +98,13 @@ public enum Mastering {
             gain = 0
         }
         var z = y
-        for _ in 0..<5 {
+        for _ in 0..<12 {
             lim.params["gain"] = (min(24, max(0, gain)) * 10).rounded() / 10
             z = Exporter.run([lim], on: y)
             let miss = loudness - volume - Exporter.measure(z).integrated
             if gain <= 0 || abs(miss) < 0.15 || gain >= 24 { break }
-            gain += miss
+            // The harder it's pushed, the less comes out of every decibel.
+            gain += miss * (gain > 4 ? 1.7 : 1)
         }
         chain.append(lim)
         if volume != 0 { z = z.map { vDSP.multiply(Float(pow(10, volume / 20)), $0) } }

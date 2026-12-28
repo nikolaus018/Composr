@@ -199,6 +199,7 @@ import SwiftUI
     }
     /// Reasons to rewrite, or nil when it's good enough to be heard. Small things are only mentioned afterwards: a remark about two busy parts once cost a beat its guitar.
     private func sendBack(_ v: Critic.Verdict, _ ops: [JSON]) -> String? {
+        if copying { return nil }
         guard !v.serious.isEmpty, sentBack < 2 else {
             sentBack = 0
             return nil
@@ -499,7 +500,9 @@ import SwiftUI
             return "Done, as one step the musician can undo.\n" + said.map { "- " + $0 }.joined(separator: "\n")
                 + (rest.isEmpty
                     ? ""
-                    : "\nYou may want to look at this, if you agree. Nothing here is a reason to take a part away:\n"
+                    : (copying
+                        ? "\nThis would be odd in a new song. Where the original does the same it's right, so leave it:\n"
+                        : "\nYou may want to look at this, if you agree. Nothing here is a reason to take a part away:\n")
                         + rest.map { "- " + $0 }.joined(separator: "\n"))
                 + (lost.isEmpty
                     ? ""
@@ -1052,12 +1055,14 @@ import SwiftUI
         begun = false
         given = []
     }
+    /// This conversation is about a real song that's wanted as it is.
+    var copying: Bool { chat.lines.filter(\.mine).suffix(12).contains { Additions.copies($0.text) } }
     /// The answer is finished. From here on, changes are the musician's.
     func rests() { left = app.song }
     /// Whether a request puts in more than was asked for. Only for the Claude in the panel: what's said to others isn't known here.
     /// `plus` names a loop or sample that would come in.
     func extra(_ a: JSON, _ who: String, _ new: Song, _ blank: Bool, plus: String? = nil) -> String? {
-        guard chat.busy, who == "Claude" else { return nil }
+        guard chat.busy, who == "Claude", !copying else { return nil }
         let quotes = (a["asked"].list?.compactMap(\.text) ?? []) + [a["asked"].text].compactMap { $0 }
         for q in quotes where !given.contains(q) { given.append(q) }
         if blank { begun = true }

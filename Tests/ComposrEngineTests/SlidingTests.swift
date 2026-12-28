@@ -124,11 +124,39 @@ struct SibilanceTests {
     @Test func onlyTheSharpSGoesDown() {
         let x = Self.words()
         let y = Repair.ess(x, 0.6)
-        #expect(Self.top(y, 0.35, 0.44) < Self.top(x, 0.35, 0.44) - 8, "\(Self.top(x, 0.35, 0.44)) \(Self.top(y, 0.35, 0.44))")
-        #expect(Self.top(y, 0.35, 0.44) > -60, "still an S")
+        #expect(Self.top(y, 0.35, 0.44) < Self.top(x, 0.35, 0.44) - 2, "\(Self.top(x, 0.35, 0.44)) \(Self.top(y, 0.35, 0.44))")
+        let whole = Repair.ess(x, 1)
+        #expect(Self.top(whole, 0.35, 0.44) > Self.top(x, 0.35, 0.44) - 8.5, "still an S, all the way up")
         #expect(abs(Self.top(y, 0.85, 0.94) - Self.top(x, 0.85, 0.94)) < 0.5, "the soft one stays")
         for i in Int(1.02 * engineRate)..<Int(1.25 * engineRate) { #expect(abs(x[i] - y[i]) < 1e-4) }
         #expect(Repair.ess(x, 0) == x)
+    }
+    /// Whatever chain somebody picks, an S stays where released songs have it: heard, and not above the singing.
+    @Test func noPresetMakesAnSStickOutOrDisappear() {
+        var g = Dice(seed: 3)
+        var hp = SVF()
+        hp.set(6000, 0.7)
+        let v = singer((0..<24).map { [57.0, 60, 55, 57][$0 % 4] }, gap: 0.2)
+        let x = v.indices.map { i -> Float in
+            let t = (Double(i) / engineRate).truncatingRemainder(dividingBy: 0.5)
+            return v[i] + hp.tick(Float.random(in: -1...1, using: &g)).hp * ((0.34..<0.46).contains(t) ? 0.13 : 0)
+        }
+        func level(_ y: [Float]) -> Float {
+            let f = Hurts.frames(y)
+            let loud = f.map(\.all).sorted()[f.count * 4 / 5]
+            let s = f.indices.filter { (0.37..<0.43).contains((Double($0 * Hurts.hop) / engineRate).truncatingRemainder(dividingBy: 0.5)) && $0 < 1150 }.map { f[$0].top - loud }
+            return s.sorted()[s.count / 2]
+        }
+        let own = level(x)
+        #expect(own > -9 && own < -2, "\(own)")
+        for p in VocalPreset.all where !["Telephone", "Ad-Libs"].contains(p.name) {  // those have no highs on purpose
+            let s = level(Exporter.through(p, x))
+            #expect(s > -13 && s < 1, "\(p.name) \(s), as sung \(own)")
+        }
+        for a in [0.25, 0.5, 1] {
+            let s = level(Repair.ess(x, a))
+            #expect(s > -13, "sibilance \(a): \(s)")
+        }
     }
     /// A miss of nearly a semitone is no character. At 60% it once stayed 40 cents off.
     @Test func bigMissesArePulledIn() {
@@ -176,11 +204,60 @@ struct DeEsserTests {
     @Test func anSGoesDownWhereItIs() {
         for (f, hz) in [(8000.0, 8000.0), (8000, 6500), (8000, 11000), (6200, 6200), (6200, 9000)] {
             let d = Self.down(hz, level: -10, ["freq": f, "threshold": -30, "amount": 0.6])
-            #expect(d > 5 && d < 14.5, "set to \(f), at \(hz): \(d)")
+            #expect(d > 3 && d < 6.5, "set to \(f), at \(hz): \(d)")
         }
         #expect(Self.down(8000, level: -10, ["freq": 8000, "threshold": -30, "amount": 0.9]) > Self.down(8000, level: -10, ["freq": 8000, "threshold": -30, "amount": 0.3]) + 3)
+        // Whatever it's set to, an S stays an S: never more than 9 dB, and its lower part goes along with its top.
+        for (f, t) in [(3000.0, -50.0), (6200, -50), (8000, -50), (12000, -50)] {
+            let top = Self.down(8000, level: -4, ["freq": f, "threshold": t, "amount": 1])
+            #expect(top < 9.3, "\(f) \(top)")
+        }
+        let (hi, lo) = (Self.ess(["freq": 8000, "threshold": -40, "amount": 1]))
+        #expect(hi > 5 && hi - lo < 2.5, "above 5 kHz \(hi), 2 to 4 kHz \(lo)")
         #expect(abs(Self.down(400, level: -10, ["freq": 6200, "threshold": -30, "amount": 1])) < 0.3, "the body of the voice stays")
         #expect(abs(Self.down(8000, level: -45, ["freq": 8000, "threshold": -30, "amount": 1])) < 0.1, "a soft one stays")
+    }
+    /// An S like a real one, noise around 7 kHz: how far its top and its lower part go down.
+    static func ess(_ set: [String: Double]) -> (Double, Double) {
+        var g = Dice(seed: 5)
+        var a = SVF()
+        a.set(6500, 1)
+        let x = (0..<48000).map { _ in a.tick(Float.random(in: -1...1, using: &g)).bp * 0.4 }
+        func band(_ y: [Float], _ lo: Float, _ hi: Float) -> Double {
+            var h = SVF(), h2 = SVF(), l = SVF(), l2 = SVF()
+            h.set(lo, 0.7)
+            h2.set(lo, 0.7)
+            l.set(hi, 0.7)
+            l2.set(hi, 0.7)
+            return PromiseTests.db(y.map { l2.tick(l.tick(h2.tick(h.tick($0).hp).hp).lp).lp }, 0.3, 0.9)
+        }
+        let y = PromiseTests.through("deess", set, x)[0]
+        let z = PromiseTests.through("deess", ["amount": 0], x)[0]
+        return (band(z, 5000, 20000) - band(y, 5000, 20000), band(z, 2000, 4000) - band(y, 2000, 4000))
+    }
+    /// A bright vowel isn't an S.
+    @Test func vowelsPassTheDeEsser() {
+        let x = singer([57, 57, 57, 57], formants: [620, 1180, 2600]).map { $0 * 2 }
+        let on = PromiseTests.through("deess", ["freq": 6200, "threshold": -45, "amount": 1], x)[0]
+        let off = PromiseTests.through("deess", ["amount": 0], x)[0]
+        #expect(abs(PromiseTests.db(on) - PromiseTests.db(off)) < 0.3)
+    }
+    /// A T is a short burst too, but as loud as an S. Taken for a click, words sounded slurred.
+    @Test func aTStaysWhenClicksGo() {
+        var x = singer([57, 0, 57, 0, 57])
+        var g = Dice(seed: 9)
+        var h = SVF()
+        h.set(4500, 0.7)
+        for w in [0.98, 1.98] {
+            let at = Int(w * engineRate)
+            for i in 0..<480 { x[at + i] += h.tick(Float.random(in: -1...1, using: &g)).hp * 0.35 * Float(exp(-Double(i) / 260)) }
+        }
+        let y = Repair.smooth(x, 1)
+        for w in [0.98, 1.98] {
+            let r = Int(w * engineRate)..<Int(w * engineRate) + 400
+            let (a, b) = (x[r].reduce(0) { $0 + $1 * $1 }, y[r].reduce(0) { $0 + $1 * $1 })
+            #expect(b > a * 0.7, "\(a) \(b)")
+        }
     }
     /// A click of the mouth is over in a few thousandths of a second, and has to be gone, not half as loud.
     @Test func mouthClicksGoAway() {

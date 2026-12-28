@@ -210,10 +210,11 @@ public enum Critic {
         }
         // MARK: Bass
         for l in new where l.bass {
-            let low = l.notes.filter { $0.pitch < 26 }
+            // Half of 36 released songs, rap most of all, go down to D1 or lower, and B0 and C1 are common. Below B♭0 hardly any does.
+            let low = l.notes.filter { $0.pitch < 22 }
             if low.count * 5 >= l.notes.count {
                 v.serious.append(
-                    "\(l.track.name) goes down to \(Pitch.name(low.map(\.pitch).min()!, flats: flats)), too low to hear on most speakers. Between E1 and G2 works."
+                    "\(l.track.name) goes down to \(Pitch.name(low.map(\.pitch).min()!, flats: flats)), lower than in nearly any song. Between B0 and G2 works; below E1 it needs harmonics (Drive, or a sound that has them) to be heard on small speakers."
                 )
             }
             if Set(l.notes.map { Int(($0.time * 16).rounded()) }).count < l.notes.count {

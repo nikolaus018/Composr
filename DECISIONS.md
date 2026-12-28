@@ -186,7 +186,9 @@ Each line: the choice, then why.
 - **Your own effect settings and chains belong to you, not to a song.** They're kept beside what Claude knows about you, in `My Effects.json`.
 - **Pitch correction plays the recording a touch faster or slower,** and leaves out or repeats a whole period where it has run ahead or behind. It used to rebuild a voice from its periods, which roughened every voice, even at 0%. That way remains for shifts of more than two semitones, formants and harmonies. `composr-cli tune` measures it.
 - **A big miss is always pulled in.** The amount of pitch correction leaves small misses their character. At 60% a note that was a semitone off used to stay 40 cents off, which only sounds wrong. What's left now is never more than about 20 cents. Between two notes of the key, the chord decides.
-- **Many sharp S sounds are one thing, not many.** Softened a dozen at a time, a take with 46 of them still hurt after three rounds. Sibilance is a setting of the voice, and it touches only the S.
+- **Limits for sound come from released songs, never from a guess.** An S was once called painful from 17 dB under the loud notes on. In a released vocal it peaks 3 to 4 dB under them, so voices were cut until they lisped. The colour of a voice, its level against the beat, the balance of drums, bass and tunes, the lowest bass note and the curve for mastering are now measured in the songs Composr has listened to, and the songs themselves pass.
+- **In a copy the original is right.** Asked for a song 1:1, Claude's rules for good new beats don't apply.
+- **No treatment can overshoot.** However far Sibilance, the De-esser or Soften are turned up, an S stays an S: the whole of it goes down, not only its top, and never by more than 6 to 9 dB.
 - **A note tuned by hand goes all the way.** The amount of pitch correction is for the notes nobody touched, and moving one note doesn't switch it on for them.
 - **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.
 - **The first recording has no fixed length.** You don't have to know how long the idea is before playing it.

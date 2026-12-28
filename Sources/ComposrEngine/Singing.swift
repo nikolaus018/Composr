@@ -442,10 +442,13 @@ extension Exporter {
         }
         return beat
     }
+    /// How loud a voice is against everything else while it's singing, in decibels. Of 33 released songs half lie between -6 and -4, rap a little lower, and none above -1.
+    /// It used to be half a decibel under the beat, which is louder than any of them: turned up, it hurt.
+    public static let voice = -4.0
     /// - Parameter against: the backing, when it was rendered already.
-    /// Decibels that would put a voice where it's usually mixed: about as loud as everything else while it's singing. Renders the song, so call it off the main thread.
+    /// Decibels that would put a voice where it's usually mixed, against everything else while it's singing. Renders the song, so call it off the main thread.
     public static func placing(
-        voice t: ID, from a: Double, to b: Double, in song: Song, store: AudioStore, target: Double = -0.5, against: [[Float]]? = nil
+        voice t: ID, from a: Double, to b: Double, in song: Song, store: AudioStore, target: Double = Exporter.voice, against: [[Float]]? = nil
     )
         -> Double?
     {

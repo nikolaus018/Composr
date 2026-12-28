@@ -543,6 +543,128 @@ case "hurts":
     }
     print("softened:")
     list(Stinging.find(t, in: s, store: st))
+case "ess":
+    // ess <song.composr> <track>: how loud the S sounds of a voice are against its singing, as recorded and as heard, below and above 4 kHz.
+    // Pop and rap vocals keep an S about 6 to 14 dB under the loud notes. If the upper part falls much further than the lower one, it turns into a "th".
+    let a = Array(args)
+    let at = URL(fileURLWithPath: a[1])
+    let s = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json")))
+    print(Hurts.sibilants(s.tracks.first { $0.name == a[2] }!.id, in: s, store: AudioStore(folder: at.appendingPathComponent("audio"))))
+case "split":
+    // split <file> <out folder>: takes a song apart, to hold a voice against ones that were released.
+    let a = Array(args)
+    let x = try AudioFiles.read(URL(fileURLWithPath: a[1])).channels
+    for p in try Splitting.run(x.count > 1 ? x : [x[0], x[0]], progress: { _ in }) {
+        try AudioFiles.write(p.sound, to: URL(fileURLWithPath: a[2]).appendingPathComponent(p.name + ".wav"))
+    }
+case "vocals":
+    // vocals <file of a raw voice>…: every vocal preset and every repair on real takes. What each does to the S sounds and the colour, and how much of the words it swallows.
+    for f in args.dropFirst() {
+        guard let c = try? AudioFiles.read(URL(fileURLWithPath: f)).channels[0], let up = Exporter.evening([c]) else { continue }
+        let x = c.map { $0 * Float(pow(10, up / 20)) }
+        print("== \(URL(fileURLWithPath: f).lastPathComponent)")
+        func say(_ n: String, _ y: [Float]) {
+            print(
+                n.padding(toLength: 22, withPad: " ", startingAt: 0), Hurts.lost(x, y), "| S", Hurts.sibilance(y)?.components(separatedBy: ": ").last ?? "-", "|",
+                VoiceTone.spectrum(y).map { VoiceTone.traits($0).map { "\($0.name) \(String(format: "%+.0f", $0.db))" }.joined(separator: ", ") } ?? "")
+        }
+        say("as sung", x)
+        for p in VocalPreset.all {
+            let y = Exporter.through(p, x)
+            say(p.name, y)
+        }
+        for (n, r, d) in [
+            ("isolate 80", VoiceRepair(isolate: 0.8), 0.0), ("noise 60", VoiceRepair(), 0.6), ("noise 100", VoiceRepair(), 1), ("room 50", VoiceRepair(room: 0.5), 0),
+            ("breaths 50", VoiceRepair(breaths: 0.5), 0), ("breaths 100", VoiceRepair(breaths: 1), 0), ("pops 50", VoiceRepair(pops: 0.5), 0),
+            ("pops 100", VoiceRepair(pops: 1), 0), ("sibilance 50", VoiceRepair(sibilance: 0.5), 0), ("sibilance 100", VoiceRepair(sibilance: 1), 0),
+            ("usual, all together", VoiceRepair(breaths: 0.5, pops: 0.5, sibilance: 0.5), 0.6),
+        ] { say(n, Repair.all(x, r, noise: d)) }
+    }
+case "levels":
+    // levels <song.composr>…: how loud drums, bass, tunes and voices are against the beat, as they are and after Balance Levels. Half of released songs: drums -5 to -2, bass -7 to -4, tunes -10 to -7, voice -6 to -4.
+    for f in args.dropFirst() {
+        let at = URL(fileURLWithPath: f)
+        guard var s = try? JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))) else { continue }
+        if !s.isTracked { s = s.toTracks() }
+        let st = AudioStore(folder: at.appendingPathComponent("audio"))
+        func say(_ n: String, _ s: Song) {
+            var g: [String: Double] = [:]
+            for t in s.parts where !t.mute && t.kind != .bus && t.kind != .master && t.guide != true {
+                let k = s.isVoice(t) ? "voice" : t.kind == .drums ? "drums" : Library.preset(t.sound?.preset ?? "").category == "Bass" ? "bass" : "tunes"
+                let m = Exporter.measure(Exporter.render(s, store: st, stem: t.id, tail: 0)).integrated
+                if m > -70 { g[k, default: 0] += pow(10, m / 10) }
+            }
+            let beat = g.filter { $0.key != "voice" }.values.reduce(0, +)
+            print("  \(n):", ["drums", "bass", "tunes", "voice"].map { k in "\(k) " + (g[k].map { String(format: "%+.1f", 10 * log10($0 / beat)) } ?? "–") }.joined(separator: "  "))
+        }
+        print(at.deletingPathExtension().lastPathComponent)
+        say("now", s)
+        for (t, v) in Balancer.levels(s, store: st) { if let i = s.trackIndex(t) { s.tracks[i].volume = v } }
+        say("balanced", s)
+    }
+case "voicefx":
+    // voicefx <file of a raw voice>: what the effects made for voices do to it when they should do nothing, little, or a lot.
+    if let c = try? AudioFiles.read(URL(fileURLWithPath: args.dropFirst().first!)).channels[0], let up = Exporter.evening([c]) {
+        let x = c.map { $0 * Float(pow(10, up / 20)) }
+        print("as sung".padding(toLength: 34, withPad: " ", startingAt: 0), Tuner.texture(x))
+        for (n, t, set) in [
+            ("tune, amount 0", "tune", ["amount": 0.0]), ("tune, as it comes", "tune", [:]), ("shifter at rest", "shifter", [:]), ("shifter pitch +3", "shifter", ["pitch": 3]),
+            ("shifter formant -3", "shifter", ["formant": -3]), ("pitch 0", "pitch", ["semi": 0, "mix": 1]), ("resonance 50", "resonance", ["amount": 0.5]), ("resonance 100", "resonance", ["amount": 1]),
+            ("leveler", "leveler", [:]), ("exciter", "exciter", [:]), ("doubler, amount 0", "doubler", ["mix": 0]), ("match, nothing set", "match", [:]), ("gate, as it comes", "gate", [:]),
+            ("compressor 5:1", "comp", ["threshold": -30, "ratio": 5]), ("drive tape 22", "drive", ["type": 1, "drive": 0.22]),
+        ] as [(String, String, [String: Double])] {
+            let y = Exporter.run([EffectSlot(t, set)], on: [x, x])[0]
+            print(n.padding(toLength: 34, withPad: " ", startingAt: 0), Tuner.texture(y), "|", Hurts.lost(x, y), "| S", Hurts.sibilance(y)?.components(separatedBy: ": ").last ?? "-")
+        }
+    }
+case "master":
+    // master <song.composr>…: what mastering does to real songs. Half of released songs, in five bands under the strongest: 0, -8 to -1, -13 to -2, -16 to -7, -20 to -14; loudness -10 to -8 LUFS.
+    for f in args.dropFirst() {
+        let at = URL(fileURLWithPath: f)
+        guard var s = try? JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))) else { continue }
+        if !s.isTracked { s = s.toTracks() }
+        let st = AudioStore(folder: at.appendingPathComponent("audio"))
+        print(at.deletingPathExtension().lastPathComponent)
+        func say(_ n: String, _ s: Song) {
+            let y = Exporter.render(s, store: st, tail: 1)
+            let m = zip(y[0], y[1]).map { ($0 + $1) / 2 }
+            let b = VoiceAnalysis.bands(m)
+            let l = Exporter.measure(y)
+            // How much the loud moments stand above the rest: squashed music has little of it.
+            let e = stride(from: 0, to: m.count - 144_000, by: 144_000).map { k -> Double in
+                let w = m[k..<k + 144_000]
+                return 20 * log10(Double(w.map(abs).max()! + 1e-9)) - 10 * log10(Double(w.reduce(0) { $0 + $1 * $1 } / 144_000) + 1e-12)
+            }.sorted()
+            print("  \(n):", String(format: "%.1f LUFS, peak %.1f, punch %.1f dB |", l.integrated, l.peak, e.isEmpty ? 0 : e[e.count / 2]), b.map { String(format: "%.1f", $0 - b.max()!) }.joined(separator: " "))
+        }
+        say("now", s)
+        for want in [-14.0, -9] {
+            guard let r = Mastering.run(s, store: st, loudness: want), let i = s.tracks.firstIndex(where: { $0.kind == .master }) else { continue }
+            var q = s
+            q.tracks[i].effects = r.effects
+            q.tracks[i].volume = r.volume
+            say("master \(Int(want))", q)
+        }
+    }
+case "against":
+    // against <voice file> <file>…: how loud a voice is against everything else, as a whole and while it's singing, the way listen measures it.
+    let x = try args.dropFirst().map { try AudioFiles.read(URL(fileURLWithPath: $0)).channels }.map { $0.count > 1 ? $0 : [$0[0], $0[0]] }
+    let n = x.map { $0[0].count }.min()!
+    let beat = (0..<2).map { c in (0..<n).map { i in x.dropFirst().reduce(Float(0)) { $0 + $1[c][i] } } }
+    let voice = x[0].map { Array($0.prefix(n)) }
+    let w = 9600
+    let e = stride(from: 0, to: n - w, by: w).map { k in (k, voice[0][k..<k + w].reduce(Float(0)) { $0 + $1 * $1 }) }
+    let top = e.map(\.1).max()!
+    let on = e.filter { $0.1 > top * 0.01 }.map(\.0)
+    func joined(_ y: [[Float]]) -> Double { Exporter.measure(y.map { c in on.flatMap { c[$0..<$0 + w] } }).integrated }
+    print(String(format: "as a whole %+.1f dB, while singing %+.1f dB", Exporter.measure(voice).integrated - Exporter.measure(beat).integrated, joined(voice) - joined(beat)))
+case "sibilance":
+    // sibilance <file>…: how loud the S sounds in recordings of a voice alone are, against its loud notes.
+    for f in args.dropFirst() {
+        guard let x = try? AudioFiles.read(URL(fileURLWithPath: f)).channels else { continue }
+        let m = x.count > 1 ? zip(x[0], x[1]).map { ($0 + $1) / 2 } : x[0]
+        print(URL(fileURLWithPath: f).lastPathComponent, Hurts.sibilance(m) ?? "too little", "|", Hurts.moments(m), "|", VoiceTone.spectrum(m).map { VoiceTone.describe(VoiceTone.traits($0)) } ?? "")
+    }
 case "place":
     // How much louder or quieter a voice would have to be to sit in its beat: place <song.composr>
     let at = URL(fileURLWithPath: Array(args)[1])

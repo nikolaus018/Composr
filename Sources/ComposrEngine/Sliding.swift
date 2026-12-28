@@ -7,6 +7,12 @@ extension Stretcher {
     enum Fine {
         static let taps = 24
         static let phases = 1024
+        /// The same, at a place that never moves, for the audio thread.
+        static let flat: Buf = {
+            let b = allocate(table.count)
+            for (i, v) in table.enumerated() { b[i] = v }
+            return b
+        }()
         static let table: [Float] = {
             var t = [Float](repeating: 0, count: (phases + 1) * taps)
             for p in 0...phases {

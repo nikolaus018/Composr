@@ -464,6 +464,8 @@ public enum Repair {
         let q = et.count
         let most = et.sorted()[q * 97 / 100]
         for k in 14..<max(14, q - 14) where et[k] > most - 34 {
+            // A click of the mouth is over after two or three thousandths of a second. A T or a K goes on for five or more, and has to stay.
+            guard (k - 6...k + 8).filter({ et[$0] > et[k] - 14 }).count <= 4 else { continue }
             let before = et[k - 12..<k - 4].sorted()[4]
             let after = et[k + 5..<k + 13].sorted()[4]
             let up = et[k] - max(before, after)
@@ -491,8 +493,8 @@ public enum Repair {
         if n(r.sibilance) > 0 { o.append(("s\(n(r.sibilance))", { ess($0, Double(n(r.sibilance)) / 100) })) }
         return o
     }
-    /// Turns down every S that's sharper than the singing, and only while it lasts, so vowels keep their air and no word loses its S.
-    /// - Parameter amount: how close to the singing an S may come. At 1 its upper part ends up 32 dB under the loud notes.
+    /// Turns down the S sounds that stand out, and only while they last. The whole S goes down, not just its top: with that gone it sounds like a "th".
+    /// - Parameter amount: how close to the loud notes an S may come. In released songs most peak 3 to 4 dB under them, which is what half of it aims for. An S that's already there stays as it was sung.
     public static func ess(_ x: [Float], _ amount: Double) -> [Float] {
         guard amount > 0.005, x.count > 9600 else { return x }
         let hop = Hurts.hop
@@ -500,20 +502,21 @@ public enum Repair {
         let sorted = f.map(\.all).filter { $0 > -60 }.sorted()
         guard sorted.count > 50 else { return x }
         let loud = sorted[sorted.count * 4 / 5]
-        let most = loud - 16 - 16 * Float(min(1, amount))
+        let a = Float(min(1, amount))
+        let most = loud - 6 * a
         var g = f.map { q -> Float in
             // An S has more above 5 kHz than in the body of the voice. A bright vowel hasn't, and stays.
-            let s = min(1, max(0, (q.top - q.body + 4) / 4))
-            return -min(20, max(0, q.top - most)) * s
+            let s = min(1, max(0, (q.top - q.body) / 3))
+            return -min(8, max(0, q.top - most)) * min(1, a * 3) * s
         }
         // It's down before the S begins, and back up right after it.
         g = g.indices.map { i in g[max(0, i - 1)...min(g.count - 1, i + 1)].min()! }
         var low = x
         var h = SVF()
-        h.set(4200, 0.6)
+        h.set(1500, 0.6)
         for i in low.indices { low[i] = h.tick(low[i]).lp }
         h = SVF()
-        h.set(4200, 0.6)
+        h.set(1500, 0.6)
         for i in low.indices.reversed() { low[i] = h.tick(low[i]).lp }
         var y = x
         for i in y.indices {

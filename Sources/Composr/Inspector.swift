@@ -533,7 +533,8 @@ struct VocalPresets: View {
                 Menu("Choose") {
                     ForEach(VocalPreset.all) { p in
                         Button {
-                            app.edit(label: "Vocal Preset \(p.name)") { $0.apply(p, to: track.id) }
+                            let tone = VoiceTone.sung(track.id, in: app.song, store: app.engine.store)
+                            app.edit(label: "Vocal Preset \(p.name)") { $0.apply(p, to: track.id, tone: tone) }
                             app.effectOpen = nil
                         } label: {
                             Text(p.name)

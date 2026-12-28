@@ -55,6 +55,40 @@ import Testing
         b.change(clipIn: u) { $0.repair = VoiceRepair(sibilance: 0.5) }
         #expect(HandEdits.text(from: s, to: b) == ["changed the repairs of Lead"])
     }
+    /// What people really wrote when they wanted a song as it is, and what they wrote when they didn't.
+    @Test func copiesAreRecognised() {
+        for t in ["actually try to 1:1 it", "make a new song where you clone ghost girl by lilpeep", "this isnt 1:1 can you try harder", "kannst du das nachbauen", "remake this beat", "note for note bitte"] {
+            #expect(Additions.copies(t), "\(t)")
+        }
+        for t in ["make this beat more raf camora", "copy my vocals to finish the hook", "make a beat like gucci tom ford", "duplicate the track", "its at 11:15", "start it at 1:1 please", "vocals from 1:1 to 9:1", "kopier die vocals"] {
+            #expect(!Additions.copies(t), "\(t)")
+        }
+    }
+    /// Nine places counted from the start of their region once took nine rounds. Now they're understood, and other mistakes are told all at once.
+    @Test func placesAndMistakesTakeOneRound() throws {
+        var s = Song(name: "t", tempo: 120, key: Key(9, .minor))
+        s.tracked = true
+        s.tracks = [Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")), Track(id: Song.masterID, name: "Master", kind: .master)]
+        _ = s.newRegion(on: "k", at: 32, length: 16)
+        let said = try Changes.apply([["op": "notes", "track": "Keys", "bar": 9, "notes": "1:1 A3 1, 2:3 C4 1, 4:4 E4 1"]], to: &s, Focus())
+        let r = s.regions(on: "k")
+        #expect(r.count == 1 && s.written(in: r[0]).map { $0.time } == [32, 38, 47], "\(s.written(in: r[0]).map { $0.time }) \(said)")
+        // Counted from the song they mean what they say.
+        _ = try Changes.apply([["op": "notes", "track": "Keys", "bar": 9, "notes": "10:1 A3 1"]], to: &s, Focus())
+        #expect(s.written(in: s.regions(on: "k")[0]).map { $0.time } == [36])
+        let before = s
+        do {
+            _ = try Changes.apply(
+                [
+                    ["op": "notes", "track": "Keys", "bar": 9, "notes": "30:1 A3 1"], ["op": "edit_track", "track": "Keys", "volume": -5],
+                    ["op": "edit_track", "track": "Nobody", "volume": -5],
+                ], to: &s, Focus())
+            Issue.record("both are wrong")
+        } catch let e as AssistError {
+            #expect(e.at == 0 && e.more == [2] && e.message.contains("2 changes") && e.message.contains("Nobody"), "\(e.message) \(e.more)")
+        }
+        #expect(s == before)
+    }
     /// "Without effects" once took the last voice's tuning along, and a new microphone sounded robotic.
     @Test func aDryVoiceHasNothingOnIt() throws {
         var s = try Self.after(try Self.beat(), [["op": "add_track", "name": "N", "kind": "voice"]])

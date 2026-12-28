@@ -74,7 +74,7 @@ public struct Stinging: Sendable {
     /// How they're told to an assistant, with what takes away exactly them.
     static func report(_ t: Track, _ spots: [Stinging], _ song: Song) -> [String] {
         guard !spots.isEmpty else {
-            return ["\(t.name): no single moment stands out as sharp. That's a measurement, not their ears."]
+            return ["\(t.name): no single moment stands out as sharp, held against released songs. That's a measurement, not their ears. If they say it hurts, it's mostly the voice being louder than about -3 dB against the beat, a boost, exciter or drive above 2 kHz, or a master pushed too hard. Take that back; don't cut S sounds that are fine."]
         }
         func at(_ b: Double) -> String { Notation.position(b, bar: song.barLength(at: b)) }
         let some = Array(spots.prefix(12))
@@ -82,18 +82,14 @@ public struct Stinging: Sendable {
         o += some.map {
             "- \(at($0.from)) \($0.kind.title), \(Int($0.over.rounded())) dB over" + ($0.line.map { ", in the line \"\($0)\"" } ?? "")
         }
-        // Dozens of them, a few at a time, took an evening, and it still hurt. Then it's the voice and the microphone, and every S needs the same.
+        // Dozens of them, a few at a time, took an evening. Then it's the voice and the microphone, and every S needs the same.
         let hiss = spots.filter { $0.kind == .hiss }.count
         let now = song.sections.flatMap { $0.parts[t.id]?.clips ?? [] }.map { $0.repair?.sibilance ?? 0 }.max() ?? 0
-        if now > 0.45, spots.allSatisfy({ $0.over < 10 }) {
+        if hiss > 6 {
             o.append(
-                "Every sharp S is already turned down by \(Int((now * 100).rounded()))%, and what's left is small. More takes the S out of the words and makes the voice dull, so leave it unless they say after hearing it that it still hurts."
-            )
-            return o
-        }
-        if hiss > 6, now < 0.995 {
-            o.append(
-                "That's too many to turn down one by one. All of them at once, and in every later take too: change do [{op: \"recording\", track: \"\(t.name)\", bar: \"all\", s_sounds: \(now < 0.05 ? 60 : min(100, Int(now * 100) + 25))}]. It works on the S alone, words and vowels stay. Take back EQ cuts, exciters and de-essers that were turned up for the same reason, then listen again. Measuring can't tell whether it still hurts them, so say what you turned down and ask."
+                now < 0.75
+                    ? "That's many. If they say an S hurts, all at once is quicker: change do [{op: \"recording\", track: \"\(t.name)\", bar: \"all\", s_sounds: \(now < 0.05 ? 50 : 80)}]. If they didn't complain, leave them. Never stack it on harder de-essing, EQ cuts and softened spots: too little S sounds like a lisp, which is worse than a sharp one."
+                    : "S sounds are turned down as far as they should be. If it still hurts it's something else: a shrill vowel, an EQ or exciter boost above 3 kHz, or the whole voice being too loud."
             )
             return o
         }

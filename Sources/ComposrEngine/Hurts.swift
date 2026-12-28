@@ -17,7 +17,7 @@ public enum Hurts {
         /// Decibels past what's comfortable.
         public var over: Double
         /// What taking it away asks for, in decibels of the upper part.
-        public var cut: Double { -min(12, max(4, (over + 4).rounded())) }
+        public var cut: Double { kind == .hiss ? -min(6, max(2, (over + 2).rounded())) : -min(6, max(3, (over + 2).rounded())) }
     }
     /// A voice as it comes out of its effects, without the fader and without echo and room, which would blur where a moment is.
     public static func heard(_ t: ID, in song: Song, store: AudioStore) -> [Float]? {
@@ -118,13 +118,123 @@ public enum Hurts {
         }
         return one.sorted { $0.over > $1.over }
     }
-    static let hissUnder: Float = 17, shrillUnder: Float = 12, shrillOverBody: Float = 0
+    /// How much of what was sung is gone afterwards: moments whose highs, or whose whole sound, fell by more than 9 dB against the rest of the voice.
+    /// Consonants live there, so that's where words begin to slur. Breaths and pauses don't count.
+    public static func lost(_ x: [Float], _ y: [Float]) -> String {
+        let a = frames(x)
+        let b = frames(y)
+        let v = a.map(\.all).filter { $0 > -60 }.sorted()
+        guard v.count > 100 else { return "" }
+        let loud = v[v.count * 4 / 5]
+        let on = a.indices.filter { $0 < b.count && a[$0].all > loud - 22 }
+        let shift = on.map { b[$0].all - a[$0].all }.sorted()[on.count / 2]
+        let top = on.filter { a[$0].top > loud - 24 }
+        let whole = on.filter { b[$0].all - a[$0].all - shift < -9 }.count
+        let high = top.filter { b[$0].top - a[$0].top - shift < -9 }.count
+        return String(format: "gone: %4.1f%% whole, %4.1f%% of the highs", Double(whole) / Double(on.count) * 100, Double(high) / Double(max(1, top.count)) * 100)
+    }
+    /// How often moments count as painful in a minute of singing, and how shrill loud vowels are: the range ears feel most against the body of the voice, and against the loud notes.
+    public static func moments(_ x: [Float]) -> String {
+        let f = frames(x)
+        let v = f.map(\.all).filter { $0 > -60 }.sorted()
+        guard v.count > 200 else { return "" }
+        let loud = v[v.count * 4 / 5]
+        let on = f.filter { $0.all > loud - 12 && $0.body > $0.top }
+        let a = on.map { $0.ear - $0.body }.sorted()
+        let b = on.map { $0.ear - loud }.sorted()
+        let s = find(x)
+        let min = Double(on.count) / 6000
+        func q(_ x: [Float], _ k: Double) -> Float { x[Int(Double(x.count - 1) * k)] }
+        return String(
+            format: "in a minute %.0f sharp, %.0f shrill; ear-body half %.1f 90%% %.1f 99%% %.1f, ear-loud 90%% %.1f 99%% %.1f", Double(s.filter { $0.kind == .hiss }.count) / min,
+            Double(s.filter { $0.kind == .shrill }.count) / min, q(a, 0.5), q(a, 0.9), q(a, 0.99), q(b, 0.9), q(b, 0.99))
+    }
+    /// The S sounds in a voice on its own: each one's loudest 10 ms above 5 kHz, against the loud notes.
+    public static func sibilance(_ x: [Float]) -> String? {
+        let f = frames(x)
+        let v = f.map(\.all).filter { $0 > -60 }.sorted()
+        guard v.count > 200 else { return nil }
+        let loud = v[v.count * 4 / 5]
+        var each: [Float] = []
+        var i = 0
+        while i < f.count {
+            guard f[i].top > f[i].body + 3, f[i].top > loud - 32 else {
+                i += 1
+                continue
+            }
+            var j = i
+            while j < f.count, f[j].top > f[j].body + 3, f[j].top > loud - 32 { j += 1 }
+            if j - i >= 4 { each.append(f[i..<j].map(\.top).max()! - loud) }
+            i = j
+        }
+        guard each.count > 5 else { return nil }
+        each.sort()
+        return String(
+            format: "%d S sounds: quiet tenth %.1f, middle %.1f, loud tenth %.1f, loudest %.1f dB", each.count, each[each.count / 10], each[each.count / 2],
+            each[each.count * 9 / 10], each.last!)
+    }
+    /// The S sounds of a voice against its loud notes, stage by stage, for measuring. The places are found in the recording as it was sung.
+    public static func sibilants(_ t: ID, in song: Song, store: AudioStore) -> String {
+        var raw = song
+        guard let i = raw.trackIndex(t) else { return "" }
+        raw.tracks[i].effects = []
+        for k in raw.sections.indices {
+            for c in raw.sections[k].parts[t]?.clips.indices ?? 0..<0 {
+                raw.sections[k].parts[t]!.clips[c].repair = nil
+                raw.sections[k].parts[t]!.clips[c].levels = nil
+                raw.sections[k].parts[t]!.clips[c].denoise = nil
+            }
+        }
+        var mended = song
+        mended.tracks[i].effects = []
+        func bands(_ s: Song) -> [(all: Float, low: Float, top: Float)] {
+            guard let x = heard(t, in: s, store: store) else { return [] }
+            var a = SVF(), b = SVF(), c = SVF(), d = SVF()
+            a.set(2000, 0.7)
+            b.set(4000, 0.7)
+            c.set(5000, 0.7)
+            d.set(5000, 0.7)
+            return (0..<x.count / hop).map { i in
+                var e: (Float, Float, Float) = (0, 0, 0)
+                for k in 0..<hop {
+                    let v = x[i * hop + k]
+                    let l = b.tick(a.tick(v).hp).lp
+                    let h = d.tick(c.tick(v).hp).hp
+                    e.0 += v * v
+                    e.1 += l * l
+                    e.2 += h * h
+                }
+                func db(_ s: Float) -> Float { 10 * log10(s / Float(hop) + 1e-12) }
+                return (db(e.0), db(e.1), db(e.2))
+            }
+        }
+        let list = [("as sung", bands(raw)), ("mended", bands(mended)), ("as heard", bands(song))]
+        let first = list[0].1
+        let l0 = first.map(\.all).filter { $0 > -60 }.sorted()
+        guard l0.count > 50 else { return "too little" }
+        let on = first.indices.filter { first[$0].all > l0[l0.count * 4 / 5] - 30 && first[$0].top > first[$0].all - 3 }
+        return "\(on.count) frames of S\n" + list.map { n, f in
+            let v = f.map(\.all).filter { $0 > -60 }.sorted()
+            let loud = v[v.count * 4 / 5]
+            func mid(_ g: (Int) -> Float) -> Float { on.filter { $0 < f.count }.map(g).sorted()[on.count / 2] }
+            func most(_ g: (Int) -> Float) -> Float { on.filter { $0 < f.count }.map(g).sorted()[on.count * 9 / 10] }
+            return String(format: "%@: S %.1f dB against loud notes (loudest tenth %.1f), above 5 kHz %.1f, 2 to 4 kHz %.1f", n, mid { f[$0].all - loud }, most { f[$0].all - loud }, mid { f[$0].top - loud }, mid { f[$0].low - loud })
+        }.joined(separator: "\n")
+    }
+    /// Between 2 and 5 kHz a released voice comes within 2 dB of its loud notes. With a limit 12 dB lower, every "sch" and "ch" counted as shrill and was slurred.
+    /// Measured in released songs: an S usually peaks 3 to 4 dB under the loud notes, and the sharpest ones just reach them.
+    /// This was 17 once, by guess. Then nearly every S counted as painful, and what was done about it left a lisp.
+    static let hissUnder: Float = 0, shrillUnder: Float = 0, shrillOverBody: Float = -1
 
     /// Turns down the upper part of a stretch of a recording and leaves the rest of the voice as it is.
     static func soften(_ x: inout [Float], _ a: Int, _ b: Int, above: Double, gain: Double) {
         let a = max(0, a)
         let b = min(x.count, b)
         guard b - a > 96 else { return }
+        // An S is turned down as a whole. With only its top gone, what's left between 2 and 4 kHz sounds like a "th".
+        let s = above >= 4000
+        let above = s ? 1500 : above
+        let gain = s ? max(gain, -6) : gain
         let pad = 2400
         let lo = max(0, a - pad)
         let hi = min(x.count, b + pad)

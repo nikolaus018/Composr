@@ -152,7 +152,7 @@ public enum Balancer {
     static func target(_ t: Track, _ p: Part?, _ s: Song) -> Double {
         switch role(t, p, s) {
         case .drums: -17
-        case .bass: -19
+        case .bass: -19.5
         case .voice: -18
         case .lead: -21
         case .chords, .other: -22.5
@@ -191,9 +191,14 @@ public enum Balancer {
         let got = parallel(jobs) { t, s -> Double in
             Exporter.measure(Exporter.render(song, store: store, scope: .section(s.id, use: nil), stem: t.id, tail: 0)).integrated
         }
+        // In released songs everything that carries a tune is together about 5 to 6 dB under the drums, however many parts it has. Each new one used to make them louder.
+        let tunes = zip(jobs, got).filter { q, m in m > -70 && [.lead, .chords, .pad, .other].contains(role(q.0, q.1.parts[q.0.id], song)) }
+        let sum = 10 * log10(max(1e-9, tunes.reduce(0) { $0 + pow(10, target($1.0.0, $1.0.1.parts[$1.0.0.id], song) / 10) }))
+        let back = tunes.isEmpty ? 0 : min(0, -21.5 - sum)
         for ((t, s), m) in zip(jobs, got) where m > -70 {
             // Several drum tracks share one drummer's place in the mix.
             let want = target(t, s.parts[t.id], song) - (t.kind == .drums && drumRows > 1 ? 10 * log10(drumRows) : 0)
+                + ([.lead, .chords, .pad, .other].contains(role(t, s.parts[t.id], song)) ? back : 0)
             out[t.id] = tidy(t.volume + want - m)
         }
         return singing(over: out, song, store)

@@ -228,7 +228,11 @@ public enum VoiceTone {
         return o.map { $0 - mid }
     }
     /// A sung voice as it sits in a finished song: full below, open on top, nothing sticking out. Speech averaged over many people, with the lift at the top that mixing adds.
-    public static let balanced: [Double] = [-3, 1, 2, 3.5, 4.5, 5, 6, 6, 5, 3, 1, 0, -1.5, -3, -4, -4.5, -5.5, -6.5, -7, -8, -9.5, -12]
+    /// The middle of 23 released songs, mostly rap and pop in German, with the voice split out. It was a guess once, up to 10 dB too dark on top:
+    /// nearly all of those songs counted as sharp, and voices were made dull to please it. The limits below let every one of them pass, or all but one.
+    public static let balanced: [Double] = [
+        -4.5, -1.5, 0, 0.5, 2.5, 4, 4, 3.5, 1.5, 0.5, 0.5, -0.5, -1.5, -2.5, -3, -3.5, -3.5, -3.5, -2, -1, -1.5, -2,
+    ]
     /// What's off about the colour, each with how much and where.
     public struct Trait: Sendable, Equatable { public var name: String, db: Double, hz: Double, fix: String }
     public static func traits(_ s: [Double]) -> [Trait] {
@@ -236,30 +240,30 @@ public enum VoiceTone {
         var o: [Trait] = []
         func avg(_ r: ClosedRange<Int>) -> Double { d[r].reduce(0, +) / Double(r.count) }
         // Tones that stick out are held against what lies around them, the rest against the whole voice.
-        func bump(_ r: ClosedRange<Int>, _ n: String, _ fix: String) {
+        func bump(_ r: ClosedRange<Int>, _ n: String, _ most: Double, _ fix: String) {
             guard let k = r.max(by: { d[$0] < d[$1] }) else { return }
             let near = [k - 4, k - 3, k + 3, k + 4].filter(d.indices.contains).map { d[$0] }
             let over = d[k] - near.reduce(0, +) / Double(near.count)
-            if over > 4.5, d[k] > 1.5 { o.append(Trait(name: n, db: over, hz: hz[k], fix: fix)) }
+            if over > most, d[k] > 1.5 { o.append(Trait(name: n, db: over, hz: hz[k], fix: fix)) }
         }
-        bump(5...8, "boxy", "Resonance control, or a narrow EQ cut there")
-        bump(9...12, "nasal", "Resonance control, or a narrow EQ cut there")
-        bump(13...16, "harsh", "Resonance control, From 2 kHz")
+        bump(5...8, "boxy", 6, "Resonance control, or a narrow EQ cut there")
+        bump(9...12, "nasal", 6, "Resonance control, or a narrow EQ cut there")
+        bump(13...16, "harsh", 7.5, "Resonance control, From 2 kHz")
         let low = avg(1...4)
         let high = avg(13...17)
         let air = avg(18...21)
         let body = avg(5...11)
         if low - body > 5 {
             o.append(Trait(name: "boomy", db: low - body, hz: 200, fix: "EQ: Low cut 100 Hz and Low down a little"))
-        } else if low - body < -7 {
+        } else if low - body < -9 {
             o.append(Trait(name: "thin", db: low - body, hz: 200, fix: "EQ: Low up at 180 Hz"))
         }
-        if high - body < -6 {
+        if high - body < -5 {
             o.append(Trait(name: "muffled", db: high - body, hz: 4000, fix: "EQ: Mid 2 up at 3.5 kHz, then the Exciter"))
         }
-        if air - high > 6 {
-            o.append(Trait(name: "sharp on S sounds", db: air - high, hz: 8000, fix: "De-esser"))
-        } else if air - body < -9 {
+        if air - high > 7.5 {
+            o.append(Trait(name: "sharp on S sounds", db: air - high, hz: 8000, fix: "De-esser, Amount 30–60"))
+        } else if air - body < -10 {
             o.append(
                 Trait(name: "dull on top", db: air - body, hz: 10000, fix: "Exciter: an EQ can't lift what the microphone never picked up"))
         }
@@ -272,6 +276,24 @@ public enum VoiceTone {
                 separator: "; ")
     }
 
+    /// How much more a voice has below 250 Hz than voices in released songs, against its middle, in decibels.
+    public static func boom(_ s: [Double]) -> Double {
+        func over(_ r: ClosedRange<Int>) -> Double {
+            var sum = 0.0
+            for i in r { sum += max(-15.0, s[i] - balanced[i]) }
+            return sum / Double(r.count)
+        }
+        return over(1...4) - over(5...11)
+    }
+    /// The colour of what was sung on a track, as it was recorded and mended, without its effects.
+    public static func sung(_ t: ID, in s: Song, store: AudioStore) -> [Double]? {
+        var c: [AudioClip] = s.sections.flatMap { x -> [AudioClip] in x.parts[t]?.clips ?? [] }
+        c = c.filter { q in q.stretch == .voice }
+        c.sort { a, b in a.length > b.length }
+        var x: [Float] = []
+        for q in c.prefix(3) { x += store.flatten(q)[0] }
+        return spectrum(x)
+    }
     /// The settings of a Match EQ that bring one colour to another. Gentle on purpose: a voice keeps its character, and nothing moves by more than 9 dB.
     public static func match(_ from: [Double], to: [Double]) -> [String: Double] {
         guard from.count == hz.count, to.count == hz.count else { return [:] }

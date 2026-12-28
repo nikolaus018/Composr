@@ -605,10 +605,10 @@ public enum Ear {
                 let r = 10 * log10(mine / theirs)
                 o.append(
                     String(
-                        format: "%@ while singing: %+.1f dB against the whole beat. Rap and pop vocals sit between about -3 and +1; %@",
+                        format: "%@ while singing: %+.1f dB against the whole beat. In released songs it's between about -7 and -2, rap lower and pop higher; %@",
                         v.name, r,
-                        r < -3.5
-                            ? "this one gets buried." : r > 1.5 ? "this one sits on top of the beat instead of in it." : "this is right."))
+                        r < -8.5
+                            ? "this one gets buried." : r > -1.2 ? "this one is louder than in nearly any song, which gets tiring and hurts when it's turned up." : "this is right."))
             }
         }
         for v in voices {

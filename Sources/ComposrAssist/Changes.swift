@@ -34,6 +34,8 @@ public enum Changes {
         var s = song
         var said: [String] = []
         var waiting: [(Int, ID)] = []
+        // Mistakes that only show while it's carried out. All of them are told at once: nine of the same kind once took nine rounds.
+        var wrong: [(at: Int, op: String, text: String)] = []
         for (i, j) in list.enumerated() {
             let o = j.object ?? [:]
             let op = o["op"]?.text ?? ""
@@ -61,8 +63,17 @@ public enum Changes {
                 }
                 said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
             } catch let e as AssistError {
-                throw AssistError("Change \(i + 1) (\(op)) didn't work, so none were made. \(e.message)", at: i)
+                wrong.append((i, op, e.message))
+                // What comes after a track or pattern that wasn't made would fail for no reason of its own.
+                if op.hasPrefix("add_") || op.hasPrefix("duplicate") || ["song", "time", "region", "parts", "playlist", "alternative", "chain"].contains(op) { break }
             }
+        }
+        if let first = wrong.first {
+            throw AssistError(
+                wrong.count == 1
+                    ? "Change \(first.at + 1) (\(first.op)) didn't work, so none were made. \(first.text)"
+                    : "\(wrong.count) changes didn't work, so none were made.\n" + wrong.map { "Change \($0.at + 1) (\($0.op)): \($0.text)" }.joined(separator: "\n"),
+                at: first.at, more: wrong.dropFirst().map(\.at))
         }
         // What a later change of the same request puts in its place needn't be said.
         for (i, x) in waiting where s.arrangement.contains(where: { $0.section == x }) {
@@ -668,7 +679,14 @@ public enum Changes {
             try w.editPart(t.id, at) { p, s in
                 let had = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels)
                 let id = p.lanes.first?.id ?? newID()
-                let new = try Notation.notes(text, lane: id, bar: bar, length: cx.length)
+                var new = try Notation.notes(text, lane: id, bar: bar, length: cx.length)
+                // Counted from the region's own beginning instead of the song's: it's clear what was meant, so it isn't sent back.
+                if mode != "remove", Notation.before > 0.01, new.contains(where: { $0.time < lo - 1e-6 }),
+                    new.allSatisfy({ $0.time + Notation.before >= lo - 1e-6 && $0.time + Notation.before < hi - 1e-6 })
+                {
+                    for i in new.indices { new[i].time += Notation.before }
+                    warn.append("the places were counted from the start of this region")
+                }
                 if p.lanes.isEmpty {
                     p.lanes = [
                         Lane(id: id, name: t.name, rhythm: "", articulation: art.style == .cut ? Articulation(.legato) : art, follow: .off)

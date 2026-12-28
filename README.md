@@ -88,7 +88,7 @@ later take has them.
 - **Track alternatives** keep several versions of one track to switch between. Groups fold into one row, and a locked track can't be changed by accident.
 - **A reference track** in the mixer switches between your mix and a finished song, equally loud. Every effect can be compared the same way, *Mono* checks the mix as a phone plays it, and effects can be dragged from track to track.
 - **Audio to Notes** writes a hummed melody down as notes and a beatboxed rhythm as drums. **Repair Selection** takes a bump, click or cough out of a take and leaves the word.
-- **Sibilance:** turns down every S that's sharper than your singing, all through a voice and in later takes too.
+- **Sibilance:** evens out S sounds that stand out, all through a voice and in later takes too. Those that are fine stay as you sang them.
 - **Sharp Spots:** Composr finds the single S sounds, breaths and shrill moments that hurt, and **Soften** turns down only those, so the rest of the voice stays as it was sung. **Soften Selection** does the same to a stretch you pick.
 - **Find Tempo** hears how fast a recording was played, and the song can follow it. **Line Up with Song** fits a sample from another song: it takes on the tempo here, and its bars fall on the song's. A voice that was split out is heard together with its drums, since it has no beat of its own. **Shortcuts** in Settings lets you change the keys of every command.
 - **Match Takes** makes recordings from different days, distances or microphones equally loud and alike in color. **Master** sets tone, glue and loudness for the whole song, and **Check Before Release** tells you what's still wrong: peaks, noise, distortion, muted tracks.

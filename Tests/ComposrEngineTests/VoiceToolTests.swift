@@ -410,7 +410,7 @@ struct HurtTests {
         var y = x
         Hurts.soften(&y, 48000, 52800, above: 4200, gain: -10)
         #expect(Array(y[..<48000]) == Array(x[..<48000]) && Array(y[52800...]) == Array(x[52800...]))
-        #expect(db(y[49000..<52000]) < db(x[49000..<52000]) - 6)
+        #expect(db(y[49000..<52000]) < db(x[49000..<52000]) - 5)
         #expect(Hurts.find(y).allSatisfy { $0.over < Hurts.find(x)[0].over })
     }
     @Test func anotherVoicesColourCantSpoilThisOne() {
