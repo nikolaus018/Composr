@@ -8,7 +8,11 @@ import UniformTypeIdentifiers
 struct MixView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let list = app.song.tracks.filter { $0.kind != .master && app.mixFilter.shows($0, app.track) }
+        let song = app.song
+        let list = song.tracks.filter { $0.kind != .master && app.mixFilter.shows($0, app.track) }
+        let buses = song.buses
+        let groups = song.groups
+        let plan = app.engine.currentPlan()
         VStack(spacing: 0) {
             MixBar().background(Look.desk)
             Divider()
@@ -16,12 +20,13 @@ struct MixView: View {
                 HStack(spacing: 0) {
                     ScrollViewReader { sv in
                         ScrollView(.horizontal) {
-                            HStack(spacing: 0) {
+                            // Only the channels in view are there at all, so a big song opens as quickly as a small one.
+                            LazyHStack(spacing: 0) {
                                 ForEach(list) { t in
                                     HStack(spacing: 0) {
-                                        ChannelStrip(track: t)
+                                        strip(t, song, buses, groups, plan)
                                         Divider()
-                                    }.id(t.id)
+                                    }
                                 }
                             }.frame(height: g.size.height)
                         }
@@ -31,22 +36,42 @@ struct MixView: View {
                     }
                     if let m = app.song.master {
                         Divider()
-                        ChannelStrip(track: m)
+                        strip(m, song, buses, groups, plan)
                     }
                 }
             }.background(Look.desk)
         }
     }
+    private func strip(_ t: Track, _ song: Song, _ buses: [Track], _ groups: [String], _ plan: Plan?) -> some View {
+        ChannelStrip(
+            track: t, on: t.id == app.trackID,
+            buses: t.kind == .master
+                ? [] : buses.filter { $0.id != t.id }.map { .init(id: $0.id, name: $0.name, open: song.canSend(t.id, to: $0.id)) },
+            room: min(3, buses.count), groups: groups, voice: song.isVoice(t), strip: plan?.strip(t.id), claude: app.usesClaude,
+            copied: !app.effectsCopied.isEmpty, balancing: app.balancing
+        ).equatable()
+    }
 }
-struct ChannelStrip: View {
+/// Drawn again only when something on this channel changed. It gets everything it shows handed in and never looks at the song while it draws:
+/// one look, and every fader move would redraw every channel.
+struct ChannelStrip: View, @MainActor Equatable {
+    struct Bus: Equatable, Identifiable { var id: ID, name: String, open: Bool }
     @Environment(AppModel.self) private var app
     @State private var naming = false
-    var track: Track
+    var track: Track, on: Bool
+    /// Where it can send to, and whether it may: a bus never feeds itself.
+    var buses: [Bus]
+    /// How many sends there's room for, the same for every channel.
+    var room: Int
+    var groups: [String], voice: Bool, strip: Strip?, claude: Bool, copied: Bool, balancing: Bool
+    static func == (a: ChannelStrip, b: ChannelStrip) -> Bool {
+        a.on == b.on && a.strip === b.strip && a.buses == b.buses && a.room == b.room && a.groups == b.groups && a.voice == b.voice && a.claude == b.claude
+            && a.copied == b.copied && a.balancing == b.balancing && a.track == b.track
+    }
+    private var outputs: [Bus] { buses.filter { $0.open || $0.id == track.output } }
+    private func automated(_ t: String) -> Bool { track.automation?.contains { $0.target == t && !$0.points.isEmpty } == true }
     var body: some View {
-        let on = app.trackID == track.id
         let tint = track.kind == .master ? Color.secondary : Look.hue(track.color)
-        let buses = track.kind == .master ? [] : Array(app.song.buses.filter { $0.id != track.id })
-        let strip = app.engine.currentPlan()?.strip(track.id)
         VStack(spacing: 10) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 4) {
@@ -68,7 +93,7 @@ struct ChannelStrip: View {
                             }
                             Button("Copy Effect") { app.effectsCopied = [e] }
                             Button("Copy All Effects") { app.effectsCopied = track.effects }
-                            Button("Paste Effects") { app.pasteEffects(on: track.id, after: e.id) }.disabled(app.effectsCopied.isEmpty)
+                            Button("Paste Effects") { app.pasteEffects(on: track.id, after: e.id) }.disabled(!copied)
                             Divider()
                             let i = track.effects.firstIndex { $0.id == e.id } ?? 0
                             Button("Move Up") {
@@ -86,10 +111,10 @@ struct ChannelStrip: View {
                             }
                         }
                     }
-                    AddEffect(track: track, compact: true) { open($0) }
+                    AddEffect(track: track, voice: voice, compact: true) { open($0) }
                 }
             }.frame(minHeight: 72, maxHeight: 132)
-            if !app.song.buses.isEmpty {
+            if room > 0 {
                 // Every bus can be reached; more than three scroll.
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 5) {
@@ -108,12 +133,12 @@ struct ChannelStrip: View {
                                 ).controlSize(.mini).labelsHidden().resets {
                                     app.editTrack(track.id, "send" + b.id, label: "Change Send") { $0.sends[b.id] = nil }
                                 }.accessibilityLabel("Send to \(b.name)").disabled(
-                                    track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id))
+                                    track.sends[b.id] == nil && !b.open)
                             }.help(
-                                track.sends[b.id] != nil || app.song.canSend(track.id, to: b.id)
+                                track.sends[b.id] != nil || b.open
                                     ? "Send to \(b.name): \(Send.text(db))\(track.preSends?.contains(b.id) == true ? ", before the fader" : "")"
                                     : "\(b.name) already goes into \(track.name)"
-                            ).opacity(track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id) ? 0.4 : 1).contextMenu {
+                            ).opacity(track.sends[b.id] == nil && !b.open ? 0.4 : 1).contextMenu {
                                 Button("Turn Off") { app.editTrack(track.id) { $0.sends[b.id] = nil } }
                                 Toggle(
                                     "Before the Fader",
@@ -123,7 +148,7 @@ struct ChannelStrip: View {
                             }
                         }
                     }
-                }.scrollBounceBehavior(.basedOnSize).frame(height: CGFloat(min(3, app.song.buses.count)) * 19, alignment: .bottom)
+                }.scrollBounceBehavior(.basedOnSize).frame(height: CGFloat(room) * 19, alignment: .bottom)
             }  // the same height everywhere, so the faders line up
             HStack(spacing: 5) {
                 Text(abs(track.pan) < 0.02 ? "Pan" : "\(Int((abs(track.pan) * 100).rounded())) \(track.pan < 0 ? "L" : "R")").font(
@@ -131,7 +156,7 @@ struct ChannelStrip: View {
                 ).foregroundStyle(
                     .secondary
                 ).monospacedDigit().frame(width: 36, alignment: .leading)
-                Following(track: track.id, target: "pan") { n in
+                Following(track: track.id, target: "pan", automated: automated("pan")) { n in
                     Slider(
                         value: Binding(
                             get: { n.map { $0 * 2 - 1 } ?? track.pan },
@@ -147,7 +172,7 @@ struct ChannelStrip: View {
                 Button("Automate…") { app.automate("pan", track.id) }
             }
             HStack(spacing: 6) {
-                Following(track: track.id, target: "volume") { n in
+                Following(track: track.id, target: "volume", automated: automated("volume")) { n in
                     Fader(db: n.map { $0 * 72 - 60 } ?? track.volume, tint: tint) { v in
                         app.editTrack(track.id, "vol", label: "Change Volume") { $0.volume = v }
                     }
@@ -198,10 +223,10 @@ struct ChannelStrip: View {
             }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture(count: 2) { if track.kind != .master { naming = true } }
                 .help(track.kind == .master ? "" : "Double-click to rename")
             // Where it goes, once there's more than one place. Changing it here or in the menu is the same.
-            if !app.song.buses.isEmpty {
-                Menu(track.output.flatMap { o in app.song.track(o)?.name } ?? (track.kind == .master ? " " : "Master")) {
+            if room > 0 {
+                Menu(track.output.flatMap { o in buses.first { $0.id == o }?.name } ?? (track.kind == .master ? " " : "Master")) {
                     Button("Master") { app.editTrack(track.id, label: "Change Output") { $0.output = nil } }
-                    ForEach(app.song.buses.filter { app.song.canSend(track.id, to: $0.id) || $0.id == track.output }) { b in
+                    ForEach(outputs) { b in
                         Button(b.name) { app.editTrack(track.id, label: "Change Output") { $0.output = b.id } }
                     }
                 }.menuStyle(.borderlessButton).controlSize(.mini).font(.caption2).frame(maxWidth: .infinity).opacity(
@@ -210,7 +235,7 @@ struct ChannelStrip: View {
                 .disabled(track.kind == .master).help("Output: where this channel goes")
             }
             // The same height for every channel, so the faders line up.
-            if !app.song.groups.isEmpty {
+            if !groups.isEmpty {
                 Text(track.group.map { "Group: \($0)" } ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(
                     "Volume, mute and solo of this group move together. Hold ⌥ to move one alone.")
             }
@@ -221,15 +246,15 @@ struct ChannelStrip: View {
             .contextMenu {
                 if track.kind != .master {
                     Button("Rename…") { naming = true }
-                    GroupMenu(track: track)
-                    if !app.song.buses.isEmpty {
+                    GroupMenu(track: track, groups: groups)
+                    if room > 0 {
                         Picker(
                             "Output",
                             selection: Binding(
                                 get: { track.output ?? "" }, set: { v in app.editTrack(track.id) { $0.output = v.isEmpty ? nil : v } })
                         ) {
                             Text("Master").tag("")
-                            ForEach(app.song.buses.filter { app.song.canSend(track.id, to: $0.id) || $0.id == track.output }) {
+                            ForEach(outputs) {
                                 Text($0.name).tag($0.id)
                             }
                         }
@@ -239,7 +264,7 @@ struct ChannelStrip: View {
                         Button("Move Right") { app.moveTrack(track.id, by: 1) }
                     }
                     Button("Duplicate") { app.duplicateTrack(track.id) }
-                    if app.usesClaude {
+                    if claude {
                         Button("Ask Claude About This…") {
                             app.trackID = track.id
                             app.assistant.point(at: "\(track.name) in the mix")
@@ -248,10 +273,10 @@ struct ChannelStrip: View {
                 }
                 Divider()
                 Button("Copy All Effects") { app.effectsCopied = track.effects }.disabled(track.effects.isEmpty)
-                Button("Paste Effects") { app.pasteEffects(on: track.id) }.disabled(app.effectsCopied.isEmpty)
+                Button("Paste Effects") { app.pasteEffects(on: track.id) }.disabled(!copied)
                 Divider()
                 Button("Add Effects Bus") { app.addTrack(.bus) }
-                Button("Balance Levels") { app.balance() }.disabled(app.balancing)
+                Button("Balance Levels") { app.balance() }.disabled(balancing)
                 if track.kind != .master {
                     Divider()
                     Button("Delete Track", role: .destructive) { app.deleteTrack(track.id) }

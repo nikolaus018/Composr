@@ -206,12 +206,14 @@ struct TrackHeaders: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let tracks = app.rows
+        let groups = app.song.groups
         let kinds = Dictionary(app.song.sections.compactMap { x in x.track.map { ($0, 1) } }) { a, _ in a }
         VStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.1.id) { i, t in
-                let of = app.stack(t).count
+                let all = app.stack(t).map(\.id)
+                let of = all.count
                 TrackHeader(
-                    t: t, folded: of > 1 ? of : 0, first: of > 1 || app.leads(t), on: app.trackID == t.id,
+                    t: t, all: all, groups: groups, folded: of > 1 ? of : 0, first: of > 1 || app.leads(t), on: app.trackID == t.id,
                     also: app.tracksPicked.contains(t.id), number: i + 1, tall: app.trackHeight,
                     empty: kinds[t.id] == nil,
                     armed: app.armed.contains(t.id)
@@ -234,9 +236,12 @@ struct TrackHeaders: View {
     }
 }
 /// Name, record, input monitoring, mute, solo and volume, always in the same places.
+/// Drawn again only when something about this track changed: like a channel in the mixer, it never looks at the song while it draws.
 struct TrackHeader: View, @MainActor Equatable {
     @Environment(AppModel.self) private var app
     var t: Track
+    /// The tracks this row stands for, and the names of the song's groups.
+    var all: [ID], groups: [String]
     /// How many tracks this row stands for, when its group is folded. And whether it's the first of a group, which can be folded.
     var folded = 0, first = false
     var on: Bool, also = false, number: Int, tall: CGFloat, empty: Bool, armed = false
@@ -244,7 +249,7 @@ struct TrackHeader: View, @MainActor Equatable {
     @State private var over = false
     static func == (a: Self, b: Self) -> Bool {
         a.on == b.on && a.folded == b.folded && a.first == b.first && a.also == b.also && a.number == b.number && a.tall == b.tall
-            && a.empty == b.empty && a.armed == b.armed
+            && a.empty == b.empty && a.armed == b.armed && a.all == b.all && a.groups == b.groups
             && a.t == b.t
     }
     var body: some View {
@@ -373,7 +378,9 @@ struct TrackHeader: View, @MainActor Equatable {
             })
     }
     private var volume: some View {
-        Following(track: t.id, target: "volume") { n in
+        Following(
+            track: t.id, target: "volume", automated: t.automation?.contains { $0.target == "volume" && !$0.points.isEmpty } == true
+        ) { n in
             Slider(
                 value: Binding(
                     get: { n.map { (max(-48.0, $0 * 72 - 60) + 48.0) / 60.0 } ?? level.wrappedValue }, set: { level.wrappedValue = $0 }),
@@ -408,7 +415,6 @@ struct TrackHeader: View, @MainActor Equatable {
     }
     /// A folded group is one thing: what's here is for all its tracks.
     @ViewBuilder private func groupMenu(_ g: String) -> some View {
-        let all = app.stack(t).map(\.id)
         Button("Unfold \(g)") { app.fold(g, false) }
         Button("Rename Group…") {
             app.named = g
@@ -477,7 +483,7 @@ struct TrackHeader: View, @MainActor Equatable {
             }
         }
         Divider()
-        GroupMenu(track: t)
+        GroupMenu(track: t, groups: groups)
         Divider()
         let n = app.together(t.id).count
         Button(n > 1 ? "Delete \(n) Tracks" : "Delete Track", role: .destructive) {

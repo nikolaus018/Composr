@@ -54,13 +54,13 @@ public final class Compiler: @unchecked Sendable {
             return song.section(id).map { [Placement(section: $0, start: 0, transpose: 0)] } ?? []
         case .song:
             let all = song.placed.filter { $0.use.muted != true }
+            // Only regions of the same content can be halves of one. Asking all of them for each made big songs slow to change.
+            let same = song.isTracked ? Dictionary(grouping: all, by: \.use.section) : [:]
             /// Where a region that was split ends as a whole.
             func rings(_ p: Song.Placed) -> Double? {
-                guard song.isTracked else { return nil }
+                guard let l = same[p.use.section], l.count > 1 else { return nil }
                 var end = p.end
-                while let q = all.first(where: {
-                    $0.use.section == p.use.section && abs($0.start - end) < 1e-6 && abs($0.origin - p.origin) < 1e-6
-                }) {
+                while let q = l.first(where: { abs($0.start - end) < 1e-6 && $0.end > end && abs($0.origin - p.origin) < 1e-6 }) {
                     end = q.end
                 }
                 return end > p.end ? end - p.origin : nil
@@ -184,6 +184,9 @@ public final class Compiler: @unchecked Sendable {
             }
         }
         let offsets = song.tuning?.offsets(tonic: song.key.tonic) ?? []
+        // What plays on which track, looked up once instead of once for every track.
+        var on: [ID: [Placement]] = [:]
+        for p in places { for t in p.section.parts.keys { on[t, default: []].append(p) } }
         var out: [PlanTrack] = []
         for (i, t) in order.enumerated() {
             let idle = !needed.contains(t.id)
@@ -241,7 +244,7 @@ public final class Compiler: @unchecked Sendable {
             var keep: [AnyObject] = []
             var points: [String: [AutoPoint]] = [:]
             var noteFX = t.kind == .instrument ? NoteEffects(t.noteEffects, key: song.key) : nil
-            for pl in places {
+            for pl in on[t.id] ?? [] {
                 // Each region is in the key the song is in by then.
                 let keyed = song.isTracked && o.scope == .song ? song.key(at: pl.start + pl.skip) : song.key
                 if song.keyTrack != nil, noteFX != nil { noteFX = NoteEffects(t.noteEffects, key: keyed) }

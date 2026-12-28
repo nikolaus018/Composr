@@ -91,6 +91,9 @@ private func hal(_ dev: AudioDeviceID, input: Bool) throws -> AudioUnit {
     var u: AudioUnit?
     try check(AudioComponentInstanceNew(c, &u), "Opening the audio device")
     let unit = u!
+    // A device that can't be opened is tried again and again. Each try must give back what it took.
+    var fine = false
+    defer { if !fine { AudioComponentInstanceDispose(unit) } }
     var on: UInt32 = input ? 1 : 0
     var off: UInt32 = input ? 0 : 1
     var id = dev
@@ -100,6 +103,7 @@ private func hal(_ dev: AudioDeviceID, input: Bool) throws -> AudioUnit {
         AudioUnitSetProperty(
             unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size)),
         "Selecting the device")
+    fine = true
     return unit
 }
 private func format(_ rate: Double, _ ch: Int) -> AudioStreamBasicDescription {

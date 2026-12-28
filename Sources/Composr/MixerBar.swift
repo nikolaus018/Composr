@@ -262,12 +262,12 @@ struct SpectrumShape: View {
 /// Puts a track into a group whose faders, mutes and solos move together.
 struct GroupMenu: View {
     @Environment(AppModel.self) private var app
-    var track: Track
+    var track: Track, groups: [String]
     var body: some View {
         Menu("Group") {
             Picker("Group", selection: Binding(get: { track.group ?? "" }, set: { app.group(track.id, $0.isEmpty ? nil : $0) })) {
                 Text("None").tag("")
-                ForEach(app.song.groups, id: \.self) { Text($0).tag($0) }
+                ForEach(groups, id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.inline).labelsHidden()
             Divider()
             Button("New Group…") {

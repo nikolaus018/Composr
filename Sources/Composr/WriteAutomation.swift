@@ -192,9 +192,11 @@ extension AppModel {
 struct Following<C: View>: View {
     @Environment(AppModel.self) private var app
     var track: ID, target: String
+    /// Said by whoever knows already. Asking the song means being drawn again with every change to it.
+    var automated: Bool? = nil
     @ViewBuilder var content: (Double?) -> C
     var body: some View {
-        if app.playing, app.isAutomated(track, target) {
+        if app.playing, automated ?? app.isAutomated(track, target) {
             TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in content(app.follows(track, target)) }
         } else {
             content(nil)

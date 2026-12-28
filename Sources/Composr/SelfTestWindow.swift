@@ -45,6 +45,7 @@ extension SelfTest {
         case "newchat": await newChat(a)
         case "monkey": await monkey(a)
         case "big": await big(a)
+        case "mixer": await mixer(a)
         case "quick": await pickTimes(a)
         default: await run(a)
         }
@@ -194,6 +195,17 @@ extension SelfTest {
             ms.append(timed { a.edit { $0.tracks[1 + k].volume = Double(-20 - k % 5) } })
             await wait(0.04)
         }
+        a.screen = .mix
+        await wait(0.6)
+        var mix: [Double] = []
+        for k in 0..<30 {
+            mix.append(timed { a.editTrack(a.song.parts[1].id, "vol") { $0.volume = Double(-20 - k % 5) } })
+            await wait(0.03)
+        }
+        mix.sort()
+        check(mix[27] < 40, "faders in the mixer follow at once", String(format: "%.0f ms typical, %.0f in the slowest tenth", mix[15], mix[27]))
+        a.screen = .song
+        await wait(0.4)
         a.pane = .roll
         a.trackID = a.song.parts[3].id
         await wait(0.4)
@@ -256,6 +268,84 @@ extension SelfTest {
         check(
             ProcessInfo.processInfo.systemUptime - v < 0.6, "it saves quickly",
             String(format: "%.0f ms", (ProcessInfo.processInfo.systemUptime - v) * 1000))
+        a.leave()
+        print(failures == 0 ? "all good" : "\(failures) failed")
+        fflush(stdout)
+        exit(failures == 0 ? 0 : 1)
+    }
+    /// The mixer has to feel the same with five tracks and with sixty.
+    static func mixer(_ a: AppModel) async {
+        print("the mixer as a song grows")
+        await wait(0.5)
+        func timed(_ f: () -> Void) -> Double {
+            let t = CACurrentMediaTime()
+            f()
+            for _ in 0..<3 {
+                RunLoop.main.run(mode: .default, before: Date())
+                CATransaction.flush()
+            }
+            main?.displayIfNeeded()
+            return (CACurrentMediaTime() - t) * 1000
+        }
+        func middle(_ l: [Double]) -> Double { l.sorted()[l.count / 2] }
+        func busy() -> Double {
+            var u = rusage()
+            getrusage(RUSAGE_SELF, &u)
+            return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+        }
+        let sounds = Library.presets.filter { !$0.isDrums }
+        a.newSong(named: "Mixer")
+        a.panelOpen = false
+        a.lyricsOpen = false
+        a.claudeOpen = false
+        func moves(_ key: String, _ f: @escaping (Int) -> Void) async -> Double {
+            var l: [Double] = []
+            for k in 0..<24 {
+                l.append(timed { f(k) })
+                await wait(0.02)
+            }
+            return middle(l)
+        }
+        var few: [Double] = []
+        for n in [6, 24, 60] {
+            a.edit { s in
+                for i in s.parts.count..<n {
+                    var t = Track(name: "Ch \(i)", kind: .instrument, color: i % 10, volume: -20)
+                    t.sound = Sound(preset: sounds[(i * 7) % sounds.count].name)
+                    t.effects = [EffectSlot("eq"), EffectSlot("comp")]
+                    t.sends = ["reverb": -20]
+                    s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count)
+                }
+            }
+            a.screen = .song
+            await wait(1)
+            let parts = a.song.parts.map(\.id)
+            let song = await moves("song") { k in a.editTrack(parts[1], "vol") { $0.volume = Double(-20 - k % 9) } }
+            let open = timed { a.screen = .mix }
+            await wait(1)
+            let drag = await moves("vol") { k in a.editTrack(parts[1], "vol") { $0.volume = Double(-20 - k % 9) } }
+            let choose = await moves("pick") { k in a.trackID = parts[k % 4] }
+            let mute = await moves("mute") { _ in a.editTrack(parts[2]) { $0.mute.toggle() } }
+            a.play(from: 0)
+            await wait(0.6)
+            let c = busy()
+            await wait(3)
+            let load = (busy() - c) / 3 * 100
+            a.stop()
+            await wait(0.3)
+            print(
+                String(
+                    format: "%d tracks: volume among the tracks %.1f ms, mixer opens %.0f ms, fader %.1f ms, choosing %.1f ms, mute %.1f ms, playing %.0f%% of a core", n, song, open, drag,
+                    choose, mute, load))
+            fflush(stdout)
+            if n == 6 { few = [drag, choose, mute, open, song] } else if n == 60 {
+                check(song < max(20, few[4] * 1.6), "volume moves as easily among sixty tracks", String(format: "%.1f ms, %.1f with six", song, few[4]))
+                check(drag < max(12, few[0] * 2), "a fader moves as easily with sixty tracks", String(format: "%.1f ms, %.1f with six", drag, few[0]))
+                check(mute < max(12, few[2] * 2), "so does mute", String(format: "%.1f ms, %.1f with six", mute, few[2]))
+                check(choose < max(16, few[1] * 2), "and choosing a track", String(format: "%.1f ms, %.1f with six", choose, few[1]))
+                check(open < 400, "and it opens at once", String(format: "%.0f ms, %.0f with six", open, few[3]))
+            }
+        }
         a.leave()
         print(failures == 0 ? "all good" : "\(failures) failed")
         fflush(stdout)

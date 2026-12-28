@@ -515,7 +515,7 @@ struct EffectSettings: View {
         SwiftUI.Section("Effects") {
             if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }
             HStack {
-                AddEffect(track: track) { app.effectOpen = $0 }
+                AddEffect(track: track, voice: app.song.isVoice(track)) { app.effectOpen = $0 }
                 Spacer()
                 ChainMenu(track: track)
             }
@@ -652,7 +652,7 @@ struct EffectSection: View {
 }
 struct AddEffect: View {
     @Environment(AppModel.self) private var app
-    var track: Track, compact = false, added: (ID) -> Void = { _ in }
+    var track: Track, voice: Bool, compact = false, added: (ID) -> Void = { _ in }
     var body: some View {
         if compact {
             menu.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(.secondary).frame(
@@ -665,8 +665,8 @@ struct AddEffect: View {
     private var menu: some View {
         Menu("Add Effect", systemImage: "plus") {
             ForEach(
-                (app.song.isVoice(track) ? ["Voice"] : []) + ["Tone", "Dynamics", "Space", "Colour", "Movement"]
-                    + (app.song.isVoice(track) ? [] : ["Voice"]), id: \.self
+                (voice ? ["Voice"] : []) + ["Tone", "Dynamics", "Space", "Colour", "Movement"]
+                    + (voice ? [] : ["Voice"]), id: \.self
             ) { c in
                 Menu(c == "Colour" ? "Color" : c) {
                     ForEach(EffectKind.all.filter { $0.category == c }) { k in
