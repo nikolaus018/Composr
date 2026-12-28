@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+
+@testable import ComposrCore
+
+/// Random songs, changed at random. Whatever is cut, moved or copied, the music that wasn't meant has to stay as it was.
+@Suite struct ShuffleTests {
+    struct Dice: RandomNumberGenerator {
+        var s: UInt64
+        init(_ n: Int) { s = UInt64(n) &* 0x9E37_79B9_7F4A_7C15 &+ 0x1234_5678 }
+        mutating func next() -> UInt64 {
+            s &+= 0x9E37_79B9_7F4A_7C15
+            var z = s
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+    static func song(_ d: inout Dice) -> Song {
+        var s = Song(name: "x", tempo: Double(Int.random(in: 70...150, using: &d)), key: Key(Int.random(in: 0..<12, using: &d), .minor))
+        s.tracked = true
+        s.tracks = [
+            Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")),
+            Track(id: "b", name: "Bass", kind: .instrument, sound: Sound(preset: "Grand Piano")), Track(id: "v", name: "Voice", kind: .audio),
+            Track(id: Song.masterID, name: "M", kind: .master),
+        ]
+        if Bool.random(using: &d) { s.setMeter([3, 5, 4, 6][Int.random(in: 0..<4, using: &d)], 4, from: s.barLines.beat(4)) }
+        if Bool.random(using: &d) { s.setMeter(4, 4, from: s.barLines.beat(9)) }
+        func bar(_ n: Int) -> Double { s.barLines.beat(Double(n)) }
+        for t in ["k", "b"] {
+            var n = 0
+            while n < 12 {
+                let long = Int.random(in: 1...4, using: &d)
+                if Int.random(in: 0..<4, using: &d) > 0, let u = s.newRegion(on: t, at: bar(n), length: bar(n + long) - bar(n)) {
+                    let p = s.region(u)!
+                    let i = s.sectionIndex(p.use.section)!
+                    let notes = (0..<Int.random(in: 1...10, using: &d)).map { _ in
+                        GridNote(
+                            lane: "", time: Double(Int.random(in: 0..<Int(p.length * 4), using: &d)) / 4, pitch: Int.random(in: 40...80, using: &d),
+                            velocity: Double(Int.random(in: 3...9, using: &d)) / 10, length: Double(Int.random(in: 1...6, using: &d)) / 4, exact: true)
+                    }
+                    var unique: [NoteKey: GridNote] = [:]
+                    for x in notes { unique[NoteKey(x)] = x }
+                    let lane = Lane(name: "Notes", rhythm: "")
+                    let (l, r) = NoteEdit.write(
+                        unique.values.map {
+                            var x = $0
+                            x.lane = lane.id
+                            return x
+                        }, to: lane, in: SectionContext(song: s, section: s.sections[i]), grid: 0.25)
+                    s.rhythms.append(r)
+                    s.sections[i].parts[t]!.lanes = [l]
+                    if Int.random(in: 0..<4, using: &d) == 0 { s.arrangement[s.arrangement.count - 1].variation.transpose = 12 }
+                    if Int.random(in: 0..<5, using: &d) == 0 { s.loop(u, until: p.end + p.length * 0.5) }
+                    if Int.random(in: 0..<5, using: &d) == 0 { s.copy([u], by: bar(n + long) - bar(n), linked: true) }
+                }
+                n += long
+            }
+        }
+        for k in 0..<3 where Bool.random(using: &d) {
+            let c = AudioClip(
+                name: "Voice", start: 0, length: Double(Int.random(in: 6...14, using: &d)),
+                takes: [Take(name: "Take 1", file: "f\(k)", offset: Double(k) * 0.5)], tempo: s.tempo, stretch: .voice)
+            s.newRecording(c, on: "v", at: bar(k * 4), name: "Voice")
+        }
+        s.harmony = (0..<6).map { ChordEvent(beat: bar($0 * 2), chord: Chord(root: Int.random(in: 0..<12, using: &d), suffix: "m")) }
+        s.markers = [Marker(id: "m0", name: "Intro", at: 0, length: bar(4)), Marker(id: "m1", name: "Verse", at: bar(4), length: bar(8) - bar(4)),
+            Marker(id: "m2", name: "Hook", at: bar(8), length: bar(12) - bar(8))]
+        if Bool.random(using: &d) { s.setKey(Key(Int.random(in: 0..<12, using: &d), .major), from: bar(6)) }
+        if Bool.random(using: &d) { s.setTempo(Double(Int.random(in: 70...150, using: &d)), from: bar(5)) }
+        s.tracks[0].automation = [
+            AutomationLane(
+                target: "volume",
+                points: (0..<6).map {
+                    AutomationPoint(bar($0 * 2) + Double.random(in: 0...2, using: &d), Double.random(in: 0...1, using: &d), hold: Bool.random(using: &d))
+                })
+        ]
+        s.lyrics = Lyrics.setting(Dictionary(uniqueKeysWithValues: (0..<6).map { ($0, bar($0 * 2) + 1) }), in: (0..<6).map { "line \($0)" }.joined(separator: "\n"), s.barLines)
+        return s
+    }
+    /// What's heard and seen between two beats, counted from the first.
+    static func facts(_ s: Song, _ a: Double, _ b: Double, words: Bool = true) -> [String] {
+        // Off the round numbers, so a millionth of a beat never decides between two of them.
+        func r(_ x: Double) -> Double { ((x + 0.0037) * 50).rounded() / 50 + 0 }
+        var o: [String] = []
+        for p in s.placed where p.use.muted != true && p.natural > 0 {
+            guard let x = s.effective(p.use), let t = x.track, let part = x.parts[t], let cx = s.regionContext(p.use.id) else { continue }
+            for k in stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural) {
+                for n in Resolver.resolve(part, in: cx, rhythms: s.rhythms, feels: []) {
+                    let at = p.origin + k + n.start
+                    guard at >= p.start - 0.001, at < p.end - 0.001, at >= a - 0.001, at < b - 0.001 else { continue }
+                    o.append("\(t) note \(n.pitch + p.use.variation.transpose) at \(r(at - a)) v\(r(n.velocity))")
+                }
+            }
+        }
+        for z in stride(from: a + 0.26, to: b, by: 0.5) {
+            var here = "at \(r(z - a)):"
+            for q in s.placed where s.track(of: q.use) == "v" && q.start <= z && q.end > z {
+                guard let c = s.clip(in: q.use.id) else { continue }
+                here += " \(c.takes[0].file)@\(r(c.takes[0].offset + (z - q.origin) * 60 / c.tempo))"
+            }
+            if let l = s.tracks[0].automation?.first {
+                let q = l.points.sorted { $0.beat < $1.beat }
+                here += q.last { $0.beat <= z }?.off == true ? " off" : " vol \(r(AutomationLane(target: "", points: q).value(at: z)!))"
+            }
+            here += " \(s.chords(from: z, to: z + 0.01).first?.chord.symbol() ?? "-") \(s.key(at: z).name) \(r(s.bpm(at: z))) \(s.barLines.run(at: z).top)"
+            here += " beat \(r(z - s.barLines.down(z)))"
+            here += " \(s.markers?.first { $0.at <= z && $0.end > z }?.name ?? "")"
+            o.append(here)
+        }
+        if words { for c in Lyrics.cues(s.lyrics ?? "", s.barLines) where c.beat >= a - 0.01 && c.beat < b - 0.01 { o.append("words \(c.line) at \(r(c.beat - a))") } }
+        return o.sorted()
+    }
+    static func odd(_ x: [String], _ y: [String]) -> String {
+        let (a, b) = (Set(x), Set(y))
+        return "lost: \(a.subtracting(b).sorted().prefix(3)) new: \(b.subtracting(a).sorted().prefix(3))"
+    }
+    @Test func whatIsntMeantStaysAsItWas() {
+        var wrong: [String: (Int, String)] = [:]
+        func same(_ what: String, _ n: Int, _ x: [String], _ y: [String]) { if x != y, wrong[what] == nil { wrong[what] = (n, Self.odd(x, y)) } }
+        for n in 0..<150 {
+            var d = Dice(n)
+            let s = Self.song(&d)
+            let end = max(s.totalBeats, s.barLines.beat(12))
+            let all = Self.facts(s, 0, end)
+            let a = s.barLines.beat(Double(Int.random(in: 1...5, using: &d)))
+            let b = s.barLines.beat(Double(Int.random(in: 6...10, using: &d)))
+            var t = s
+            t.split(tracks: t.everything, at: a + Double(Int.random(in: 0...7, using: &d)) / 2)
+            same("split", n, all, Self.facts(t, 0, end))
+            t = s
+            for u in t.arrangement.map(\.id) { t.crop(u) }
+            same("crop", n, all, Self.facts(t, 0, end))
+            t = s
+            let room = 3 * s.barLength(at: a)
+            t.insertTime(at: a, room)
+            same("room made: before", n, Self.facts(s, 0, a), Self.facts(t, 0, a))
+            same("room made: after", n, Self.facts(s, a, end), Self.facts(t, a + room, end + room))
+            t.deleteTime(a, a + room)
+            same("room made and taken again", n, all, Self.facts(t, 0, end))
+            t = s
+            t.deleteTime(a, b)
+            same("time cut: before", n, Self.facts(s, 0, a), Self.facts(t, 0, a))
+            same("time cut: after", n, Self.facts(s, b, end), Self.facts(t, a, end - b + a))
+            t = s
+            t.repeatTime(a, b, tracks: t.everything, times: 1, moving: true)
+            same("repeated: first", n, Self.facts(s, 0, b), Self.facts(t, 0, b))
+            same("repeated: again", n, Self.facts(s, a, b, words: false), Self.facts(t, b, 2 * b - a, words: false))
+            same("repeated: after", n, Self.facts(s, b, end), Self.facts(t, 2 * b - a, end + b - a))
+            t = s
+            let v = s.markers![1]
+            t.move(part: "m1", to: 0)
+            same("part moved: itself", n, Self.facts(s, v.at, v.end), Self.facts(t, 0, v.length))
+            same("part moved: what it jumped", n, Self.facts(s, 0, v.at), Self.facts(t, v.length, v.end))
+            same("part moved: after", n, Self.facts(s, v.end, end), Self.facts(t, v.end, end))
+            t = s
+            t.move(part: "m1", to: s.markers![2].end)
+            let h = s.markers![2]
+            same("part moved later: itself", n, Self.facts(s, v.at, v.end), Self.facts(t, v.at + h.length, h.end))
+            same("part moved later: what it jumped", n, Self.facts(s, h.at, h.end), Self.facts(t, v.at, v.at + h.length))
+            t = s
+            t.prune()
+            t.absorb()
+            same("tidied", n, all, Self.facts(t, 0, end))
+            if let x = try? JSONEncoder().encode(s), let y = try? JSONDecoder().decode(Song.self, from: x) { same("saved", n, all, Self.facts(y, 0, end)) }
+        }
+        for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), song \(v.0): \(v.1)") }
+    }
+}

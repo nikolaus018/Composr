@@ -46,6 +46,7 @@ extension SelfTest {
         case "monkey": await monkey(a)
         case "big": await big(a)
         case "mixer": await mixer(a)
+        case "grow": await grow(a)
         case "quick": await pickTimes(a)
         default: await run(a)
         }
@@ -368,6 +369,96 @@ extension SelfTest {
                 check(open < 400, "and it opens at once", String(format: "%.0f ms, %.0f with six", open, few[3]))
             }
         }
+        a.leave()
+        print(failures == 0 ? "all good" : "\(failures) failed")
+        fflush(stdout)
+        exit(failures == 0 ? 0 : 1)
+    }
+    /// What people do all day long, in a sketch, in a whole song and in a song with a thousand regions.
+    static func grow(_ a: AppModel) async {
+        print("everyday things as a song grows")
+        await wait(0.5)
+        func timed(_ f: () -> Void) -> Double {
+            let t = CACurrentMediaTime()
+            f()
+            for _ in 0..<3 {
+                RunLoop.main.run(mode: .default, before: Date())
+                CATransaction.flush()
+            }
+            main?.displayIfNeeded()
+            return (CACurrentMediaTime() - t) * 1000
+        }
+        func often(_ n: Int = 12, _ f: @escaping (Int) -> Void) async -> Double {
+            var l: [Double] = []
+            for k in 0..<n {
+                l.append(timed { f(k) })
+                await wait(0.015)
+            }
+            return l.sorted()[l.count / 2]
+        }
+        let sounds = Library.presets.filter { !$0.isDrums }
+        a.newSong(named: "Grow")
+        a.panelOpen = true
+        a.lyricsOpen = false
+        a.claudeOpen = false
+        var few: [String: Double] = [:]
+        for (tracks, each) in [(4, 2), (12, 12), (30, 40)] {
+            a.edit { s in
+                for i in s.parts.count..<tracks {
+                    var t = Track(name: "Ch \(i)", kind: .instrument, color: i % 10, volume: -20)
+                    t.sound = Sound(preset: sounds[(i * 7) % sounds.count].name)
+                    s.tracks.insert(t, at: s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count)
+                }
+                s.arrangement = []
+                s.sections = []
+                for t in s.parts {
+                    for k in 0..<each {
+                        let n = (0..<24).map { i in
+                            NoteStep([48 + (i * 5 + k) % 24])
+                        }
+                        let r = Rhythm(name: "r", length: 16, grid: 0.25, hits: (0..<24).map { Hit(Double($0) * 0.5) })
+                        s.rhythms.append(r)
+                        var x = SongSection(name: "\(t.name) \(k)", bars: 4)
+                        x.track = t.id
+                        x.parts[t.id] = Part(lanes: [Lane(name: "Notes", steps: n, rhythm: r.id)])
+                        s.sections.append(x)
+                        s.arrangement.append(SectionUse(section: x.id, at: Double(k * 16)))
+                    }
+                }
+            }
+            a.screen = .song
+            a.pane = .roll
+            await wait(1.2)
+            let regions = a.song.arrangement.map(\.id)
+            var now: [(String, Double)] = []
+            now.append(("select a region", await often { k in a.open(region: regions[k % 6]); a.regionsPicked = [regions[k % 6]] }))
+            now.append(("move a region", await often { k in
+                a.edit("grow\(k)") { s in if let i = s.arrangement.firstIndex(where: { $0.id == regions[1] }) { s.arrangement[i].at = Double(16 + k % 2 * 4) } }
+            }))
+            now.append(("undo", await often { _ in a.undo() }))
+            now.append(("write a note", await often { k in a.addNote(at: Double(k) * 0.25 + 0.125, 70 + k % 5) }))
+            if let c = a.tracksCanvas {
+                now.append(("zoom", await often { k in c.zoomStep(k % 2 == 0 ? 1.3 : 1 / 1.3) }))
+                now.append(("scroll", await often { k in c.scrollTo(x: CGFloat(k % 5) * 60) }))
+            }
+            now.append(("copy and paste", await often(6) { k in
+                a.regionsPicked = Set(a.song.arrangement.prefix(2).map(\.id))
+                a.copySelection()
+                a.paste(at: Double(each * 16 + k * 32), on: nil)
+            }))
+            check(a.song.arrangement.count == regions.count + 12, "pasting adds regions", "\(a.song.arrangement.count - regions.count)")
+            now.append(("rename", await often(6) { k in a.editTrack(a.song.parts[0].id) { $0.name = "Name \(k)" } }))
+            now.append(("tempo", await often(6) { k in a.edit("t") { $0.tempo = Double(90 + k) } }))
+            print("\(tracks) tracks, \(regions.count) regions: " + now.map { String(format: "%@ %.0f", $0.0, $0.1) }.joined(separator: ", ") + " ms")
+            fflush(stdout)
+            for (n, v) in now {
+                if tracks == 4 { few[n] = v } else {
+                    let most = tracks == 12 ? max(34, few[n]! * 1.7) : max(60, few[n]! * 2.5)
+                    if v > most { check(false, "\(n) stays quick with \(tracks) tracks", String(format: "%.0f ms, %.0f in a sketch", v, few[n]!)) }
+                }
+            }
+        }
+        check(true, "timed")
         a.leave()
         print(failures == 0 ? "all good" : "\(failures) failed")
         fflush(stdout)

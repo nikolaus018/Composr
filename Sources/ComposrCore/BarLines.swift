@@ -75,20 +75,30 @@ extension Song {
     /// Another time signature from a bar on, until the next change. Nothing moves: only the bar lines do.
     public mutating func setMeter(_ top: Int, _ bottom: Int, from b: Double) {
         guard (1...32).contains(top), [1, 2, 4, 8, 16, 32].contains(bottom) else { return }
+        let was = barLines
         if b < 0.01 {
             if meterTrack == nil {
                 setMeter(top, bottom)
             } else {
-                meterTop = top
-                meterBottom = bottom
+                defer { keepWords(from: was) }
+                begin(in: top, bottom)
                 tidyMeters()
             }
             return
         }
+        defer { keepWords(from: was) }
         var t = (meterTrack ?? []).filter { abs($0.beat - b) > 0.01 }
         t.append(MeterChange(beat: b, top: top, bottom: bottom))
         meterTrack = t.sorted { $0.beat < $1.beat }
         tidyMeters()
+    }
+    /// Another time signature at the very beginning, while the music stays. Regions that are so many bars long count by it, so from here on they say themselves how long they are:
+    /// moving a part in three to the front once made every region of a song in four a quarter shorter.
+    mutating func begin(in top: Int, _ bottom: Int) {
+        let was = sections.map { length(of: $0) }
+        meterTop = top
+        meterBottom = bottom
+        for i in sections.indices where abs(length(of: sections[i]) - was[i]) > 1e-6 { sections[i].beats = was[i] }
     }
     mutating func tidyMeters() {
         var now = (meterTop, meterBottom)
@@ -111,8 +121,7 @@ extension Song {
             }
         }
         if d < 0, a + d < 0.01 {
-            meterTop = there.top
-            meterBottom = there.bottom
+            begin(in: there.top, there.bottom)
         } else if d < 0 {
             t.removeAll { abs($0.beat - (a + d)) < 0.01 }
             t.append(MeterChange(beat: a + d, top: there.top, bottom: there.bottom))

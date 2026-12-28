@@ -201,8 +201,10 @@ extension Song {
             keyTrack = put(keyTrack, \.beat)
             tidyKeys()
         case .meter:
+            let was = barLines
             meterTrack = put(meterTrack, \.beat)
             tidyMeters()
+            keepWords(from: was)
         }
     }
     /// Takes a change away: what was before goes on.
@@ -216,8 +218,10 @@ extension Song {
             keyTrack?.removeAll { abs($0.beat - b) < 0.01 }
             tidyKeys()
         case .meter:
+            let was = barLines
             meterTrack?.removeAll { abs($0.beat - b) < 0.01 }
             tidyMeters()
+            keepWords(from: was)
         }
     }
     /// The chords between two beats, counted from the first of them. What already sounds there counts from the start.

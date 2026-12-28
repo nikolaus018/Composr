@@ -169,7 +169,9 @@ extension Song {
     }
     /// Moves regions in time and across tracks. Nothing goes before the start of the song, and all keep their distance.
     /// - Returns: false when a track further down can't hold one of them, and nothing was moved.
-    @discardableResult public mutating func move(_ ids: [ID], by d: Double, tracks n: Int = 0) -> Bool {
+    @discardableResult public mutating func move(_ ids: [ID], by d: Double, tracks n: Int = 0) -> Bool { move(ids, by: d, tracks: n, words: true) }
+    /// - Parameter words: whether lines of the lyrics go along. They do when what they're sung in moves, but a copy leaves them with the original.
+    private mutating func move(_ ids: [ID], by d: Double, tracks n: Int, words: Bool) -> Bool {
         let all = placed.filter { ids.contains($0.use.id) }
         guard let first = all.map(\.start).min() else { return false }
         let d = max(-first, d)
@@ -184,7 +186,7 @@ extension Song {
             if n != 0, let to = goes[p.use.id] { put(p.use.id, on: to) }
         }
         makeRoom(for: ids)
-        if abs(d) > 1e-6 { moveWords(all, by: d) }
+        if words, abs(d) > 1e-6 { moveWords(all, by: d) }
         return true
     }
     /// Lines of the lyrics that are sung in recordings that were moved go along, or they'd light up at the old place.
@@ -209,7 +211,7 @@ extension Song {
     /// - Returns: the new ones.
     @discardableResult public mutating func copy(_ ids: [ID], by d: Double, tracks n: Int = 0, linked: Bool = false) -> [ID] {
         let new = duplicate(ids, linked: linked)
-        guard move(new, by: d, tracks: n) else {
+        guard move(new, by: d, tracks: n, words: false) else {
             arrangement.removeAll { new.contains($0.id) }
             return []
         }

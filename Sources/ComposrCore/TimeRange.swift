@@ -20,33 +20,32 @@ public struct Excerpt: Codable, Sendable, Hashable {
 }
 
 extension AutomationLane {
+    /// What the curve is at a beat, as a point of its own that goes on the way the curve does there: a step stays a step, a bend a bend.
+    /// - Parameter p: the points in order.
+    private static func state(_ x: Double, in p: [AutomationPoint], at y: Double? = nil) -> AutomationPoint? {
+        guard let first = p.first else { return nil }
+        guard var q = p.last(where: { $0.beat <= x + 1e-6 }) else { return AutomationPoint(y ?? x, first.value) }
+        if abs(q.beat - x) > 1e-6 { q.curve = 0 }
+        // Exactly on a point, it's that point, not the last moment before it.
+        q.value = AutomationLane(target: "", points: p).value(at: max(x, q.beat)) ?? q.value
+        if q.off == true { q.hold = true }
+        q.beat = y ?? x
+        return q
+    }
     /// Between two beats, counted from the first. Its ends hold what the curve had there.
     func slice(_ a: Double, _ b: Double) -> AutomationLane? {
         let p = points.sorted { $0.beat < $1.beat }
         guard !p.isEmpty else { return nil }
-        let me = AutomationLane(target: target, points: p)
-        func state(_ x: Double) -> AutomationPoint {
-            let off = p.last { $0.beat <= x + 1e-6 }?.off == true
-            var q = AutomationPoint(x, me.value(at: x) ?? p[0].value, off: off)
-            q.hold = off
-            return q
-        }
-        var o = [state(a)] + p.filter { $0.beat > a + 1e-6 && $0.beat < b - 1e-6 } + [state(b - 1e-4)]
+        var o = [Self.state(a, in: p)!] + p.filter { $0.beat > a + 1e-6 && $0.beat < b - 1e-6 } + [Self.state(b - 1e-4, in: p)!]
         for i in o.indices { o[i].beat -= a }
         return AutomationLane(target: target, points: o)
     }
     /// Cuts a stretch out of the curve, or puts another one there. What's outside keeps its values.
     mutating func replace(_ a: Double, _ b: Double, with new: AutomationLane?) {
         let p = points.sorted { $0.beat < $1.beat }
-        let me = AutomationLane(target: target, points: p)
-        func edge(_ x: Double) -> AutomationPoint? {
-            guard !p.isEmpty else { return nil }
-            let off = p.last { $0.beat <= x + 1e-6 }?.off == true
-            return AutomationPoint(x, me.value(at: x) ?? 0, hold: off, off: off)
-        }
         var o = p.filter { $0.beat < a - 1e-6 }
         // Before its first point a curve holds that point's value. Without one here, everything before would take on what comes after the cut.
-        if a > 1e-3, let e = edge(a - 1e-4) { o.append(e) }
+        if a > 1e-3, let e = Self.state(a - 1e-4, in: p) { o.append(e) }
         if let new {
             o += new.points.map {
                 var q = $0
@@ -54,7 +53,7 @@ extension AutomationLane {
                 return q
             }
         }
-        if let e = edge(b) { o.append(e) }
+        if let e = Self.state(b, in: p) { o.append(e) }
         o += p.filter { $0.beat > b + 1e-6 }
         points = o
     }
@@ -75,16 +74,9 @@ extension AutomationLane {
         if d < 0 {
             var keep = points.filter { $0.beat < a + d - 1e-6 }
             let p = points.sorted { $0.beat < $1.beat }
-            let me = AutomationLane(target: target, points: p)
-            if let v = me.value(at: a), !p.isEmpty {
-                // Also when the curve only begins later: a fade at the end once pulled down everything before it.
-                if a + d > 1e-3, let w = me.value(at: a + d) {
-                    let off = p.last { $0.beat <= a + d + 1e-6 }?.off == true
-                    keep.append(AutomationPoint(a + d - 1e-4, w, hold: off, off: off))
-                }
-                let off = p.last { $0.beat <= a + 1e-6 }?.off == true
-                keep.append(AutomationPoint(a + d, v, hold: off, off: off))
-            }
+            // Also when the curve only begins later: a fade at the end once pulled down everything before it.
+            if a + d > 1e-3, let e = Self.state(a + d, in: p, at: a + d - 1e-4) { keep.append(e) }
+            if let e = Self.state(a, in: p, at: a + d) { keep.append(e) }
             points =
                 keep
                 + p.filter { $0.beat > a + 1e-6 }.map {
@@ -101,7 +93,7 @@ extension AutomationLane {
             if !o.isEmpty, let v = me.value(at: a) {
                 let off = o.last?.off == true
                 o.append(AutomationPoint(a, v, hold: true, off: off))
-                if !p.contains(where: { abs($0.beat - a) < 1e-6 }) { o.append(AutomationPoint(a + d, v, hold: off, off: off)) }
+                if !p.contains(where: { abs($0.beat - a) < 1e-6 }), let e = Self.state(a, in: p, at: a + d) { o.append(e) }
             }
             points =
                 o
@@ -260,10 +252,17 @@ extension Song {
                 harmony = all.isEmpty ? nil : all.reduce(into: []) { if $0.last?.chord != $1.chord { $0.append($1) } }
             }
             if let k = e.meters {
-                let after = barLines.run(at: b + e.length)
-                meterTrack = meterTrack?.filter { $0.beat < b - 0.01 || $0.beat > b + e.length + 0.01 }
-                for c in k { setMeter(c.top, c.bottom, from: b + c.beat) }
-                setMeter(after.top, after.bottom, from: b + e.length)
+                // All at once: one after the other, each would throw out later ones that only seem to change nothing for a moment.
+                let z = b + e.length
+                let was = barLines
+                let after = was.run(at: z)
+                var t = (meterTrack ?? []).filter { $0.beat < b - 0.01 || $0.beat > z + 0.01 }
+                t += k.map { MeterChange(beat: b + $0.beat, top: $0.top, bottom: $0.bottom) }
+                t.append(MeterChange(beat: z, top: after.top, bottom: after.bottom))
+                if b < 0.01, let f = k.first { begin(in: f.top, f.bottom) }
+                meterTrack = t.filter { $0.beat > 0.01 }.sorted { $0.beat < $1.beat }
+                tidyMeters()
+                keepWords(from: was)
             }
             if let k = e.tempo {
                 // As fast as it was there, and what follows keeps its own.
@@ -279,16 +278,25 @@ extension Song {
             }
             if let k = e.keys {
                 // The copy is in the key it was in, and what follows stays in its own.
-                let after = key(at: b + e.length)
-                keyTrack = keyTrack?.filter { $0.beat < b - 0.01 || $0.beat > b + e.length + 0.01 }
-                for c in k { setKey(c.key, from: b + c.beat) }
-                setKey(after, from: b + e.length)
+                let z = b + e.length
+                let after = key(at: z)
+                var t = (keyTrack ?? []).filter { $0.beat < b - 0.01 || $0.beat > z + 0.01 }
+                t += k.map { KeyChange(beat: b + $0.beat, key: $0.key) } + [KeyChange(beat: z, key: after)]
+                if b < 0.01, let f = k.first { key = f.key }
+                keyTrack = t.filter { $0.beat > 0.01 }.sorted { $0.beat < $1.beat }
+                tidyKeys()
             }
             if let m = e.markers, !m.isEmpty {
                 place(m.map { Marker(name: $0.name, at: $0.at + b, length: $0.length, color: $0.color) })
             }
         }
         return new
+    }
+    /// The words are written down in bars. When only the bar lines moved, they're counted anew, so each is sung where it was.
+    mutating func keepWords(from was: BarLines) {
+        guard let l = lyrics, was != barLines else { return }
+        let c = Lyrics.cues(l, was)
+        if !c.isEmpty { lyrics = Lyrics.setting(Dictionary(c.map { ($0.line, $0.beat) }) { x, _ in x }, in: l, barLines) }
     }
     /// Puts parts of the song on the marker track. What they cover gives way.
     public mutating func place(_ new: [Marker]) {
@@ -341,14 +349,15 @@ extension Song {
         moveKeys(from: a, by: d)
         moveMeters(from: a, by: d)
         if let t = tempoTrack {
-            let now = d < 0 ? bpm(at: a) : nil
+            // In the middle of a change that glides, it goes on gliding.
+            let now = d < 0 ? TempoChange(beat: gap, bpm: bpm(at: a), glide: t.last { $0.beat <= a + 1e-6 }?.glide == true) : nil
             var o =
                 t.filter { $0.beat < gap - 1e-6 }
                 + t.filter { $0.beat >= a - 1e-6 && $0.beat > 1e-6 || $0.beat >= a - 1e-6 && d < 0 }.map {
                     TempoChange(beat: $0.beat + d, bpm: $0.bpm, glide: $0.glide == true)
                 }
             if a < 1e-6, d > 0, let f = t.first, f.beat < 1e-6 { o.insert(f, at: 0) }
-            if let now, !o.contains(where: { abs($0.beat - gap) < 1e-6 }) { o.append(TempoChange(beat: gap, bpm: now)) }
+            if let now, !o.contains(where: { abs($0.beat - gap) < 1e-6 }) { o.append(now) }
             tempoTrack = o.sorted { $0.beat < $1.beat }
         }
         markers = markers?.compactMap { m in
@@ -393,10 +402,18 @@ extension Song {
         let to = max(0, beat)
         guard to < m.at - 1e-6 || to > m.end + 1e-6 else { return }
         let e = excerpt(m.at, m.end, tracks: everything)
+        // Its words would lose their places with the time that's taken out.
+        lyrics = lyrics.map { Lyrics.setting([:], in: $0, barLines) }
+        let sung = lyrics.map { Lyrics.cues($0, barLines).filter { $0.beat >= m.at - 1e-6 && $0.beat < m.end - 1e-6 } } ?? []
         deleteTime(m.at, m.end)
         let at = to > m.at ? to - m.length : to
         insertTime(at: at, m.length)
         paste(e, at: at, linked: true, whole: true)
+        // It's still the same part, for whoever chose it.
+        if let k = markers?.firstIndex(where: { abs($0.at - at) < 1e-6 && $0.name == m.name }) { markers![k].id = m.id }
+        if let l = lyrics, !sung.isEmpty {
+            lyrics = Lyrics.setting(Dictionary(sung.map { ($0.line, $0.beat - m.at + at) }) { x, _ in x }, in: l, barLines)
+        }
     }
     /// Copies a part of the song with everything in it, and makes room for it.
     public mutating func copy(part id: ID, to beat: Double, linked: Bool = true) {
