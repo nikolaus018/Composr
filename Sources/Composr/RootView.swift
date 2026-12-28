@@ -10,6 +10,14 @@ struct RootView: View {
     @State private var name = ""
     /// The browser as it's shown. It follows the model with an animation, whoever opened or closed it: by itself it only slides after a click on its own button.
     @State private var browser = AppModel.shared?.browsing ?? true
+    /// When the model opened or closed it last. Until it has arrived, SwiftUI reports the state before as if somebody wanted it back.
+    @State private var slid = Date.distantPast
+    /// A hand is on the mouse right now, so what SwiftUI reports is really a click on its button or a pull at the edge.
+    private var clicking: Bool {
+        NSApp.currentEvent.map {
+            [.leftMouseDown, .leftMouseUp, .leftMouseDragged].contains($0.type) && ProcessInfo.processInfo.systemUptime - $0.timestamp < 0.3
+        } ?? false
+    }
     var body: some View {
         @Bindable var app = app
         Group {
@@ -20,7 +28,7 @@ struct RootView: View {
                         set: { v in
                             // SwiftUI also says again what it shows already, while the model has moved on. Only something new is somebody's click.
                             let on = v != .detailOnly
-                            guard on != browser else { return }
+                            guard on != browser, clicking || Date().timeIntervalSince(slid) > 0.6 else { return }
                             browser = on
                             if on != app.browsing { app.toggleBrowser() }
                         })
@@ -78,6 +86,7 @@ struct RootView: View {
             }
         }
         .onChange(of: app.browsing, initial: true) { was, on in
+            slid = Date()
             if was == on { browser = on } else { withAnimation(Look.slide) { browser = on } }
         }
         .alert(

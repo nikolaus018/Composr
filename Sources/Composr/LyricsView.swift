@@ -191,15 +191,22 @@ struct LyricsText: NSViewRepresentable {
     /// Whoever opens the lyrics by key wants to write. Without this the letters would play the drums.
     @MainActor static func focus(atEnd: Bool = false) {
         Task {
-            for _ in 0..<12 {
-                if let v = editor, let w = v.window {
+            var held = 0
+            for _ in 0..<14 {
+                if typing {
+                    // While the panel slides in, SwiftUI can take the cursor away once more. It's done when it stays.
+                    held += 1
+                    if held > 5 { return }
+                } else if NSApp.currentEvent?.type == .leftMouseDown {
+                    return
+                } else if let v = editor, let w = v.window {
+                    held = 0
                     w.makeFirstResponder(v)
                     if atEnd {
                         let n = (v.string as NSString).length
                         v.setSelectedRange(NSRange(location: n, length: 0))
                         v.scrollRangeToVisible(NSRange(location: n, length: 0))
                     }
-                    return
                 }
                 try? await Task.sleep(for: .milliseconds(50))
             }

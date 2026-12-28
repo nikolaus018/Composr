@@ -664,6 +664,15 @@ struct MenuItems: View {
             }
         }
     }
+    /// The browser slides away with its list still in the window. The keys would go on working in there, unseen.
+    static func leaveList() {
+        for d in [0.02, 0.15, 0.4] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) {
+                guard AppModel.shared?.browsing == false, let w = window, w.firstResponder is NSTableView else { return }
+                w.makeFirstResponder(nil)
+            }
+        }
+    }
     /// Clears the focus SwiftUI gives the first text field by itself.
     static func letGo() {
         for d in [0.0, 0.15, 0.5] {

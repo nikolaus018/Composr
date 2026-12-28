@@ -80,7 +80,10 @@ struct BrowserView: View {
             ).labelsHidden().padding(.horizontal, 12).padding(.bottom, 8).onAppear { app.browserUp = Date() }
             List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).searchable(
                 text: $b.query, placement: .sidebar, prompt: b.kind == .sounds ? "Search Sounds" : "Search Samples"
-            ).searchFocused($focus, equals: .search).focused($focus, equals: .list).onSubmit(of: .search) { b.cursor = .list }
+            ).searchFocused($focus, equals: .search).focused($focus, equals: .list).onChange(of: app.browsing) {
+                // It slides away with the list still in it, and SwiftUI would go on giving the keys to that.
+                if !app.browsing { focus = nil }
+            }.onSubmit(of: .search) { b.cursor = .list }
                 .onChange(of: b.cursor, initial: true) {
                     guard let c = b.cursor else { return }
                     b.cursor = nil

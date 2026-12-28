@@ -237,6 +237,49 @@ import Testing
         }
         for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
     }
+    @Test func aTakeOnATrackOfItsOwnSoundsWhereItWas() throws {
+        var wrong: [String: String] = [:]
+        /// Everything that's sung, on any track.
+        func heard(_ s: Song) -> [Set<String>] {
+            stride(from: 7.03, to: 26, by: 0.21).map { t in
+                var o = Set<String>()
+                for v in s.tracks where v.kind == .audio {
+                    for p in s.regions(on: v.id) where p.start <= t && p.end > t {
+                        guard let c = s.clip(in: p.use.id) else { continue }
+                        let h = (t - p.origin) * 60 / c.tempo
+                        for w in c.voices {
+                            let q = c.bend(in: w).sung(h)
+                            guard let r = w.last(where: { $0.start <= q * c.tempo / 60 && $0.end > q * c.tempo / 60 }) else { continue }
+                            o.insert("\(r.take.file)@\(((r.take.offset + q) * 20 + 0.013).rounded() / 20) \(c.level(at: q, take: r.take.id))")
+                        }
+                    }
+                }
+                return o
+            }
+        }
+        for n in 0..<300 {
+            var d = Dice(n + 40000)
+            var s = Self.recording(&d)
+            let u = s.regions(on: "v")[0].use
+            guard let k = s.sectionIndex(u.section), let c = s.clip(in: u.id), c.takes.count > 1, c.backwards != true, c.timing == nil else { continue }
+            _ = k
+            let one = try #require(c.compRegions.last?.take.id)
+            guard c.compRegions.contains(where: { $0.take.id != one }) else { continue }
+            let was = heard(s)
+            guard let v = s.layer(take: one, of: c.id, on: "v", in: u.section) else { continue }
+            let there = heard(s)
+            func compare(_ what: String, _ now: [Set<String>]) {
+                let odd = zip(was, now).filter { !$0.0.isSubset(of: $0.1) }
+                if odd.count > 2, wrong[what] == nil { wrong[what] = "recording \(n): \(odd.count) moments, like \(odd[1])" }
+            }
+            compare("on its own", there)
+            guard let r = s.regions(on: v).first, let own = s.clip(in: r.use.id) else { continue }
+            let back = s.join(clip: own.id, of: v, into: "v", in: r.use.section)
+            #expect(back)
+            compare("and back", heard(s))
+        }
+        for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
+    }
     /// What a file for other programs and the sheet music say about a song.
     @Test func filesAndSheetsHoldTheWholeSong() {
         var wrong: [String: String] = [:]

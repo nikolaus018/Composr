@@ -112,6 +112,7 @@ enum PartTab: String, CaseIterable {
             if !arranging, browsing != oldValue { UserDefaults.standard.set(browsing, forKey: "browsing") }
             if browsing, !oldValue { browserUp = Date() }
             if browsing != oldValue { changed(.browser, browsing) }
+            if !browsing, oldValue { Keys.leaveList() }
         }
     }
     /// How wide the window is.
