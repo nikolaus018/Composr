@@ -5,6 +5,9 @@ import Testing
 
 /// Random songs, changed at random. Whatever is cut, moved or copied, the music that wasn't meant has to stay as it was.
 @Suite struct ShuffleTests {
+    /// COMPOSR_SHUFFLE is how many times as many songs.
+    static let many = ProcessInfo.processInfo.environment["COMPOSR_SHUFFLE"].flatMap(Int.init) ?? 1
+    static let first = ProcessInfo.processInfo.environment["COMPOSR_SEED"].flatMap(Int.init) ?? 0
     struct Dice: RandomNumberGenerator {
         var s: UInt64
         init(_ n: Int) { s = UInt64(n) &* 0x9E37_79B9_7F4A_7C15 &+ 0x1234_5678 }
@@ -155,7 +158,7 @@ import Testing
     }
     @Test func cuttingUpARecordingChangesNothingOfWhatsHeard() {
         var wrong: [String: String] = [:]
-        for n in 0..<400 {
+        for n in 0..<400 * Self.many {
             var d = Dice(n + 9000)
             let s = Self.recording(&d)
             let all = Self.sung(s)
@@ -202,7 +205,7 @@ import Testing
     }
     @Test func singingAgainLeavesTheRestAsItWas() {
         var wrong: [String: String] = [:]
-        for n in 0..<400 {
+        for n in 0..<400 * Self.many {
             var d = Dice(n + 20000)
             var s = Self.recording(&d)
             guard s.clip(in: s.regions(on: "v")[0].use.id)?.backwards != true else { continue }
@@ -257,7 +260,7 @@ import Testing
                 return o
             }
         }
-        for n in 0..<300 {
+        for n in 0..<300 * Self.many {
             var d = Dice(n + 40000)
             var s = Self.recording(&d)
             let u = s.regions(on: "v")[0].use
@@ -286,7 +289,7 @@ import Testing
         var notes = 0
         var bars = 0
         func say(_ k: String, _ n: Int, _ t: String) { if wrong[k] == nil { wrong[k] = "song \(n): \(t)" } }
-        for n in 0..<150 {
+        for n in 0..<150 * Self.many {
             var d = Dice(n + 5000)
             let s = Self.song(&d)
             guard let m = MIDIFile.read(MIDIFile.data(s)) else {
@@ -334,7 +337,7 @@ import Testing
     @Test func whatIsntMeantStaysAsItWas() {
         var wrong: [String: (Int, String)] = [:]
         func same(_ what: String, _ n: Int, _ x: [String], _ y: [String]) { if x != y, wrong[what] == nil { wrong[what] = (n, Self.odd(x, y)) } }
-        for n in 0..<150 {
+        for n in Self.first..<Self.first + 150 * Self.many {
             var d = Dice(n)
             let s = Self.song(&d)
             let end = max(s.totalBeats, s.barLines.beat(12))
@@ -408,7 +411,7 @@ import Testing
                 t.move([last.use.id], by: -64)
                 same("moved there and back", n, all, Self.facts(t, 0, end))
                 // Pulled in to less than one round, it doesn't go round any more.
-                guard one.length < one.natural + 0.001 else { continue }
+                guard one.skip + one.length < one.natural + 0.001 else { continue }
                 t = s
                 t.trim(one.use.id, end: one.start + one.length * 0.5)
                 t.trim(one.use.id, end: one.end)

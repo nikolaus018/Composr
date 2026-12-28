@@ -364,7 +364,7 @@ extension Song {
             return
         }
         let whole = p.natural - p.skip
-        if l <= whole + 1e-6 || p.length > p.natural + 0.001 {
+        if l <= whole + 1e-6 || p.skip + p.length > p.natural + 0.001 {
             arrangement[i].span = abs(l - whole) < 1e-6 ? nil : l
         } else {
             lengthen(u, to: p.skip + l)
@@ -408,7 +408,16 @@ extension Song {
             return
         }
         let cx = SectionContext(song: self, section: s)
-        let all = NoteEdit.solid(part, in: cx, rhythms: rhythms, feels: feels)
+        // It can begin in the middle of its content and come round to the front again. Then what's heard is in more than one round.
+        let rounds = stride(from: 0, to: max(p.natural, p.skip + p.length) - 0.001, by: p.natural)
+        let once = NoteEdit.solid(part, in: cx, rhythms: rhythms, feels: feels)
+        let all = rounds.flatMap { k in
+            once.map {
+                var n = $0
+                n.time += k
+                return n
+            }
+        }
         var new = s
         new.id = newID()
         new.beats = p.length
@@ -424,7 +433,7 @@ extension Song {
             let was = rhythm(q.lanes[k].rhythm)
             if track(t)?.kind == .drums, let was {
                 // Rolls and probabilities belong to steps, so a drum row is cut as it is.
-                var r = NoteEdit.repeated(was, to: length(of: s))
+                var r = NoteEdit.repeated(NoteEdit.repeated(was, to: length(of: s)), to: max(p.natural, p.skip + p.length))
                 r.id = newID()
                 r.hits = r.hits.filter { $0.time >= p.skip - 0.001 && $0.time < p.skip + p.length - 0.001 }.map {
                     var h = $0
@@ -440,7 +449,20 @@ extension Song {
                 rhythms.append(r)
             }
         }
-        q.controls = q.controls?.map { $0.cut(from: p.skip, to: p.skip + p.length) }
+        q.controls = q.controls?.map { c in
+            var o = ControlLane(c.kind)
+            for k in rounds {
+                let from = max(0, p.skip - k)
+                let to = min(p.natural, p.skip + p.length - k)
+                guard to > from + 0.001 else { continue }
+                o.points += c.cut(from: from, to: to).points.map {
+                    var x = $0
+                    x.beat += max(0, k - p.skip)
+                    return x
+                }
+            }
+            return o
+        }
         new.parts = [t: q]
         sections.append(new)
         arrangement[i].section = new.id
