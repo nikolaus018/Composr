@@ -39,6 +39,9 @@ extension AudioClip {
         // Where notes were moved or tuned belongs to the other direction.
         timing = nil
         tuning.edits = []
+        // What was made louder, softened or repaired is a spot in the sound, and that's at the other end now.
+        let all = seconds
+        levels = levels?.map { $0.at(all - $0.to, all - $0.from, take: $0.take) }.sorted { $0.from < $1.from }
         swap(&fadeInCurve, &fadeOutCurve)
         (fadeIn, fadeOut) = (fadeOut, fadeIn)
     }

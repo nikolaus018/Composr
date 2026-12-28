@@ -143,8 +143,13 @@ extension AudioClip {
         tuning.edits.sort { $0.time < $1.time }
         for e in o.timing ?? [] { if let t = name(e.take) { timing = (timing ?? []) + [TimeEdit(at: e.at + s, to: e.to + at, take: t)] } }
         for e in o.levels ?? [] {
-            if let t = name(e.take) {
-                levels = (levels ?? []) + [e.at(e.from + s, e.to + s, take: t)]
+            guard let t = name(e.take) else { continue }
+            let n = e.at(e.from + s, e.to + s, take: t)
+            // The two halves of a stretch that was cut are one again. Side by side they'd both count, and it would get twice as loud.
+            if let k = levels?.firstIndex(where: { $0.at(0, 0, take: $0.take) == n.at(0, 0, take: t) && $0.from <= n.to + 0.002 && $0.to >= n.from - 0.002 }) {
+                levels![k] = levels![k].at(min(levels![k].from, n.from), max(levels![k].to, n.to), take: t)
+            } else {
+                levels = (levels ?? []) + [n]
             }
         }
         tidyEdits()

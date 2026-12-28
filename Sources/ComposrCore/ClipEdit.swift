@@ -10,13 +10,21 @@ extension AudioClip {
         let d = min(length - 0.05, max(backwards == true ? -.infinity : -room, -start, d))
         guard abs(d) > 1e-9 else { return }
         // Where time was bent by hand, less or more of the recording goes than what's heard of it.
-        let sung = bend.sung(d * secondsPerBeat)
+        let was = bend
+        let sung = was.sung(d * secondsPerBeat)
+        // Where a recording ends, its bend ends as well. The new one has to end at the same moment, and what's uncovered in front was never bent.
+        if timing != nil, !was.isStraight {
+            if !timing!.contains(where: { $0.to >= seconds - 0.001 }) { timing!.append(TimeEdit(at: was.sung(seconds), to: seconds)) }
+            if d < 0, !timing!.contains(where: { $0.to <= 0.001 }) { timing!.append(TimeEdit(at: 0, to: 0)) }
+        }
         start += d
         length -= d
         // Played backwards, its front is the end of what lies in the file, and that end is simply nearer now.
         if backwards != true {
             for i in takes.indices { takes[i].offset += sung }
             comp = comp.map { CompSpan(start: $0.start - sung / secondsPerBeat, take: $0.take) }
+        } else {
+            comp = comp.enumerated().filter { $0.offset == 0 || $0.element.start < length - 0.01 }.map(\.element)
         }
         while comp.count > 1, comp[1].start <= 1e-6 { comp.removeFirst() }
         if !comp.isEmpty { comp[0].start = 0 }
@@ -49,6 +57,11 @@ extension AudioClip {
         tuning.edits.removeAll { $0.time > max(end, sung) }
         levels?.removeAll { $0.from >= max(end, sung) }
         if timing != nil {
+            // Pulled out again, it goes on straight from where it ended before.
+            let old = before * secondsPerBeat
+            if end > old + 0.001, !was.isStraight, !timing!.contains(where: { $0.to >= old - 0.001 }) {
+                timing!.append(TimeEdit(at: was.sung(old), to: old))
+            }
             timing?.removeAll { $0.to >= end - 0.001 }
             // What's heard at the new end is still heard there.
             if abs(sung - end) > 0.001 { timing?.append(TimeEdit(at: sung, to: end)) }

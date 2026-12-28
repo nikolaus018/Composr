@@ -503,6 +503,11 @@ extension Song {
                 c.fadeOut = d.fadeOut
                 c.fadeOutCurve = d.fadeOutCurve
                 let names = Dictionary(zip(d.takes.map(\.id), c.takes.map(\.id))) { a, _ in a }
+                // The takes chosen in this piece go on being the ones that are heard there.
+                for x in d.compRegions {
+                    guard let t = names[x.take.id], c.comp.last?.take != t else { continue }
+                    c.comp.append(CompSpan(start: on * c.tempo / 60 + max(0, x.start), take: t))
+                }
                 c.addEdits(from: d, at: gap, sung: on) { .some($0.flatMap { names[$0] }) }
             }
             unlink(all[0].use.id)

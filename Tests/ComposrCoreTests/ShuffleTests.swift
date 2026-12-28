@@ -118,6 +118,88 @@ import Testing
         let (a, b) = (Set(x), Set(y))
         return "lost: \(a.subtracting(b).sorted().prefix(3)) new: \(b.subtracting(a).sorted().prefix(3))"
     }
+    /// A recording with everything on it that can be done to one.
+    static func recording(_ d: inout Dice) -> Song {
+        var s = Song(name: "x", tempo: Double(Int.random(in: 80...140, using: &d)), key: Key(0, .minor))
+        s.tracked = true
+        s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: Song.masterID, name: "M", kind: .master)]
+        let takes = (0..<Int.random(in: 1...3, using: &d)).map { Take(id: "t\($0)", name: "Take \($0 + 1)", file: "f\($0)", offset: Double(Int.random(in: 0...20, using: &d)) / 10) }
+        var c = AudioClip(id: "c", name: "Voice", start: 0, length: 16, takes: takes, tempo: s.tempo, stretch: .voice)
+        c.comp = [CompSpan(start: 0, take: takes[0].id)]
+        for b in [5.0, 11] where Bool.random(using: &d) { c.comp.append(CompSpan(start: b + Double.random(in: -1...1, using: &d), take: takes.randomElement(using: &d)!.id)) }
+        func whose() -> ID? { takes.count > 1 && Bool.random(using: &d) ? takes.randomElement(using: &d)!.id : nil }
+        if Bool.random(using: &d) {
+            c.timing = stride(from: 0.8, to: c.seconds - 0.6, by: 1.1).map { TimeEdit(at: $0, to: $0 + Double.random(in: -0.15...0.15, using: &d), take: nil) }
+        }
+        if Bool.random(using: &d) { c.levels = [LevelEdit(from: 1, to: 2.5, gain: -6, take: whose()), LevelEdit(from: 3, to: 4.2, gain: 3, take: whose())] }
+        if Bool.random(using: &d) { c.tuning.edits = [PitchEdit(time: 0.6, pitch: 60, take: whose(), until: 1.9), PitchEdit(time: 3.3, pitch: 62, take: whose(), until: 5.1)] }
+        if Bool.random(using: &d), c.timing == nil, c.tuning.edits.isEmpty { c.backwards = true }
+        s.newRecording(c, on: "v", at: 8, name: "Voice")
+        return s
+    }
+    /// Which moment of which take is heard, how loud and at which pitch.
+    static func sung(_ s: Song) -> [String] {
+        stride(from: 7.03, to: 26, by: 0.21).map { t in
+            var o = "at \((t * 100).rounded() / 100):"
+            for p in s.regions(on: "v") where p.start <= t && p.end > t {
+                guard let c = s.clip(in: p.use.id) else { continue }
+                let h = (t - p.origin) * 60 / c.tempo
+                let q = c.bend.sung(h)
+                // Which take it is counts from where the file begins, how loud from what's heard first.
+                let r = c.compRegions.last { $0.start <= c.source(h, c.bend) * c.tempo / 60 + 1e-9 } ?? c.compRegions[0]
+                let pin = c.tuning.edits.first { $0.time <= q && $0.until ?? 0 > q && ($0.take == nil || $0.take == r.take.id) }
+                o += " \(r.take.file)@\(((r.take.offset + c.source(h, c.bend)) * 50).rounded() / 50) \(c.level(at: q, take: r.take.id)) \(pin?.pitch ?? 0)"
+            }
+            return o
+        }
+    }
+    @Test func cuttingUpARecordingChangesNothingOfWhatsHeard() {
+        var wrong: [String: String] = [:]
+        for n in 0..<400 {
+            var d = Dice(n + 9000)
+            let s = Self.recording(&d)
+            let all = Self.sung(s)
+            func same(_ what: String, _ t: Song, but: ClosedRange<Double>? = nil) {
+                let now = Self.sung(t)
+                let odd = zip(all, now).filter { a, b in
+                    if a == b { return false }
+                    // A hundredth of a second to either side is the same moment.
+                    let x = a.split(separator: " "), y = b.split(separator: " ")
+                    return !(x.count == y.count && zip(x, y).allSatisfy { p, q in
+                        let u = p.split(separator: "@"), v = q.split(separator: "@")
+                        return p == q || u.count == 2 && v.count == 2 && u[0] == v[0] && abs(Double(u[1])! - Double(v[1])!) < 0.025
+                    })
+                }
+                // Right on an edge a thousandth decides, so one odd moment isn't a finding.
+                if odd.count > 2, wrong[what] == nil { wrong[what] = "recording \(n): \(odd.count) moments, like \(odd[1])" }
+            }
+            let u = s.regions(on: "v")[0].use.id
+            let a = Double.random(in: 9...15, using: &d)
+            let b = Double.random(in: 16...23, using: &d)
+            var t = s
+            let second = t.split(u, at: a)
+            same("cut", t)
+            if let second { t.split(second, at: b) }
+            same("cut twice", t)
+            let whole = t.join(t.regions(on: "v").map(\.use.id))
+            if whole != nil { same("cut and joined", t) }
+            t = s
+            t.trim(u, end: b)
+            t.trim(u, end: 24, seconds: ["f0": 60, "f1": 60, "f2": 60])
+            t.trim(u, start: a)
+            t.trim(u, start: 8)
+            if s.clip(in: u)!.timing == nil, s.clip(in: u)!.levels == nil, s.clip(in: u)!.tuning.edits.isEmpty, s.clip(in: u)!.comp.count == 1 { same("edges in and out", t) }
+            t = s
+            t.move([u], by: 32)
+            t.move([u], by: -32)
+            same("moved", t)
+            t = s
+            t.paste(s.excerpt(a, b, tracks: ["v"]), at: 100)
+            t.delete(regions: t.regions(on: "v").filter { $0.start > 50 }.map(\.use.id))
+            same("copied from", t)
+        }
+        for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
+    }
     /// What a file for other programs and the sheet music say about a song.
     @Test func filesAndSheetsHoldTheWholeSong() {
         var wrong: [String: String] = [:]

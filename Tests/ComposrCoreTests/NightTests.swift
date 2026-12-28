@@ -118,4 +118,13 @@ import Testing
         t.setMeter(3, 4)
         #expect(other(t) == ([0, 12, 24], [12, 24]))
     }
+    @Test func aReversedRecordingKeepsItsLoudSpotOnTheSameSound() {
+        var c = voices().clip(in: "verse")!
+        c.levels = [LevelEdit(from: 1, to: 2, gain: -9), LevelEdit(from: 6, to: 6.5, gain: 4)]
+        let was = c
+        c.reverse()
+        #expect(c.levels?.map { [$0.from, $0.to, $0.gain] } == [[1.5, 2, 4], [6, 7, -9]], "\(c.levels ?? [])")
+        c.reverse()
+        #expect(c.levels == was.levels)
+    }
 }
