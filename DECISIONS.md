@@ -153,6 +153,9 @@ Each line: the choice, then why.
 - **The inspector is the chosen track, and nothing else.** Claude, Lyrics and Track used to be tabs of one panel. Track settings are needed all the time and weren't there whenever something else was. Lyrics and Claude have a button and a panel of their own now, so words, track and Claude can be open together.
 - **Claude is there for those who open it.** The first start shows a music program. A button in the toolbar and ⌘J bring Claude in.
 - **Claude can be taken out altogether.** One switch, and Composr is a music program without AI: no button, no panel, and no menu that mentions it. Half of it left behind would only remind people of what they switched off. Assistants somebody connected from outside have a switch of their own.
+- **A row or a channel gets handed what it shows and never looks at the song while it's drawn.** One look, and it's drawn again with every change anywhere. With sixty tracks the mixer took 130 ms for each fader move that way.
+- **What a region is pulled or looped over gives way**, as when it's moved there. Two regions of one track sounding at once was never what somebody meant by pulling an edge.
+- **Inserting, cutting and moving time happens to every version of a track**, also to those that aren't playing. They'd come in at the wrong bar otherwise.
 - **Panels get narrower first, and take turns when the song would have less than 560 points.** Lyrics, Claude and the track's settings fit beside each other on a 13-inch MacBook that way. The one just opened stays. The browser gives way first, the track's settings last, and what gave way comes back when there's room, also after quitting.
 - **Input monitoring is a button on the track, I beside M and S,** as in Logic. It was in the track settings, and it's switched with nearly every take.
 - **The browser is a real sidebar.** Same look, search field and button as in every other Mac app.
