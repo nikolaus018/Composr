@@ -377,6 +377,12 @@ public enum Progression {
         }
         return out
     }
+    /// How many bars such a text is long, also when its last ones only repeat with "%".
+    public static func bars(_ text: String) -> Int {
+        guard text.contains("|") else { return max(1, text.split(whereSeparator: \.isWhitespace).count) }
+        let b = text.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        return max(1, b.drop { $0.isEmpty }.reversed().drop { $0.isEmpty }.count)
+    }
     public static func format(_ chords: [ChordEvent], barLength: Double, length: Double, flats: Bool) -> String {
         format(chords, BarLines(bar: barLength), from: 0, length: length, flats: flats)
     }

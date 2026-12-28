@@ -109,7 +109,7 @@ final class ClipCanvas: TimeCanvas {
     /// The whole recording is selected, by its bar.
     private(set) var whole = false
     enum Zone: Equatable {
-        case none, bar, left, right, fadeIn, fadeOut
+        case none, bar, fadeIn, fadeOut
         case join(Int)
         case take(Int)
         case speaker(Int)
@@ -193,10 +193,8 @@ final class ClipCanvas: TimeCanvas {
         let e = 6 / beatW
         let near = s.clips.filter { b >= $0.start - e && b <= $0.start + $0.length + e }
         guard let c = near.first(where: { $0.id == s.main }) ?? near.last else { return nil }
-        let l = abs(b - c.start) * beatW
-        let r = abs(b - c.start - c.length) * beatW
         let wide = c.length * beatW > 26
-        if p.y <= top - 2 { return (c, wide && l < 9 ? .left : r < 9 ? .right : .bar) }
+        if p.y <= top - 2 { return (c, .bar) }
         guard c.id == s.main else { return (c, .take(0)) }
         if c.takes.count > 1,
             let i = c.takes.indices.first(where: {
@@ -214,18 +212,17 @@ final class ClipCanvas: TimeCanvas {
         for i in 1..<max(1, c.comp.count) where i < c.comp.count && abs((c.start + c.comp[i].start) * beatW - p.x) < 7 {
             return (c, .join(i))
         }
-        if wide, l < 7 { return (c, .left) }
-        if r < 7 { return (c, .right) }
         let i = c.takes.indices.first { row($0).h > 0 && p.y < row($0).y + row($0).h + after(row($0).h) / 2 } ?? c.takes.count
-        return (c, c.takes.indices.contains(i) && b >= c.start && b <= c.start + c.length ? .take(i) : .none)
+        // A little beside the edge still means the recording, so a piece can be chosen from its very beginning.
+        return (c, c.takes.indices.contains(i) ? .take(i) : .none)
     }
     override func cursor(at p: CGPoint) -> NSCursor {
         let at = find(p)
         let tip = at.flatMap { c, z -> String? in if case .speaker(let i) = z { Self.help(c.heard(c.takes[i].id)) } else { nil } }
         if toolTip != tip { toolTip = tip }
         switch at?.1 {
-        case .left, .right, .join, .fadeIn, .fadeOut: return .resizeLeftRight
-        case .bar: return NSEvent.modifierFlags.contains(.option) ? .dragCopy : .openHand
+        case .join, .fadeIn, .fadeOut: return .resizeLeftRight
+        case .bar: return .iBeam
         case .take: return main?.takes.count == 1 ? .iBeam : .pointingHand
         case .speaker: return .pointingHand
         default: return .arrow
@@ -274,45 +271,17 @@ final class ClipCanvas: TimeCanvas {
     override func pull(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         guard let c = base.first(where: { $0.id == id }) else { return }
         let d = (p.x - from.x) / beatW
-        let sec = s.seconds
         // Moving and trimming belong to the region above.
-        switch zone {
-        case .left, .right: return
-        default: break
-        }
         switch zone {
         case .none, .speaker: break
         // Across the bar on top it's what's heard that is chosen, whichever takes that comes from.
-        case .bar where abs(p.x - from.x) > 3:
+        case .bar:
+            guard abs(p.x - from.x) > 3 else { return }
             let a = rel(from, c, f)
             let b = rel(p, c, f)
             whole = false
             range = min(a, b)...max(a, b)
             onStep("\(b)") {}
-        case .bar where true: break
-        case .bar:
-            let copy = f.contains(.option)
-            let to = max(0, min(length - 0.1, snapped(c.start + d, f)))
-            (copy ? NSCursor.dragCopy : .closedHand).set()
-            onStep("\(to)\(copy)") {
-                if copy {
-                    var n = c
-                    n.id = copyID
-                    n.start = to
-                    commit((base + [n]).crossed(n.id))
-                } else {
-                    change { $0.start = to }
-                }
-            }
-            says = place(to)
-        case .left:
-            let to = snapped(c.start + d, f)
-            onStep("\(to)") { change { $0.trimStart(by: to - c.start) } }
-            says = place(s.clips.first { $0.id == id }?.start ?? to)
-        case .right:
-            let to = snapped(c.start + c.length + d, f)
-            onStep("\(to)") { change { $0.trimEnd(to: min(length, to) - c.start, seconds: sec) } }
-            says = place((s.clips.first { $0.id == id }).map { $0.start + $0.length } ?? to)
         case .fadeIn:
             let v = max(0.002, min(c.length * spb(c) * 0.9, c.fadeIn + d * spb(c)))
             change {
@@ -337,12 +306,6 @@ final class ClipCanvas: TimeCanvas {
             onStep("\(b)") {}
         }
     }
-    private lazy var copyID = newID()
-    private func place(_ b: Double) -> String {
-        let n = Int(b / bar)
-        let r = b - Double(n) * bar
-        return "\(n + 1).\(String(format: "%g", ((r + 1) * 100).rounded() / 100))"
-    }
     override func release(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
         if case .take(let i) = zone, let c = base.first(where: { $0.id == id }), c.takes.count > 1 {
             if let q = sweep, q.b - q.a > 0.05 {
@@ -362,7 +325,6 @@ final class ClipCanvas: TimeCanvas {
             change { $0.hear(t, on) }
         }
         if let r = range, r.upperBound - r.lowerBound < 0.05 { range = nil }
-        copyID = newID()
         sweep = nil
         says = nil
         zone = .none

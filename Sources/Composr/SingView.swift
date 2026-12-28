@@ -70,18 +70,25 @@ struct SingView: View {
             ContentUnavailableView(
                 "No Lyrics Yet", systemImage: "music.mic", description: Text("Write your words first. Then they follow the song here."))
         } else {
+            GuideBar()
+            let melody = app.guideNotes.byLine
             TimelineView(.periodic(from: .now, by: app.playing ? 0.05 : 0.5)) { _ in
                 let b = app.songBeat
                 let p = app.prompt(at: b)
+                let now = app.playing || b > 0.01 ? p.now : nil
+                let notes = now.flatMap { melody[$0] } ?? []
                 SingLines(
-                    lines: lines, at: at, now: app.playing || b > 0.01 ? p.now : nil, next: p.next,
-                    left: app.playing && p.left <= 4 ? Int(p.left.rounded(.up)) : nil
-                ) { app.sing(from: $0) }.equatable()
+                    lines: lines, at: at, now: now, next: p.next, left: app.playing && p.left <= 4 ? Int(p.left.rounded(.up)) : nil,
+                    notes: notes, step: notes.lastIndex { $0.time <= b + 0.03 }, sing: { app.sing(from: $0) }, ask: { app.askForMelody(line: $0) }
+                ).equatable()
             }
             if cues.isEmpty {
                 VStack(spacing: 8) {
                     Text("These lines don’t know yet when they’re sung.").foregroundStyle(.secondary)
-                    Button("Tap Them In…") { app.startTiming() }.buttonStyle(.borderedProminent)
+                    HStack {
+                        Button("Tap Them In…") { app.startTiming() }
+                        Button("Ask Claude for a Melody") { app.askForMelody() }.buttonStyle(.borderedProminent)
+                    }
                 }.font(.callout).padding(14)
             }
         }
@@ -113,9 +120,13 @@ struct SingTools: View {
 }
 /// Drawn again only when the line or the count changes, not at every tick.
 struct SingLines: View, Equatable {
-    var lines: [String], at: [Int: Double], now: Int?, next: Int?, left: Int?, sing: (Double) -> Void
+    var lines: [String], at: [Int: Double], now: Int?, next: Int?, left: Int?
+    /// The melody of the line that's sung now, and how far it has come.
+    var notes: [GridNote] = [], step: Int?
+    var sing: (Double) -> Void, ask: (Int) -> Void
     static func == (a: Self, b: Self) -> Bool {
-        a.lines == b.lines && a.at == b.at && a.now == b.now && a.next == b.next && a.left == b.left
+        a.lines == b.lines && a.at == b.at && a.now == b.now && a.next == b.next && a.left == b.left && a.step == b.step
+            && a.notes == b.notes
     }
     var body: some View {
         ScrollViewReader { sv in
@@ -129,9 +140,13 @@ struct SingLines: View, Equatable {
                                 .top, 14)
                         } else if !t.isEmpty {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(t).font(.title3.weight(i == now ? .bold : .medium)).foregroundStyle(
-                                    Color.primary.opacity(i == now ? 1 : i == next ? 0.6 : 0.32)
-                                ).fixedSize(horizontal: false, vertical: true)
+                                Group {
+                                    if i == now, let step, notes.indices.contains(step) {
+                                        Text(Lyrics.lit(t, notes, at: notes[step].time))
+                                    } else {
+                                        Text(t).foregroundStyle(Color.primary.opacity(i == now ? 1 : i == next ? 0.6 : 0.32))
+                                    }
+                                }.font(.title3.weight(i == now ? .bold : .medium)).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 0)
                                 if i == next, let left {
                                     Text("\(max(1, left))").font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(.tint)
@@ -140,6 +155,10 @@ struct SingLines: View, Equatable {
                             }.contentShape(Rectangle()).onTapGesture { if let b = at[i] { sing(b) } }.help(
                                 at[i] == nil ? "This line has no place in the song yet" : "Sing from here"
                             ).id(i).accessibilityElement(children: .combine).accessibilityAddTraits(at[i] == nil ? [] : .isButton)
+                                .contextMenu {
+                                    if let b = at[i] { Button("Sing from Here") { sing(b) } }
+                                    Button("Ask Claude for a Melody for This Line") { ask(i) }
+                                }
                         }
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 12).padding(.bottom, 160)
@@ -190,12 +209,21 @@ struct Prompter: View {
     private func line(_ i: Int?, _ l: [String]) -> String { i.flatMap { l.indices.contains($0) ? Lyrics.words(l[$0]) : nil } ?? "" }
     var body: some View {
         if !app.cues.isEmpty {
+            let g = app.guideNotes
+            // Once is enough: with the Sing view open it runs there.
+            if app.hearsGuide, !g.notes.isEmpty, !(app.writing && app.singing) { GuideStrip(height: 84).padding(.horizontal, 14) }
             TimelineView(.periodic(from: .now, by: 0.05)) { _ in
                 let b = app.songBeat
                 let p = app.prompt(at: b)
                 let l = (app.lyrics ?? "").components(separatedBy: "\n")
                 VStack(spacing: 3) {
-                    Text(p.now == nil ? " " : line(p.now, l)).font(.title2.weight(.bold))
+                    Group {
+                        if let i = p.now, let n = g.byLine[i], n[0].time <= b + 0.03 {
+                            Text(Lyrics.lit(line(i, l), n, at: b))
+                        } else {
+                            Text(p.now == nil ? " " : line(p.now, l))
+                        }
+                    }.font(.title2.weight(.bold))
                     HStack(spacing: 8) {
                         if p.left <= 4 {
                             Text("\(max(1, Int(p.left.rounded(.up))))").font(.headline).monospacedDigit().foregroundStyle(.tint)
@@ -242,7 +270,7 @@ struct SungSection: View {
             }
         }.task(
             id:
-                "\(app.useID ?? "")\(app.use?.skip ?? 0)\(app.use?.span ?? 0)\(clip.id)\(clip.comp)\(clip.takes)\(clip.start)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(app.lyrics ?? "")\(app.head.key)"
+                "\(app.useID ?? "")\(app.use?.skip ?? 0)\(app.use?.span ?? 0)\(clip.id)\(clip.comp)\(clip.takes)\(clip.start)\(clip.denoise ?? 0)\(clip.repair?.hashValue ?? 0)\(app.lyrics ?? "")\(app.head.key)\(app.guideNotes.notes.hashValue)"
         ) {
             let c = clip
             let s = app.song

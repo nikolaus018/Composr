@@ -150,10 +150,15 @@ struct TimingSection: View {
     @Environment(AppModel.self) private var app
     var clip: AudioClip, change: ClipChange
     var body: some View {
+        // On tracks the other voice lies in regions of its own, beside this one.
+        let here = (app.useID.flatMap { app.song.origin(of: $0) } ?? 0) + clip.start
         let others = app.song.parts.filter { t in
-            t.kind == .audio && t.id != app.trackID
-                && app.section?.parts[t.id]?.clips.contains { $0.start < clip.start + clip.length && $0.start + $0.length > clip.start }
-                    == true
+            guard t.kind == .audio, t.id != app.trackID, !app.song.isGuide(t.id) else { return false }
+            return app.song.isTracked
+                ? app.song.regions(on: t.id).contains { $0.use.muted != true && $0.start < here + clip.length && $0.end > here }
+                : app.section?.parts[t.id]?.clips.contains {
+                    $0.start < clip.start + clip.length && $0.start + $0.length > clip.start
+                } == true
         }
         let to = others.contains { $0.id == clip.align?.to } ? clip.align?.to : nil
         if !others.isEmpty {

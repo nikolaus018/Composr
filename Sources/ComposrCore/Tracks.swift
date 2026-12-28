@@ -33,6 +33,27 @@ public struct KeyChange: Codable, Hashable, Sendable {
         self.key = key
     }
 }
+extension Track {
+    /// The same track as one of its own: its effects and layers have names of their own, and its curves know them. What's kept beside the music, other versions and the lock, stays with the first one.
+    public func copied() -> Track {
+        var t = self
+        t.id = newID()
+        t.alternatives = nil
+        t.alternative = nil
+        t.locked = nil
+        for i in t.effects.indices {
+            let n = newID()
+            let was = "fx.\(t.effects[i].id)."
+            for k in (t.automation ?? []).indices where t.automation![k].target.hasPrefix(was) {
+                t.automation![k].target = "fx.\(n)." + t.automation![k].target.dropFirst(was.count)
+            }
+            t.effects[i].id = n
+        }
+        for i in (t.layers ?? []).indices { t.layers![i].id = newID() }
+        for i in (t.automation ?? []).indices { t.automation![i].id = newID() }
+        return t
+    }
+}
 extension Song {
     /// The key at a beat of the song.
     public func key(at b: Double) -> Key { keyTrack?.last { $0.beat <= b + 0.01 }?.key ?? key }
@@ -305,7 +326,7 @@ extension Song {
                         let skip = from - at
                         let first = skip > 0 ? AutomationLane(target: l.target, points: q).value(at: skip) ?? q[0].value : q[0].value
                         let limit = to < at + p.natural - 0.001 ? to - at : Double.infinity
-                        var w =
+                        let w =
                             [AutomationPoint(from, first)]
                             + q.filter { ($0.beat <= limit || $0.beat == q[0].beat) && $0.beat >= skip }.map {
                                 var r = $0

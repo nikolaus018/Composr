@@ -195,7 +195,9 @@ public enum MIDIFile {
         func chunk(_ ev: [(Int, [UInt8])]) -> [UInt8] {
             var b: [UInt8] = []
             var last = 0
-            for (t, e) in ev.sorted(by: { ($0.0, $0.1[0] & 0xF0 == 0x80 ? 0 : 1) < ($1.0, $1.1[0] & 0xF0 == 0x80 ? 0 : 1) }) {
+            // A note ends before the next one begins, and a syllable stands before the note that sings it.
+            func rank(_ e: [UInt8]) -> Int { e[0] & 0xF0 == 0x80 ? 0 : e[0] == 0xFF ? 1 : 2 }
+            for (t, e) in ev.sorted(by: { ($0.0, rank($0.1)) < ($1.0, rank($1.1)) }) {
                 b += vlq(max(0, t - last)) + e
                 last = max(last, t)
             }
@@ -203,7 +205,9 @@ public enum MIDIFile {
             return Array("MTrk".utf8) + be(b.count, 4) + b
         }
         func text(_ k: UInt8, _ s: String) -> [UInt8] {
-            let u = Array(s.utf8.prefix(127))
+            var s = s
+            while s.utf8.count > 127 { s.removeLast() }  // never through the middle of a letter
+            let u = Array(s.utf8)
             return [0xFF, k, UInt8(u.count)] + u
         }
         var meta: [(Int, [UInt8])] = [(0, [0xFF, 0x58, 4, UInt8(song.meterTop), UInt8(log2(Double(song.meterBottom))), 24, 8])]
@@ -245,6 +249,7 @@ public enum MIDIFile {
                     where n.start < limit - 0.001 && (skip == 0 || n.start >= skip - 0.001) {
                         let a = Int(((at + n.start) * Double(ppq)).rounded())
                         let b = max(a + 1, Int(((at + min(n.end, limit)) * Double(ppq)).rounded()))
+                        if let w = n.lyric { tracks[id, default: []].append((a, text(5, w))) }
                         tracks[id, default: []] += [
                             (a, [0x90 | ch, UInt8(n.pitch), UInt8(max(1, min(127, n.velocity * 127)))]),
                             (b, [0x80 | ch, UInt8(n.pitch), 0]),
@@ -272,7 +277,7 @@ public enum MIDIFile {
         var out = Array("MThd".utf8) + be(6, 4) + be(1, 2) + be(list.count + 1, 2) + be(ppq, 2) + chunk(meta)
         for (i, t) in list.enumerated() {
             let ch = UInt8([0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15][i % 15])
-            let ev = tracks[t.id]!.map { (time, e) -> (Int, [UInt8]) in t.kind == .drums ? (time, e) : (time, [e[0] | ch] + e.dropFirst()) }
+            let ev = tracks[t.id]!.map { (time, e) -> (Int, [UInt8]) in t.kind == .drums || e[0] == 0xFF ? (time, e) : (time, [e[0] | ch] + e.dropFirst()) }
             out += chunk([(0, text(3, t.name))] + ev)
         }
         return Data(out)

@@ -38,6 +38,7 @@ extension MIDIFile {
             var name = ""
             var program = [Int](repeating: 0, count: 16)
             var open: [Int: [(tick: Int, velocity: Double)]] = [:]
+            var sung: [Int: String] = [:]
             var notes: [Int: [PlayedNote]] = [:]
             var turns: [Int: [ControlLane.Kind: [AutomationPoint]]] = [:]
             func turn(_ ch: Int, _ k: ControlLane.Kind, _ v: Double) {
@@ -62,7 +63,7 @@ extension MIDIFile {
                 notes[ch, default: []].append(
                     PlayedNote(
                         pitch: pitch, start: Double(on.tick) / Double(ppq), length: max(0.02, Double(now - on.tick) / Double(ppq)),
-                        velocity: on.velocity))
+                        velocity: on.velocity, lyric: sung[on.tick]))
             }
             while i < end {
                 guard let wait = length(), i < end else { break }
@@ -83,6 +84,9 @@ extension MIDIFile {
                     if kind == 0x03, name.isEmpty {
                         name = String(decoding: b[i..<i + n], as: UTF8.self).trimmingCharacters(
                             in: .whitespacesAndNewlines.union(.controlCharacters))
+                    } else if kind == 0x05, n > 0 {
+                        let t = String(decoding: b[i..<i + n], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+                        if !t.isEmpty { sung[tick] = String(t.prefix(40)) }
                     } else if kind == 0x51, n == 3, int(i, 3) > 0 {
                         let t = min(300, max(20, (60_000_000 / Double(int(i, 3)) * 100).rounded() / 100))
                         if out.tempo == nil { out.tempo = t }

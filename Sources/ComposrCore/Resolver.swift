@@ -18,6 +18,8 @@ public struct ResolvedNote: Hashable, Sendable {
     public var gated: Bool
     /// Only there to be seen.
     public var muted = false
+    /// The syllable that's sung on it.
+    public var lyric: String?
     public var end: Double { start + length }
 }
 
@@ -280,7 +282,8 @@ public enum Resolver {
                             start: start, length: max(0.02, n.length ?? (len - n.offset)),
                             velocity: min(
                                 1, max(0.02, p.velocity * n.velocity * (rolls > 1 ? 0.75 + 0.25 * Double(k + 1) / Double(rolls) : 1))),
-                            raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated, muted: n.muted == true))
+                            raw: p.o.raw, tied: previousConnects && p.art.style == .legato && k == 0, gated: gated, muted: n.muted == true,
+                            lyric: k == 0 ? n.lyric : nil))
                 }
             }
         }

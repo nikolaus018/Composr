@@ -80,7 +80,11 @@ extension Song {
     }
     /// A channel for another voice that sounds like this one: same effects, level and input, nothing sung on it yet.
     public func voice(like t: Track?, named n: String? = nil) -> Track {
-        var v = t ?? Track(name: "Voice", kind: .audio, effects: Song.vocalChain, volume: 0)
+        var v = (t ?? Track(name: "Voice", kind: .audio, effects: Song.vocalChain, volume: 0)).copied()
+        // Its curves were drawn for what was sung there, and it's meant to be seen.
+        v.automation = nil
+        v.hidden = nil
+        v.notes = nil
         if t == nil, track("reverb") != nil { v.sends = ["reverb": -20] }
         let base =
             n ?? t.map { x in
@@ -88,7 +92,6 @@ extension Song {
                 return w.count > 1 && Int(w.last!) != nil ? w.dropLast().joined(separator: " ") : x.name
             } ?? "Voice"
         let used = Set(tracks.map { $0.name.lowercased() })
-        v.id = newID()
         v.takes = t.flatMap { takeStyle(of: $0.id) }
         v.takes?.harmonies = nil
         v.takes?.align = nil  // they belong to the one voice they were set for

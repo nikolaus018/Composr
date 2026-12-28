@@ -191,7 +191,10 @@ struct BrowserView: View {
     /// What the keyboard comes to first.
     private func first(_ b: Browser) -> String? {
         if b.kind == .samples { return b.query.isEmpty ? pick : found.first?.url.path }
-        if !b.query.isEmpty { return SoundNotes.named(b.query).first?.name }
+        if !b.query.isEmpty {
+            let mine = Shelf.now.soundNames.first { $0.localizedCaseInsensitiveContains(b.query) }
+            return mine.map { AppModel.mine + $0 } ?? SoundNotes.named(b.query).first?.name
+        }
         let now = app.track?.sound?.sampler == nil ? app.track?.sound?.preset : nil
         return now.flatMap { n in b.open.contains(Library.preset(n).category) ? n : nil }
             ?? Library.presets.first { b.stars.contains($0.name) || b.open.contains($0.category) }?.name

@@ -31,6 +31,7 @@ extension AppModel {
             c.trimEnd(to: r.upperBound)
             c.trimStart(by: r.lowerBound)
         }
+        let place = c.start
         c.start = 0
         var y = SongSection(name: c.name, bars: max(1, Int((c.length / song.barLength).rounded(.up))))
         y.tempo = x.tempo
@@ -38,6 +39,12 @@ extension AppModel {
         var s = song
         s.sections = [y]
         s.arrangement = [SectionUse(section: y.id, at: 0, row: 0)]
+        // Cut out where it lies, so automation, tempo and key are the ones it's heard with.
+        if s.isTracked, let u = useID, let o = song.origin(of: u) {
+            let at = o + place
+            s.arrangement[0].at = at
+            s = s.excerptForBounce(at, at + max(1, c.length))
+        }
         return await saveSample(s, n ?? (track?.name ?? c.name))
     }
     private func saveSample(_ given: Song, _ name: String) async -> URL? {

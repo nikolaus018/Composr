@@ -695,6 +695,10 @@ struct HelpView: View {
                     ("Sing it again", "Adds a take. Choose whether you hear the new one, the earlier one, or both at once"),
                     ("Sing a few bars again", "Drag across them on the track, then record. Everything around them stays"),
                     ("⌥-click a record button", "That track records along with the others, from its own input"),
+                    (
+                        "Guide melody",
+                        "Notes with your words on them, to sing along to. Write them yourself, or ask Claude. They're never in the finished song"
+                    ),
                     ("Level and tuning", "Set once for a voice. Every later take has them"),
                     ("Microphone", "Choose it and check its level under the voices"),
                     ("Click a take", "Use that take there. Drag across it to use only a part"),

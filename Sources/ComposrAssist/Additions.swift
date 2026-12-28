@@ -57,7 +57,7 @@ public enum Additions {
     /// What's new in a song. Tracks to sing on, buses and the master don't count, and neither does a copy or a drum on a track of its own.
     public static func find(from old: Song, to new: Song) -> [Added] {
         var o: [Added] = []
-        for t in new.parts where sounds(t) && !new.isVoice(t) {
+        for t in new.parts where sounds(t) && !new.isVoice(t) && t.guide != true {
             guard let was = old.track(t.id), !empty(was, old) else {
                 let own = source(t, new)
                 if empty(t, new) || old.parts.contains(where: { !empty($0, old) && !source($0, old).isDisjoint(with: own) }) { continue }
@@ -113,6 +113,7 @@ public enum Additions {
     /// A new beat is its core first, so nobody has to wait for a whole song on the wrong loop.
     public static func tooMuch(_ s: Song, quotes: [String], said: String) -> String? {
         guard real(quotes, in: said).isEmpty else { return nil }
+        let s = s.withoutGuides()
         let bars = (s.totalBeats / s.barLength).rounded(.up)
         let n = s.parts.filter { sounds($0) && !s.isVoice($0) && !empty($0, s) }.count
         guard bars > 8.01 || n > 5 else { return nil }

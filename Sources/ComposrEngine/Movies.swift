@@ -61,9 +61,17 @@ public enum Movies {
             let d = try await s.load(.duration)
             try ca.insertTimeRange(CMTimeRange(start: .zero, duration: min(d, long)), of: t, at: .zero)
         }
-        try? FileManager.default.removeItem(at: out)
         guard let e = AVAssetExportSession(asset: c, presetName: AVAssetExportPresetPassthrough) else { throw MovieError.failed }
-        try await e.export(to: out, as: out.pathExtension.lowercased() == "mp4" ? .mp4 : .mov)
+        // Written beside it first: the file being replaced may be the very movie this is made from.
+        let mp4 = out.pathExtension.lowercased() == "mp4"
+        let new = out.deletingLastPathComponent().appendingPathComponent(".\(newID()).\(mp4 ? "mp4" : "mov")")
+        defer { try? FileManager.default.removeItem(at: new) }
+        try await e.export(to: new, as: mp4 ? .mp4 : .mov)
+        if FileManager.default.fileExists(atPath: out.path) {
+            _ = try FileManager.default.replaceItemAt(out, withItemAt: new)
+        } else {
+            try FileManager.default.moveItem(at: new, to: out)
+        }
     }
     /// Hours, minutes, seconds and frames, as editors write them.
     public static func timecode(_ s: Double, rate: Double) -> String {

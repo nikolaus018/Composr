@@ -80,6 +80,7 @@ public enum Describe {
         ]
         if let n = t.sound?.pads?.count, n > 0 { d.append("\(n) of its drums are real samples") }
         if abs(t.pan) > 0.01 { d.append("\(Int((abs(t.pan) * 100).rounded())) \(t.pan < 0 ? "left" : "right")") }
+        if t.guide == true { d.append("guide melody to sing along to, not part of the mix or of exports") }
         if t.mute { d.append("MUTED") }
         if t.solo { d.append("SOLO") }
         if let g = t.group { d.append("group \(g)\(s.folded?.contains(g) == true ? " (folded into one row)" : "")") }
@@ -401,6 +402,7 @@ public enum Ear {
                 let at = q?.origin ?? 0
                 var sung = Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store, within: q.map { $0.start...$0.end })
                 sung.before = Notation.before
+                if let l = Notation.lines { sung.lines = l }
                 return
                     "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). "
                     + sung.detail
@@ -511,7 +513,7 @@ public enum Ear {
             }
         let list =
             only.map { [$0] }
-            ?? s.parts.filter { t in !t.mute && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.isEmpty == false } }
+            ?? s.parts.filter { t in !t.mute && t.guide != true && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.isEmpty == false } }
         guard !list.isEmpty else { return "\(title) is silent: nothing plays in it." }
         // The whole mix and every track at once.
         let jobs: [Track?] = only == nil ? [nil] + list : list
@@ -618,7 +620,14 @@ public enum Ear {
         }
         // What the notes say, which no meter shows.
         if only == nil {
-            for id in secs { if let x = s.section(id) { tips += Critic.clashes(s, x).map { (secs.count > 1 ? x.name + ": " : "") + $0 } } }
+            // On tracks every region stands alone, so they're put together first the way they sound together.
+            let whole = s.isTracked ? s.asPatterns(loose: false) : s
+            for x in whole.sections where s.isTracked || secs.contains(x.id) {
+                let at = s.isTracked ? whole.arrangement.first { $0.section == x.id }?.at ?? 0 : 0
+                tips += Notation.$before.withValue(Notation.before + at) { Critic.clashes(whole, x) }.map {
+                    (whole.sections.count > 1 ? x.name + ": " : "") + $0
+                }
+            }
             let bass = tracks.filter { h in list.contains { $0.name == h.name && Library.preset($0.sound?.preset ?? "").category == "Bass" }
             }
             let kit = tracks.filter { h in list.contains { $0.name == h.name && $0.kind == .drums } }

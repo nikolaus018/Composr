@@ -258,7 +258,6 @@ extension Assistant {
             guard let n = a[k].number, (1...2000).contains(n) else { throw AssistError("\"\(k)\" is a bar number from 1 to 2000.") }
         }
         let w = a["action"].text ?? ""
-        let bar = app.song.barLength
         let at = a["bar"].number.map { app.song.beat(bar: $0) }
         if w == "stop" {
             app.stop()

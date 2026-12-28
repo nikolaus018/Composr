@@ -3,7 +3,10 @@ import Foundation
 /// A key press as it arrived, in beats from the start of the section.
 public struct PlayedNote: Hashable, Sendable {
     public var pitch: Int, start: Double, length: Double, velocity: Double
-    public init(pitch: Int, start: Double, length: Double, velocity: Double) {
+    /// The syllable that's sung on it.
+    public var lyric: String?
+    public init(pitch: Int, start: Double, length: Double, velocity: Double, lyric: String? = nil) {
+        self.lyric = lyric
         self.pitch = pitch
         self.start = start
         self.length = length

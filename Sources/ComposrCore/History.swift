@@ -108,36 +108,48 @@ public enum SongDiff {
         }
         if a.tempo != b.tempo { add(.changed, "Tempo", "\(fmt(a.tempo)) → \(fmt(b.tempo))") }
         if a.key != b.key { add(.changed, "Key", "\(a.key.name) → \(b.key.name)") }
-        if a.barLength != b.barLength { add(.changed, "Meter", "\(a.meterTop)/\(a.meterBottom) → \(b.meterTop)/\(b.meterBottom)") }
+        if a.meterTop != b.meterTop || a.meterBottom != b.meterBottom { add(.changed, "Meter", "\(a.meterTop)/\(a.meterBottom) → \(b.meterTop)/\(b.meterBottom)") }
 
         if a.tempoTrack != b.tempoTrack { add(.changed, "Tempo Changes", "\(a.tempoTrack?.count ?? 0) → \(b.tempoTrack?.count ?? 0)") }
         if a.keyTrack != b.keyTrack { add(.changed, "Key Changes", "\(a.keyTrack?.count ?? 0) → \(b.keyTrack?.count ?? 0)") }
         if a.meterTrack != b.meterTrack { add(.changed, "Time Signatures", "\(a.meterTrack?.count ?? 0) → \(b.meterTrack?.count ?? 0)") }
         if (a.lyrics ?? "") != (b.lyrics ?? "") { add(.changed, "Lyrics") }
+        if (a.harmony ?? []) != (b.harmony ?? []) { add(.changed, "Chords") }
+        if (a.markers ?? []) != (b.markers ?? []) {
+            func names(_ s: Song) -> String { (s.markers ?? []).isEmpty ? "none" : s.markers!.map(\.name).joined(separator: ", ") }
+            add(.changed, "Parts", names(a) == names(b) ? "moved" : "\(names(a)) → \(names(b))")
+        }
+        if a.tuning != b.tuning { add(.changed, "Concert Pitch") }
+        // Songs made of tracks hold regions, the ones from before patterns.
+        let piece = b.isTracked ? "region" : "pattern"
 
         for t in b.tracks {
             guard let o = a.track(t.id) else {
-                add(.added, t.name, "channel", track: t.id)
+                add(.added, t.name, "track", track: t.id)
                 continue
             }
             var d: [String] = []
-            if o.sound != t.sound { d.append("sound") }
+            if o.sound != t.sound || o.layers != t.layers || o.noteEffects != t.noteEffects || o.low != t.low || o.high != t.high {
+                d.append("sound")
+            }
             if o.effects != t.effects { d.append("effects") }
             if o.volume != t.volume || o.pan != t.pan || o.sends != t.sends || o.mute != t.mute || o.solo != t.solo
                 || o.soloPads != t.soloPads || o.output != t.output
             {
                 d.append("mix")
             }
+            if (o.automation ?? []) != (t.automation ?? []) { d.append("automation") }
+            if o.guide != t.guide { d.append(t.guide == true ? "a guide melody" : "no guide melody") }
             if o.name != t.name { d.append("renamed from \(o.name)") }
             if !d.isEmpty { add(.changed, t.name, d.joined(separator: ", "), track: t.id) }
         }
-        for t in a.tracks where b.track(t.id) == nil { add(.removed, t.name, "channel", track: t.id) }
+        for t in a.tracks where b.track(t.id) == nil { add(.removed, t.name, "track", track: t.id) }
 
         let changedRhythms = Set(b.rhythms.filter { r in a.rhythm(r.id).map { $0 != r } ?? false }.map(\.id))
         let changedFeels = Set(b.feels.filter { f in a.feel(f.id).map { $0 != f } ?? false }.map(\.id))
         for s in b.sections {
             guard let o = a.section(s.id) else {
-                add(.added, s.name, "pattern", section: s.id)
+                add(.added, s.name, piece, section: s.id)
                 continue
             }
             if o.name != s.name { add(.changed, s.name, "renamed from \(o.name)", section: s.id) }
@@ -160,12 +172,13 @@ public enum SongDiff {
                 }
             }
         }
-        for s in a.sections where b.section(s.id) == nil { add(.removed, s.name, "pattern", section: s.id) }
+        for s in a.sections where b.section(s.id) == nil { add(.removed, s.name, piece, section: s.id) }
         if a.arrangement != b.arrangement {
             add(
                 .changed, "Playlist",
                 a.arrangement.count == b.arrangement.count
-                    ? "blocks moved or changed" : "\(a.arrangement.count) → \(b.arrangement.count) blocks")
+                    ? "\(b.isTracked ? "regions" : "blocks") moved or changed"
+                    : "\(a.arrangement.count) → \(b.arrangement.count) \(b.isTracked ? "regions" : "blocks")")
         }
         return out
     }
@@ -182,6 +195,19 @@ public enum SongDiff {
             }
         } else {
             d.tracks.removeAll { $0.id == id }
+        }
+        if src.isTracked, d.isTracked {
+            // Its regions are the track's own, so they come as a whole, each where it was.
+            let mine = Set(d.sections.filter { $0.track == id }.map(\.id))
+            d.sections.removeAll { mine.contains($0.id) }
+            d.arrangement.removeAll { mine.contains($0.section) }
+            for var s in src.sections where s.track == id {
+                for (t, p) in s.parts { s.parts[t] = bring(p, from: src, into: &d) }
+                d.sections.append(s)
+                d.arrangement += src.arrangement.filter { $0.section == s.id }
+            }
+            for f in src.files where !d.files.contains(where: { $0.id == f.id }) { d.files.append(f) }
+            return d
         }
         for i in d.sections.indices {
             guard let s = src.section(d.sections[i].id) else { continue }
@@ -221,6 +247,12 @@ public enum SongDiff {
             }
         }
         if let i = d.sectionIndex(id) { d.sections[i] = s } else { d.sections.append(s) }
+        if src.isTracked, d.isTracked, !d.arrangement.contains(where: { $0.section == id }) {
+            // It was deleted from the song, so it goes back where it lay.
+            let back = src.arrangement.filter { $0.section == id }
+            d.arrangement += back
+            d.makeRoom(for: back.map(\.id))
+        }
         for f in src.files where !d.files.contains(where: { $0.id == f.id }) { d.files.append(f) }
         return d
     }

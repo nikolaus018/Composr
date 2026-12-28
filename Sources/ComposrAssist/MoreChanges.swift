@@ -282,7 +282,7 @@ extension Changes {
                 let all = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels)
                 let mine = all.filter { $0.time >= lo - 0.02 && $0.time < hi - 0.02 }
                 guard !mine.isEmpty else { throw AssistError("\(t.name) has no notes there.") }
-                let new = tool.apply(mine, key: s.key, tempo: cx.tempo, length: cx.length)
+                let new = tool.apply(mine, key: s.key(at: Notation.before + mine[0].time), tempo: cx.tempo, length: cx.length)
                 n = mine.count
                 lost = tool == .half ? mine.count - new.count : 0
                 let g = s.feel(p.feel)?.grid ?? 0.25
@@ -686,10 +686,13 @@ extension Changes {
                 } else {
                     let w = try c.song.find(track: n, c.focus)
                     guard w.kind == .audio, w.id != t.id else { throw AssistError("\"align_to\" is another voice.") }
-                    guard
-                        c.song.part(w.id, at)?.clips.contains(where: { $0.start < x.start + x.length && $0.start + $0.length > x.start })
-                            == true
-                    else {
+                    // On tracks the other voice lies in regions of its own, beside this one.
+                    let here = Notation.before + x.start
+                    let along =
+                        c.song.isTracked
+                        ? c.song.regions(on: w.id).contains { $0.use.muted != true && $0.start < here + x.length && $0.end > here }
+                        : c.song.part(w.id, at)?.clips.contains { $0.start < x.start + x.length && $0.start + $0.length > x.start } == true
+                    guard along else {
                         throw AssistError("\(w.name) sings nothing at that place in \(c.song.title(at)), so there's nothing to follow.")
                     }
                     x.align = Alignment(to: w.id, amount: x.align?.amount ?? 1)
@@ -999,7 +1002,11 @@ extension Changes {
                 c.said = "Wrote under line \((n ?? max(0, l.count - 1)) + 1)"
             case "replace":
                 guard let n, l.indices.contains(n) else { throw AssistError("Say which line to replace.") }
-                l.replaceSubrange(n...n, with: t.components(separatedBy: "\n"))
+                // The line is still sung where it was, unless the new words say otherwise.
+                let place = l[n].dropLast(Lyrics.words(l[n]).count)
+                var new = t.components(separatedBy: "\n")
+                if Lyrics.words(new[0]) == new[0], Lyrics.isSung(new[0]) { new[0] = place + new[0] }
+                l.replaceSubrange(n...n, with: new)
                 c.said = "Changed line \(n + 1)"
             case "remove":
                 guard let n, l.indices.contains(n) else { throw AssistError("Say which line to remove.") }

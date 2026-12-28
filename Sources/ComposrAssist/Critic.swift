@@ -69,7 +69,7 @@ public enum Critic {
             let cx = SectionContext(song: s, section: sec)
             let a = Double(i) * bar
             let t = s.parts.compactMap { t -> String? in
-                guard !t.mute, let q = sec.parts[t.id], !q.muted else { return nil }
+                guard !t.mute, t.guide != true, let q = sec.parts[t.id], !q.muted else { return nil }
                 let hits =
                     q.lanes.filter { !$0.muted }.flatMap { l -> [String] in
                         t.kind == .drums
@@ -120,7 +120,7 @@ public enum Critic {
     }
     static func lines(_ s: Song, _ sec: Section) -> [Line] {
         let cx = SectionContext(song: s, section: sec)
-        return s.parts.filter { !$0.mute && $0.kind == .instrument && $0.sound?.sampler?.slices.isEmpty != false }.compactMap { t in
+        return s.parts.filter { !$0.mute && $0.guide != true && $0.kind == .instrument && $0.sound?.sampler?.slices.isEmpty != false }.compactMap { t in
             guard let p = sec.parts[t.id], !p.muted, !p.lanes.isEmpty else { return nil }
             let c = Library.preset(t.sound?.preset ?? "")
             let n = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels)

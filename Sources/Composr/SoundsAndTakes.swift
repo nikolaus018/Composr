@@ -51,7 +51,9 @@ extension AppModel {
         var made: ID?
         edit(label: "Move Take to Its Own Track") { made = $0.layer(take: take, of: clip, on: t, in: x) }
         if let made, let n = song.track(made)?.name {
-            pane = .steps
+            // Its row is where its own level and effects are.
+            trackID = made
+            pane = .roll
             notice = "That take is on \(n) now, with a level, pan and effects of its own."
         }
     }

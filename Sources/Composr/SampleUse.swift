@@ -71,7 +71,7 @@ extension AppModel {
                     let l = Lane(name: title, rhythm: "", articulation: Articulation(.legato), follow: .off)
                     let (l2, r) = NoteEdit.write(
                         p.notes.map {
-                            GridNote(lane: l.id, time: $0.start, pitch: $0.pitch, velocity: $0.velocity, length: $0.length, exact: true)
+                            GridNote(lane: l.id, time: $0.start, pitch: $0.pitch, velocity: $0.velocity, length: $0.length, exact: true, lyric: $0.lyric)
                         }, to: l, in: SectionContext(chords: [], length: len, bar: bar, tempo: s.tempo, key: s.key), grid: 0.25)
                     for c in p.controls { part.setControl(c) }
                     s.rhythms.append(r)

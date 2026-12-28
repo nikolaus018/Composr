@@ -57,6 +57,25 @@ extension Song {
             let rest = max(0, b - k * old)
             return k * new + (rest < 1e-6 ? 0 : min(rest, max(0, new - 0.25)))
         }
+        // What belongs to the whole song stays in its bars as well: chords, parts, changes of tempo and key, automation.
+        harmony = harmony.map { fit($0, .infinity) }
+        markers = markers?.compactMap { m in
+            let a = bars(m.at)
+            let l = bars(m.end) - a
+            return l > 0.01 ? Marker(id: m.id, name: m.name, at: a, length: l, color: m.color) : nil
+        }
+        tempoTrack = tempoTrack?.map { TempoChange(beat: bars($0.beat), bpm: $0.bpm, glide: $0.glide == true) }
+        keyTrack = keyTrack?.map { KeyChange(beat: bars($0.beat), key: $0.key) }
+        end = end.map(bars)
+        for i in tracks.indices {
+            for k in (tracks[i].automation ?? []).indices {
+                tracks[i].automation![k].points = tracks[i].automation![k].points.map {
+                    var q = $0
+                    q.beat = bars(q.beat)
+                    return q
+                }
+            }
+        }
         func fit(_ c: [ChordEvent], _ end: Double) -> [ChordEvent] {
             var o: [ChordEvent] = []
             for e in c.sorted(by: { $0.beat < $1.beat }) {
@@ -104,13 +123,19 @@ extension Song {
         let fixed = Set(tracks.filter { $0.kind == .drums || $0.sound?.sampler?.slices.isEmpty == false }.map(\.id))
         key = Key(key.tonic + n, key.scale)
         keyTrack = keyTrack?.map { KeyChange(beat: $0.beat, key: Key($0.key.tonic + n, $0.key.scale)) }
-        for i in sections.indices {
-            sections[i].chords = sections[i].chords.map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n)) }
-            for (t, var p) in sections[i].parts where !fixed.contains(t) {
-                lanes(&p.lanes)
-                sections[i].parts[t] = p
+        harmony = harmony?.map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n)) }
+        func all(_ x: inout [Section]) {
+            for i in x.indices {
+                x[i].chords = x[i].chords.map { ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n)) }
+                for (t, var p) in x[i].parts where !fixed.contains(t) {
+                    lanes(&p.lanes)
+                    x[i].parts[t] = p
+                }
             }
         }
+        all(&sections)
+        // Other versions of a track wait in the same key, or switching to one would sound wrong.
+        for i in tracks.indices { for k in (tracks[i].alternatives ?? []).indices { all(&tracks[i].alternatives![k].sections) } }
         for i in arrangement.indices {
             arrangement[i].variation.chords = arrangement[i].variation.chords?.map {
                 ChordEvent(beat: $0.beat, chord: $0.chord.transposed(n))
@@ -178,10 +203,19 @@ extension Song {
         }
         rhythms += made
     }
+    /// Regions of a track that's gone go too. Empty and out of sight, they'd make the song longer than it is.
+    mutating func dropLostRegions() {
+        let there = Set(tracks.map(\.id))
+        let lost = Set(sections.filter { $0.track.map { !there.contains($0) } == true }.map(\.id))
+        guard !lost.isEmpty else { return }
+        sections.removeAll { lost.contains($0.id) }
+        arrangement.removeAll { lost.contains($0.section) }
+    }
     /// Takes a track out everywhere, including what listens or sends to it.
     public mutating func remove(track id: ID) {
         guard track(id)?.kind != .master else { return }
         tracks.removeAll { $0.id == id }
+        dropLostRegions()
         for i in sections.indices { sections[i].parts[id] = nil }
         for i in arrangement.indices { arrangement[i].variation.parts[id] = nil }
         for i in tracks.indices {

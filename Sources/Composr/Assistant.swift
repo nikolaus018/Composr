@@ -653,9 +653,12 @@ import SwiftUI
                 guard app.song.lyrics?.isEmpty == false else { return "There are no lyrics yet." }
                 let r = Lyrics.rhymes(all)
                 let s = app.song
+                func place(_ b: Double) -> String {
+                    Notation.$lines.withValue(s.meterTrack == nil ? nil : s.barLines) { Notation.position(b, bar: s.barLength) }
+                }
                 return "\(Notation.short(s.tempo)) bpm, a bar lasts \(Notation.short(s.barLength * 60 / s.tempo, 1)) seconds.\n"
                     + all.enumerated().map { i, l in
-                        "\(i + 1). \(Lyrics.cue(l, s.barLines).map { "(sung at \(Notation.position($0.beat, bar: s.barLength))) \($0.words)" } ?? l)"
+                        "\(i + 1). \(Lyrics.cue(l, s.barLines).map { "(sung at \(place($0.beat))) \($0.words)" } ?? l)"
                             + (Lyrics.syllables(l) > 0
                                 ? "  (\(Lyrics.syllables(l)) syllables\(r[i].map { ", rhyme \(String(UnicodeScalar(65 + UInt8($0 % 26))))" } ?? ""))"
                                 : "")

@@ -160,7 +160,8 @@ public enum Balancer {
         }
     }
     /// New volumes in decibels. Renders the busiest section, so call it off the main thread.
-    public static func levels(_ song: Song, store: AudioStore) -> [ID: Double] {
+    public static func levels(_ all: Song, store: AudioStore) -> [ID: Double] {
+        let song = all.withoutGuides()
         guard
             let sec = song.sections.max(by: { a, b in
                 a.parts.values.filter { !$0.isEmpty && !$0.muted }.count < b.parts.values.filter { !$0.isEmpty && !$0.muted }.count

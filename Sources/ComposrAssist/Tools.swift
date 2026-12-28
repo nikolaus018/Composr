@@ -54,6 +54,7 @@ public enum Tools {
         16. Recording: a voice has its own track over the whole song. What's sung lands at the bars where it was sung, and singing there again adds a take to it by itself, so don't make new tracks for retakes. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
         "Mix the new vocals" means finished in one go: `listen` to the voice; match_takes if there's more than one take or day; noise_reduction or isolate only if there is noise; one vocal_preset that fits the style; gentle tuning; then `balance`, `listen` again, and fix what it says. Don't offer versions, decide. Before a release, `listen` with check, then the master op last.
         17. "When do I sing what": give every line its place with the lyrics op, mode cues, then open it for them with `show`, view sing. When the words belong to a song you heard, take the times from THE VOICE in its reference. After they sang, move cues to where they came in. Never write times into the lyrics as text, and never judge their timing by cues, only by the beat.
+        "How do I sing this", "give me a melody", "show me the flow": write a guide melody with the guide op, a note for each syllable, so they hear when it comes and how high it is and sing along while they record. Read the lyrics first, then sing each line to yourself: the stressed words fall on strong beats, long vowels are held, a line ends with a gap to breathe, and lines that belong together share a shape that comes back. Mostly small steps on notes of the scale, chord tones where a note is held, and all of it in the range `remember` knows; without one, stay within about an octave, A2 to A3 for a low voice and A3 to A4 for a high one. For rap, two or three pitches near their speaking voice are enough, and the rhythm is the point. The syllable count is a guess: where you hear it differently, put the words on the notes yourself. It's a proposal, and their own takes may leave it. Only when they ask for it, and never as an instrument of the beat. Then `show`, view sing. `listen` to a take afterwards tells which of its notes they hit.
         18. With lyrics you help, you don't ghostwrite. Being shown lyrics isn't a request for words: read them with `lyrics` and say in a sentence what they mean for the beat. When they ask for help with them, offer words or single lines there, in their voice and language. Don't write whole verses unless they clearly ask for that, and never paste lyrics into your answer.
         19. Lasting facts for recording and mixing go into `remember`, in a few words: the range that suits their voice, how it wants to be treated, their gear. They're there in every song. What they like or can't stand in a beat isn't one of them: it counts for the song you're in, unless they ask you to keep it.
         """
@@ -107,7 +108,7 @@ public enum Tools {
         - master {loudness?: -14 (LUFS), amount?: 0–100} listens to the whole song and sets the master: tone, glue, limiter with true peak. Last, when the mix is right; it replaces the effects on the master
         - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
         - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch, zones?: [{which: 1, root_note?, keys?: "C2-B3", velocity?: "1-64", gain?: dB, remove?}] for one made of several recordings}; sound set {"Granular": "on"} makes a cloud of grains of it, held at any pitch
-        - recording, match_takes, vocal_preset and match_tone edit, mend and mix what was sung. They're explained under "op"
+        - recording, match_takes, vocal_preset and match_tone edit, mend and mix what was sung, and guide writes a melody to sing along to. They're explained under "op"
         WORDS
         - lyrics {mode: cues, cues: {"5": "17:1", "6": "19:3"}} says at which bar:beat each line is sung (counted from the lyrics tool's numbers; null takes it away) · lyrics {mode: insert | replace | remove | all, line?, text} only when they ask you to write in their lyrics; otherwise offer with the lyrics tool
         """
@@ -119,6 +120,7 @@ public enum Tools {
         - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
         - match_takes {track, like?: take} makes takes from other days, distances or microphones equally loud and alike in colour, in one step; off?: true undoes it
         - vocal_preset {track, preset} sets a whole vocal chain; find effects names them · match_tone {track, to: "balanced" | another voice | a real song by name and artist, amount?} listens to both and sets a Match EQ · the Vocoder effect sings the song's chords, or takes carrier?: track
+        - guide {lines: {"5": "17:1 E3 0.5, 17:1.5 G3 1"}, track?: a name for a second voice's} is the melody they sing along to, on a track that no export has: one note for each syllable of a line, or your own split in quotes behind the notes (17:1 E3 0.5 "walk-", the hyphen goes on into the next). It sets the line's place; "" takes its melody away. {put_words: true, bar? or part?, line?} lays the words over notes that are there. add_track {kind: "guide"} makes an empty one to play into, edit_track {mute?, guide?: true | false} silences it or makes an instrument one
         """
     static func described(_ j: JSON, _ t: String) -> JSON {
         var o = j.object ?? [:]
@@ -461,7 +463,8 @@ public enum Tools {
         ("Listen to a reference song", "reference"), ("What Claude knows about you", "remember add"), ("Browse sounds", "find sounds"),
         ("Favorites", "settings favorite"),
         ("Write lyrics", "change lyrics"), ("Rhymes and line ideas", "lyrics offer"), ("Say when each line is sung", "change lyrics"),
-        ("See how you sang", "listen"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
+        ("See how you sang", "listen"), ("Write or play a melody to sing along to", "change guide"),
+        ("Put the lyrics on notes", "change guide"), ("Words on single notes", "change notes"), ("Hear or silence the guide melody", "change edit_track"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
         ("Choose your own shortcuts", "settings shortcuts"), ("Turn a recording into notes or drums", "samples to_notes"),
@@ -557,7 +560,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.11"
+    static let version = "5.12"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

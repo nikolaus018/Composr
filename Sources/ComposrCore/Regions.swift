@@ -190,7 +190,7 @@ extension Song {
     /// Lines of the lyrics that are sung in recordings that were moved go along, or they'd light up at the old place.
     private mutating func moveWords(_ from: [Placed], by d: Double) {
         guard let l = lyrics, !l.isEmpty else { return }
-        let sung = from.filter { p in track(of: p.use).flatMap { track($0) }.map(isVoice) == true }
+        let sung = from.filter { p in track(of: p.use).flatMap { track($0) }.map { isVoice($0) || $0.guide == true } == true }
         guard !sung.isEmpty else { return }
         let old = Lyrics.cues(l, barLines)
         // A line can begin with a breath just before the recording does.

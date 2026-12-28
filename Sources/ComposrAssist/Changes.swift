@@ -117,7 +117,7 @@ public enum Changes {
     }
 
     public static var names: [String] { all.keys.sorted() }
-    static let all = basic.merging(more) { a, _ in a }.merging(onTracks) { a, _ in a }
+    static let all = basic.merging(more) { a, _ in a }.merging(onTracks) { a, _ in a }.merging(forGuides) { a, _ in a }
     private static let basic: [String: Op] = [
         "song": Op(keys: ["tempo", "key", "meter", "transpose", "a4", "temperament"]) { c in
             var did: [String] = []
@@ -189,13 +189,7 @@ public enum Changes {
             }
             let len = c.song.length(of: sec)
             var ev = p
-            let bars =
-                Double(
-                    max(
-                        1,
-                        t.contains("|")
-                            ? t.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-                                .reversed().drop { $0.isEmpty }.count : t.split(separator: " ").count)) * bar
+            let bars = Double(Progression.bars(t)) * bar
             if c.o["repeat"].bool != false, !p.isEmpty {
                 var k = 1.0
                 while bars * k < len - 0.01 {
@@ -383,9 +377,22 @@ public enum Changes {
         },
         "add_track": Op(keys: ["name", "sound", "kind", "like", "volume", "pan", "reverb", "echo", "color"]) { c in
             let kind = c.text("kind") ?? "sound"
-            guard ["sound", "voice", "audio", "bus"].contains(kind) else {
+            guard ["sound", "voice", "audio", "bus", "guide"].contains(kind) else {
                 throw AssistError(
-                    "\"kind\" is sound (the default), voice for singing, audio for other recordings, or bus for shared effects.")
+                    "\"kind\" is sound (the default), voice for singing, audio for other recordings, guide for a melody to sing along to, or bus for shared effects."
+                )
+            }
+            if kind == "guide" {
+                guard c.song.isTracked else { throw AssistError("Only songs made of tracks have a guide melody.") }
+                let id = c.song.addGuide(named: c.text("name"))
+                if let q = c.text("sound") {
+                    let p = try sound(q)
+                    guard !p.isDrums else { throw AssistError("\(p.name) is a drum kit, and a guide sings notes.") }
+                    try c.edit(id) { $0.sound = Sound(preset: p.name) }
+                }
+                _ = try mix(&c, id)
+                c.said = "New guide track \(c.song.track(id)!.name), empty so far. What's on it plays along, and exports leave it out"
+                return
             }
             var t: Track
             if let l = c.text("like") {
@@ -434,7 +441,7 @@ public enum Changes {
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "pan_both_sides", "mute", "solo", "reverb", "echo", "sends", "output", "position",
             "color", "input",
-            "stereo_input", "hear_input", "group", "folded", "midi_out", "midi_channel", "sends_before_fader", "hidden", "locked", "notes",
+            "stereo_input", "hear_input", "guide", "group", "folded", "midi_out", "midi_channel", "sends_before_fader", "hidden", "locked", "notes",
         ]) { c in
             let t = try c.track(any: true)
             var did: [String] = []
@@ -464,6 +471,11 @@ public enum Changes {
                 c.song.tracks.insert(x, at: min(Int(n) - 1, c.song.insertion))
                 did.append("moved to row \(Int(n))")
             }
+            if let b = c.o["guide"].bool {
+                guard t.kind == .instrument else { throw AssistError("Only an instrument can be a guide melody.") }
+                try c.edit(t.id) { $0.guide = b ? true : nil }
+                did.append(b ? "a guide to sing along to, left out of exports" : "part of the song, no guide any more")
+            }
             if t.kind == .audio {
                 if let w = c.text("input"), Double(w) == nil {
                     c.o = .object((c.o.object ?? [:]).filter { $0.key != "input" })
@@ -490,14 +502,19 @@ public enum Changes {
             var t = try c.track()
             let old = t.id
             let n = t.name
-            t.id = newID()
+            t = t.copied()
             t.name = c.text("name") ?? "\(n) 2"
-            t.alternatives = nil
-            t.alternative = nil
-            t.locked = nil
             c.song.tracks.insert(t, at: (c.song.trackIndex(old) ?? 0) + 1)
-            for i in c.song.sections.indices { c.song.sections[i].parts[t.id] = c.song.sections[i].parts[old] }
-            for i in c.song.arrangement.indices { c.song.arrangement[i].variation.parts[t.id] = c.song.arrangement[i].variation.parts[old] }
+            if c.song.isTracked {
+                let keep = c.song.tracks
+                c.song.copyRegions(c.song.regions(on: old).map(\.use.id), to: t.id)
+                c.song.tracks = keep
+            } else {
+                for i in c.song.sections.indices { c.song.sections[i].parts[t.id] = c.song.sections[i].parts[old] }
+                for i in c.song.arrangement.indices {
+                    c.song.arrangement[i].variation.parts[t.id] = c.song.arrangement[i].variation.parts[old]
+                }
+            }
             c.said = "Copied \(n) to \(t.name)"
         },
         "delete_track": Op(keys: ["track"]) { c in
@@ -669,11 +686,11 @@ public enum Changes {
                 }
                 p.lanes.removeAll { $0.source == .written && $0.steps.isEmpty }
                 let out = Set(
-                    new.filter { n in !s.key.contains(n.pitch) && cx.chord(at: n.time)?.pitchClasses.contains(mod(n.pitch, 12)) != true }
+                    new.filter { n in !s.key(at: Notation.before + n.time).contains(n.pitch) && cx.chord(at: n.time)?.pitchClasses.contains(mod(n.pitch, 12)) != true }
                         .map { mod($0.pitch, 12) })
                 if !out.isEmpty {
                     warn.append(
-                        "\(out.sorted().map { Pitch.className($0, flats: s.key.prefersFlats) }.joined(separator: ", ")) \(out.count == 1 ? "isn't" : "aren't") in \(s.key.name) or the chord there"
+                        "\(out.sorted().map { Pitch.className($0, flats: s.key.prefersFlats) }.joined(separator: ", ")) \(out.count == 1 ? "isn't" : "aren't") in \(s.key(at: Notation.before + lo).name) or the chord there"
                     )
                 }
             }

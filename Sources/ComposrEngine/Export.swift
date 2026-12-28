@@ -28,6 +28,8 @@ public enum Exporter {
     public static func render(
         _ song: Song, store: AudioStore, scope: PlayScope = .song, stem: ID? = nil, tail: Double = 4, progress: ((Double) -> Bool)? = nil
     ) -> [[Float]] {
+        // A melody that's only there to sing along to belongs to nobody else's ears. Asked for by itself, it's rendered like any other track.
+        let song = stem.map(song.isGuide) == true ? song : song.withoutGuides()
         let plan = Compiler(store: store).compile(song, CompileOptions(scope: scope, wait: true, stem: stem))
         let r = Renderer()
         r.publish(plan)
@@ -158,7 +160,7 @@ public enum Exporter {
     public static func stems(_ song: Song, store: AudioStore, to folder: URL, _ o: ExportOptions, progress: ((Double) -> Bool)? = nil)
         throws -> [URL]
     {
-        var song = song
+        var song = song.withoutGuides()
         if !o.stemEffects {
             for i in song.tracks.indices {
                 song.tracks[i].effects = []

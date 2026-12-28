@@ -12,7 +12,8 @@ public enum ReleaseCheck {
     }
     private static func f(_ v: Double, _ d: Int = 1) -> String { String(format: "%.\(d)f", v).replacingOccurrences(of: "-", with: "−") }
     /// Renders the song, so call it off the main thread.
-    public static func run(_ s: Song, store: AudioStore) -> [Item] {
+    public static func run(_ song: Song, store: AudioStore) -> [Item] {
+        let s = song.withoutGuides()
         var o: [Item] = []
         func add(_ m: Mark, _ t: String, _ d: String) { o.append(Item(mark: m, title: t, detail: d)) }
         let x = Exporter.render(s, store: store, tail: 12)

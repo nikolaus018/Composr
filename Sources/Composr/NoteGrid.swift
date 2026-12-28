@@ -1035,6 +1035,7 @@ final class NoteCanvas: NSView {
             add("Copy", "c") { app.copyPicked() }
             add("Duplicate", "d") { app.duplicatePicked() }
             add("Quantize", "u") { app.quantize() }
+            add("Words\u{2026}") { app.typeWords() }
             m.addItem(.separator())
             let l = NSMenu()
             l.autoenablesItems = false
@@ -1190,12 +1191,13 @@ final class NoteCanvas: NSView {
                 NSColor.white.withAlphaComponent(quiet ? 0.2 : 0.75).setFill()
                 NSBezierPath(roundedRect: NSRect(x: r.minX, y: r.minY, width: 3, height: r.height), xRadius: 1.5, yRadius: 1.5).fill()
             }
-            if rowH >= 19, r.width > 34 {
+            // What's sung on it says more than its name, which the keys on the left show anyway.
+            if rowH >= (n.lyric == nil ? 19 : 12), n.lyric != nil || r.width > 34 {
                 NSAttributedString(
-                    string: noteName(n.pitch, flats: s.key.prefersFlats),
+                    string: n.lyric ?? noteName(n.pitch, flats: s.key.prefersFlats),
                     attributes: [
                         .font: NSFont.systemFont(ofSize: min(12, rowH * 0.5), weight: .semibold),
-                        .foregroundColor: a > 0.55 && !n.muted
+                        .foregroundColor: a > 0.55 && !n.muted && r.width > 24
                             ? Look.ink(s.hue, strong: true) : ink.withAlphaComponent(n.muted ? 0.45 : 0.75),
                     ]
                 ).draw(at: NSPoint(x: r.minX + 7, y: r.midY - min(12, rowH * 0.5) * 0.62))
@@ -1310,7 +1312,7 @@ final class NoteCanvas: NSView {
             e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height))
             e.setAccessibilitySelected(state.picked.contains(NoteKey(n)))
             e.setAccessibilityLabel(
-                "\(noteName(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) / state.unit * 100).rounded() / 100 + 1))\(n.muted ? ", muted" : "")"
+                "\(noteName(n.pitch, flats: state.key.prefersFlats)), bar \(Int(n.time / state.bar) + 1), beat \(String(format: "%g", (n.time.truncatingRemainder(dividingBy: state.bar) / state.unit * 100).rounded() / 100 + 1))\(n.lyric.map { ", sung on \($0)" } ?? "")\(n.muted ? ", muted" : "")"
             )
             e.press = { [weak self] in self?.app?.picked = [NoteKey(n)] }
             return e

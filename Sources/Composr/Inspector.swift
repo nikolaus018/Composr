@@ -255,7 +255,7 @@ struct SelectedNotes: View {
             SwiftUI.Section(
                 n.isEmpty
                     ? "No Notes Selected"
-                    : n.count == 1 ? "Note \(noteName(n[0].pitch, flats: app.song.key.prefersFlats))" : "\(n.count) Notes"
+                    : n.count == 1 ? "Note \(noteName(n[0].pitch, flats: app.keyHere.prefersFlats))" : "\(n.count) Notes"
             ) {
                 Slide(name: "Velocity", value: v, range: 0.05...1, reset: 0.8, text: "\(Int((v * 127).rounded()))") { x in
                     let k = x / max(0.02, v)

@@ -603,7 +603,7 @@ struct ExportView: View {
         let s = app.song
         func plays(_ x: SongSection) -> Bool {
             x.parts.contains { k, p in
-                !p.muted && s.track(k)?.mute != true
+                !p.muted && s.track(k)?.mute != true && (w == .midi || !s.isGuide(k))
                     && (w != .midi && !p.clips.isEmpty
                         || p.lanes.contains { l in
                             !l.muted && (l.source != .written || !l.steps.isEmpty && s.rhythm(l.rhythm)?.hits.isEmpty == false)

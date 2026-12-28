@@ -20,14 +20,10 @@ extension Song {
         func isIt(_ l: Lane) -> Bool { !l.steps.isEmpty && l.steps.allSatisfy { $0.notes.map(\.pitch) == [pitch] } }
         let from = sections.indices.filter { sections[$0].track == t && sections[$0].parts[t]?.lanes.contains(where: isIt) == true }
         guard !from.isEmpty else { return nil }
-        var new = tracks[i]
-        new.id = newID()
+        var new = tracks[i].copied()
         let taken = Set(tracks.map { $0.name.lowercased() })
         new.name = taken.contains(name.lowercased()) ? "\(name) (\(tracks[i].name))" : name
-        new.alternatives = nil
-        new.alternative = nil
         new.soloPads = nil
-        for k in new.effects.indices { new.effects[k].id = newID() }
         tracks.insert(new, at: i + 1)
         var made: [ID: ID] = [:]
         for s in from {
@@ -47,6 +43,13 @@ extension Song {
             v.id = newID()
             v.section = x
             arrangement.append(v)
+        }
+        // What ducked to this drum goes on doing it.
+        for k in tracks.indices {
+            for e in tracks[k].effects.indices where tracks[k].effects[e].sidechain == t && tracks[k].effects[e].sidechainPad == pitch {
+                tracks[k].effects[e].sidechain = new.id
+                tracks[k].effects[e].sidechainPad = nil
+            }
         }
         return new.id
     }

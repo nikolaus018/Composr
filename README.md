@@ -65,6 +65,9 @@ Add a voice and press the red button beside it: the song plays underneath. Singi
 hear: the new one, the earlier one, or both at once. Level, pitch correction, noise reduction and effects belong to the voice, so every
 later take has them.
 
+- **Guide melody:** notes that carry the syllables of your lyrics, at the pitch and the moment they're meant to be sung. Ask Claude to propose one, or
+  write it yourself in the piano roll and press *Put Lyrics on Notes*. It plays softly while you record, the words light up in time, and a line shows
+  whether your voice is on the note. Switch it off whenever you like. It's played by an instrument, never by an artificial voice, and it's never in the export.
 - **Pitch editor:** drag a sung note up or down, sideways to move it, or pull its end to hold it longer. Notes beside it stay where they are.
 - **Edit the recording:** make a stretch louder, quieter or silent, split it into phrases, reverse or normalize it. Two recordings that overlap crossfade by themselves.
 - **Repair** (in the Track panel): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
@@ -95,7 +98,7 @@ later take has them.
 - **Several microphones at once:** ⌥-click the record button of each track that should record along. The **tuner** is in the Track menu.
 - Takes are written to disk while you sing. If the app or the Mac goes down, the take is back when you open the song again.
 - If the microphone or the Mac stumbles, that moment is silent and the rest stays in time.
-- **Vocal Feedback** says how close to pitch and how in time you were, measured against the beat itself, and whether the recording sounds nasal, boxy, dull or echoey.
+- **Vocal Feedback** says how close to pitch and how in time you were, measured against the beat itself and against the guide melody if there is one, and whether the recording sounds nasal, boxy, dull or echoey.
 - **Lyrics** (⌘4) counts syllables and shows which lines rhyme, in any language written with vowels. **Sing** follows the song and counts you in.
 
 ![The piano roll beside lyrics that follow the song](docs/images/piano-roll-and-lyrics.png)
@@ -159,7 +162,6 @@ that only your user can open.
 
 ## Limits
 - No Audio Units or other plug-ins.
-- One time signature and one key for a whole song, but any you like, from 2/4 to 7/8 and 12/8.
 - Audio is held in memory, about 11 MB per mono minute.
 - Not checked with a physical MIDI keyboard yet, only with a virtual one.
 - Listening to reference songs takes up to a minute the first time. Drums, bass and chords are reliable; single notes in dense parts can be wrong.

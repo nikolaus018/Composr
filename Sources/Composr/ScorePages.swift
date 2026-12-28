@@ -40,12 +40,19 @@ import ComposrCore
     }
     /// The room a note needs: longer ones more, but not twice as much for twice the length.
     private func room(_ beats: Double) -> CGFloat { sp * CGFloat(2.1 + 1.9 * log2(1 + beats * 2)) }
+    private static func font(_ sp: CGFloat) -> NSFont { .systemFont(ofSize: max(7, 1.75 * sp)) }
+    /// The room from one beginning to the next, with enough for the words under it.
+    private func room(_ i: Int, _ o: [Double], _ k: Int, _ len: Double) -> CGFloat {
+        let notes = room((k + 1 < o.count ? o[k + 1] : len) - o[k])
+        let words = parts.flatMap { $0.bars[i].staves.flatMap { $0 } }.filter { abs($0.at - o[k]) < 0.001 }.compactMap(\.lyric)
+        return words.reduce(notes) { max($0, ($1 as NSString).size(withAttributes: [.font: Self.font(sp)]).width + 0.8 * sp) }
+    }
     private func inner(_ i: Int) -> CGFloat {
         let o = onsets(i)
         guard !o.isEmpty else { return 10 * sp }
         let len = parts[0].bars[i].length
         var w: CGFloat = 0
-        for (k, a) in o.enumerated() { w += room((k + 1 < o.count ? o[k + 1] : len) - a) }
+        for k in o.indices { w += room(i, o, k, len) }
         let signs = parts.contains { $0.bars[i].staves.contains { $0.contains { $0.heads.contains { $0.sign != nil } } } }
         return max(9 * sp, w + (signs ? 1.5 : 0.5) * sp)
     }
@@ -248,13 +255,13 @@ import ComposrCore
             // Chord names stand once, above the first staff that isn't drums.
             let chorded = parts.firstIndex { $0.clefs[0] != .drums }
             // The free width goes to the notes in proportion.
-            let need = o.enumerated().reduce(CGFloat(0)) { $0 + room(($1.offset + 1 < o.count ? o[$1.offset + 1] : len) - $1.element) }
+            let need = o.indices.reduce(CGFloat(0)) { $0 + room(i, o, $1, len) }
             let have = l.x[k] + l.widths[k] - x0 - 0.8 * sp
             var xs: [Double: CGFloat] = [:]
             var x = x0
             for (q, a) in o.enumerated() {
                 xs[a] = x
-                x += room((q + 1 < o.count ? o[q + 1] : len) - a) * have / max(1, need)
+                x += room(i, o, q, len) * have / max(1, need)
             }
             for (pi, p) in parts.enumerated() {
                 let b = p.bars[i]
@@ -306,8 +313,11 @@ import ComposrCore
             return clef == .drums || Double(s.reduce(0, +)) / Double(max(1, s.count)) < Double(low(clef) + 4)
         }
         var tips: [Int: CGPoint] = [:]
+        // Words stand under the staff, all on one line, and lower where notes reach down there.
+        let down = max(5.6 * sp, (ev.flatMap { $0.heads.map(\.step) }.min().map { yy($0) - y } ?? 0) + 1.3 * sp)
         for (i, e) in ev.enumerated() {
             let x = at(e.at)
+            if let l = e.lyric { text(l, Self.font(sp).pointSize, .regular, CGPoint(x: x, y: y + down), c) }
             if e.isRest {
                 rest(e, x, y, c)
                 continue

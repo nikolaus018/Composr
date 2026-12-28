@@ -7,7 +7,7 @@ t() { local s=$SECONDS; "${@:2}" > build/check/$1.log 2>&1; local c=$?; echo "$(
 t app Scripts/app.sh & t unit Scripts/test.sh & wait
 [ -n "$(grep -l "Built" build/check/app.log)" ] || { grep error: build/check/app.log; exit 1 }
 Scripts/selftest.sh copy
-t tracks Scripts/selftest.sh tracks & t hands Scripts/selftest.sh hands & t byhand Scripts/selftest.sh byhand & t assist Scripts/selftest.sh assist & t voice Scripts/selftest.sh voice & t panels Scripts/selftest.sh panels & COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py" t window Scripts/selftest.sh window &
+t tracks Scripts/selftest.sh tracks & t hands Scripts/selftest.sh hands & t byhand Scripts/selftest.sh byhand & t assist Scripts/selftest.sh assist & t voice Scripts/selftest.sh voice & t guide Scripts/selftest.sh guide & t panels Scripts/selftest.sh panels & COMPOSR_CLAUDE="$PWD/Scripts/fake-claude.py" t window Scripts/selftest.sh window &
 [ "$1" = fast ] || t monkey Scripts/selftest.sh monkey ${RANDOM:0:3} &
 wait
 # Playing in time and measuring speed need the Mac to themselves, and a moment after everything else has quit.

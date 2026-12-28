@@ -420,3 +420,43 @@ struct HurtTests {
         #expect(!VoiceTone.spoils(VoiceTone.balanced, VoiceEffects.matchBands.indices.map { v["b\($0)"] ?? 0 }))
     }
 }
+
+@Suite struct GuideSungTests {
+    /// A voice that sings some notes, half a second each.
+    private func voice(_ p: [Double]) -> [Float] {
+        var ph = 0.0
+        return p.flatMap { m in
+            (0..<Int(0.5 * engineRate)).map { i -> Float in
+                let t = Double(i) / engineRate
+                ph += 2 * .pi * 440 * pow(2, (m - 69) / 12) / engineRate
+                return Float((sin(ph) + 0.5 * sin(2 * ph) + 0.25 * sin(3 * ph)) * 0.3 * min(1, t * 40) * min(1, max(0, (0.42 - t) * 40)))
+            }
+        }
+    }
+    @Test func aTakeIsHeldAgainstTheGuideMelody() throws {
+        var s = Song(name: "x", tempo: 120, key: Key(4, .minor))
+        s.tracked = true
+        s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: Song.masterID, name: "M", kind: .master)]
+        s.lyrics = "walking home to you"
+        let want = [64, 67, 69, 67, 64]
+        let g = s.addGuide()
+        var n = want.enumerated().map { GridNote(lane: "", time: 4 + Double($0), pitch: $1, length: 1, exact: true) }
+        for (i, w) in Lyrics.split(s.lyrics!).enumerated() { n[i].lyric = w }
+        s.setMelody([0: n], on: g)
+        // Sung an octave lower, and "home" two semitones too high.
+        let x = voice([52, 55, 59, 55, 52])
+        let st = AudioStore()
+        st.insert("f", [x])
+        s.files = [AudioFile(id: "f", name: "f", seconds: Double(x.count) / engineRate, channels: 1)]
+        var c = AudioClip(name: "t", start: 0, length: 5, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice)
+        c.start = 0
+        s.newRecording(c, on: "v", at: 4, name: "t")
+        let r = Singing(c, at: 4, song: s, store: st)
+        #expect(r.guide?.of == 5 && r.guide?.hit == 4)
+        #expect(r.guide?.other.first?.word == "home" && abs((r.guide?.other.first?.by ?? 0) - 2) < 0.3)
+        #expect(r.summary.contains { $0.contains("4 of the 5 notes") && $0.contains("“home” at bar 2, beat 3 was 2 semitones too high") }, "\(r.summary)")
+        #expect(r.detail.contains("bar 2, beat 3 home +2.0"), "\(r.detail)")
+        s.remove(track: g)
+        #expect(Singing(c, at: 4, song: s, store: st).guide == nil)
+    }
+}

@@ -501,10 +501,10 @@ extension Changes {
                 return true
             }
             let text = try c.need("chords")
-            guard let one = Progression.parse(text, barLength: L), let last = one.last else {
+            guard let one = Progression.parse(text, barLength: L), !one.isEmpty else {
                 throw AssistError("Can't read the chords \"\(text)\". Write one per bar like \"Am7 | F C/E | G\", with | between bars.")
             }
-            let bars = max(1, (last.beat / L + 0.01).rounded(.down) + 1)
+            let bars = Double(Progression.bars(text))
             let long = (try c.number("bars", 0.25...512) ?? bars) * L
             var e: [ChordEvent] = []
             for k in stride(from: 0, to: long - 0.01, by: bars * L) { e += one.map { ChordEvent(beat: $0.beat + k, chord: $0.chord) } }

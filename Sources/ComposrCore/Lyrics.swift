@@ -9,15 +9,17 @@ public enum Lyrics {
     }
     static func plain(_ w: Substring) -> [Character] { w.lowercased().filter { $0.isLetter }.map { $0 } }
 
+    /// Whether a letter is a vowel where it stands. A y before a vowel is a consonant, like in "you".
+    static func sounds(_ c: [Character], _ i: Int) -> Bool {
+        vowels.contains(c[i]) && !(c[i] == "y" && i + 1 < c.count && vowels.contains(c[i + 1]) && (i == 0 || !vowels.contains(c[i - 1])))
+    }
     public static func syllables(inWord w: Substring) -> Int {
         let c = plain(w)
         guard !c.isEmpty else { return w.contains(where: \.isNumber) ? 1 : 0 }
         var n = 0
         var was = false
-        for (i, x) in c.enumerated() {
-            // A y before a vowel is a consonant, like in "you".
-            let v =
-                vowels.contains(x) && !(x == "y" && i + 1 < c.count && vowels.contains(c[i + 1]) && (i == 0 || !vowels.contains(c[i - 1])))
+        for i in c.indices {
+            let v = sounds(c, i)
             if v && !was { n += 1 }
             was = v
         }

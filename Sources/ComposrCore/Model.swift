@@ -14,6 +14,8 @@ public struct StepNote: Codable, Hashable, Sendable {
     public var length: Double?
     /// Written but silent.
     public var muted: Bool?
+    /// The syllable that's sung on it. "walk-" goes on in the next note; without one it holds the syllable before it.
+    public var lyric: String?
     public init(_ pitch: Int, offset: Double = 0, velocity: Double = 1, length: Double? = nil) {
         self.pitch = pitch
         self.offset = offset
@@ -996,6 +998,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     /// Tracks with the same group move their faders, mutes and solos together.
     public var group: String?
     public var output: ID?  // nil is the master
+    /// A melody to sing along to. It's heard here and nowhere else: exports and everything that measures the mix leave it out.
+    public var guide: Bool?
     public var midiOut: MIDIOut?
     public var input: Int  // first hardware channel, 0-based
     public var stereoInput: Bool
@@ -1231,6 +1235,7 @@ public struct Song: Codable, Hashable, Sendable {
         if rhythms.contains(where: { !r.contains($0.id) }) { rhythms.removeAll { !r.contains($0.id) } }
         nameClips()
         // Nothing may be left behind for a channel that's gone.
+        dropLostRegions()
         let there = Set(tracks.map(\.id))
         for i in sections.indices { for k in sections[i].parts.keys where !there.contains(k) { sections[i].parts[k] = nil } }
         for i in arrangement.indices {

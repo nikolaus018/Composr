@@ -265,6 +265,18 @@ extension Song {
                 for c in k { setMeter(c.top, c.bottom, from: b + c.beat) }
                 setMeter(after.top, after.bottom, from: b + e.length)
             }
+            if let k = e.tempo {
+                // As fast as it was there, and what follows keeps its own.
+                let z = b + e.length
+                let after = TempoChange(beat: z, bpm: bpm(at: z), glide: tempoTrack?.last { $0.beat <= z + 1e-6 }?.glide == true)
+                var t = (tempoTrack ?? [TempoChange(beat: 0, bpm: tempo)]).filter { $0.beat < b - 0.01 || $0.beat > z + 0.01 }
+                t += k.map { TempoChange(beat: b + $0.beat, bpm: $0.bpm, glide: $0.glide == true) } + [after]
+                if !t.contains(where: { $0.beat < 0.01 }) { t.append(TempoChange(beat: 0, bpm: tempo)) }
+                t.sort { $0.beat < $1.beat }
+                t = t.reduce(into: []) { o, c in if o.last.map({ $0.bpm == c.bpm && $0.glide != true && c.glide != true }) != true { o.append(c) } }
+                if b < 0.01 { tempo = t[0].bpm }
+                tempoTrack = t.count > 1 ? t : nil
+            }
             if let k = e.keys {
                 // The copy is in the key it was in, and what follows stays in its own.
                 let after = key(at: b + e.length)

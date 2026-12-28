@@ -15,6 +15,14 @@ public struct Singing: Sendable {
     public var low = 0, high = 0
     /// How far each cued line came in from its place, in beats. The cues are a rough guide for reading along, so this never says whether someone was in time.
     public var entries: [Entry] = []
+    /// How the notes compare with the guide melody that was there to sing along to, an octave lower or higher counting as the same. Nil without one.
+    public struct Against: Sendable {
+        /// Notes that were hit, and those that were sung at all.
+        public var hit = 0, of = 0
+        /// Where it was another note: what's sung there, and by how many semitones it was off.
+        public var other: [(beat: Double, word: String, by: Double)] = []
+    }
+    public var guide: Against?
     /// Against the beat itself: how far the attacks sit behind it (above zero) or ahead, in milliseconds, and how closely they agree, from 0 to 1. Nil when there are too few to tell.
     public var timing: (late: Double, tight: Double)?
     /// Notes that swing around their pitch, their usual speed (per second) and depth (cents).
@@ -32,6 +40,8 @@ public struct Singing: Sendable {
     public var clipped = 0, loudness = -120.0, peak = -120.0
     public var seconds = 0.0
     public var key = Key(0, .minor), bar = 4.0, tempo = 120.0
+    /// The bars of the whole song, also where the time signature changes on the way.
+    public var lines = BarLines(bar: 4)
     /// Beats of the song left of what was listened to, so places are told as the ruler has them.
     public var before = 0.0
 
@@ -47,6 +57,7 @@ public struct Singing: Sendable {
         key = song.key
         bar = song.barLength(at: at)
         let barLines = song.barLines
+        lines = barLines
         tempo = now ?? song.tempo
         var time = 0.0
         var good = 0.0
@@ -161,6 +172,33 @@ public struct Singing: Sendable {
                 entries.append(Entry(beat: q.beat, words: Lyrics.words(lines[q.line]), late: n - q.beat))
             }
         }
+        if let g = song.guide {
+            var sung: [(note: GridNote, by: Double)] = []
+            for n in song.melody(on: g.id) where n.time >= at - 0.01 && n.time < end - 0.1 {
+                let a = bend.sung((n.time - at) * spb)
+                let b = bend.sung((n.time + (n.length ?? 0.25) - at) * spb)
+                guard b > from, a < to, b > a else { continue }
+                // Nobody comes in to the millisecond, so what's a little early or late still belongs to its note.
+                let f = track.midi[min(track.midi.count, max(0, Int((a + 0.02) / h)))..<min(track.midi.count, max(0, Int((b + 0.06) / h)))]
+                    .filter { $0 > 0 }.sorted()
+                guard Double(f.count) * h > min(0.09, (b - a) * 0.3) else { continue }
+                sung.append((n, Double(f[f.count / 2]) - Double(n.pitch)))
+            }
+            if !sung.isEmpty {
+                let d = sung.map(\.by).sorted()
+                let octave = (d[d.count / 2] / 12).rounded() * 12
+                var o = Against(of: sung.count)
+                for (n, by) in sung {
+                    let off = by - octave
+                    if abs(off) < 0.75 {
+                        o.hit += 1
+                    } else {
+                        o.other.append((n.time, (n.lyric ?? "").replacingOccurrences(of: "-", with: ""), off))
+                    }
+                }
+                guide = o
+            }
+        }
         // Every attack against the nearest eighth or sixteenth. Those that agree add up, random ones cancel out.
         let grid = tempo < 105 ? 0.25 : 0.5
         let hits = VoiceAnalysis.onsets(one).filter { $0 >= from && $0 < to }.map { (at + $0 / spb) / grid * 2 * .pi }
@@ -191,9 +229,18 @@ public struct Singing: Sendable {
     /// Loud enough to hear between the words once the voice is compressed.
     public var noisy: Bool { room.map { $0 < 42 } ?? false }
     private func place(_ b: Double) -> String {
-        let b = ((b + before) * 2).rounded() / 2
-        let n = Int((b / bar + 1e-6).rounded(.down))
-        return "bar \(n + 1), beat \(String(format: "%g", b - Double(n) * bar + 1))"
+        let (n, q) = spot((b * 2).rounded() / 2)
+        return "bar \(n), beat \(String(format: "%g", q))"
+    }
+    /// The bar a beat of what was listened to is in, and the beat of that bar, counted from 1.
+    private func spot(_ b: Double) -> (bar: Int, beat: Double) {
+        let x = max(0, b + before)
+        let k = (lines.number(x) + 1e-6).rounded(.down)
+        return (Int(k) + 1, x - lines.beat(k) + 1)
+    }
+    private static func steps(_ d: Double) -> String {
+        let n = max(1, Int(abs(d).rounded()))
+        return "\(n) semitone\(n == 1 ? "" : "s") too \(d < 0 ? "low" : "high")"
     }
     private func name(_ p: Int) -> String { Pitch.name(p, flats: key.prefersFlats) }
     /// Held notes that missed, the longest misses first.
@@ -212,6 +259,15 @@ public struct Singing: Sendable {
             "\(p >= 80 ? "Very close to pitch" : p >= 65 ? "Good pitch" : p >= 50 ? "Pitch is a bit loose" : "Often off pitch"): on the note \(p)% of the time."
         )
         if abs(lean) >= 12 { o.append("You lean \(lean < 0 ? "flat" : "sharp") by about \(Int(abs(lean).rounded())) cents.") }
+        if let g = guide, g.of > 2 {
+            // What's half a semitone off is told above. Here it's about other notes than the melody's.
+            let far = g.other.max { abs($0.by) < abs($1.by) }
+            o.append(
+                "You hit \(g.hit) of the \(g.of) notes of the guide melody you sang."
+                    + (far.map {
+                        " \($0.word.isEmpty ? "The note" : "\u{201C}\($0.word)\u{201D}") at \(place($0.beat)) was \(Singing.steps($0.by))."
+                    } ?? ""))
+        }
         if low < high { o.append("You sang from \(name(low)) to \(name(high)).") }
         if let m = misses.first {
             o.append(
@@ -256,6 +312,12 @@ public struct Singing: Sendable {
                     + misses.prefix(12).map { "\(place($0.beat)) \(name($0.to)) \(String(format: "%+.0f", $0.cents))" }.joined(
                         separator: "; "))
         }
+        if let g = guide, !g.other.isEmpty {
+            o.append(
+                "- Other notes than the guide melody's, in semitones: "
+                    + g.other.prefix(16).map { "\(place($0.beat)) \($0.word) \(String(format: "%+.1f", $0.by))" }.joined(separator: "; ")
+                    + ". They may have meant it that way, so ask before calling it wrong.")
+        }
         if let t = timing {
             o.append(
                 "- Timing, measured from \(String(format: "%+.0f", t.late)) ms against the beat's grid (+ is behind), agreement \(String(format: "%.2f", t.tight)) of 1. Under 30 ms is on the beat. This, not the cues, says whether they were in time."
@@ -292,10 +354,9 @@ public struct Singing: Sendable {
         o.append(
             "- Notes held, with cents off: "
                 + notes.filter { $0.length * 60 / tempo >= 0.2 }.prefix(90).map {
-                    let b = (($0.beat + before) * 10).rounded() / 10
-                    let n = Int((b / bar + 1e-6).rounded(.down))
+                    let (n, b) = spot(($0.beat * 10).rounded() / 10)
                     return
-                        "\(n + 1):\(String(format: "%.1f", b - Double(n) * bar + 1)) \(name($0.to))\(abs($0.cents) < 15 ? "" : String(format: "%+.0f", $0.cents))"
+                        "\(n):\(String(format: "%.1f", b)) \(name($0.to))\(abs($0.cents) < 15 ? "" : String(format: "%+.0f", $0.cents))"
                 }.joined(separator: " "))
         return o.joined(separator: "\n")
     }

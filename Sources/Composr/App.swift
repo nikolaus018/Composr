@@ -79,6 +79,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     if a.picked.isEmpty { _ = a.surface?.duplicateSelection() } else { a.duplicatePicked() }
                 }, Action("Split at Playhead", "t", ai: "change region") { a.splitAtPlayhead() },
                 Action("Quantize Notes", "u", ai: "change edit_notes") { a.quantize() },
+                Action("Words on Notes…", ai: "change notes", on: a.track?.kind == .instrument && !a.picked.isEmpty) { a.typeWords() },
             ]
         ]
     }
@@ -173,6 +174,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.metronome ? "Turn Metronome Off" : "Turn Metronome On", id: "Metronome", "m", [.command, .shift],
                     ai: "settings metronome"
                 ) { a.metronome.toggle() },
+                Action(
+                    a.hearsGuide || a.song.guides.isEmpty ? "Mute Guide Melody" : "Play Guide Melody", id: "Guide Melody",
+                    ai: "change edit_track", on: !a.song.guides.isEmpty
+                ) { a.hearGuide(!a.hearsGuide) },
                 Action(a.countIn ? "Turn Count-In Off" : "Turn Count-In On", id: "Count-In", ai: "settings count_in") {
                     a.countIn.toggle()
                 },
@@ -310,6 +315,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.addVoice()
                     a.pane = .roll
                 }, Action("Add Instrument from Audio File…", ai: "samples instrument") { a.importPanel(asSampler: true) },
+                Action(a.song.guide == nil ? "Add Guide Melody" : "Show Guide Melody", id: "Add Guide Melody", ai: "change add_track") {
+                    a.openGuide()
+                },
+                Action("Put Lyrics on Notes", ai: "change guide", on: a.song.guide != nil && a.lyrics?.isEmpty == false) { a.putWords() },
                 Action("Add Tracks from Another Song…", ai: "songs bring_tracks") { a.bringing = true },
                 Action("Match Takes", ai: "change match_takes", on: t?.kind == .audio && a.finishing == nil) { a.matchTakes() },
                 Action("Tuner…", ai: "show tuner") { a.tuner() },
@@ -784,7 +793,7 @@ struct MenuItems: View {
         let dy = k == 126 ? 1 : k == 125 ? -1 : 0
         if a.tab != .notes || a.picked.isEmpty, a.screen == .song, a.surface?.nudge(dx, dy, fine: opt) == true { return true }
         if a.tab == .notes, !a.picked.isEmpty {
-            let key = a.song.key
+            let key = a.keyHere
             let step = opt ? 1.0 / 96 : a.snap
             a.nudgePicked(Double(dx) * (shift ? a.barHere : step)) { p in
                 dy == 0 ? p : shift ? p + dy * 12 : opt || !a.onlyKeyNotes ? p + dy : key.moveInScale(p, by: dy)

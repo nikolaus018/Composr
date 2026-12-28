@@ -36,6 +36,7 @@ extension SelfTest {
         case "window": await window(a)
         case "chat": await chat(a)
         case "voice": await voice(a)
+        case "guide": await guide(a)
         case "beat": await beat(a)
         case "serve": await serve(a)
         case "speed": await speed(a)

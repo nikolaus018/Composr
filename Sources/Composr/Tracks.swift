@@ -187,6 +187,7 @@ struct AddTrackItems: View {
         Button("Voice", systemImage: "music.mic") { app.addVoice() }
         Button("Drums", systemImage: "circle.grid.2x2") { app.addTrack(sound: Library.preset("808 Kit")) }
         Button("Instrument", systemImage: "pianokeys") { app.addTrack(sound: Library.preset("Grand Piano")) }
+        Button("Guide Melody", systemImage: "music.quarternote.3") { app.openGuide() }.disabled(app.song.guide != nil)
         Divider()
         Button("Choose Sound…", systemImage: "waveform") {
             app.browsing = true
@@ -327,7 +328,7 @@ struct TrackHeader: View, @MainActor Equatable {
         switch t.kind {
         case .drums: "circle.grid.2x2.fill"
         case .audio: "music.mic"
-        default: t.sound?.sampler != nil ? "waveform" : "pianokeys"
+        default: t.guide == true ? "music.quarternote.3" : t.sound?.sampler != nil ? "waveform" : "pianokeys"
         }
     }
     @ViewBuilder private var record: some View {
@@ -453,6 +454,14 @@ struct TrackHeader: View, @MainActor Equatable {
         Divider()
         Button(t.hidden == true ? "Don\u{2019}t Hide" : "Hide Track") { app.hide(t.id) }
         AlternativesMenu(track: t)
+        if t.kind == .instrument {
+            Toggle(
+                "Guide Melody",
+                isOn: Binding(
+                    get: { t.guide == true },
+                    set: { v in app.editTracks(t.id, label: "Guide Melody") { if $0.kind == .instrument { $0.guide = v ? true : nil } } })
+            ).help("To sing along to: you hear it, and exports leave it out")
+        }
         Button(t.locked == true ? "Unlock Track" : "Lock Track") {
             let v = t.locked != true
             app.editTracks(t.id, label: v ? "Lock Track" : "Unlock Track") { $0.locked = v ? true : nil }
@@ -638,6 +647,8 @@ extension AppModel {
         s.harmony = nil
         s.markers = nil
         s.tempoTrack = nil
+        s.keyTrack = nil
+        s.meterTrack = nil
         regionClip = s.excerpt(a, b, tracks: Set(p.compactMap { s.track(of: $0.use) }))
         return true
     }
@@ -1100,7 +1111,6 @@ extension AppModel {
     // MARK: Tracks and files
     func addTrack(sound p: Preset) {
         addTrack(p.isDrums ? .drums : .instrument, preset: p.name)
-        if p.isDrums { editTrack("kitname", label: "Add \(p.name)") { _ in } }
         useID = nil
         fitEditor()
         if !playing, let t = trackID { engine.audition(t, p.isDrums ? 36 : p.center, seconds: 0.5) }

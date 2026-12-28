@@ -6,6 +6,7 @@ import Foundation
 ///
 ///     1:1 C4 1            bar 1, beat 1, middle C, one beat long
 ///     1:2.5 [C3 Eb3] 0.5 v76    two notes together on the "and" of 2, half a beat, velocity 76
+///     3:1 E3 0.5 "walk-"        a note with the syllable that's sung on it; the hyphen says the word goes on
 public enum Notation {
     // MARK: Positions
 
@@ -75,17 +76,36 @@ public enum Notation {
     public static func notes(_ text: String, lane: ID, bar: Double, length: Double) throws -> [GridNote] {
         var out: [GridNote] = []
         // Brackets may hold commas, so they're made into spaces before splitting.
+        // Syllables in quotes are set aside first, since they may hold anything.
         var flat = ""
         var depth = 0
+        var sung: [String] = []
+        var word: String?
         for c in text {
+            if "\"“”„".contains(c) {
+                if let w = word {
+                    flat += " \u{1}\(sung.count) "
+                    sung.append(w.trimmingCharacters(in: .whitespaces))
+                    word = nil
+                } else {
+                    word = ""
+                }
+                continue
+            }
+            if word != nil {
+                word!.append(c)
+                continue
+            }
             if c == "[" { depth += 1 } else if c == "]" { depth -= 1 }
             flat.append(depth > 0 && c == "," ? " " : c)
         }
+        guard word == nil else { throw AssistError("A syllable is missing its closing quote: \"\(word!.prefix(20))\". Write 1:1 E3 0.5 \"walk-\".") }
         for raw in flat.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }) {
             let item = raw.trimmingCharacters(in: .whitespaces)
             if item.isEmpty { continue }
             func bad(_ why: String) -> AssistError {
-                AssistError(
+                let item = sung.indices.reduce(item) { $0.replacingOccurrences(of: "\u{1}\($1)", with: "'\(sung[$1])'") }
+                return AssistError(
                     "Can't read the note \"\(item)\": \(why). Write bar:beat pitch length, like \"1:2.5 C4 0.5\", or \"1:1 [C3 Eb3 G3] 2 v70\"."
                 )
             }
@@ -108,7 +128,12 @@ public enum Notation {
             var len: Double?
             var vel = 0.8
             var muted = false
+            var lyric: String?
             for r in rest.dropFirst() {
+                if r.hasPrefix("\u{1}"), let k = Int(r.dropFirst()) {
+                    lyric = sung[k].isEmpty ? nil : sung[k]
+                    continue
+                }
                 if r.lowercased() == "muted" {
                     muted = true
                     continue
@@ -127,20 +152,22 @@ public enum Notation {
                 guard let p = pitch(n) else { throw bad("\"\(n)\" isn't a pitch with an octave, like F#3") }
                 out.append(GridNote(lane: lane, time: at, pitch: p, velocity: vel, length: min(len, length - at), exact: true))
                 out[out.count - 1].muted = muted
+                out[out.count - 1].lyric = lyric
             }
         }
         return out
     }
     public static func text(_ notes: [GridNote], bar: Double, flats: Bool) -> String {
-        var groups: [(at: Double, len: Double, vel: Double, pitches: [Int], muted: Bool)] = []
+        var groups: [(at: Double, len: Double, vel: Double, pitches: [Int], muted: Bool, lyric: String?)] = []
         for n in notes.sorted(by: { ($0.time, $0.pitch) < ($1.time, $1.pitch) }) {
             let l = n.length ?? 0.25
             if let k = groups.lastIndex(where: {
                 abs($0.at - n.time) < 0.02 && abs($0.len - l) < 0.03 && abs($0.vel - n.velocity) < 0.03 && $0.muted == n.muted
+                    && $0.lyric == n.lyric
             }) {
                 groups[k].pitches.append(n.pitch)
             } else {
-                groups.append((n.time, l, n.velocity, [n.pitch], n.muted))
+                groups.append((n.time, l, n.velocity, [n.pitch], n.muted, n.lyric))
             }
         }
         return groups.map { g in
@@ -148,7 +175,7 @@ public enum Notation {
             // The numbers on the screen. Without one a note is played at 102.
             let v = Int((g.vel * 127).rounded())
             return
-                "\(position(g.at, bar: bar)) \(p.count == 1 ? p[0] : "[\(p.joined(separator: " "))]") \(short(g.len))\(v == 102 ? "" : " v\(v)")\(g.muted ? " muted" : "")"
+                "\(position(g.at, bar: bar)) \(p.count == 1 ? p[0] : "[\(p.joined(separator: " "))]") \(short(g.len))\(v == 102 ? "" : " v\(v)")\(g.muted ? " muted" : "")\(g.lyric.map { " \"\($0.replacingOccurrences(of: "\"", with: "'"))\"" } ?? "")"
         }.joined(separator: ", ")
     }
 

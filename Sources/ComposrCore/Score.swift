@@ -20,6 +20,8 @@ public struct Score: Sendable, Equatable {
         public var value: Int, dots = 0, triplet = false
         /// Empty is a rest.
         public var heads: [Head] = []
+        /// The syllable written under it.
+        public var lyric: String?
         public var isRest: Bool { heads.isEmpty }
     }
     public struct Bar: Sendable, Equatable {
@@ -138,7 +140,7 @@ extension Song {
                 for n in l {
                     let at = k + n.start
                     guard at >= p.start - 0.02, at < p.end - 0.01, at >= a - 0.02, at < b - 0.01 else { continue }
-                    out.append(PlayedNote(pitch: n.pitch, start: at, length: min(k + n.end, p.end) - at, velocity: n.velocity))
+                    out.append(PlayedNote(pitch: n.pitch, start: at, length: min(k + n.end, p.end) - at, velocity: n.velocity, lyric: n.lyric))
                 }
             }
         }
@@ -205,15 +207,16 @@ extension Song {
             let g = three.contains(beat) ? 1.0 / 6 : 0.25
             return (b / g).rounded() * g
         }
-        var chords: [(at: Double, end: Double, pitches: [Int])] = []
+        var chords: [(at: Double, end: Double, pitches: [Int], lyric: String?)] = []
         for n in notes {
             let s = snap(n.start)
             let e = max(s + 0.125, n.start + n.length)
             if let i = chords.indices.last, abs(chords[i].at - s) < 1e-6 {
                 if !chords[i].pitches.contains(n.pitch) { chords[i].pitches.append(n.pitch) }
                 chords[i].end = max(chords[i].end, e)
+                chords[i].lyric = chords[i].lyric ?? n.lyric
             } else {
-                chords.append((s, e, [n.pitch]))
+                chords.append((s, e, [n.pitch], n.lyric))
             }
         }
         // How long a note is written: up to the next one when that's near, so short playing doesn't fill the page with rests.
@@ -235,7 +238,7 @@ extension Song {
             var said: [Int: Int] = [:]
             var out: [Score.Event] = []
             /// A note or rest from one place to another, as many written values as it takes.
-            func put(_ a: Double, _ b: Double, _ pitches: [Int], goesOn: Bool) {
+            func put(_ a: Double, _ b: Double, _ pitches: [Int], goesOn: Bool, lyric: String? = nil) {
                 var pieces: [(at: Double, long: Double, value: Int, dots: Int, three: Bool)] = []
                 var s = a
                 while b - s > 0.04 {
@@ -268,6 +271,7 @@ extension Song {
                 }
                 for (i, p) in pieces.enumerated() {
                     var e = Score.Event(at: p.at, long: p.long, value: p.value, dots: p.dots, triplet: p.three)
+                    if i == 0 { e.lyric = lyric }
                     for q in pitches.sorted() {
                         let tie = i < pieces.count - 1 || goesOn
                         if drums {
@@ -292,7 +296,9 @@ extension Song {
                 let b = min(end, c.end)
                 if a - now > 0.04 { put(now, a, [], goesOn: false) }
                 // A drum is a stroke: it isn't held over a bar line.
-                if !drums || c.at >= at - 0.01 { put(a, b, c.pitches, goesOn: c.end > end + 0.01) } else { put(a, b, [], goesOn: false) }
+                if !drums || c.at >= at - 0.01 {
+                    put(a, b, c.pitches, goesOn: c.end > end + 0.01, lyric: c.at >= at - 0.01 ? c.lyric : nil)
+                } else { put(a, b, [], goesOn: false) }
                 now = max(now, b)
             }
             if end - now > 0.04, now > at + 0.01 { put(now, end, [], goesOn: false) }

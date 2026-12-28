@@ -140,7 +140,9 @@ struct AutomationEditor: View {
         case "pan": return (track.pan + 1) / 2
         case "send": return ((track.sends[q[1]] ?? -60) + 60) / 66
         case "macro":
-            if let s = track.sound, let i = Int(q[1]) { return s.macros[i] ?? Double(Library.preset(s.preset).macroDefault(i, s)) }
+            if let s = track.sound, let i = Int(q[1]) { 
+                return s.macros[i] ?? Double((s.sampler != nil ? Preset.userAudio : Library.preset(s.preset)).macroDefault(i, s))
+            }
         case "fx": if let (e, _, sp) = spec(q) { return Double(sp.normalized(Float(e.params[q[2]] ?? Double(sp.def)))) }
         default: break
         }

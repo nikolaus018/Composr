@@ -48,6 +48,12 @@ struct EventList: View {
                     return change(r) { $0.length = min(v, max(0.02, app.sectionLength - $0.time)) }
                 }
             }.width(min: 56, ideal: 72)
+            TableColumn("Word") { r in
+                cell(r.note.lyric ?? "") { t in
+                    let w = t.trimmingCharacters(in: .whitespaces)
+                    return change(r) { $0.lyric = w.isEmpty ? nil : w }
+                }
+            }.width(min: 56, ideal: 80)
             TableColumn("Muted") { r in
                 Toggle("Muted", isOn: Binding(get: { r.note.muted }, set: { v in _ = change(r) { $0.muted = v } })).labelsHidden()
             }.width(min: 48, ideal: 56)

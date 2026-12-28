@@ -77,6 +77,9 @@ import UniformTypeIdentifiers
 extension AppModel {
     /// Seconds from the beginning of the song to a beat.
     func seconds(at b: Double) -> Double { engine.currentPlan().map { $0.tempo.sample(b) / engineRate } ?? b * 60 / song.tempo }
+    func beat(atSecond s: Double) -> Double {
+        max(0, engine.currentPlan().map { $0.tempo.beat(max(0, s) * engineRate) } ?? s * song.tempo / 60)
+    }
     func chooseMovie() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.movie]
@@ -102,7 +105,7 @@ extension AppModel {
             do {
                 try await Movies.sound(of: u, to: t)
                 guard sitting == here else { return }
-                drop(t, at: max(0, -m.offset * song.tempo / 60), on: nil)
+                drop(t, at: beat(atSecond: -m.offset), on: nil)
             } catch { notice = "There\u{2019}s no sound in this movie that can be read." }
         }
     }

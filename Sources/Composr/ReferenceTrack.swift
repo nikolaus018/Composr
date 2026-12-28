@@ -21,6 +21,8 @@ import UniformTypeIdentifiers
         set { UserDefaults.standard.set(newValue, forKey: "mixReferences") }
     }
     private func key(_ a: AppModel) -> String? { a.store?.url.path }
+    /// A song that got another name keeps its reference.
+    static func moved(_ a: URL, to b: URL) { if let p = paths.removeValue(forKey: a.path) { paths[b.path] = p } }
     /// Another song was opened: the reference it had comes back, switched off.
     func opened(_ a: AppModel) {
         clear(a, forget: false)

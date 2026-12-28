@@ -16,8 +16,12 @@ public struct GridNote: Hashable, Sendable {
     public var exact: Bool
     /// Written but silent.
     public var muted = false
-    public init(lane: ID, time: Double, pitch: Int, velocity: Double = 0.8, length: Double? = nil, held: Double? = nil, exact: Bool = false)
-    {
+    /// The syllable that's sung on it.
+    public var lyric: String?
+    public init(lane: ID, time: Double, pitch: Int, velocity: Double = 0.8, length: Double? = nil, held: Double? = nil, exact: Bool = false,
+        lyric: String? = nil
+    ) {
+        self.lyric = lyric
         self.lane = lane
         self.time = time
         self.pitch = pitch
@@ -56,6 +60,7 @@ public enum NoteEdit {
                     length: lane.tweaks[n.ordinal]?.length ?? (chosen != nil ? n.length : nil), held: occ[n.ordinal]?.length,
                     exact: occ[n.ordinal]?.exact == true)
                 g.muted = n.muted
+                g.lyric = n.lyric
                 out.append(g)
             }
         }
@@ -123,6 +128,7 @@ public enum NoteEdit {
             s.notes = g.sorted { $0.pitch < $1.pitch }.map {
                 var n = StepNote($0.pitch, offset: max(0, $0.time - t), velocity: $0.velocity / top, length: $0.length)
                 n.muted = $0.muted ? true : nil
+                n.lyric = $0.lyric
                 return n
             }
             steps.append(s)

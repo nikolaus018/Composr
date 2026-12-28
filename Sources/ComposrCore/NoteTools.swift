@@ -77,6 +77,7 @@ public enum NoteTool: String, CaseIterable, Sendable {
             for g in Dictionary(grouping: all, by: { "\($0.lane)|\($0.pitch)" }).values {
                 var n = g[0]
                 n.length = g.map { $0.time + len($0) }.max()! - n.time
+                n.lyric = Lyrics.joined(g.compactMap(\.lyric))
                 out.append(n)
             }
         case .fit: out = each { $0.pitch = key.nearestInScale($0.pitch) }

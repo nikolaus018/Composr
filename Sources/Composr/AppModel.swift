@@ -131,6 +131,7 @@ enum PartTab: String, CaseIterable {
     /// Little room: labels keep to the essentials.
     private(set) var compact = false
     let browser = Browser()
+    @ObservationIgnored var guideMemo: (edits: Int, sitting: Int, notes: GuideNotes)?
     @ObservationIgnored var ghostMemo: (parts: [Part], rhythms: [Rhythm], chords: [ChordEvent], length: Double, notes: [GridNote])?
     /// Other channels' notes, faintly, behind the ones you're writing.
     var ghosts = UserDefaults.standard.object(forKey: "ghosts") as? Bool ?? true {
@@ -756,6 +757,8 @@ enum PartTab: String, CaseIterable {
         again = nil
         if (s.lyrics ?? "").isEmpty { singing = false }
         regionsPicked = []
+        tracksPicked = []
+        comparing = nil
         span = nil
         armed = []
         around = true
@@ -836,6 +839,7 @@ enum PartTab: String, CaseIterable {
             store = try ProjectStore(url: new)
             engine.store.folder = store!.audio
             assistant.chat.renamed(to: new)
+            MixReference.moved(old, to: store!.url)
             edit(label: "Rename") { $0.name = n }
             saveNow()
             findRecents()
@@ -854,7 +858,10 @@ enum PartTab: String, CaseIterable {
             notice = "There’s already a song called \(n)."
             return
         }
-        do { try FileManager.default.moveItem(at: u, to: new) } catch { notice = "Couldn’t rename the song: \(error.localizedDescription)" }
+        do {
+            try FileManager.default.moveItem(at: u, to: new)
+            MixReference.moved(u, to: new)
+        } catch { notice = "Couldn’t rename the song: \(error.localizedDescription)" }
         findRecents()
     }
     func duplicateSong() {
@@ -1226,12 +1233,8 @@ enum PartTab: String, CaseIterable {
         edit(label: "Delete \(t.name)") { $0.remove(track: id) }
     }
     func duplicateTrack(_ id: ID, regions: Bool = true) {
-        guard var t = song.track(id), t.kind != .master else { return }
-        t.id = newID()
+        guard var t = song.track(id)?.copied(), t.kind != .master else { return }
         t.name = freeName(t.name)
-        t.alternatives = nil
-        t.alternative = nil
-        t.locked = nil
         edit(label: "Duplicate Track") { s in
             s.tracks.insert(t, at: s.trackIndex(id)! + 1)
             if regions {
@@ -1323,7 +1326,7 @@ enum PartTab: String, CaseIterable {
         } else {
             var o = CompileOptions(scope: .song, loop: loopRange, slot: 0, jump: jump)
             o.direct = direct
-            engine.load(song.played(at: pace), o)
+            engine.load(song.carryingGuide().played(at: pace), o)
         }
         updateMIDITarget()
     }
@@ -1501,7 +1504,6 @@ enum PartTab: String, CaseIterable {
     }
     /// The beat of the song where Record would begin, if you pressed it now.
     var voiceStart: Double {
-        let bar = song.barLength
         if cycling, let c = cycle { return c.lowerBound }
         // Trying again right after a take goes back to where that one began. Otherwise it begins on a bar line, so the count-in fits the beat.
         return again ?? song.barStart(engine.beat(), early: 0.3)
@@ -1532,18 +1534,20 @@ enum PartTab: String, CaseIterable {
         direct = recordsOn.contains(where: \.monitor)
         let from = readyVoice()
         // Over a beat of a few bars nobody wants to sing into silence: it goes on under the voice for as long as that takes.
-        let bar = song.barLength
-        let end = song.barLines.up(song.totalBeats - 0.04)
-        under = !cycling && punch == nil && song.totalBeats > 0.1 && song.bar(end) <= 9.003 && !isBlank ? end : nil
+        // A melody to sing along to isn't the beat: it may be longer, and it isn't repeated.
+        let long = song.withoutGuides().totalBeats
+        let end = song.barLines.up(long - 0.04)
+        under = !cycling && punch == nil && long > 0.1 && song.bar(end) <= 9.003 && !isBlank ? end : nil
         if let under {
             var s = song
-            s.repeatTime(0, under, tracks: s.everything, times: Int(1600 / under), moving: false, linked: true)
+            s.repeatTime(
+                0, under, tracks: s.everything.subtracting(s.guides.map(\.id)), times: Int(1600 / under), moving: false, linked: true)
             var o = CompileOptions(scope: .song, loop: nil, slot: 0, jump: from)
             o.direct = direct
             engine.load(s.played(at: pace), o)
             engine.flush()
         }
-        engine.metronome(metronome || countIn && song.tracks.allSatisfy { $0.kind == .audio })
+        engine.metronome(metronome)
         let round = loopRange.map { $0.upperBound - $0.lowerBound } ?? 0
         let input = track?.input ?? 0
         guard
@@ -1552,7 +1556,14 @@ enum PartTab: String, CaseIterable {
                 channels: recordsOn.count > 1
                     ? recordsOn.map(\.input).min()!...recordsOn.map { $0.input + ($0.stereoInput ? 1 : 0) }.max()!
                     : track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input)
-        else { return }
+        else {
+            // Nothing was begun, so nothing of it may stay: not the beat that goes on for ever, nor the bars that were to be sung again.
+            direct = false
+            under = nil
+            punch = nil
+            reload()
+            return
+        }
         liveTape = []
         recording = .audio
         recordingTo = trackID
@@ -1752,7 +1763,7 @@ enum PartTab: String, CaseIterable {
     }
     /// For tests: a recording made over a short beat, without a microphone.
     func voiceUnder(_ r: Recording) {
-        under = song.barLines.up(song.totalBeats - 0.04)
+        under = song.barLines.up(song.withoutGuides().totalBeats - 0.04)
         keepVoice(r, play: false)
     }
     func again(bars: ClosedRange<Double>, _ r: Recording) {
@@ -1855,7 +1866,7 @@ enum PartTab: String, CaseIterable {
             let n = stepMark
             let v = t.id
             edit("record") { s in
-                let all = s.everything.subtracting([v])
+                let all = s.everything.subtracting([v]).subtracting(s.guides.map(\.id))
                 s.repeatTime(0, under, tracks: all, times: Int((p.end / under - 0.02).rounded(.up)) - 1, moving: false, linked: true)
             }
             joinSteps(from: n)
@@ -1936,7 +1947,6 @@ enum PartTab: String, CaseIterable {
     }
     /// Asks which take should be heard, if the new one really covers something that was sung before. Going on where the last part ended needs no question.
     private func offerOverlap(_ k: Song.Kept, _ t: ID, _ before: Song, _ start: Double) {
-        let bar = song.barLength
         guard let c = song.section(k.section)?.parts[t]?.clips.first(where: { $0.id == k.clip }), let new = c.takes.last,
             let old = before.sections.lazy.compactMap({ $0.parts[t]?.clips.first { $0.id == k.clip } }).first,
             let origin = song.origin(of: k.use), let mine = c.compRegions.first(where: { $0.take.id == new.id })
@@ -2273,6 +2283,9 @@ enum PartTab: String, CaseIterable {
                 case "Key Changes": s.keyTrack = o.keyTrack
                 case "Time Signatures": s.meterTrack = o.meterTrack
                 case "Lyrics": s.lyrics = o.lyrics
+                case "Chords": s.harmony = o.harmony
+                case "Parts": s.markers = o.markers
+                case "Concert Pitch": s.tuning = o.tuning
                 case "Playlist": s.arrangement = o.arrangement.filter { u in s.section(u.section) != nil }
                 default: break
                 }

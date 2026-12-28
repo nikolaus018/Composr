@@ -26,11 +26,16 @@ extension AppModel {
             s.markers = nil
             s.harmony = nil
             s.tempoTrack = nil
+            s.keyTrack = nil
+            s.meterTrack = nil
+            s.movie = nil
             s.end = nil
             s.lyrics = ""
             s.notes = ""
             for i in s.tracks.indices {
                 s.tracks[i].automation = nil
+                s.tracks[i].alternatives = nil
+                s.tracks[i].alternative = nil
                 s.tracks[i].solo = false
                 s.tracks[i].soloPads = nil
             }

@@ -100,8 +100,8 @@ final class SamplePack: @unchecked Sendable {
     static let folder: URL? = {
         let near = [
             Bundle.main.resourceURL?.appendingPathComponent("Packs"),
-            URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Resources/Packs"),
+            // The tests and the command-line tool run in the project folder. Its full path has no business in the app.
+            URL(fileURLWithPath: "Resources/Packs"),
         ]
         return near.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("grand.json").path) }
     }()
