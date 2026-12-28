@@ -82,12 +82,15 @@ import Observation
             account = signedIn == true ? j?["email"].text : nil
         }
     }
-    nonisolated private static func auth(_ exe: URL, _ what: String) -> (ok: Bool, out: Data) {
+    nonisolated private static func auth(_ exe: URL, _ what: String) -> (ok: Bool, out: Data) { run(exe, ["auth", what]) }
+    nonisolated private static func run(_ exe: URL, _ what: [String]) -> (ok: Bool, out: Data) {
         let p = Process()
         let o = Pipe()
         p.executableURL = exe
-        p.arguments = ["auth", what]
-        p.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
+        p.arguments = what
+        p.environment = ProcessInfo.processInfo.environment.filter {
+            !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") && $0.key != "DISABLE_AUTOUPDATER"
+        }
         p.standardOutput = o
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
@@ -137,6 +140,58 @@ import Observation
         let t = t.lowercased()
         return t.contains("limit") && ["hit your", "reached your", "limit reached", "usage limit"].contains { t.contains($0) }
             || t.contains("out of extra usage") || t.contains("out of usage")
+    }
+
+    // MARK: A newer Claude
+
+    /// The newest model of the kind Composr asks for, when the Claude Code on this Mac is too old for it.
+    private(set) var newer: ClaudeVersion?
+    private(set) var updating = false
+    /// Updating was tried and didn't get there.
+    private(set) var stuck = false
+    /// The Claude that's running is still the old one. It ends once it has answered.
+    @ObservationIgnored private var renew = false
+    /// Somebody who doesn't want it isn't asked again until there's another model.
+    private static let skipped = "skippedModel"
+    func checkVersion() {
+        guard let exe = Chat.claude, !updating else { return }
+        Task {
+            let v = await Task.detached { Chat.missing(exe) }.value
+            guard !updating else { return }
+            newer = v?.model == UserDefaults.standard.string(forKey: Chat.skipped) ? nil : v
+        }
+    }
+    nonisolated private static func missing(_ exe: URL) -> ClaudeVersion? {
+        // A stand-in in tests has notes of its own, so what's on this Mac never matters there.
+        let test = ProcessInfo.processInfo.environment["COMPOSR_CLAUDE"] != nil
+        let u = test ? AppModel.home.appendingPathComponent("claude.json") : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
+        guard let d = try? Data(contentsOf: u), ClaudeVersion.missing(d, now: "0.0.0") != nil else { return nil }
+        return ClaudeVersion.missing(d, now: String(decoding: run(exe, ["--version"]).out, as: UTF8.self))
+    }
+    func skipVersion() {
+        UserDefaults.standard.set(newer?.model, forKey: Chat.skipped)
+        newer = nil
+        stuck = false
+    }
+    /// Has Claude Code update itself, the way it does in Terminal. Only when asked: it's somebody's own program.
+    func update() {
+        guard let exe = Chat.claude, let want = newer, !updating else { return }
+        updating = true
+        stuck = false
+        Task {
+            let now = await Task.detached {
+                _ = Chat.run(exe, ["update"])
+                return String(decoding: Chat.run(exe, ["--version"]).out, as: UTF8.self)
+            }.value
+            updating = false
+            guard let v = ClaudeVersion.version(now), !ClaudeVersion.older(v, than: want.needs) else {
+                stuck = true
+                return
+            }
+            newer = nil
+            AppModel.shared?.notice = "Claude Code is up to date now. Your next message goes to the new version."
+            if busy { renew = true } else { quit() }
+        }
     }
 
     // MARK: The conversation
@@ -546,6 +601,12 @@ import Observation
             fork = false
             save()
         }
+        // It goes on where it was, only with the new program.
+        if renew {
+            renew = false
+            quit()
+        }
+        checkVersion()
         if !waiting.isEmpty {
             let n = waiting.removeFirst()
             ask(n.q, shown: n.shown)

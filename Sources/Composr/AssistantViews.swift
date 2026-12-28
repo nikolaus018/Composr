@@ -151,9 +151,11 @@ struct AssistantPanel: View {
                     setup(chat)
                 }
             }
+            if ready, let v = chat.newer { NewerClaude(chat: chat, version: v) }
             if ready { input(chat) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear {
             chat.checkSignIn()
+            chat.checkVersion()
             if ready { toEnd() }
         }.onChange(of: chat.focus) { toEnd() }.onChange(of: ready) { if ready { toEnd() } else { focus = false } }
             .overlay { if over { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2).padding(4) } }
@@ -738,5 +740,34 @@ struct HelpView: View {
                 SwiftUI.Section(g.0) { ForEach(g.1, id: \.0) { r in LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) } } }
             }
         }.formStyle(.grouped).frame(width: 680).frame(minHeight: 420, idealHeight: 640)
+    }
+}
+
+/// Above the message field, when the newest model needs a newer Claude Code than the one on this Mac.
+private struct NewerClaude: View {
+    var chat: Chat, version: ClaudeVersion
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                if chat.updating {
+                    ProgressView().controlSize(.small)
+                    Text("Updating Claude Code…").foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                } else {
+                    Image(systemName: chat.stuck ? "exclamationmark.triangle" : "arrow.down.circle").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text(
+                        chat.stuck
+                            ? "Claude Code couldn\u{2019}t be updated from here. Update it the way you installed it."
+                            : "\(version.model) is available. It needs a newer Claude Code."
+                    ).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button(chat.stuck ? "Try Again" : "Update") { chat.update() }.buttonStyle(.bordered).controlSize(.small).help(
+                        "Has Claude Code on this Mac update itself, to version \(version.needs) or newer. Your chats stay as they are")
+                    Button("Not Now", systemImage: "xmark") { chat.skipVersion() }.labelStyle(.iconOnly).buttonStyle(.borderless).help(
+                        "Hide this until there\u{2019}s another new model")
+                }
+            }.font(.callout).padding(.horizontal, 14).padding(.vertical, 8)
+        }.accessibilityElement(children: .contain)
     }
 }

@@ -4,6 +4,12 @@ import json, os, sys, threading, time, queue
 a = sys.argv[1:]
 other = os.path.exists(os.path.join(os.environ.get("COMPOSR_HOME", "/nowhere"), "other-account"))
 if a[:2] == ["auth", "status"]: print(json.dumps({"loggedIn": True, "email": "other@example.com" if other else "someone@example.com"})); sys.exit(0)
+home = os.environ.get("COMPOSR_HOME", "/nowhere"); vf = os.path.join(home, "claude-version")
+if a[:1] == ["--version"]: print((open(vf).read() if os.path.exists(vf) else "2.1.331") + " (Claude Code)"); sys.exit(0)
+if a[:1] == ["update"]:
+    time.sleep(0.3)
+    if not os.path.exists(os.path.join(home, "update-fails")): open(vf, "w").write("2.1.358")
+    sys.exit(0)
 resume = a[a.index("--resume") + 1] if "--resume" in a else None
 if resume == "gone": print(json.dumps({"type": "result", "is_error": True, "result": "No conversation found with session ID: gone"}), flush=True); sys.exit(1)
 sid = resume or "s-%d" % int(time.time() * 1000); q = queue.Queue(); stop = threading.Event()

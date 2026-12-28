@@ -247,6 +247,50 @@ extension SelfTest {
         c.startOver()
         c.startOver()
         check(c.past.count == n0 + 2, "an empty chat isn't kept")
+        // A Claude Code that's too old for the newest model says so, updates when asked, and the conversation goes on.
+        do {
+            let h = AppModel.home
+            let note = h.appendingPathComponent("claude.json")
+            let fails = h.appendingPathComponent("update-fails")
+            for f in ["claude.json", "update-fails", "claude-version"] { try? FileManager.default.removeItem(at: h.appendingPathComponent(f)) }
+            UserDefaults.standard.removeObject(forKey: "skippedModel")
+            func soon(_ ok: () -> Bool) async { for _ in 0..<60 where !ok() { await wait(0.05) } }
+            c.checkVersion()
+            await wait(0.4)
+            check(c.newer == nil, "nothing is said while nothing is missing")
+            try? Data(
+                #"{"additionalModelOptionsCache":[{"value":"cc-update-required-1","label":"Opus 9.9 (disabled)","description":"Update to 2.1.354+ to use Opus 9.9","disabled":true}]}"#
+                    .utf8
+            ).write(to: note)
+            c.checkVersion()
+            await soon { c.newer != nil }
+            check(c.newer?.model == "Opus 9.9" && c.newer?.needs == "2.1.354", "a model that needs a newer Claude Code is announced", "\(String(describing: c.newer))")
+            try? Data().write(to: fails)
+            c.update()
+            check(c.updating, "it shows that it's updating")
+            await soon { !c.updating }
+            check(c.stuck && c.newer != nil, "an update that didn't work is said")
+            try? FileManager.default.removeItem(at: fails)
+            c.ask("slow")
+            await wait(0.2)
+            c.update()
+            await soon { !c.updating }
+            check(c.newer == nil && !c.stuck && c.busy, "once updated it's gone, and the answer under way isn't cut off")
+            c.cancel()
+            await done()
+            c.ask("after the update")
+            await done()
+            check(c.lines.last?.text.contains("resumed") == true, "the new Claude goes on where the old one was", c.lines.last?.text ?? "")
+            try? FileManager.default.removeItem(at: h.appendingPathComponent("claude-version"))
+            c.checkVersion()
+            await soon { c.newer != nil }
+            c.skipVersion()
+            c.checkVersion()
+            await wait(0.4)
+            check(c.newer == nil, "whoever doesn't want it isn't asked again")
+            UserDefaults.standard.removeObject(forKey: "skippedModel")
+            try? FileManager.default.removeItem(at: note)
+        }
         // Claude opening a song keeps talking
         c.ask("slow")
         await wait(0.2)
