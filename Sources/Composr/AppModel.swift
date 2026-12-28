@@ -135,6 +135,8 @@ enum PartTab: String, CaseIterable {
             }
         }
     }
+    /// Which of them are open. A change of this slides, a change of the window's size or a pull at an edge doesn't.
+    var beside: [Bool] { [browsing, panelOpen, lyricsOpen, claudeOpen] }
     /// What the song needs beside its panels.
     private static let songNeeds = 560.0
     /// How wide the two that macOS lays out are right now.
@@ -151,16 +153,21 @@ enum PartTab: String, CaseIterable {
     /// Lyrics and Claude as they're drawn: as wide as you made them, or narrower while there's too little room for that.
     private(set) var columns = (lyrics: 320.0, claude: 320.0)
     private func fitColumns() {
+        // Who only makes room in a moment doesn't count any more, or the words would wrap twice.
+        let will = plan().shown
         let least = AppModel.columnWidths.lowerBound
-        let free = room - AppModel.songNeeds - (browsing ? browserWidth : 0) - (panelOpen ? inspectorWidth : 0)
-        var c = (lyrics: lyricsWidth, claude: claudeWidth)
-        let over = (lyricsOpen ? c.lyrics : 0) + (claudeOpen ? c.claude : 0) - free
+        let free =
+            room - AppModel.songNeeds - (will.contains(.browser) ? browserWidth : 0) - (will.contains(.inspector) ? inspectorWidth : 0)
+        let (l, k) = (will.contains(.lyrics), will.contains(.claude))
+        // One that's leaving slides away as wide as it was.
+        var c = (lyrics: lyricsOpen && !l ? columns.lyrics : lyricsWidth, claude: claudeOpen && !k ? columns.claude : claudeWidth)
+        let over = (l ? c.lyrics : 0) + (k ? c.claude : 0) - free
         if over > 0 {
             // Each gives of what it has to spare.
-            let a = lyricsOpen ? c.lyrics - least : 0
-            let b = claudeOpen ? c.claude - least : 0
-            let k = a + b > 0 ? min(1, over / (a + b)) : 0
-            c = (c.lyrics - a * k, c.claude - b * k)
+            let a = l ? c.lyrics - least : 0
+            let b = k ? c.claude - least : 0
+            let part = a + b > 0 ? min(1, over / (a + b)) : 0
+            c = (c.lyrics - a * part, c.claude - b * part)
         }
         if c != columns { columns = c }
     }
@@ -203,22 +210,30 @@ enum PartTab: String, CaseIterable {
         }
     }
     /// The one just opened stays. The browser goes first, then lyrics or Claude, whichever has been open longer. The track's settings go last.
+    private func plan() -> (shown: [Beside], displaced: [Beside]) {
+        var (s, d) = (shown, displaced)
+        while !fits(s) {
+            let others = s.dropLast()
+            let b = others.contains(.browser) ? .browser : others.first { $0 != .inspector } ?? .inspector
+            s.removeAll { $0 == b }
+            d.append(b)
+        }
+        while let b = d.last, fits(s + [b]) {
+            d.removeLast()
+            // It was there before the others.
+            s.removeAll { $0 == b }
+            s.insert(b, at: 0)
+        }
+        return (s, d)
+    }
     private func arrange() {
         arranging = true
         defer { arranging = false }
-        while !fits(shown) {
-            let others = shown.dropLast()
-            let b = others.contains(.browser) ? .browser : others.first { $0 != .inspector } ?? .inspector
-            self[keyPath: b.path] = false
-            displaced.append(b)
-        }
-        while let b = displaced.last, fits(shown + [b]) {
-            displaced.removeLast()
-            self[keyPath: b.path] = true
-            // It was there before the others.
-            shown.removeAll { $0 == b }
-            shown.insert(b, at: 0)
-        }
+        let p = plan()
+        displaced = p.displaced
+        for b in Beside.allCases where self[keyPath: b.path] != p.shown.contains(b) { self[keyPath: b.path].toggle() }
+        shown = p.shown
+        fitColumns()
     }
     /// Little room: labels keep to the essentials.
     private(set) var compact = false
@@ -618,6 +633,9 @@ enum PartTab: String, CaseIterable {
     // Panels
     var exporting = false
     var tunerOpen = false
+    /// The note that comes in. Tests give one, without a microphone.
+    @ObservationIgnored var madeUpPitch: (() -> Double?)?
+    var heardPitch: Double? { madeUpPitch.map { $0() } ?? engine.inputPitch(track?.input ?? 0) }
     /// What's being worked out right now. It's shown over the song, wherever it was started.
     var finishing: String? {
         didSet {

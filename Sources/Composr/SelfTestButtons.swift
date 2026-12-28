@@ -260,6 +260,12 @@ extension SelfTest {
             let r = await a.assistant.handle(p[1], j, "Claude")
             return (r.failed ? "REFUSED: " : "") + r.text
         // What VoiceOver finds: how many controls there are, and which of them have no name.
+        // A string that's being tuned: `tune 45.3 45` goes from the first note to the second in two seconds.
+        case "tune":
+            let t = Date()
+            let (from, to) = (Double(f(1)), Double(f(2)))
+            a.madeUpPitch = { from + (to - from) * min(1, Date().timeIntervalSince(t) / 2) }
+            a.tuner()
         case "names":
             var seen = 0
             var bare: [String] = []

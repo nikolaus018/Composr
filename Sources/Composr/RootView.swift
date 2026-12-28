@@ -8,15 +8,20 @@ struct RootView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var name = ""
+    /// The browser as it's shown. It follows the model with an animation, whoever opened or closed it: by itself it only slides after a click on its own button.
+    @State private var browser = AppModel.shared?.browsing ?? true
     var body: some View {
         @Bindable var app = app
         Group {
             if app.isOpen, !app.showStart {
                 NavigationSplitView(
                     columnVisibility: Binding(
-                        get: { app.browsing ? .all : .detailOnly },
+                        get: { browser ? .all : .detailOnly },
                         set: { v in
+                            // SwiftUI also says again what it shows already, while the model has moved on. Only something new is somebody's click.
                             let on = v != .detailOnly
+                            guard on != browser else { return }
+                            browser = on
                             if on != app.browsing { app.toggleBrowser() }
                         })
                 ) {
@@ -44,17 +49,13 @@ struct RootView: View {
                                 }
                             }.notices()
                         }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id)
-                        if app.lyricsOpen {
-                            SideColumn(name: "Lyrics", width: app.columns.lyrics, pull: { app.pull(claude: false, to: $0) }) {
-                                LyricsPanel()
-                            }.transition(.move(edge: .trailing))
-                        }
-                        if app.claudeOpen {
-                            SideColumn(name: "Claude", width: app.columns.claude, pull: { app.pull(claude: true, to: $0) }) {
-                                AssistantPanel()
-                            }.transition(.move(edge: .trailing))
-                        }
-                    }.animation(.default, value: app.lyricsOpen).animation(.default, value: app.claudeOpen).background(Look.desk)
+                        SideColumn(
+                            name: "Lyrics", open: app.lyricsOpen, width: app.columns.lyrics, pull: { app.pull(claude: false, to: $0) }
+                        ) { LyricsPanel() }
+                        SideColumn(
+                            name: "Claude", open: app.claudeOpen, width: app.columns.claude, pull: { app.pull(claude: true, to: $0) }
+                        ) { AssistantPanel() }
+                    }.background(Look.desk)
                 }.inspector(isPresented: Binding(get: { app.panelOpen }, set: { app.inspector($0) })) {
                     Steady(width: 280) { TrackPanel() }.onGeometryChange(for: CGFloat.self) {
                         $0.size.width
@@ -75,6 +76,9 @@ struct RootView: View {
             } else {
                 Steady { StartView().notices() }
             }
+        }
+        .onChange(of: app.browsing, initial: true) { was, on in
+            if was == on { browser = on } else { withAnimation(Look.slide) { browser = on } }
         }
         .alert(
             app.naming?.title ?? "", isPresented: Binding(get: { app.naming != nil }, set: { if !$0 { app.naming = nil } }),
@@ -260,23 +264,55 @@ struct TrackPanel: View {
 }
 
 /// Lyrics or Claude beside the song, each for itself, as wide as you like.
+/// It slides like the inspector, in the same time. What's in it is laid out at its full width from the start and only uncovered: text that wraps anew on every frame can't be looked at.
 struct SideColumn<C: View>: View {
+    @Environment(AppModel.self) private var app
     var name: String
+    var open: Bool
     var width: Double, pull: (Double) -> Void
-    @ViewBuilder var content: C
+    var content: C
     @State private var from: Double?
+    /// There until it has slid away.
+    @State private var there: Bool
+    /// It's put in its place first and slides after that: text and buttons that come along with an animation grow out of the middle of where they belong.
+    @State private var placed: Bool
+    init(name: String, open: Bool, width: Double, pull: @escaping (Double) -> Void, @ViewBuilder content: () -> C) {
+        (self.name, self.open, self.width, self.pull, self.content) = (name, open, width, pull, content())
+        (_there, _placed) = (State(initialValue: open), State(initialValue: open))
+    }
     var body: some View {
         HStack(spacing: 0) {
-            Divider().overlay {
-                Color.clear.frame(width: 9).contentShape(Rectangle()).pointerStyle(.columnResize).gesture(
-                    DragGesture(coordinateSpace: .global).onChanged { d in
-                        if from == nil { from = width }
-                        pull(from! - d.translation.width)
-                    }.onEnded { _ in from = nil })
-            }.zIndex(1)
-            Steady(width: 280) { content.padding(.top, 10) }.frame(width: width)
-        }.accessibilityElement(children: .contain).accessibilityLabel(name)
+            if open || there {
+                Divider().overlay {
+                    Color.clear.frame(width: 9).contentShape(Rectangle()).pointerStyle(.columnResize).gesture(
+                        DragGesture(coordinateSpace: .global).onChanged { d in
+                            if from == nil { from = width }
+                            pull(from! - d.translation.width)
+                        }.onEnded { _ in from = nil })
+                }.zIndex(1).transition(.identity)
+                Steady(width: 280) { content.padding(.top, 10) }.frame(width: width).transition(.identity)
+            }
+        }
+        .transaction(value: app.beside) { $0.animation = nil }
+        .modifier(Uncovered(width: open && placed ? width + 1 : 0))
+        .animation(open && !placed ? nil : Look.slide, value: app.beside + [placed])
+        .accessibilityElement(children: .contain).accessibilityLabel(name).accessibilityHidden(!open)
+        .task(id: open) {
+            if open { (there, placed) = (true, true) }
+            try? await Task.sleep(for: .seconds(0.4))
+            if !Task.isCancelled { (there, placed) = (open, open) }
+        }
     }
+}
+
+/// Shows as much of a column as has slid in. Its width is a real one on every frame, so the song beside it keeps to the same edge all the way: with an ordinary animated frame the song jumped to its new width at once.
+private struct Uncovered: ViewModifier, Animatable {
+    var width: Double
+    nonisolated var animatableData: Double {
+        get { width }
+        set { width = newValue }
+    }
+    func body(content: Content) -> some View { content.frame(width: max(0, width), alignment: .leading).clipped() }
 }
 
 struct MainToolbar: ToolbarContent {

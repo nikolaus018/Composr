@@ -16,7 +16,8 @@ struct TunerView: View {
             Text(note.map { noteName($0, flats: app.song.key.prefersFlats) } ?? "–").font(
                 .system(size: 54, weight: .semibold, design: .rounded)
             )
-            .foregroundStyle(good ? AnyShapeStyle(.green) : AnyShapeStyle(.primary)).contentTransition(.identity)
+            .foregroundStyle(good ? AnyShapeStyle(.green) : shown == nil ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.primary))
+            .contentTransition(.identity)
             Canvas { c, s in
                 let mid = s.width / 2
                 for k in stride(from: -50, through: 50, by: 10) {
@@ -26,19 +27,20 @@ struct TunerView: View {
                         Path(CGRect(x: x - 0.75, y: s.height - h, width: 1.5, height: h)),
                         with: .color(.primary.opacity(k == 0 ? 0.7 : 0.3)))
                 }
-                if shown != nil {
-                    let x = mid + CGFloat(max(-50, min(50, off))) / 50 * (mid - 8)
-                    c.fill(
-                        Path(roundedRect: CGRect(x: x - 2, y: 0, width: 4, height: s.height - 4), cornerRadius: 2),
-                        with: .color(good ? .green : .orange))
-                }
-            }.frame(width: 230, height: 38)
+            }.frame(width: 230, height: 38).overlay(alignment: .top) {
+                // It glides from one reading to the next, as a needle does.
+                Capsule().fill(good ? .green : .orange).frame(width: 4, height: 34).offset(x: max(-50, min(50, off)) / 50 * 107).opacity(
+                    shown == nil ? 0 : 1
+                ).animation(.linear(duration: 0.1), value: shown)
+            }
             Text(
                 shown == nil
                     ? "Play or sing one note" : good ? "In tune" : "\(Int(abs(off).rounded())) cents \(off < 0 ? "too low" : "too high")"
             ).foregroundStyle(.secondary).monospacedDigit()
-        }.padding(18).frame(width: 270).onReceive(clock) { t in
-            guard let p = app.engine.inputPitch(app.track?.input ?? 0) else {
+        }.padding(18).frame(width: 270)
+        // It hangs over the tracks, whose colors would shine through the glass and swallow the needle.
+        .presentationBackground(Color(nsColor: .windowBackgroundColor)).onReceive(clock) { t in
+            guard let p = app.heardPitch else {
                 // A note that fades away stays to be read for a moment.
                 if t.timeIntervalSince(at) > 1.2 { shown = nil }
                 return

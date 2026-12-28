@@ -9,6 +9,8 @@ enum Look {
         well = Color(nsColor: .textBackgroundColor)
     static let line = Color(nsColor: .separatorColor), text = Color.primary, dim = Color.secondary
     static let now = Color.accentColor, head = Color.primary
+    /// How the inspector slides, measured. Everything that opens and closes beside the song moves like it, so nothing arrives before the rest.
+    static let slide = Animation.easeInOut(duration: 0.25)
     static let hues: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .indigo, .mint, .yellow, .brown]
     static let hueNames = ["Blue", "Green", "Orange", "Purple", "Pink", "Teal", "Indigo", "Mint", "Yellow", "Brown"]
     static func hue(_ i: Int) -> Color { hues[mod(i, hues.count)] }

@@ -679,6 +679,29 @@ extension SelfTest {
                 }
             }
             check(odd.isEmpty, "the inspector stays the way it was asked for last, however quickly", odd.joined(separator: "; "))
+            // What slides in is laid out already: words that wrap anew on every frame can't be looked at.
+            func words(_ v: NSView) -> NSTextView? {
+                if let t = v as? NSTextView, !t.isFieldEditor, !t.isHiddenOrHasHiddenAncestor { return t }
+                return v.subviews.lazy.compactMap(words).first
+            }
+            func widths(_ change: () -> Void) async -> [Int] {
+                var l: [Int] = []
+                change()
+                for _ in 0..<40 {
+                    await wait(0.015)
+                    if let t = words(all) { l.append(Int(t.frame.width.rounded())) }
+                }
+                return l.reduce(into: []) { if $0.last != $1 { $0.append($1) } }
+            }
+            (a.browsing, a.panelOpen, a.singing) = (true, true, false)
+            await wait(1)
+            let came = await widths { a.lyricsOpen = true }
+            await wait(0.5)
+            a.room = 1470
+            await wait(0.8)
+            let beside = await widths { a.claudeOpen = true }
+            check(came.count == 1, "the lyrics slide in without wrapping anew", "\(came)")
+            check((1...2).contains(beside.count), "and wrap at most once when Claude comes beside them", "\(beside)")
         }
         (a.browsing, a.panelOpen, a.lyricsOpen, a.claudeOpen) = (sides.1, sides.2, sides.3, sides.4)
         a.room = sides.0
