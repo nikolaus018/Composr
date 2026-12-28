@@ -46,6 +46,17 @@ import AppKit
             }
             method_setImplementation(m, imp_implementationWithBlock(it))
         }
+        // A menu that a click opens waits for somebody to choose. Nobody is there, so half of the time its first command is taken, and otherwise it's closed.
+        var turn = false
+        let choose: @convention(block) (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool = { m, _, _, _ in
+            MainActor.assumeIsolated {
+                turn.toggle()
+                m.update()
+                if turn, let i = m.items.firstIndex(where: { $0.isEnabled && $0.action != nil && $0.submenu == nil }) { m.performActionForItem(at: i) }
+            }
+            return turn
+        }
+        swap(NSMenu.self, "popUpMenuPositioningItem:atLocation:inView:", choose)
         // Covered by other windows, it would stop drawing and never finish an animation.
         let seen: @convention(block) (AnyObject) -> UInt = { _ in NSWindow.OcclusionState.visible.rawValue }
         swap(NSWindow.self, "occlusionState", seen)

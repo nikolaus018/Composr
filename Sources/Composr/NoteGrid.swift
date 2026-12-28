@@ -350,10 +350,7 @@ final class VelocityLane: NSView {
         a.surface = canvas
         let p = convert(e.locationInWindow, from: nil)
         if p.x < KeyNames.width {
-            // An open menu waits for somebody to choose, and in a test nobody does.
-            if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == nil {
-                choices.popUp(positioning: nil, at: NSPoint(x: 4, y: 20), in: self)
-            }
+            choices.popUp(positioning: nil, at: NSPoint(x: 4, y: 20), in: self)
             return
         }
         serial += 1
