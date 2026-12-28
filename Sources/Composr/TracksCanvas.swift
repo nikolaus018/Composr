@@ -371,6 +371,8 @@ final class TracksCanvas: TimeCanvas {
                             q.trim(u, end: r.end + to - q0.end, seconds: secs)
                         }
                     }
+                    // What it's pulled over gives way, the same as when it's moved there. Otherwise both would play at once.
+                    q.makeRoom(for: s.picked.contains(id) ? Array(s.picked) : [id])
                 }
                 if let r = app.song.region(id) {
                     says = left ? place(r.start) : "\(Notation.short((r.length / bar * 100).rounded() / 100)) bars"

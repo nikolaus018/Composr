@@ -217,6 +217,7 @@ extension Changes {
                 for u in ids { c.song.loop(u, until: b) }
                 did.append("goes round until bar \(Notation.short(c.song.bar(b)))")
             }
+            if ["start_bar", "end_bar", "loop_to"].contains(where: { !c.o[$0].isNull }) { c.song.makeRoom(for: ids) }
             if c.o["join"].bool == true {
                 guard ids.count > 1, let j = c.song.join(ids) else {
                     throw AssistError(
