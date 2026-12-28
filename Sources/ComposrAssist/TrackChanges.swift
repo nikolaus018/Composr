@@ -136,7 +136,10 @@ extension Changes {
         }
         guard let bars, !bars.isEmpty else { return nil }
         let n = bars.split(whereSeparator: { "-–— ".contains($0) }).compactMap { Double($0) }
-        guard (1...2).contains(n.count), n[0] >= 1, n.last! >= n[0] else { throw AssistError("\"bars\" is like \"9-16\" or \"9\".") }
+        // No song has so many bars, and a number too big to be counted once took the whole app down.
+        guard (1...2).contains(n.count), n[0] >= 1, n.last! >= n[0], n.last! < 100_000 else {
+            throw AssistError("\"bars\" is like \"9-16\" or \"9\".")
+        }
         return (
             s.beat(bar: n[0]), s.beat(bar: n.last! + 1),
             n.count == 1 ? "bar \(Notation.short(n[0]))" : "bars \(Notation.short(n[0])) to \(Notation.short(n[1]))"

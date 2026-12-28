@@ -47,6 +47,7 @@ extension SelfTest {
         case "big": await big(a)
         case "mixer": await mixer(a)
         case "grow": await grow(a)
+        case "careless": await careless(a)
         case "quick": await pickTimes(a)
         default: await run(a)
         }
