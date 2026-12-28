@@ -326,6 +326,28 @@ extension SelfTest {
             let drag = await moves("vol") { k in a.editTrack(parts[1], "vol") { $0.volume = Double(-20 - k % 9) } }
             let choose = await moves("pick") { k in a.trackID = parts[k % 4] }
             let mute = await moves("mute") { _ in a.editTrack(parts[2]) { $0.mute.toggle() } }
+            // With everything open beside it, the way people mix.
+            a.room = 1800
+            a.panelOpen = true
+            a.lyricsOpen = true
+            a.claudeOpen = true
+            await wait(0.8)
+            let nothing = await moves("nothing") { _ in }
+            let beside = await moves("vol") { k in a.editTrack(parts[1], "vol") { $0.volume = Double(-20 - k % 9) } }
+            let other = await moves("pick") { k in a.trackID = parts[k % 4] }
+            if ProcessInfo.processInfo.environment["COMPOSR_PROFILE"] != nil, n == 24 {
+                print("profile now")
+                fflush(stdout)
+                for k in 0..<300 {
+                    if k % 2 == 0 { a.editTrack(parts[1], "vol") { $0.volume = Double(-20 - k % 9) } } else { a.trackID = parts[k / 2 % 4] }
+                    await wait(0.004)
+                }
+            }
+            a.panelOpen = false
+            a.lyricsOpen = false
+            a.claudeOpen = false
+            await wait(0.5)
+            print(String(format: "   with panels open: nothing %.1f ms, fader %.1f ms, choosing %.1f ms", nothing, beside, other))
             a.play(from: 0)
             await wait(0.6)
             let c = busy()
