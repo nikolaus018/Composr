@@ -454,7 +454,7 @@ extension Changes {
         "recording": Op(keys: [
             "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "line_up", "quantize",
             "use_takes",
-            "hear", "silence", "name_takes", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "harmonies",
+            "hear", "silence", "name_takes", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "s_sounds", "harmonies",
             "harmonies_follow",
             "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "sung_notes", "quantize_notes", "quantize_strength",
             "level_at", "fade_shape",
@@ -625,6 +625,7 @@ extension Changes {
                 ("isolate", \VoiceRepair.isolate, "everything around the voice kept", "voice isolated"),
                 ("room", \.room, "room as recorded", "room removed"), ("breaths", \.breaths, "breaths as sung", "breaths turned down"),
                 ("pops", \.pops, "pops as recorded", "pops and clicks smoothed"),
+                ("s_sounds", \.sibilance, "S sounds as sung", "every sharp S turned down"),
             ] as [(String, WritableKeyPath<VoiceRepair, Double>, String, String)] {
                 if let v = try c.number(k, 0...100) {
                     r[keyPath: path] = v < 1 ? 0 : v / 100
@@ -753,14 +754,25 @@ extension Changes {
                 }
                 x.tuning = g
                 if u["notes"]?.text != nil, let st = c.store {
-                    // Where each of them ends, so a cut through one keeps its pitch on both sides.
-                    let all = x.voices.indices.flatMap { st.sung(x, voice: $0).notes }
-                    for i in x.tuning.edits.indices where x.tuning.edits[i].kind == nil {
-                        x.tuning.edits[i].until = all.first { abs($0.start - x.tuning.edits[i].time) < 0.05 }?.end
+                    // A place told in half beats lies beside the note it means. It has to take hold of that note, or nothing would happen and nobody would know.
+                    // Where it ends is kept too, so a cut through it keeps its pitch on both sides.
+                    let all = x.voices.indices.flatMap { v in
+                        st.sung(x, voice: v).notes.map { ($0, x.bend(in: x.voices[v]).heard($0.start)) }
+                    }
+                    for i in x.tuning.edits.indices where x.tuning.edits[i].kind == nil && !all.isEmpty {
+                        let e = x.tuning.edits[i]
+                        guard let (n, _) = all.min(by: { abs($0.1 - e.time) < abs($1.1 - e.time) }).flatMap({ abs($0.1 - e.time) < 0.3 ? $0 : nil })
+                        else {
+                            throw AssistError(
+                                "Nothing is sung at \(Notation.position(x.start + e.time * x.tempo / 60, bar: L)). Take the places from the held notes that listen lists."
+                            )
+                        }
+                        x.tuning.edits[i].time = n.start
+                        x.tuning.edits[i].until = n.end
                     }
                 }
                 if g.on, x.stretch == .off { x.stretch = .voice }
-                did.append(g.on ? "pitch corrected" : "pitch as sung")
+                did.append(g.on ? "pitch corrected \(Int((g.strength * 100).rounded()))%, retune \(Int(g.glide.rounded())) ms" : "pitch as sung")
             }
             if let f = c.text("fade_shape") {
                 let k = ["straight": nil, "slow": .slow, "fast": .fast, "smooth": .smooth] as [String: FadeCurve?]

@@ -82,6 +82,21 @@ public struct Stinging: Sendable {
         o += some.map {
             "- \(at($0.from)) \($0.kind.title), \(Int($0.over.rounded())) dB over" + ($0.line.map { ", in the line \"\($0)\"" } ?? "")
         }
+        // Dozens of them, a few at a time, took an evening, and it still hurt. Then it's the voice and the microphone, and every S needs the same.
+        let hiss = spots.filter { $0.kind == .hiss }.count
+        let now = song.sections.flatMap { $0.parts[t.id]?.clips ?? [] }.map { $0.repair?.sibilance ?? 0 }.max() ?? 0
+        if now > 0.45, spots.allSatisfy({ $0.over < 10 }) {
+            o.append(
+                "Every sharp S is already turned down by \(Int((now * 100).rounded()))%, and what's left is small. More takes the S out of the words and makes the voice dull, so leave it unless they say after hearing it that it still hurts."
+            )
+            return o
+        }
+        if hiss > 6, now < 0.995 {
+            o.append(
+                "That's too many to turn down one by one. All of them at once, and in every later take too: change do [{op: \"recording\", track: \"\(t.name)\", bar: \"all\", s_sounds: \(now < 0.05 ? 60 : min(100, Int(now * 100) + 25))}]. It works on the S alone, words and vowels stay. Take back EQ cuts, exciters and de-essers that were turned up for the same reason, then listen again. Measuring can't tell whether it still hurts them, so say what you turned down and ask."
+            )
+            return o
+        }
         // One change for every recording, since a moment can only be turned down in the one it's in.
         var told: Set<ID> = []
         let changes = some.compactMap { first -> String? in

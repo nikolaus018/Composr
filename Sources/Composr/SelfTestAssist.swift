@@ -280,6 +280,26 @@ extension SelfTest {
         check(
             a.store?.url.lastPathComponent == here.lastPathComponent && c.past.contains { $0.lines.map(\.text).starts(with: before) },
             "opening a song with a chat keeps that chat", "\(c.past.count)")
+        // One Claude opens to work on is the song it is. It once counted as empty, and a small fix to it as a new beat that's far too long.
+        a.newSong(named: "Full")
+        _ = await as_.handle(
+            "change",
+            [
+                "why": "Beat",
+                "do": [
+                    ["op": "add_track", "name": "Keys", "sound": "Grand Piano"],
+                    ["op": "notes", "track": "Keys", "bar": 1, "bars": 24, "notes": "1:1 C3 4, 5:1 Eb3 4, 9:1 G3 4, 13:1 C3 4, 17:1 Ab3 4, 21:1 G3 4"],
+                ],
+            ], "Claude")
+        let full = a.song.totalBeats
+        a.newSong(named: "Other")
+        c.ask(long)
+        await wait(0.15)
+        _ = await as_.handle("songs", ["action": "open", "name": "Full"], "Claude")
+        let fix = await as_.handle("change", ["why": "Softer", "do": [["op": "edit_track", "track": "Keys", "volume": -9]]], "Claude")
+        check(full >= 90 && !fix.failed, "a song Claude opens itself can be worked on at once", "\(full) \(fix.text.prefix(200))")
+        c.cancel()
+        await done()
         _ = await as_.handle(
             "suggest", ["title": "Tempo", "options": [["name": "Fast", "do": [["op": "song", "tempo": 150]]]]], "Claude")
         await wait(0.3)

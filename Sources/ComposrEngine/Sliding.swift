@@ -28,8 +28,7 @@ extension Stretcher {
 
     /// Moves pitch and time of a single voice by playing it a touch faster or slower, and leaving out or repeating a whole period
     /// whenever it has run ahead or fallen behind. Between those places nothing is touched, so breath and roughness stay as they were sung,
-    /// and where there's nothing to correct it's the recording itself. The size of the voice goes along with the pitch: that can't be heard
-    /// for a correction, but it can for a transposition, which `voice` is for.
+    /// and where there's nothing to correct it's the recording itself. The size of the voice goes along with the pitch; `voice` puts it back.
     static func sliding(_ chans: [[Float]], track: PitchTrack, map: TimeMap, length: Int, shift: (Double) -> Double) -> [[Float]] {
         let mono = chans[0]
         let n = mono.count
@@ -166,25 +165,86 @@ extension Stretcher {
         return out
     }
 
-    /// A corrected voice: slid along where it moves by up to two semitones, and rebuilt from its periods where it moves further or changes its size.
-    static func corrected(
+    /// A voice moved in pitch and time. Playing it faster or slower makes the singer smaller or bigger, which can't be heard for a correction.
+    /// From a semitone on, and where a size of its own is asked for, a filter puts the colour of the voice back to where it was sung.
+    static func voice(
         _ chans: [[Float]], track: PitchTrack, map: TimeMap, length: Int, shift: (Double) -> Double, formant: (Double) -> Double
     ) -> [[Float]] {
-        let block = 256
-        let far = (0..<(length + block - 1) / block).map { k -> Bool in
-            let s = map.source(Double(k * block) / engineRate)
-            return abs(shift(s)) > 2 || abs(formant(s)) > 0.01
+        let h = Double(PitchTrack.hop) / engineRate
+        var by = track.midi.indices.map { Float(shift((Double($0) + 0.5) * h)) }
+        // An S or a breath has no pitch to move. Only short gaps inside a note go along.
+        var i = 0
+        while i < by.count {
+            guard track.midi[i] <= 0 else {
+                i += 1
+                continue
+            }
+            var j = i
+            while j < by.count, track.midi[j] <= 0 { j += 1 }
+            if j - i > 8 { for k in i..<j { by[k] = 0 } }
+            i = j
         }
-        guard far.contains(true) else { return sliding(chans, track: track, map: map, length: length, shift: shift) }
-        let big = voice(chans, track: track, map: map, length: length, shift: shift, formant: formant)
-        guard far.contains(false) else { return big }
-        var y = sliding(chans, track: track, map: map, length: length, shift: { min(2, max(-2, shift($0))) })
-        var g: Float = far[0] ? 1 : 0
-        for i in 0..<length {
-            let want: Float = far[i / block] ? 1 : 0
-            g += max(-1 / 480, min(1 / 480, want - g))
-            if g > 0 { for c in y.indices { y[c][i] += (big[c][i] - y[c][i]) * g } }
+        let y = sliding(chans, track: track, map: map, length: length, shift: { by.isEmpty ? 0 : Tuner.at(by, $0) })
+        /// How much of the size that was lost is put back, and the size that's wanted, for a moment of the recording.
+        func size(_ s: Double) -> (moved: Double, want: Double, pitch: Double) {
+            let k = min(track.midi.count - 1, max(0, Int(s / h)))
+            guard k >= 0 else { return (0, 0, 0) }
+            let m = Double(by[k])
+            let v = track.midi[k] > 0
+            return (m, v ? formant(s) : 0, v ? Pitch.frequency(Double(track.midi[k]) + m) : 200)
         }
-        return y
+        let step = 512
+        guard length > 4096,
+            stride(from: 0, to: length, by: step).contains(where: {
+                let z = size(map.source(Double($0) / engineRate))
+                return abs(z.moved) > 1 || abs(z.want) > 0.01
+            })
+        else { return y }
+        return y.map { c in
+            let size2 = 2048
+            let half = size2 / 2
+            let hz = engineRate / Double(size2)
+            var sum = [Double](repeating: 0, count: half + 1)
+            var env = [Float](repeating: 0, count: half)
+            return Pictures.each(c, size: size2) { t, re, im in
+                let z = size(map.source(max(0, Double(t * step - size2 / 2 + step)) / engineRate))
+                // The filter comes in between one and two semitones, so nothing switches.
+                let back = z.moved * min(1, max(0, abs(z.moved) - 1))
+                let ratio = pow(2, (back - z.want) / 12)
+                guard abs(ratio - 1) > 1e-4 else { return }
+                // The colour without the notes: what lies within one harmonic of every place, taken together.
+                for k in 0..<half {
+                    sum[k + 1] = sum[k] + (k == 0 ? Double(re[0] * re[0]) : Double(re[k] * re[k]) + Double(im[k] * im[k]))
+                }
+                let w = max(1.5, z.pitch / hz)
+                /// Everything below a frequency, for the mean over a stretch.
+                func total(_ v: [Double], _ at: Double) -> Double {
+                    let a = min(Double(half), max(0, at))
+                    let b = min(half - 1, Int(a))
+                    return v[b] + (v[b + 1] - v[b]) * (a - Double(b))
+                }
+                // Twice, so between two harmonics it goes evenly from one to the other and not in a step.
+                for turn in 0..<2 {
+                    let v = sum
+                    for k in 0..<half {
+                        let lo = max(0, Double(k) + 0.5 - w / 2)
+                        let hi = min(Double(half), Double(k) + 0.5 + w / 2)
+                        env[k] = Float((total(v, hi) - total(v, lo)) / (hi - lo)) + 1e-12
+                    }
+                    if turn == 0 { for k in 0..<half { sum[k + 1] = sum[k] + Double(env[k]) } }
+                }
+                var last: Float = 1
+                for k in 1..<half {
+                    let from = Double(k) * ratio
+                    if from < Double(half - 2) {
+                        let b = Int(from)
+                        let f = Float(from - Double(b))
+                        last = min(8, max(0.125, ((env[b] * (1 - f) + env[b + 1] * f) / env[k]).squareRoot()))
+                    }
+                    re[k] *= last
+                    im[k] *= last
+                }
+            }
+        }
     }
 }

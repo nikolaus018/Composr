@@ -653,21 +653,51 @@ final class Transient: Effect, @unchecked Sendable {
         }
     }
 }
+/// Turns down the highs for as long as an S lasts. The filter itself bends, like an EQ that somebody rides.
+/// It used to take a filtered copy of the highs away from the voice. That copy comes late by a part of a wave, so at the frequency it was set to nothing went away at all.
 final class DeEsser: Effect, @unchecked Sendable {
-    var a = SVF(), b = SVF(), gr: Float = 0
+    private var a = SVF(), b = SVF(), gr: Float = 0
+    private var l1: Float = 0, l2: Float = 0, r1: Float = 0, r2: Float = 0
+    /// More than this and an S turns into a lisp.
+    static let most: Float = 14
     override func process(_ l: Buf, _ r: Buf, _ n: Int, _ cx: FXContext) {
         a.set(p(0), 0.6)
         b.copyCoefs(a)
         let at = pole(0.0015)
         let rl = pole(0.05)
-        for i in 0..<n {
-            let h = a.tick(l[i]).hp
-            let k = b.tick(r[i]).hp
-            let w = compCurve(gainToDb(max(abs(h), abs(k))), p(1), p(2), 6)
-            gr += (w - gr) * (w < gr ? at : rl)
-            let g = 1 - dbToGainFine(gr)
-            l[i] -= h * g
-            r[i] -= k * g
+        // An S reaches well below the frequency it's loudest at.
+        let g0 = tan(.pi * clampf(p(0) * 0.62, 16, sr * 0.46) / sr)
+        let k: Float = 1.4
+        var i = 0
+        while i < n {
+            let m = min(n, i + 8)
+            let c = dbToGainFine(gr * 0.5)
+            let g = g0 * c.squareRoot()
+            let a1 = 1 / (1 + g * (g + k))
+            let a2 = g * a1
+            let a3 = g * a2
+            let m0 = c * c
+            let m1 = k * (1 - c) * c
+            let m2 = 1 - c * c
+            while i < m {
+                let x = l[i]
+                let y = r[i]
+                let w = max(-DeEsser.most, compCurve(gainToDb(max(abs(a.tick(x).hp), abs(b.tick(y).hp))), p(1), p(2), 6))
+                gr += (w - gr) * (w < gr ? at : rl)
+                let v = x - l2
+                let v1 = a1 * l1 + a2 * v
+                let v2 = l2 + a2 * l1 + a3 * v
+                l1 = 2 * v1 - l1
+                l2 = 2 * v2 - l2
+                l[i] = m0 * x + m1 * v1 + m2 * v2
+                let u = y - r2
+                let u1 = a1 * r1 + a2 * u
+                let u2 = r2 + a2 * r1 + a3 * u
+                r1 = 2 * u1 - r1
+                r2 = 2 * u2 - r2
+                r[i] = m0 * y + m1 * u1 + m2 * u2
+                i += 1
+            }
         }
         meter.value = gr
     }

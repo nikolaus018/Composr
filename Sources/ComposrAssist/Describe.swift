@@ -239,7 +239,7 @@ public enum Describe {
         if let r = c.repair {
             for (n, v) in [
                 ("voice isolated", r.isolate), ("room removed", r.room), ("breaths turned down", r.breaths),
-                ("pops and clicks smoothed", r.pops),
+                ("pops and clicks smoothed", r.pops), ("sharp S sounds turned down", r.sibilance),
             ] where v > 0.005 { d.append("\(n) \(p(v))") }
         }
         if let h = c.harmonies, !h.voices.isEmpty {

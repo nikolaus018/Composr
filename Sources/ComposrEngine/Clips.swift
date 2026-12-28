@@ -565,7 +565,7 @@ public final class AudioStore: @unchecked Sendable {
             var curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, going: goesOn(j.clip, regions), beat: beat)
             if tu.on, j.concert != 0 { for i in curve.indices { curve[i] += Float(j.concert) } }
             let size = Tuner.formants(tr, set, own)
-            out = Stretcher.corrected(
+            out = Stretcher.voice(
                 flat, track: tr, map: map, length: outLen, shift: { at(curve, $0) },
                 formant: { t in size.isEmpty ? tu.formant : size.last { $0.at <= t }?.by ?? tu.formant })
         } else {
@@ -702,9 +702,8 @@ public enum Tuner {
                 abs($0.time - n.start) < 0.05 ? $0.pitch : nil
             }
             let much = Float(put == nil ? tuning.strength : 1)
-            let goal =
-                put
-                ?? target(n.pitch, tuning.target, key, chords.last { $0.beat <= beat((n.start + n.end) / 2) }?.chord ?? chords.first?.chord)
+            let chord = chords.last { $0.beat <= beat((n.start + n.end) / 2) }?.chord ?? chords.first?.chord
+            let far = Float(put.map { $0 - n.pitch } ?? pull(target(n.pitch, tuning.target, key, chord) - n.pitch, tuning.strength))
             if till < 0 || a - till > 8 { off = 0 } else if till < a { for i in till..<a { out[i] = off + Float(tuning.transpose) } }
             // On the way from one note to the next there's nothing to land on.
             let passing = put == nil && tuning.glide >= 10 && n.end - n.start < 0.09 && off != 0
@@ -712,7 +711,7 @@ public enum Tuner {
             for i in a..<b {
                 // Move the note's centre, then flatten what remains around it by however much vibrato should go.
                 let wobble = t.midi[i] - Float(n.pitch)
-                let want = passing ? off : (Float(goal - n.pitch) - wobble * Float(1 - tuning.vibrato)) * much
+                let want = passing ? off : far - wobble * Float(1 - tuning.vibrato) * much
                 off = going && i == a && n.start < 0.03 ? want : off + (want - off) * smooth
                 out[i] = off + Float(tuning.transpose)
             }
@@ -727,6 +726,14 @@ public enum Tuner {
             return [(n.start, tuning.formant + e.pitch), (n.end, tuning.formant)]
         }
     }
+    /// How far a note is moved that lies `d` semitones beside its goal. The amount leaves small misses their character. A big one isn't character:
+    /// at 60% a note that was a semitone off stayed 40 cents off and still sounded wrong, so what's left is never more than what can hardly be heard.
+    public static func pull(_ d: Double, _ amount: Double) -> Double {
+        guard amount > 0.005 else { return 0 }
+        let left = min(abs(d) * (1 - min(1, amount)), 0.12 / amount)
+        return d < 0 ? d + left : d - left
+    }
+    /// The note someone was aiming for. Between two notes of the key, the one the chord has is the likelier one.
     public static func target(_ p: Double, _ t: PitchCorrection.Target, _ key: Key, _ chord: Chord?) -> Double {
         let pcs: Set<Int>
         switch t {
@@ -734,7 +741,9 @@ public enum Tuner {
         case .key: pcs = Set(key.scale.steps.map { mod($0 + key.tonic, 12) })
         case .chords: pcs = chord.map { Set($0.pitchClasses) } ?? Set(key.scale.steps.map { mod($0 + key.tonic, 12) })
         }
-        return (Int(p) - 7...Int(p) + 8).filter { pcs.contains(mod($0, 12)) }.map(Double.init).min { abs($0 - p) < abs($1 - p) }
-            ?? p.rounded()
+        return (Int(p) - 7...Int(p) + 8).filter { pcs.contains(mod($0, 12)) }.map(Double.init).min {
+            func far(_ q: Double) -> Double { abs(q - p) + (t == .key && chord?.pitchClasses.contains(mod(Int(q), 12)) == false ? 0.3 : 0) }
+            return far($0) < far($1)
+        } ?? p.rounded()
     }
 }

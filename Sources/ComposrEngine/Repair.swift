@@ -453,6 +453,14 @@ public enum Repair {
         for i in 0..<n { top[i] = f.tick(y[i]).hp }
         let c = 48
         let et = levels(top, c)
+        // What's taken away has to lie exactly on what's there, so it's split off once more, forwards and backwards. The copy above comes late by a part of a wave, and left half of every click.
+        f = SVF()
+        f.set(3000, 0.6)
+        for i in 0..<n { top[i] = f.tick(y[i]).lp }
+        f = SVF()
+        f.set(3000, 0.6)
+        for i in stride(from: n - 1, through: 0, by: -1) { top[i] = f.tick(top[i]).lp }
+        for i in 0..<n { top[i] = y[i] - top[i] }
         let q = et.count
         let most = et.sorted()[q * 97 / 100]
         for k in 14..<max(14, q - 14) where et[k] > most - 34 {
@@ -480,6 +488,42 @@ public enum Repair {
         if n(r.room) > 0 { o.append(("r\(n(r.room))", { dry($0, Double(n(r.room)) / 100) })) }
         if n(r.pops) > 0 { o.append(("p\(n(r.pops))", { smooth($0, Double(n(r.pops)) / 100) })) }
         if n(r.breaths) > 0 { o.append(("b\(n(r.breaths))", { calm($0, Double(n(r.breaths)) / 100) })) }
+        if n(r.sibilance) > 0 { o.append(("s\(n(r.sibilance))", { ess($0, Double(n(r.sibilance)) / 100) })) }
         return o
+    }
+    /// Turns down every S that's sharper than the singing, and only while it lasts, so vowels keep their air and no word loses its S.
+    /// - Parameter amount: how close to the singing an S may come. At 1 its upper part ends up 32 dB under the loud notes.
+    public static func ess(_ x: [Float], _ amount: Double) -> [Float] {
+        guard amount > 0.005, x.count > 9600 else { return x }
+        let hop = Hurts.hop
+        let f = Hurts.frames(x)
+        let sorted = f.map(\.all).filter { $0 > -60 }.sorted()
+        guard sorted.count > 50 else { return x }
+        let loud = sorted[sorted.count * 4 / 5]
+        let most = loud - 16 - 16 * Float(min(1, amount))
+        var g = f.map { q -> Float in
+            // An S has more above 5 kHz than in the body of the voice. A bright vowel hasn't, and stays.
+            let s = min(1, max(0, (q.top - q.body + 4) / 4))
+            return -min(20, max(0, q.top - most)) * s
+        }
+        // It's down before the S begins, and back up right after it.
+        g = g.indices.map { i in g[max(0, i - 1)...min(g.count - 1, i + 1)].min()! }
+        var low = x
+        var h = SVF()
+        h.set(4200, 0.6)
+        for i in low.indices { low[i] = h.tick(low[i]).lp }
+        h = SVF()
+        h.set(4200, 0.6)
+        for i in low.indices.reversed() { low[i] = h.tick(low[i]).lp }
+        var y = x
+        for i in y.indices {
+            let at = Float(i) / Float(hop) - 0.5
+            let k = Int(at.rounded(.down))
+            let a = g[min(g.count - 1, max(0, k))]
+            let b = g[min(g.count - 1, max(0, k + 1))]
+            let d = a + (b - a) * (at - Float(k))
+            if d < -0.05 { y[i] -= (x[i] - low[i]) * (1 - pow(10, d / 20)) }
+        }
+        return y
     }
 }

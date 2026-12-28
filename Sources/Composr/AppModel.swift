@@ -732,9 +732,10 @@ enum PartTab: String, CaseIterable {
         store = st
         fresh = nil
         notice = nil
-        assistant.songChanged()
         history = h
         song = s
+        // Knows the new song already: one Claude opened to work on once counted as an empty one, and every fix to it as a beat that had grown too long.
+        assistant.songChanged()
         engine.store.reset(folder: st.audio)
         undoStack = []
         redoStack = []

@@ -39,6 +39,22 @@ import Testing
         let two = Additions.find(from: s, to: tape)
         #expect(two.count == 2 && Additions.ideas(two, tape) == ["Lo-fi tape"])
     }
+    /// Somebody who turns the tuning down by hand has said what they think of it.
+    @Test func tuningChangedByHandIsTold() throws {
+        var s = Song(name: "t")
+        s.tracked = true
+        s.files = [AudioFile(id: "f", name: "f", seconds: 4, channels: 1)]
+        s.tracks = [Track(id: "v", name: "Lead", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
+        let u = s.newRecording(
+            AudioClip(name: "Take", start: 0, length: 8, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice), on: "v", at: 0,
+            name: "Take")
+        var b = s
+        b.change(clipIn: u) { $0.tuning.on = true }
+        #expect(HandEdits.text(from: s, to: b) == ["changed the pitch correction of Lead"])
+        b = s
+        b.change(clipIn: u) { $0.repair = VoiceRepair(sibilance: 0.5) }
+        #expect(HandEdits.text(from: s, to: b) == ["changed the repairs of Lead"])
+    }
     /// "Without effects" once took the last voice's tuning along, and a new microphone sounded robotic.
     @Test func aDryVoiceHasNothingOnIt() throws {
         var s = try Self.after(try Self.beat(), [["op": "add_track", "name": "N", "kind": "voice"]])

@@ -8,7 +8,7 @@ extension Tuner {
         let tr = VoiceAnalysis.track(x[0])
         let c = curve(tr, tuning: tuning, key: key, chords: [], beat: { $0 })
         let secs = Double(x[0].count) / engineRate
-        return Stretcher.corrected(
+        return Stretcher.voice(
             x, track: tr, map: TimeMap(out: [0, secs], src: [0, secs]), length: x[0].count,
             shift: { at(c, $0) }, formant: { _ in tuning.formant })
     }

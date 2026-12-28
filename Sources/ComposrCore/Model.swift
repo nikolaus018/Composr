@@ -465,18 +465,21 @@ public struct VoiceRepair: Codable, Hashable, Sendable {
     public var breaths = 0.0
     /// Thumps on P and B, and clicks of the mouth.
     public var pops = 0.0
-    public init(isolate: Double = 0, room: Double = 0, breaths: Double = 0, pops: Double = 0) {
+    /// How far every S, Z and T that's sharper than the singing is turned down, all through the recording.
+    public var sibilance = 0.0
+    public init(isolate: Double = 0, room: Double = 0, breaths: Double = 0, pops: Double = 0, sibilance: Double = 0) {
         self.isolate = isolate
         self.room = room
         self.breaths = breaths
         self.pops = pops
+        self.sibilance = sibilance
     }
-    public var isOff: Bool { max(isolate, room, breaths, pops) < 0.005 }
-    enum CodingKeys: String, CodingKey { case isolate, room, breaths, pops }
+    public var isOff: Bool { max(isolate, room, breaths, pops, sibilance) < 0.005 }
+    enum CodingKeys: String, CodingKey { case isolate, room, breaths, pops, sibilance }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         func v(_ k: CodingKeys) throws -> Double { min(1, max(0, try c.decodeIfPresent(Double.self, forKey: k) ?? 0)) }
-        self.init(isolate: try v(.isolate), room: try v(.room), breaths: try v(.breaths), pops: try v(.pops))
+        self.init(isolate: try v(.isolate), room: try v(.room), breaths: try v(.breaths), pops: try v(.pops), sibilance: try v(.sibilance))
     }
 }
 /// Another voice made from the same singing, a fixed number of notes of the scale away.

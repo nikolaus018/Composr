@@ -26,6 +26,9 @@ struct RepairSection: View {
             row("Room Removal", "room", r.room, \.room, "Takes out the echo of the room you recorded in.")
             if clip.stretch == .voice { row("Breath Control", "br", r.breaths, \.breaths, "Turns down breaths between the words.") }
             row("Pops and Clicks", "pop", r.pops, \.pops, "Softens thumps on P and B, and clicks of the mouth.")
+            if clip.stretch == .voice {
+                row("Sibilance", "ess", r.sibilance, \.sibilance, "Turns down every S that’s sharper than your singing, all through the recording. The words around it stay as they are.")
+            }
             let soft = clip.levels?.contains { $0.soften != nil } == true
             LabeledContent("Sharp Spots") {
                 HStack {

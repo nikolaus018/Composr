@@ -921,8 +921,8 @@ struct TuningView: View {
         if let e = clip.pins(in: voice).first(where: { abs($0.time - n.start) < 0.05 }) { return e.pitch }
         if !clip.tuning.on { return n.pitch }
         let b = clip.start + clip.bend(in: voice).heard((n.start + n.end) / 2) * clip.tempo / 60
-        return n.pitch + (Tuner.target(n.pitch, clip.tuning.target, app.keyHere, app.context?.chord(at: b)) - n.pitch)
-            * clip.tuning.strength
+        return n.pitch
+            + Tuner.pull(Tuner.target(n.pitch, clip.tuning.target, app.keyHere, app.context?.chord(at: b)) - n.pitch, clip.tuning.strength)
     }
 }
 struct TuneState: Equatable {

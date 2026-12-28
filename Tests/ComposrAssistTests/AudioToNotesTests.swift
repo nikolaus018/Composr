@@ -1,9 +1,9 @@
 import ComposrCore
-import ComposrEngine
 import Foundation
 import Testing
 
 @testable import ComposrAssist
+@testable import ComposrEngine
 @testable import ComposrReference
 
 @Suite struct AudioToNotesTests {
@@ -65,7 +65,11 @@ import Testing
 
     @Test func sungNotesAreSplitJoinedAndSized() throws {
         // One long held A, then a C.
-        let x = Self.hum([(0.2, 2.0, 57), (2.6, 0.8, 60)], seconds: 4)
+        var x = Self.hum([(0.2, 2.0, 57), (2.6, 0.8, 60)], seconds: 4)
+        // A vowel, so there's a color that can go down.
+        var vowel = SVF()
+        vowel.set(660, 5)
+        for i in x.indices { x[i] = x[i] * 0.3 + vowel.tick(x[i]).bp }
         let st = AudioStore()
         st.insert("f", [x])
         var s = Song(name: "s", tempo: 120)
@@ -101,13 +105,47 @@ import Testing
         func bright(_ a: Double, _ b: Double) -> Double {
             let z = Exporter.render(s, store: st, tail: 0)[0]
             let v = VoiceAnalysis.bands(Array(z[Int(a * engineRate)..<Int(b * engineRate)]))
-            return v[1] - v[0]
+            return v[2] - v[1]
         }
         let was = (bright(0.4, 2), bright(2.8, 3.2))
         try say(["at": "1:1.4", "formant": -5])
         let now = (bright(0.4, 2), bright(2.8, 3.2))
         #expect(now.0 < was.0 - 1 && abs(now.1 - was.1) < 1.5, "\(was) \(now)")
         #expect(abs((st.sung(clip()).notes.first?.pitch ?? 0) - 57) < 0.3)
+    }
+
+    /// Repairs and tuning belong to the voice: one change reaches every piece of a take, and says what's left to do.
+    @Test func everyRecordingOnATrackAtOnce() throws {
+        let x = Self.hum([(0.2, 1.2, 57.45), (1.8, 1.2, 60.4), (3.4, 1.2, 57.4), (5.0, 1.2, 60.45)], seconds: 7)
+        let st = AudioStore()
+        st.insert("f", [x])
+        var s = Song(name: "s", tempo: 120, key: Key(9, .minor))
+        s.tracked = true
+        s.files = [AudioFile(id: "f", name: "f", seconds: 7, channels: 1)]
+        s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: "master", name: "Master", kind: .master)]
+        let c = AudioClip(
+            name: "Take", start: 0, length: 14, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice)
+        let u = s.newRecording(c, on: "v", at: 0, name: "Take")
+        _ = s.split(u, at: 6.4)
+        #expect(s.regions(on: "v").count == 2)
+        let said = try Changes.apply(
+            [["op": "recording", "track": "Voice", "bar": "all", "s_sounds": 60, "tune": ["amount": 90, "retune": 10]]], to: &s, Focus(), store: st)
+        let all = s.sections.flatMap { $0.parts["v"]?.clips ?? [] }
+        #expect(all.count == 2 && all.allSatisfy { $0.repair?.sibilance == 0.6 && $0.tuning.on && $0.tuning.strength == 0.9 }, "\(said)")
+        #expect(said[0].contains("all 2 recordings"))
+        let r = Singing(all[0], at: 0, song: s, store: st)
+        #expect(r.onPitch < 0.2 && (r.corrected?.onPitch ?? 0) > 0.95 && r.detail.contains("after pitch correction"), "\(r.onPitch) \(String(describing: r.corrected))")
+        #expect(throws: AssistError.self) {
+            try Changes.apply([["op": "recording", "track": "Voice", "bar": "all", "remove": true]], to: &s, Focus(), store: st)
+        }
+        // A place told roughly takes hold of the note beside it, and one where nobody sings is sent back.
+        _ = try Changes.apply(
+            [["op": "recording", "track": "Voice", "bar": 1, "tune": ["notes": "1:1.5 B2"]]], to: &s, Focus(), store: st)
+        let e = s.sections.flatMap { $0.parts["v"]?.clips ?? [] }.flatMap(\.tuning.edits)
+        #expect(e.count == 1 && abs(e[0].time - 0.2) < 0.03, "\(e)")
+        #expect(throws: AssistError.self) {
+            try Changes.apply([["op": "recording", "track": "Voice", "bar": 1, "tune": ["notes": "2:4.4 B2"]]], to: &s, Focus(), store: st)
+        }
     }
 
     @Test func tapeStretchTakesThePitchAlong() throws {

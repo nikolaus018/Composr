@@ -69,8 +69,9 @@ public enum Craft {
             name: "Vocals",
             also: ["vocal", "voice", "singing", "recording", "autotune", "adlibs", "ad-libs", "vocal chain", "mixing vocals"],
             text: """
-                Order: repairs on the recording first (isolate, noise_reduction, room, pops, breaths), then EQ, Resonance control, De-esser, Vocal leveler, Compressor, then color (Drive, Exciter), then Doubler and space. Correct pitch on the recording itself, not with an effect.
-                - "It hurts", painful S or Z, breaths, one shrill word: `listen` names the moments. Soften only those with level_at, level soften. More EQ, de-essing or breath reduction over the whole take swallows words.
+                Order: repairs on the recording first (isolate, noise_reduction, room, pops, breaths, s_sounds), then EQ, Resonance control, De-esser, Vocal leveler, Compressor, then color (Drive, Exciter), then Doubler and space. Correct pitch on the recording itself, not with an effect.
+                - "It hurts", painful S or Z, breaths, one shrill word: `listen` names the moments. A few: soften only those with level_at, level soften. Many S sounds: s_sounds 50–70 on the whole voice, once, not a dozen spots at a time. More EQ, a harder De-esser or breath reduction over the whole take swallows words.
+                - Out of tune: `listen` says what's still off after pitch correction. Amount 60–80, retune 25–60 sounds natural and leaves no big miss. Go by "as it's heard now", not by the take before correction.
                 - Never tell them a sound is gone or soft. A meter isn't their ear: say what you turned down, and ask.
                 - match_tone can take the body out of a voice. If they say it got thin, nasal or childish, remove the Match EQ first.
                 - Work from what `listen` says about the sound, fix what it names, and listen again before you answer. Only what's there: a dry recording needs no room removal, and every repair that isn't needed costs a little life.

@@ -93,6 +93,38 @@ extension Changes {
         return (Place(q.use.section), q.origin)
     }
 
+    /// What belongs to a voice and not to one place in it: repairs, tuning, harmonies.
+    static let ofTheVoice: Set<String> = [
+        "op", "track", "bar", "level", "noise_reduction", "isolate", "room", "breaths", "pops", "s_sounds", "harmonies", "harmonies_follow", "tune",
+        "stretch", "quantize",
+    ]
+    /// The same for every recording on a track. A take cut into phrases once needed one change for each piece, and some were forgotten.
+    static func everywhere(_ c: inout Call, _ f: Op) throws {
+        let t = try c.track()
+        let o = c.o.object ?? [:]
+        if let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) }) ?? (o["tune"]?["notes"].isNull == false ? "tune's notes" : nil) {
+            throw AssistError("With bar \"all\" it's about every recording on \(t.name), so it can't take \(k). Say which bar for that.")
+        }
+        var done: Set<ID> = []
+        var said = ""
+        for p in c.song.regions(on: t.id) where done.insert(p.use.section).inserted {
+            for clip in c.song.section(p.use.section)?.parts[t.id]?.clips ?? [] {
+                var d = c
+                var one = o
+                one["bar"] = nil
+                one["recording"] = .string(clip.id)
+                d.o = .object(one)
+                d.at = Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id)
+                try Notation.$before.withValue(p.origin) { try f.run(&d) }
+                c.song = d.song
+                c.notes += d.notes.filter { !c.notes.contains($0) }
+                said = d.said
+            }
+        }
+        guard !done.isEmpty, !said.isEmpty else { throw AssistError(list(t, c.song)) }
+        c.said = said + (done.count > 1 ? ", on all \(done.count) recordings" : "")
+    }
+
     /// A stretch named by the part of the song, or by its bars, like "9-16", both ends included.
     public static func stretch(part q: String?, bars: String?, _ s: Song) throws -> (from: Double, to: Double, title: String)? {
         if let q, !q.isEmpty, q.lowercased() != "song" {

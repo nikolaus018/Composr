@@ -185,6 +185,8 @@ Each line: the choice, then why.
 - **Recordings crossfade where one was moved over another.** Two that were laid over each other on purpose, in songs from before, stay as they were.
 - **Your own effect settings and chains belong to you, not to a song.** They're kept beside what Claude knows about you, in `My Effects.json`.
 - **Pitch correction plays the recording a touch faster or slower,** and leaves out or repeats a whole period where it has run ahead or behind. It used to rebuild a voice from its periods, which roughened every voice, even at 0%. That way remains for shifts of more than two semitones, formants and harmonies. `composr-cli tune` measures it.
+- **A big miss is always pulled in.** The amount of pitch correction leaves small misses their character. At 60% a note that was a semitone off used to stay 40 cents off, which only sounds wrong. What's left now is never more than about 20 cents. Between two notes of the key, the chord decides.
+- **Many sharp S sounds are one thing, not many.** Softened a dozen at a time, a take with 46 of them still hurt after three rounds. Sibilance is a setting of the voice, and it touches only the S.
 - **A note tuned by hand goes all the way.** The amount of pitch correction is for the notes nobody touched, and moving one note doesn't switch it on for them.
 - **The click that closes a popover does nothing else.** Otherwise it leaves stray notes.
 - **The first recording has no fixed length.** You don't have to know how long the idea is before playing it.

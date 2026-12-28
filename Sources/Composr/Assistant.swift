@@ -255,9 +255,12 @@ import SwiftUI
                     $0.pitch * 100_000 + Int(($0.time * 12).rounded())
                 })
         }
+        // What lies nowhere in the song can't be missed. Tidying up tracks that look empty was once held up by notes nobody could see.
+        let heard = Set(old.placed.map(\.use.section))
         return old.parts.filter { t in
             (t.kind == .instrument || t.kind == .drums)
                 && old.sections.contains { x in
+                    guard heard.contains(x.id) else { return false }
                     let a = notes(old, t, x)
                     guard a.count > 5 else { return false }
                     guard new.track(t.id) != nil, let y = new.section(x.id) else { return true }

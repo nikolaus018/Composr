@@ -37,6 +37,8 @@ public struct Singing: Sendable {
     public var room: Double?
     /// What's off about the sound of the recording, and how long the room rings, in seconds.
     public var traits: [VoiceTone.Trait] = [], ring: Double?
+    /// What's left once pitch correction has done its work: how much of the time is on the note, and the held notes that still aren't. Nil without any.
+    public var corrected: (onPitch: Double, off: [Note])?
     public var clipped = 0, loudness = -120.0, peak = -120.0
     public var seconds = 0.0
     public var key = Key(0, .minor), bar = 4.0, tempo = 120.0
@@ -82,6 +84,16 @@ public struct Singing: Sendable {
             last = n.end
             breath = max(breath, last - began)
         }
+        // How far pitch correction moves every moment.
+        let moves: [Float]? =
+            clip.tuning.on && !clip.voices.isEmpty
+            ? {
+                var u = clip.tuning
+                u.transpose = 0
+                u.edits = clip.marks(in: clip.voices[0])
+                return Tuner.curve(track, tuning: u, key: song.key, chords: song.harmony ?? [], beat: heard)
+            }() : nil
+        var after: (good: Double, off: [Note]) = (0, [])
         var levels: [Double] = []
         var scoops = 0
         var swings: [(rate: Double, depth: Double)] = []
@@ -101,6 +113,15 @@ public struct Singing: Sendable {
             time += w
             if abs(c) <= 33 { good += w }
             leans.append((c, w))
+            if let moves, b > a {
+                let mid = moves[(a + (b - a) / 5)..<max(a + (b - a) / 5 + 1, a + (b - a) * 17 / 20)].sorted()
+                let q = p + Double(mid[mid.count / 2])
+                let near = Tuner.target(q, .key, key, nil)
+                let d = (q - near) * 100
+                if abs(d) <= 33 { after.good += w } else {
+                    after.off.append(Note(beat: heard(n.start), length: heard(n.end) - heard(n.start), pitch: q, cents: d, to: Int(near)))
+                }
+            }
             let l = track.level[a..<max(a, b)].max() ?? 0
             if l > 0 { levels.append(20 * log10(Double(l))) }
             // After a breath or a consonant: does the voice arrive from below? Coming straight from another note is no slide.
@@ -113,6 +134,7 @@ public struct Singing: Sendable {
             if n.end - n.start >= 0.45, let v = Singing.swing(Array(f[(f.count / 4)...]), h) { swings.append(v) }
         }
         seconds = time
+        if moves != nil, time > 0 { corrected = (after.good / time, after.off) }
         onPitch = time > 0 ? good / time : 0
         scooped = held > 0 ? Double(scoops) / Double(held) : 0
         func middle(_ v: [(Double, Double)], _ q: Double = 0.5) -> Double {
@@ -258,6 +280,7 @@ public struct Singing: Sendable {
         o.append(
             "\(p >= 80 ? "Very close to pitch" : p >= 65 ? "Good pitch" : p >= 50 ? "Pitch is a bit loose" : "Often off pitch"): on the note \(p)% of the time."
         )
+        if let c = corrected { o.append("With pitch correction it's \(Int((c.onPitch * 100).rounded()))%.") }
         if abs(lean) >= 12 { o.append("You lean \(lean < 0 ? "flat" : "sharp") by about \(Int(abs(lean).rounded())) cents.") }
         if let g = guide, g.of > 2 {
             // What's half a semitone off is told above. Here it's about other notes than the melody's.
@@ -311,6 +334,18 @@ public struct Singing: Sendable {
                 "- Held notes that missed: "
                     + misses.prefix(12).map { "\(place($0.beat)) \(name($0.to)) \(String(format: "%+.0f", $0.cents))" }.joined(
                         separator: "; "))
+        }
+        if let c = corrected {
+            let far = c.off.filter { $0.length * 60 / tempo >= 0.2 }.sorted { abs($0.cents) * $0.length > abs($1.cents) * $1.length }
+            o.append(
+                "- As it's heard now, after pitch correction: on the note \(Int((c.onPitch * 100).rounded()))% of the time. "
+                    + (far.isEmpty
+                        ? "No held note is off any more."
+                        : "Still off: "
+                            + far.prefix(12).map {
+                                let (n, b) = spot(($0.beat * 10).rounded() / 10)
+                                return "\(n):\(String(format: "%.1f", b)) \(name($0.to)) \(String(format: "%+.0f", $0.cents))"
+                            }.joined(separator: ", ") + ". A higher amount or a shorter retune reaches them; tune's notes only where the note itself is wrong."))
         }
         if let g = guide, !g.other.isEmpty {
             o.append(

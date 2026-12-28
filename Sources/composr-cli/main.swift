@@ -649,7 +649,7 @@ case "mend":
     }
 case "tune":
     // tune <file> <amount 0–100> <retune ms> <tonic of a minor key, 2 is D> [out.wav] [from s] [to s]: corrects a voice and says what it did to its sound.
-    // How alike neighbouring periods are, in three bands: a natural voice keeps its own numbers. Lower is rougher, higher in the top band is a buzz.
+    // How alike neighbouring periods are, in three bands: a natural voice keeps its own numbers. Lower is rougher, higher in the top band is a buzz. UP and SIZE transpose it and change its size, in semitones.
     let a = Array(args.dropFirst())
     var x = try AudioFiles.read(URL(fileURLWithPath: a[0])).channels
     if a.count > 6 { x = x.map { Array($0[Int(Double(a[5])! * engineRate)..<min($0.count, Int(Double(a[6])! * engineRate))]) } }
@@ -657,12 +657,15 @@ case "tune":
     set.on = true
     set.strength = Double(a[1])! / 100
     set.glide = Double(a[2])!
+    set.transpose = Double(ProcessInfo.processInfo.environment["UP"] ?? "") ?? 0
+    set.formant = Double(ProcessInfo.processInfo.environment["SIZE"] ?? "") ?? 0
     let t0 = Date()
     let y = Tuner.corrected(x, tuning: set, key: Key(Int(a[3])!, .minor))
     print(String(format: "%.1f s of audio in %.2f s", Double(x[0].count) / engineRate, -t0.timeIntervalSinceNow))
     print("before", Tuner.texture(x[0]), Tuner.landing(x[0], key: Key(Int(a[3])!, .minor)))
     print("after ", Tuner.texture(y[0]), Tuner.landing(y[0], key: Key(Int(a[3])!, .minor)))
-    if set.strength == 0 {
+    print("colour", VoiceTone.spectrum(x[0])?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? "", "→", VoiceTone.spectrum(y[0])?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? "")
+    if set.strength == 0, set.transpose == 0, set.formant == 0 {
         var e = 0.0
         var d = 0.0
         for i in 0..<min(x[0].count, y[0].count) {

@@ -44,7 +44,9 @@ public enum Changes {
                 let loose =
                     c.text("pattern").map { n in s.sections.contains { $0.track == nil && $0.name.lowercased() == n.lowercased() } } == true
                 try Notation.$lines.withValue(s.meterTrack == nil || loose ? nil : s.barLines) {
-                    if s.isTracked, inRegions.contains(op), let r = try region(&c, op) {
+                    if s.isTracked, op == "recording", c.text("bar")?.lowercased() == "all" {
+                        try everywhere(&c, f)
+                    } else if s.isTracked, inRegions.contains(op), let r = try region(&c, op) {
                         c.at = r.place
                         try Notation.$before.withValue(r.from) { try f.run(&c) }
                     } else if try !overSong(op, &c) {

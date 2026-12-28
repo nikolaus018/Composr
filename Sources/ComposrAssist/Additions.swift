@@ -173,6 +173,14 @@ public enum HandEdits {
                 o.append(y.isEmpty ? "removed everything on \(n)" : x.isEmpty ? "put something on \(n)" : "changed what plays on \(n)")
             }
             if t.automation != w.automation { o.append("changed the automation of \(n)") }
+            // How a voice is tuned and mended belongs to its recordings, not to its effects.
+            func voice(_ s: Song) -> [AudioClip] { s.sections.flatMap { $0.parts[t.id]?.clips ?? [] } }
+            let (u, v) = (voice(a), voice(b))
+            if u.count == v.count {
+                if zip(u, v).contains(where: { $0.tuning != $1.tuning }) { o.append("changed the pitch correction of \(n)") }
+                if zip(u, v).contains(where: { $0.repair != $1.repair || $0.denoise != $1.denoise }) { o.append("changed the repairs of \(n)") }
+                if zip(u, v).contains(where: { $0.harmonies != $1.harmonies }) { o.append("changed the harmonies of \(n)") }
+            }
         }
         if abs(a.tempo - b.tempo) > 0.01 { o.append("changed the tempo from \(Notation.short(a.tempo)) to \(Notation.short(b.tempo)) bpm") }
         if a.key != b.key { o.append("changed the key to \(b.key.name)") }
