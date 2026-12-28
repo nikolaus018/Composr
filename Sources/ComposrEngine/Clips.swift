@@ -537,10 +537,7 @@ public final class AudioStore: @unchecked Sendable {
         var pins = tu
         pins.edits = j.clip.marks(in: regions)
         let set = pins
-        func at(_ c: [Float], _ s: Double) -> Double {
-            let i = Int(s * engineRate / Double(PitchTrack.hop))
-            return i >= 0 && i < c.count ? Double(c[i]) : tu.transpose
-        }
+        func at(_ c: [Float], _ s: Double) -> Double { Tuner.at(c, s, or: tu.transpose) }
         var out: [[Float]]
         if AudioStore.unmoved(j) {
             out = flat
@@ -568,7 +565,7 @@ public final class AudioStore: @unchecked Sendable {
             var curve = Tuner.curve(tr, tuning: set, key: j.key, chords: j.chords, going: goesOn(j.clip, regions), beat: beat)
             if tu.on, j.concert != 0 { for i in curve.indices { curve[i] += Float(j.concert) } }
             let size = Tuner.formants(tr, set, own)
-            out = Stretcher.voice(
+            out = Stretcher.corrected(
                 flat, track: tr, map: map, length: outLen, shift: { at(curve, $0) },
                 formant: { t in size.isEmpty ? tu.formant : size.last { $0.at <= t }?.by ?? tu.formant })
         } else {
@@ -694,6 +691,9 @@ public enum Tuner {
         let h = Double(PitchTrack.hop) / engineRate
         let smooth = tuning.glide < 1 ? 1 : Float(1 - exp(-h * 1000 / tuning.glide))
         let pins = tuning.edits.filter { $0.kind == nil }
+        // Notes that follow each other without a break are sung in one go, and so is their correction: starting anew at each one made the voice jump.
+        var off: Float = 0
+        var till = -1
         for n in VoiceAnalysis.notes(t, tuning.edits) {
             let a = Int(n.start / h)
             let b = min(t.midi.count, Int(n.end / h))
@@ -705,13 +705,16 @@ public enum Tuner {
             let goal =
                 put
                 ?? target(n.pitch, tuning.target, key, chords.last { $0.beat <= beat((n.start + n.end) / 2) }?.chord ?? chords.first?.chord)
-            var off: Float = 0
+            if till < 0 || a - till > 8 { off = 0 } else if till < a { for i in till..<a { out[i] = off + Float(tuning.transpose) } }
+            // On the way from one note to the next there's nothing to land on.
+            let passing = put == nil && tuning.glide >= 10 && n.end - n.start < 0.09 && off != 0
+            till = b
             for i in a..<b {
                 // Move the note's centre, then flatten what remains around it by however much vibrato should go.
                 let wobble = t.midi[i] - Float(n.pitch)
-                let want = Float(goal - n.pitch) - wobble * Float(1 - tuning.vibrato)
+                let want = passing ? off : (Float(goal - n.pitch) - wobble * Float(1 - tuning.vibrato)) * much
                 off = going && i == a && n.start < 0.03 ? want : off + (want - off) * smooth
-                out[i] = off * much + Float(tuning.transpose)
+                out[i] = off + Float(tuning.transpose)
             }
         }
         return out

@@ -375,7 +375,7 @@ public enum Changes {
                     "\(c.song.section($0.use.section)?.name ?? "") \(Int($0.start / bar) + 1)–\(Int(($0.end / bar).rounded(.up)))"
                 }.joined(separator: ", ")
         },
-        "add_track": Op(keys: ["name", "sound", "kind", "like", "volume", "pan", "reverb", "echo", "color"]) { c in
+        "add_track": Op(keys: ["name", "sound", "kind", "like", "dry", "volume", "pan", "reverb", "echo", "color"]) { c in
             let kind = c.text("kind") ?? "sound"
             guard ["sound", "voice", "audio", "bus", "guide"].contains(kind) else {
                 throw AssistError(
@@ -399,6 +399,11 @@ public enum Changes {
                 let o = try c.song.find(track: l, c.focus, any: true)
                 guard o.kind == .audio else { throw AssistError("\"like\" is for another voice. \(o.name) isn't a recording.") }
                 t = c.song.voice(like: o, named: c.text("name"))
+            } else if kind == "voice", c.o["dry"].bool == true {
+                // Asked for a voice without anything on it, nothing may come along from the last one: not its effects, and not its tuning, timing or gain either.
+                t = c.song.voice(like: nil, named: c.text("name"))
+                t.effects = []
+                t.sends = [:]
             } else if kind == "voice" {
                 t = c.song.voice(like: c.song.tracks.first(where: c.song.isVoice), named: c.text("name"))
             } else if kind == "sound" {
@@ -437,6 +442,15 @@ public enum Changes {
             _ = try mix(&c, t.id)
             let n = c.song.track(t.id)!
             c.said = "New track \(n.name)" + (n.sound.map { " with \($0.preset)" } ?? "") + ", \(Notation.short(n.volume, 1)) dB"
+            // What the next take gets without anybody asking has to be said, or it's found by ear.
+            if let k = n.takes {
+                let w = [
+                    abs(k.gain) > 0.05 ? "\(Notation.short(k.gain, 1)) dB gain" : nil,
+                    k.tuning.on ? "pitch correction \(Int((k.tuning.strength * 100).rounded()))%" : nil, k.useFeel ? "timing quantized" : nil,
+                    (k.denoise ?? 0) > 0 ? "noise reduction" : nil, k.repair?.isOff == false ? "repairs" : nil,
+                ].compactMap { $0 }
+                if !w.isEmpty { c.said += ". What's sung on it gets, like the voice before: " + w.joined(separator: ", ") }
+            }
         },
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "pan_both_sides", "mute", "solo", "reverb", "echo", "sends", "output", "position",

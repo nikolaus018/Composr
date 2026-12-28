@@ -39,6 +39,20 @@ import Testing
         let two = Additions.find(from: s, to: tape)
         #expect(two.count == 2 && Additions.ideas(two, tape) == ["Lo-fi tape"])
     }
+    /// "Without effects" once took the last voice's tuning along, and a new microphone sounded robotic.
+    @Test func aDryVoiceHasNothingOnIt() throws {
+        var s = try Self.after(try Self.beat(), [["op": "add_track", "name": "N", "kind": "voice"]])
+        let i = s.tracks.firstIndex { $0.name == "N" }!
+        var c = AudioClip(name: "v", start: 0, length: 4, takes: [], tempo: 120, stretch: .voice)
+        c.gain = 12
+        c.useFeel = true
+        c.tuning.on = true
+        s.tracks[i].takes = TakeStyle(c)
+        let like = try Self.after(s, [["op": "add_track", "name": "Same", "kind": "voice"]])
+        #expect(like.tracks.first { $0.name == "Same" }?.takes?.tuning.on == true)
+        let dry = try Self.after(s, [["op": "add_track", "name": "Mic", "kind": "voice", "dry": true]]).tracks.first { $0.name == "Mic" }
+        #expect(dry != nil && dry?.takes == nil && dry?.effects.isEmpty == true && dry?.sends.isEmpty == true && dry?.volume == 0)
+    }
     @Test func somethingNewNeedsTheirWords() throws {
         let s = try Self.beat()
         let more = try Self.after(s, Self.write("Keys", "Grand Piano"))

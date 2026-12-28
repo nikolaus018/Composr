@@ -647,6 +647,31 @@ case "mend":
             try AudioFiles.write([y], to: to.appendingPathComponent("\(f.id)-\(n).wav"))
         }
     }
+case "tune":
+    // tune <file> <amount 0–100> <retune ms> <tonic of a minor key, 2 is D> [out.wav] [from s] [to s]: corrects a voice and says what it did to its sound.
+    // How alike neighbouring periods are, in three bands: a natural voice keeps its own numbers. Lower is rougher, higher in the top band is a buzz.
+    let a = Array(args.dropFirst())
+    var x = try AudioFiles.read(URL(fileURLWithPath: a[0])).channels
+    if a.count > 6 { x = x.map { Array($0[Int(Double(a[5])! * engineRate)..<min($0.count, Int(Double(a[6])! * engineRate))]) } }
+    var set = PitchCorrection()
+    set.on = true
+    set.strength = Double(a[1])! / 100
+    set.glide = Double(a[2])!
+    let t0 = Date()
+    let y = Tuner.corrected(x, tuning: set, key: Key(Int(a[3])!, .minor))
+    print(String(format: "%.1f s of audio in %.2f s", Double(x[0].count) / engineRate, -t0.timeIntervalSinceNow))
+    print("before", Tuner.texture(x[0]), Tuner.landing(x[0], key: Key(Int(a[3])!, .minor)))
+    print("after ", Tuner.texture(y[0]), Tuner.landing(y[0], key: Key(Int(a[3])!, .minor)))
+    if set.strength == 0 {
+        var e = 0.0
+        var d = 0.0
+        for i in 0..<min(x[0].count, y[0].count) {
+            e += Double(x[0][i] * x[0][i])
+            d += pow(Double(x[0][i] - y[0][i]), 2)
+        }
+        print(String(format: "nothing to correct: what changed lies %.1f dB under the voice", 10 * log10(e / max(d, 1e-12))))
+    }
+    if a.count > 4 { try AudioFiles.write(y, to: URL(fileURLWithPath: a[4])) }
 case "calibrate":
     // Rewrites the loudness trims from measurements. Run until the changes settle.
     let list = Library.presets
