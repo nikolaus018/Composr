@@ -8,28 +8,15 @@ struct RootView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var name = ""
-    /// The browser as it's shown. It follows the model with an animation, whoever opened or closed it: by itself it only slides after a click on its own button.
-    @State private var browser = AppModel.shared?.browsing ?? true
-    /// When the model opened or closed it last. Until it has arrived, SwiftUI reports the state before as if somebody wanted it back.
-    @State private var slid = Date.distantPast
-    /// A hand is on the mouse right now, so what SwiftUI reports is really a click on its button or a pull at the edge.
-    private var clicking: Bool {
-        NSApp.currentEvent.map {
-            [.leftMouseDown, .leftMouseUp, .leftMouseDragged].contains($0.type) && ProcessInfo.processInfo.systemUptime - $0.timestamp < 0.3
-        } ?? false
-    }
     var body: some View {
         @Bindable var app = app
         Group {
             if app.isOpen, !app.showStart {
                 NavigationSplitView(
                     columnVisibility: Binding(
-                        get: { browser ? .all : .detailOnly },
+                        get: { app.browsing ? .all : .detailOnly },
                         set: { v in
-                            // SwiftUI also says again what it shows already, while the model has moved on. Only something new is somebody's click.
                             let on = v != .detailOnly
-                            guard on != browser, clicking || Date().timeIntervalSince(slid) > 0.6 else { return }
-                            browser = on
                             if on != app.browsing { app.toggleBrowser() }
                         })
                 ) {
@@ -84,10 +71,6 @@ struct RootView: View {
             } else {
                 Steady { StartView().notices() }
             }
-        }
-        .onChange(of: app.browsing, initial: true) { was, on in
-            slid = Date()
-            if was == on { browser = on } else { withAnimation(Look.slide) { browser = on } }
         }
         .alert(
             app.naming?.title ?? "", isPresented: Binding(get: { app.naming != nil }, set: { if !$0 { app.naming = nil } }),
@@ -249,6 +232,8 @@ struct Steady<C: View>: View {
         job?.cancel()
         job = Task {
             try? await Task.sleep(for: .seconds(0.7))
+            // Not before a panel that still has to make room has gone, or the window would grow by just as much.
+            for _ in 0..<40 where !Task.isCancelled && AppModel.shared?.makingRoom == true { try? await Task.sleep(for: .seconds(0.1)) }
             if !Task.isCancelled {
                 limit?.isActive = false
                 limit = nil

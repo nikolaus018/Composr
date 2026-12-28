@@ -190,11 +190,15 @@ enum PartTab: String, CaseIterable {
     @ObservationIgnored private var displaced: [Beside] = []
     @ObservationIgnored private var arranging = false
     @ObservationIgnored private var arrangement: Task<Void, Never>?
+    /// One of them is about to give way.
+    var makingRoom: Bool { arrangement != nil || !fits(shown) }
+    /// When another panel closed last.
+    @ObservationIgnored private var gone = Date.distantPast
     /// When the browser came on screen.
     @ObservationIgnored var browserUp = Date.distantPast
     private func changed(_ b: Beside, _ on: Bool) {
         shown.removeAll { $0 == b }
-        if on { shown.append(b) }
+        if on { shown.append(b) } else if b != .browser { gone = Date() }
         fitColumns()
         guard !arranging else { return }
         displaced.removeAll { $0 == b }
@@ -206,6 +210,10 @@ enum PartTab: String, CaseIterable {
         arrangement = Task {
             let young = 0.7 + browserUp.timeIntervalSinceNow
             if young > 0 { try? await Task.sleep(for: .seconds(young)) }
+            // It comes back when what took its place has slid away. Side by side for a moment, the two would make the window wider.
+            while !browsing, plan().shown.contains(.browser), case let left = 0.45 + gone.timeIntervalSinceNow, left > 0 {
+                try? await Task.sleep(for: .seconds(left))
+            }
             arrangement = nil
             arrange()
         }
@@ -232,6 +240,7 @@ enum PartTab: String, CaseIterable {
         defer { arranging = false }
         let p = plan()
         displaced = p.displaced
+        // Without a slide for the browser: when it moves together with others, SwiftUI answers with the state before and closes it again.
         for b in Beside.allCases where self[keyPath: b.path] != p.shown.contains(b) { self[keyPath: b.path].toggle() }
         shown = p.shown
         fitColumns()
@@ -1445,7 +1454,8 @@ enum PartTab: String, CaseIterable {
     }
     /// Closed, the browser gives the keyboard back to the song. SwiftUI would hand it to the next text it finds, and Space and the notes you play went into the lyrics.
     func toggleBrowser() {
-        browsing.toggle()
+        // By itself it only slides after a click on its own button.
+        withAnimation(Look.slide) { browsing.toggle() }
         guard !browsing else { return }
         Keys.takeBack(self)
     }
