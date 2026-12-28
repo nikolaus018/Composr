@@ -32,7 +32,8 @@ extension Part {
         c.length = max(c.length, length - c.start)
         // Other recordings under it become takes of this one, or they'd sound along with it.
         let others = clips.filter { $0.id != c.id && same($0) }
-        for o in others {
+        for var o in others {
+            o.claimEdits()
             for var t in o.takes {
                 let old = t.id
                 let at = (o.start - c.start) * spb
@@ -48,6 +49,7 @@ extension Part {
             }
         }
         c.tuning.edits.sort { $0.time < $1.time }
+        c.claimEdits()
         for var t in new.takes {
             t.name = "Take \(c.nextTake)"
             t.offset += c.start * spb
@@ -419,6 +421,9 @@ extension AudioClip {
     /// A recording taken into another as takes of it, heard where it was. Both starts count from the same place.
     static func joined(_ own: AudioClip, into c: AudioClip) -> AudioClip {
         var c = c
+        var own = own
+        c.claimEdits()
+        own.claimEdits()
         let spb = 60 / c.tempo
         // Sung before the other one began: that one now starts earlier, with everything in it left where it is.
         if own.start < c.start {

@@ -200,6 +200,43 @@ import Testing
         }
         for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
     }
+    @Test func singingAgainLeavesTheRestAsItWas() {
+        var wrong: [String: String] = [:]
+        for n in 0..<400 {
+            var d = Dice(n + 20000)
+            var s = Self.recording(&d)
+            guard s.clip(in: s.regions(on: "v")[0].use.id)?.backwards != true else { continue }
+            if Bool.random(using: &d) { s.split(s.regions(on: "v")[0].use.id, at: 14) }
+            let a = (Double.random(in: 7.2...20, using: &d) * 4).rounded() / 4
+            let long = (Double.random(in: 2...6, using: &d) * 4).rounded() / 4
+            let all = Self.sung(s)
+            var t = s
+            let spb = 60 / s.tempo
+            let f = AudioFile(id: "new", name: "new", seconds: 60, channels: 1)
+            t.keep(onTrack: "v", take: f, offset: 5, start: a, beats: long, tempo: s.tempo, gain: nil)
+            let now = Self.sung(t)
+            // Next to it, words that were moved go back to where they were sung, up to the next one that's held.
+            let near = s.regions(on: "v").contains { s.clip(in: $0.use.id)?.timing != nil } ? 3.0 : 0.1
+            for (i, (x, y)) in zip(all, now).enumerated() {
+                let at = 7.03 + Double(i) * 0.21
+                if at > a + 0.1, at < a + long - 0.1 {
+                    let q = 5 + (at - a) * spb
+                    let ok = y.split(separator: " ").contains { $0.hasPrefix("new@") && abs(Double($0.dropFirst(4))! - q) < 0.03 }
+                    if !ok, wrong["the new take"] == nil { wrong["the new take"] = "recording \(n), \(a) for \(long): \(y), not new@\(q)" }
+                } else if at < a - near || at > a + long + near {
+                    let p = x.split(separator: " "), r = y.split(separator: " ")
+                    // A pinned note belongs to one take, so over a join of two only the place counts.
+                    let one = s.clip(in: s.regions(on: "v")[0].use.id)!.takes.count == 1
+                    let ok = x == y || p.count == r.count && zip(p, r).allSatisfy { u, v in
+                        let g = u.split(separator: "@"), h = v.split(separator: "@")
+                        return u == v || !one && g.count == 1 && h.count == 1 || g.count == 2 && h.count == 2 && g[0] == h[0] && abs(Double(g[1])! - Double(h[1])!) < 0.03
+                    }
+                    if !ok, wrong["what was there"] == nil { wrong["what was there"] = "recording \(n), \(a) for \(long): \(x) became \(y)" }
+                }
+            }
+        }
+        for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
+    }
     /// What a file for other programs and the sheet music say about a song.
     @Test func filesAndSheetsHoldTheWholeSong() {
         var wrong: [String: String] = [:]

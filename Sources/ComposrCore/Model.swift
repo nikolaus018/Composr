@@ -705,6 +705,15 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
         }
     }
     /// Notes pinned in songs from before belonged to nobody. They were made for the take that's heard there.
+    /// Before another take comes in: what was done by hand so far was done to the takes that are here. Without a name on it, it would bend and turn up the new one too.
+    mutating func claimEdits() {
+        claimPins()
+        let spb = 60 / tempo
+        let r = compRegions
+        func whose(_ s: Double) -> ID? { (r.last { $0.start <= s / spb + 0.02 } ?? r.first)?.take.id }
+        timing = timing?.map { $0.take == nil ? TimeEdit(at: $0.at, to: $0.to, take: whose($0.at)) : $0 }
+        levels = levels?.map { $0.take == nil ? $0.at($0.from, $0.to, take: whose(($0.from + $0.to) / 2)) : $0 }
+    }
     mutating func claimPins() {
         let spb = 60 / tempo
         let r = compRegions

@@ -41,6 +41,7 @@ extension Song {
         let u = main.use.id
         bake(u)
         guard let p = region(u), var c = clip(in: u) else { return nil }
+        c.claimEdits()
         var from = p.start
         func widen(to a: Double) {
             guard a < from - 1e-6 else { return }
@@ -61,7 +62,8 @@ extension Song {
         // Other recordings under it become takes of this one, still heard where nothing covers them.
         for o in under where o.use.id != u {
             bake(o.use.id)
-            guard let r = region(o.use.id), let d = clip(in: o.use.id) else { continue }
+            guard let r = region(o.use.id), var d = clip(in: o.use.id) else { continue }
+            d.claimEdits()
             widen(to: r.start)
             c.length = max(c.length, r.end - from)
             let at = r.start - from
@@ -85,6 +87,17 @@ extension Song {
         one.name = "Take \(c.nextTake)"
         one.offset = offset - at * spb
         c.takes.append(one)
+        // Between words that were moved in the takes around it, the new one stays where it was sung.
+        if choose, bent.isEmpty, let t = c.timing, !t.isEmpty {
+            let (a, b) = (at * spb, (at + beats) * spb)
+            c.timing = t.compactMap { e in
+                // A word that reaches over an edge of the new take is cut off there. One that begins right behind the edge isn't heard any more.
+                if e.at < a { return TimeEdit(at: e.at, to: min(e.to, a - 0.002), take: e.take) }
+                if e.at > b { return TimeEdit(at: e.at, to: max(e.to, b + 0.002), take: e.take) }
+                return e.at < a + 0.07 || e.at > b - 0.07 ? nil : e
+            }
+            for s in [at * spb, (at + beats) * spb] { c.timing!.append(TimeEdit(at: s, to: s, take: one.id)) }
+        }
         bend(&c, from: at * spb)
         if choose { c.choose(take: one.id, from: at, to: at + beats) }
         guard let k2 = arrangement.firstIndex(where: { $0.id == u }), let s = sectionIndex(arrangement[k2].section) else { return nil }
