@@ -182,9 +182,13 @@ extension Song {
     public func melody(byLine m: [GridNote]) -> [Int: [GridNote]] {
         let c = Lyrics.cues(lyrics ?? "", barLines).sorted { $0.beat < $1.beat }
         var o: [Int: [GridNote]] = [:]
+        // A place is written roughly, so a line begins with the note nearest to it. The one before that still belongs to the line before.
+        let from = c.map { q in
+            m.filter { abs($0.time - q.beat) <= 0.26 }.min { abs($0.time - q.beat) < abs($1.time - q.beat) }.map { $0.time - 0.001 } ?? q.beat - 0.26
+        }
         for (i, q) in c.enumerated() {
-            let to = i + 1 < c.count ? c[i + 1].beat - 0.26 : .infinity
-            let mine = m.filter { $0.time >= q.beat - 0.26 && $0.time < to }
+            let to = i + 1 < c.count ? from[i + 1] : .infinity
+            let mine = m.filter { $0.time >= from[i] && $0.time < to }
             // A line that comes back has its place only once. Notes long after it belong to nobody.
             var n: [GridNote] = []
             for x in mine {
@@ -194,6 +198,75 @@ extension Song {
             if !n.isEmpty { o[q.line] = n }
         }
         return o
+    }
+
+    /// As much of a melody as stands in one row, to be read like a line of text.
+    public struct Phrase: Equatable, Sendable {
+        public var notes: [GridNote]
+        /// How wide a beat is.
+        public var beat = 0.0
+        /// Where the word of each note begins. Mostly under its note; after a long word on a short note a little later, so they never touch.
+        public var words: [Double] = []
+        public var start: Double { notes.first?.time ?? 0 }
+        public var end: Double { notes.map { $0.time + ($0.length ?? 0.25) }.max() ?? 0 }
+    }
+    /// A melody in rows of a width: whole lines of the lyrics, as many as can be read side by side. A line that's too long is cut where it pauses.
+    /// `room` says how wide the word of a note is.
+    public static func phrases(_ m: [GridNote], byLine: [Int: [GridNote]], width: Double, room: (GridNote) -> Double) -> [Phrase] {
+        func made(_ n: [GridNote]) -> Phrase {
+            var p = Phrase(notes: n)
+            p.beat = min(130, width / max(0.25, p.end - p.start))
+            var free = 0.0
+            for x in n {
+                let at = (x.time - p.start) * p.beat
+                guard x.lyric != nil else {
+                    p.words.append(at)
+                    continue
+                }
+                p.words.append(max(free, at + min(0, ((x.length ?? 0.25) * p.beat - room(x)) / 2)))
+                free = p.words.last! + room(x)
+            }
+            return p
+        }
+        func fits(_ p: Phrase) -> Bool {
+            zip(p.notes, p.words).allSatisfy { n, w in n.lyric == nil || w + room(n) <= width + 4 && w - (n.time - p.start) * p.beat <= 14 }
+        }
+        func cut(_ n: [GridNote]) -> [[GridNote]] {
+            guard n.count >= 6, !fits(made(n)) else { return [n] }
+            // The longest pause near the middle, and never inside a word.
+            let at = (2...(n.count - 2)).max { a, b in worth(n, a) < worth(n, b) }!
+            return cut(Array(n[..<at])) + cut(Array(n[at...]))
+        }
+        func worth(_ n: [GridNote], _ i: Int) -> Double {
+            let pause = n[i].time - n[i - 1].time - (n[i - 1].length ?? 0.25)
+            let off = abs((n[i].time + n[i - 1].time) / 2 - (n[0].time + n[n.count - 1].time) / 2) / max(0.01, n[n.count - 1].time - n[0].time)
+            return pause - off * 2 - (n[i - 1].lyric?.hasSuffix("-") == true || n[i].lyric == nil ? 4 : 0)
+        }
+        // Which line each note sings; notes without one belong together until they pause.
+        var line: [Double: Int] = [:]
+        for (l, n) in byLine { for x in n { line[x.time] = l } }
+        var lines: [(line: Int?, notes: [GridNote])] = []
+        for x in m.sorted(by: { ($0.time, $0.pitch) < ($1.time, $1.pitch) }) {
+            let l = line[x.time]
+            if let o = lines.last, let z = o.notes.last, o.line == l, l != nil || x.time - z.time - (z.length ?? 0.25) < 1 {
+                lines[lines.count - 1].notes.append(x)
+            } else {
+                lines.append((l, [x]))
+            }
+        }
+        var o: [(line: Int?, phrase: Phrase)] = []
+        for (l, n) in lines {
+            for p in cut(n).map(made) {
+                if let had = o.last, p.start - had.phrase.end <= 2, p.end - had.phrase.start <= 8.01, had.line == l || l.map({ $0 - 1 == had.line }) ?? false,
+                    case let both = made(had.phrase.notes + p.notes), fits(both)
+                {
+                    o[o.count - 1] = (l, both)
+                } else {
+                    o.append((l, p))
+                }
+            }
+        }
+        return o.map(\.phrase)
     }
 
     /// Puts notes between two beats of a track, over what was there. A region that's too short grows, and where there's none a new one begins on a bar line.

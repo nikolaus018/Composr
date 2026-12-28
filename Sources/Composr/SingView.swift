@@ -47,17 +47,20 @@ extension AppModel {
         stop()
         if !t.isEmpty { setCues(t.mapValues { $0 }) }
     }
-    /// Has to match what's sung to: the line to sing now, and the next one with the beats left until it.
+    /// Has to match what's sung to: the line to sing now, and the next one with the beats left until it, when there's a pause to count.
     func prompt(at b: Double) -> (now: Int?, next: Int?, left: Double) {
         let unit = song.beatUnit
         let c = cues.sorted { $0.beat < $1.beat }
         let i = c.lastIndex { $0.beat <= b + 0.05 }
         let n = c.first { $0.beat > b + 0.05 }
-        return (i.map { c[$0].line }, n?.line, n.map { ($0.beat - b) / unit } ?? .infinity)
+        // Only a pause is counted. Between lines that follow each other closely the numbers would never stop.
+        let sung = i.flatMap { guideNotes.byLine[c[$0].line]?.last }.map { $0.time + ($0.length ?? 0.25) }
+        let pause = n.map { n in sung.map { n.beat - $0 >= 2 * unit - 0.01 && b >= $0 } ?? (i.map { n.beat - c[$0].beat > 4 * unit + 0.01 } ?? true) } ?? false
+        return (i.map { c[$0].line }, n?.line, pause ? n.map { ($0.beat - b) / unit } ?? .infinity : .infinity)
     }
 }
 
-/// The words, big, following the song. The line to sing is bright, and the last beats before the next one are counted down.
+/// The words, big, following the song. The line to sing is bright, and after a pause the last beats before the next one are counted down.
 struct SingView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -124,6 +127,11 @@ struct SingLines: View, Equatable {
     /// The melody of the line that's sung now, and how far it has come.
     var notes: [GridNote] = [], step: Int?
     var sing: (Double) -> Void, ask: (Int) -> Void
+    /// Which lines can be seen whole. Nothing is drawn again when that changes.
+    final class Seen { var lines: Set<Int> = [] }
+    @State private var seen = Seen()
+    /// How often the page was turned.
+    @State private var turns = 0
     static func == (a: Self, b: Self) -> Bool {
         a.lines == b.lines && a.at == b.at && a.now == b.now && a.next == b.next && a.left == b.left && a.step == b.step
             && a.notes == b.notes
@@ -146,11 +154,14 @@ struct SingLines: View, Equatable {
                                     } else {
                                         Text(t).foregroundStyle(Color.primary.opacity(i == now ? 1 : i == next ? 0.6 : 0.32))
                                     }
-                                }.font(.title3.weight(i == now ? .bold : .medium)).fixedSize(horizontal: false, vertical: true)
+                                }.font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 0)
-                                if i == next, let left {
-                                    Text("\(max(1, left))").font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(.tint)
-                                        .accessibilityLabel("in \(max(1, left)) beats")
+                                // The number has its place all the time, so the words never move for it.
+                                Text("0").font(.title2.weight(.bold)).monospacedDigit().hidden().overlay {
+                                    if i == next, let left {
+                                        Text("\(max(1, left))").font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(.tint)
+                                            .accessibilityLabel("in \(max(1, left)) beats")
+                                    }
                                 }
                             }.contentShape(Rectangle()).onTapGesture { if let b = at[i] { sing(b) } }.help(
                                 at[i] == nil ? "This line has no place in the song yet" : "Sing from here"
@@ -158,16 +169,24 @@ struct SingLines: View, Equatable {
                                 .contextMenu {
                                     if let b = at[i] { Button("Sing from Here") { sing(b) } }
                                     Button("Ask Claude for a Melody for This Line") { ask(i) }
-                                }
+                                }.onScrollVisibilityChange(threshold: 0.95) { v in if v { seen.lines.insert(i) } else { seen.lines.remove(i) } }
+                                .onDisappear { seen.lines.remove(i) }
                         }
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 12).padding(.bottom, 160)
             }
+            // The words stand still while you sing down the page. At its end the page is turned: it fades, nothing slides.
+            .keyframeAnimator(initialValue: 1.0, trigger: turns) { v, o in
+                v.opacity(o)
+            } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(1, duration: 0.35)
+            }
             .onChange(of: now) {
-                if let i = left != nil ? next : now {
-                    withAnimation(.easeInOut(duration: 0.25)) { sv.scrollTo(i, anchor: UnitPoint(x: 0.5, y: 0.35)) }
-                }
-            }.onAppear { if let now { sv.scrollTo(now, anchor: UnitPoint(x: 0.5, y: 0.35)) } }
+                guard let now, !seen.lines.contains(now) || next.map({ $0 > now && !seen.lines.contains($0) }) ?? false else { return }
+                sv.scrollTo(now, anchor: UnitPoint(x: 0.5, y: 0.06))
+                turns += 1
+            }.onAppear { if let now { sv.scrollTo(now, anchor: UnitPoint(x: 0.5, y: 0.06)) } }
         }
     }
 }
@@ -211,7 +230,7 @@ struct Prompter: View {
         if !app.cues.isEmpty {
             let g = app.guideNotes
             // Once is enough: with the Sing view open it runs there.
-            if app.hearsGuide, !g.notes.isEmpty, !(app.writing && app.singing) { GuideStrip(height: 84).padding(.horizontal, 14) }
+            if app.hearsGuide, !g.notes.isEmpty, !(app.writing && app.singing) { GuideStrip(height: 112).padding(.horizontal, 14) }
             TimelineView(.periodic(from: .now, by: 0.05)) { _ in
                 let b = app.songBeat
                 let p = app.prompt(at: b)
@@ -224,12 +243,12 @@ struct Prompter: View {
                             Text(p.now == nil ? " " : line(p.now, l))
                         }
                     }.font(.title2.weight(.bold))
-                    HStack(spacing: 8) {
-                        if p.left <= 4 {
-                            Text("\(max(1, Int(p.left.rounded(.up))))").font(.headline).monospacedDigit().foregroundStyle(.tint)
+                    Text(p.next == nil ? " " : line(p.next, l)).font(.body).foregroundStyle(.secondary).padding(.horizontal, 20)
+                        .overlay(alignment: .leading) {
+                            if p.left <= 4 {
+                                Text("\(max(1, Int(p.left.rounded(.up))))").font(.headline).monospacedDigit().foregroundStyle(.tint)
+                            }
                         }
-                        Text(p.next == nil ? " " : line(p.next, l)).font(.body).foregroundStyle(.secondary)
-                    }
                 }
                 .lineLimit(1).minimumScaleFactor(0.6).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 8)
                 .padding(.horizontal, 16)

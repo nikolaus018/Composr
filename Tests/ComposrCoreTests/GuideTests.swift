@@ -43,6 +43,36 @@ import Testing
         #expect(p.map { $0.map { String(l[$0]) } } == ["Walk", "ing", "walk", "ing", nil, "home", nil])
         #expect(p[0]!.lowerBound < p[2]!.lowerBound)
     }
+    /// In quick lines the last syllable is as near to the next line as a place is exact. It stays in its own.
+    @Test func quickLinesKeepTheirLastSyllable() {
+        var s = song("one two three four\nfive six")
+        let g = s.addGuide()
+        s.setMelody([0: line(4, [60, 60, 60, 60], step: 0.25), 1: line(5, [62, 62], step: 0.25)], on: g)
+        #expect(s.melody(byLine: s.melody(on: g)).mapValues { $0.map(\.pitch) } == [0: [60, 60, 60, 60], 1: [62, 62]])
+    }
+    /// Rows to sing from: whole lines, together where they fit, and always every note once.
+    @Test func aMelodyIsReadInRows() {
+        func sung(_ at: Double, _ n: Int, word: Bool = false) -> [GridNote] {
+            line(at, Array(repeating: 60, count: n), step: 0.25).enumerated().map { var x = $1; x.lyric = word && $0 % 2 == 0 ? "la-" : "la"; return x }
+        }
+        let l = [0: sung(0, 10), 1: sung(3, 5), 2: sung(5.5, 10), 3: sung(8.5, 5), 5: sung(12, 10)]
+        let all = l.values.flatMap { $0 }
+        func rows(_ w: Double) -> [Song.Phrase] { Song.phrases(all, byLine: l, width: w) { _ in 25 } }
+        // Beats of 100 points: a line alone needs 250, two lines 425, and no row is longer than eight beats or goes over a gap in the lyrics.
+        #expect(rows(300).map(\.start) == [0, 3, 5.5, 8.5, 12])
+        #expect(rows(450).map(\.start) == [0, 5.5, 12])
+        #expect(rows(2000).map(\.start) == [0, 8.5, 12])
+        for w in [40.0, 160, 300, 450, 2000] { #expect(rows(w).flatMap(\.notes) == all.sorted { $0.time < $1.time }) }
+        // One that's too long is cut, but not inside a word.
+        let long = Song.phrases(sung(0, 16, word: true), byLine: [0: sung(0, 16, word: true)], width: 220) { _ in 25 }
+        #expect(long.count == 2 && long.allSatisfy { $0.notes.count % 2 == 0 && $0.beat * ($0.end - $0.start) <= 220.01 })
+        // A long word on a short note moves the next ones on a little, and they never touch.
+        let wide = Song.phrases(sung(0, 6), byLine: [0: sung(0, 6)], width: 200) { $0.time == 0.5 ? 40 : 25 }
+        #expect(wide.count == 1 && zip(wide[0].words, wide[0].words.dropFirst()).enumerated().allSatisfy { $1.1 - $1.0 >= ($0 == 2 ? 40 : 25) - 0.01 })
+        // Without lyrics a melody still has rows, and without notes there are none.
+        #expect(Song.phrases(line(0, [60, 62]) + line(6, [60]), byLine: [:], width: 300) { _ in 0 }.map(\.start) == [0, 6])
+        #expect(Song.phrases([], byLine: [:], width: 300) { _ in 0 }.isEmpty)
+    }
     @Test func aLineGetsItsMelodyItsPlaceAndItsRegion() {
         var s = song("[Verse]\nwalking home\nall alone")
         let g = s.addGuide()

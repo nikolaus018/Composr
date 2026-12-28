@@ -84,7 +84,7 @@ extension SelfTest {
         await wait(0.4)
         check(a.prompt(at: 12.6).now == 2 && a.guideNotes.byLine[2]?.count == 4, "the Sing view knows the line and its notes")
         let lit = Lyrics.lit("all alone now", a.guideNotes.byLine[2] ?? [], at: 13.2)
-        check(lit.runs.contains { $0.foregroundColor == .accentColor && String(lit[$0.range].characters) == "a" }, "and which syllable is sung", "\(lit)")
+        check(lit.runs.contains { $0.foregroundColor == .primary && String(lit[$0.range].characters) == "all alone" }, "and which words are sung", "\(lit)")
         if let w = main { check(broken(w, w.frame.size) == nil, "everything is in its place", broken(w, w.frame.size) ?? "") }
         // Recorded over: nothing of the guide ends up in the beat that's written down with the take.
         let v = a.song.parts.first { $0.name == "Vocals" }!.id
@@ -108,6 +108,44 @@ extension SelfTest {
                 await wait(0.5)
                 check(broken(w, w.frame.size) == nil, "and while recording, \(Int(s.width)) wide", broken(w, w.frame.size) ?? "")
                 photo(w, "recording \(Int(s.width))")
+                a.recording = nil
+                a.recordingTo = nil
+                a.stop()
+            }
+        }
+        // Quick lines right behind each other: nothing may run past or count without end.
+        let quick = (0..<32).map { $0 % 2 == 0 ? "morgen fahren wir zum Wasser rüber" : "keiner weiß wohin" }
+        _ = await claude([["op": "lyrics", "mode": "all", "text": .string(quick.joined(separator: "\n"))], ["op": "song", "tempo": 92]])
+        var new: [Int: [GridNote]] = [:]
+        for (i, l) in quick.enumerated() {
+            new[i] = Lyrics.split(l).enumerated().map { k, w in
+                var n = GridNote(lane: "", time: Double(i / 2) * 4 + (i % 2 == 0 ? 0 : 2.5) + Double(k) * 0.25, pitch: [57, 61, 59, 64][(k / 3 + i) % 4], length: 0.25, exact: true)
+                n.lyric = w
+                return n
+            }
+        }
+        if let g = a.song.guide?.id { a.edit(label: "Quick Lines") { $0.setMelody(new, on: g) } }
+        check(a.guideNotes.byLine.count == 32 && a.guideNotes.byLine.allSatisfy { $1.count == ($0 % 2 == 0 ? 10 : 5) }, "quick lines have their notes", "\(a.guideNotes.byLine.mapValues(\.count))")
+        check(stride(from: 0.0, to: 62, by: 0.25).allSatisfy { a.prompt(at: $0).left == .infinity }, "nothing is counted between lines that follow each other")
+        if let w = main {
+            w.setFrame(NSRect(origin: w.frame.origin, size: NSSize(width: 1320, height: 820)), display: true)
+            a.writing = true
+            a.singing = true
+            await wait(0.4)
+            for (n, b) in [3.0, 3.7, 4.6, 26.0, 28.2, 50.0].enumerated() {
+                a.seek(b)
+                await wait(0.6)
+                photo(w, "sing \(n)")
+            }
+            a.writing = false
+            for z in [NSSize(width: 1320, height: 820), NSSize(width: 960, height: 632)] {
+                w.setFrame(NSRect(origin: w.frame.origin, size: z), display: true)
+                a.play(from: 3)
+                a.recordingTo = v
+                a.recording = .audio
+                await wait(0.5)
+                check(broken(w, w.frame.size) == nil, "quick lines over a recording, \(Int(z.width)) wide", broken(w, w.frame.size) ?? "")
+                photo(w, "quick \(Int(z.width))")
                 a.recording = nil
                 a.recordingTo = nil
                 a.stop()

@@ -115,14 +115,14 @@ extension AppModel {
     }
 }
 
-/// Above the lyrics: the melody as it goes by, and whether it's played.
+/// Above the lyrics: the melody of the lines that are sung now, and whether it's played.
 struct GuideBar: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let g = app.guideNotes
         VStack(spacing: 6) {
             if !g.notes.isEmpty {
-                GuideStrip(height: 104).clipShape(RoundedRectangle(cornerRadius: 7)).background(
+                GuideStrip(height: 124).clipShape(RoundedRectangle(cornerRadius: 7)).background(
                     Look.well, in: RoundedRectangle(cornerRadius: 7))
             }
             HStack {
@@ -151,21 +151,37 @@ struct GuideBar: View {
     }
 }
 
-/// The melody running past: each note as high as it's sung, with its syllable. While you record, a line shows how high you are.
+/// The melody in two rows that stand still, each note as high as it's sung over its syllable. You sing one row while the other shows what comes next,
+/// and a row only changes while you sing the other: words that slide past all the time make people dizzy. While you record, a line shows how high you are.
 struct GuideStrip: View {
     @Environment(AppModel.self) private var app
     var height: CGFloat
     /// Where your voice was, in beats and notes.
     @State private var voice: [(beat: Double, pitch: Double)] = []
+    @State private var rows = Rows()
     private let clock = Timer.publish(every: 0.07, on: .main, in: .common).autoconnect()
+    /// The rows for a melody and a width, kept until one of them changes.
+    @MainActor final class Rows {
+        private var notes: [GridNote] = [], byLine: [Int: [GridNote]] = [:], width = 0.0, made: [Song.Phrase] = []
+        static func letters(_ width: Double) -> CGFloat { width < 400 ? 10 : 11 }
+        func rows(_ g: AppModel.GuideNotes, _ w: Double) -> [Song.Phrase] {
+            if notes != g.notes || byLine != g.byLine || width != w {
+                (notes, byLine, width) = (g.notes, g.byLine, w)
+                let font = NSFont.systemFont(ofSize: Self.letters(w), weight: .semibold)
+                made = Song.phrases(g.notes, byLine: g.byLine, width: w) { n in
+                    ((n.lyric ?? "") as NSString).size(withAttributes: [.font: font]).width + 4
+                }
+            }
+            return made
+        }
+    }
     var body: some View {
         let g = app.guideNotes
         let _ = app.moves
         let hue = Look.hue(g.track?.color ?? 0)
-        let ink = Color(nsColor: Look.ink(g.track?.color ?? 0, strong: true))
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !app.playing)) { _ in
             let now = app.songBeat
-            Canvas { c, size in draw(c, size, g, now, hue, ink) }
+            Canvas { c, size in draw(c, size, g, now, hue) }
         }.frame(height: height).accessibilityElement().accessibilityLabel(said(g)).onReceive(clock) { _ in listen(g) }.onChange(
             of: app.recording
         ) { voice = [] }
@@ -188,59 +204,80 @@ struct GuideStrip: View {
         voice.append((at, p - ((p - Double(to)) / 12).rounded() * 12))
         if voice.count > 300 { voice.removeFirst(100) }
     }
-    private func draw(_ c: GraphicsContext, _ s: CGSize, _ g: AppModel.GuideNotes, _ now: Double, _ hue: Color, _ ink: Color) {
-        let gaps = zip(g.notes, g.notes.dropFirst()).map { $1.time - $0.time }.filter { $0 < 4 }.sorted()
-        // As far apart as it takes to read the words of quick lines, and never less than a couple of beats at once.
-        let beats = min(10, max(3, Double(s.width) / 27 * (gaps.isEmpty ? 1 : max(0.2, gaps[gaps.count / 3]))))
-        let w = s.width / beats
-        let head = s.width * 0.22
-        func x(_ b: Double) -> CGFloat { head + CGFloat(b - now) * w }
-        let lo = Double(g.low) - 2.5
-        let hi = max(Double(g.high) + 2.5, lo + 10)
-        let tall = min(18, max(12, s.height / CGFloat(hi - lo) * 1.6))
-        func y(_ p: Double) -> CGFloat { s.height - CGFloat((p - lo) / (hi - lo)) * (s.height - tall) - tall / 2 }
-        // Bars and beats, faintly.
+    private func draw(_ c: GraphicsContext, _ s: CGSize, _ g: AppModel.GuideNotes, _ now: Double, _ hue: Color) {
+        let edge: CGFloat = 6
+        // Lines of a readable length, also where the window is wide.
+        let width = min(900, s.width - 2 * edge)
+        guard width > 40 else { return }
+        let all = rows.rows(g, width)
+        guard !all.isEmpty else { return }
+        // A row's turn comes when the one before it is over, and a little before its own first note.
+        func turn(_ k: Int) -> Double { k == 0 ? -.infinity : max(all[k - 1].end - 0.1, all[k].start - 0.5) }
+        let k = all.indices.last { turn($0) <= now } ?? 0
+        let since = app.playing ? (now - turn(k)) / app.beatsPerSecond : .infinity
+        // The row that was sung fades into the one after next.
+        let fresh = since >= 0.6
+        let other = fresh || since >= 0.3 ? k + 1 : k - 1
+        let fade = fresh ? 1 : since >= 0.3 ? (since - 0.3) / 0.3 : 1 - since / 0.3
+        let tall = s.height / 2
+        let left = (s.width - width) / 2
+        for (i, seen) in [(k, 1), (other, 0.6 * fade)] where all.indices.contains(i) {
+            var c = c
+            c.opacity = seen
+            row(c, CGRect(x: left, y: CGFloat(((i % 2) + 2) % 2) * tall, width: width, height: tall), all[i], g, now, hue, sung: i == k)
+        }
+        c.fill(Path(CGRect(x: 0, y: tall - 0.5, width: s.width, height: 1)), with: .color(.primary.opacity(0.08)))
+    }
+    private func row(_ c: GraphicsContext, _ r: CGRect, _ p: Song.Phrase, _ g: AppModel.GuideNotes, _ now: Double, _ hue: Color, sung: Bool) {
+        let w = CGFloat(p.beat)
+        func x(_ b: Double) -> CGFloat { r.minX + CGFloat(b - p.start) * w }
+        // Words stand on one line below the notes.
+        let words: CGFloat = 16
+        let thick: CGFloat = 8
+        let top = r.minY + 5
+        let room = r.height - words - 7 - thick
+        let low = p.notes.map(\.pitch).min() ?? 60
+        let high = p.notes.map(\.pitch).max() ?? 60
+        // As high as in the other rows, unless the melody is too wide for that.
+        let span = max(high - low, min(12, g.high - g.low), 5)
+        let from = Double(min(low, max(g.low, high - span)))
+        func y(_ q: Double) -> CGFloat { top + thick / 2 + room - CGFloat((q - from) / Double(span)) * room }
         let lines = app.head.lines
-        let run = lines.run(at: max(0, now))
-        var b = (max(0, now - head / w) / run.unit).rounded(.down) * run.unit
-        while x(b) < s.width {
-            c.fill(Path(CGRect(x: x(b), y: 0, width: 1, height: s.height)), with: .color(.primary.opacity(lines.isLine(b) ? 0.22 : 0.07)))
+        let run = lines.run(at: max(0, p.start))
+        var b = (max(0, p.start) / run.unit).rounded(.up) * run.unit
+        while b < p.end + 0.01 {
+            c.fill(Path(CGRect(x: x(b) - 1, y: top, width: 1, height: room + thick)), with: .color(.primary.opacity(lines.isLine(b) ? 0.2 : 0.07)))
             b += run.unit
         }
-        for n in g.notes {
-            let r = CGRect(x: x(n.time), y: y(Double(n.pitch)) - tall / 2, width: max(5, CGFloat(n.length ?? 0.25) * w - 2), height: tall)
-            guard r.maxX > -60, r.minX < s.width else { continue }
-            let on = now >= n.time - 0.02 && now < n.time + (n.length ?? 0.25)
-            let gone = !on && n.time < now
-            c.fill(Path(roundedRect: r, cornerRadius: 4), with: .color(hue.opacity(on ? 1 : gone ? 0.25 : 0.6)))
-            guard let t = n.lyric else { continue }
-            let text = c.resolve(
-                Text(t).font(.system(size: 11, weight: on ? .bold : .semibold)).foregroundStyle(on ? ink : .primary.opacity(gone ? 0.4 : 1)))
-            let z = text.measure(in: CGSize(width: 200, height: 40))
-            // Inside its note when it fits, otherwise above or below it, where there's room.
-            let inside = z.width + 6 <= r.width
-            let above = r.minY > z.height + 1
-            c.draw(
-                inside ? text : c.resolve(Text(t).font(.system(size: 11, weight: on ? .bold : .semibold)).foregroundStyle(.primary.opacity(gone ? 0.4 : 1))),
-                at: CGPoint(x: inside ? r.minX + 4 : r.minX, y: inside ? r.midY : above ? r.minY - z.height / 2 - 1 : r.maxY + z.height / 2 + 1),
-                anchor: .leading)
-        }
-        if !voice.isEmpty {
-            var p = Path()
-            var last = -1.0
-            for v in voice where x(v.beat) > -20 {
-                let q = CGPoint(x: x(v.beat), y: min(s.height - 2, max(2, y(v.pitch))))
-                if v.beat - last > 0.45 || p.isEmpty { p.move(to: q) } else { p.addLine(to: q) }
-                last = v.beat
+        for (n, word) in zip(p.notes, p.words) {
+            let long = n.length ?? 0.25
+            let on = sung && now >= n.time - 0.02 && now < n.time + long
+            let gone = sung && !on && n.time < now
+            let q = CGRect(x: x(n.time), y: y(Double(n.pitch)) - thick / 2, width: max(4, CGFloat(long) * w - 2), height: thick)
+            c.fill(Path(roundedRect: q, cornerRadius: 3), with: .color(hue.opacity(on ? 1 : gone ? 0.3 : 0.65)))
+            if let t = n.lyric {
+                c.draw(
+                    Text(t).font(.system(size: Rows.letters(r.width), weight: .semibold)).foregroundStyle(.primary.opacity(gone ? 0.45 : 1)),
+                    at: CGPoint(x: r.minX + word, y: r.maxY - words / 2 - 1), anchor: .leading)
             }
-            c.stroke(p, with: .color(.red), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
         }
-        c.fill(Path(CGRect(x: head - 0.75, y: 0, width: 1.5, height: s.height)), with: .color(.primary))
+        guard sung else { return }
+        var path = Path()
+        var last = -1.0
+        for v in voice where v.beat > p.start - 0.1 && v.beat < p.end + 0.3 {
+            let q = CGPoint(x: x(v.beat), y: min(top + room + thick, max(top, y(v.pitch))))
+            if v.beat - last > 0.45 || path.isEmpty { path.move(to: q) } else { path.addLine(to: q) }
+            last = v.beat
+        }
+        if !path.isEmpty { c.stroke(path, with: .color(.red), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)) }
+        if now >= p.start - 0.1, now <= p.end + 0.1 {
+            c.fill(Path(CGRect(x: x(now) - 0.75, y: top, width: 1.5, height: room + thick)), with: .color(.primary.opacity(0.5)))
+        }
     }
 }
 
 extension Lyrics {
-    /// A line with what's sung of it so far. The syllable of the moment stands out.
+    /// A line with what's sung of it so far, word by word. Single syllables in a color of their own would flash several times a second.
     static func lit(_ line: String, _ notes: [GridNote], at b: Double) -> AttributedString {
         var a = AttributedString(line)
         let places = Lyrics.places(of: notes.map(\.lyric), in: line)
@@ -249,11 +286,10 @@ extension Lyrics {
         let k = notes.lastIndex { $0.time <= b + 0.03 }
         // A note without words holds the syllable before it.
         let now = k.flatMap { k in places.indices.prefix(k + 1).last { places[$0] != nil } }
-        guard let now, let r = places[now], let from = AttributedString.Index(r.lowerBound, within: a),
-            let to = AttributedString.Index(r.upperBound, within: a)
+        guard let now, let r = places[now], case let end = line[r.upperBound...].firstIndex(where: \.isWhitespace) ?? line.endIndex,
+            let to = AttributedString.Index(end, within: a)
         else { return a }
-        a[a.startIndex..<from].foregroundColor = .primary
-        a[from..<to].foregroundColor = .accentColor
+        a[a.startIndex..<to].foregroundColor = .primary
         return a
     }
 }
