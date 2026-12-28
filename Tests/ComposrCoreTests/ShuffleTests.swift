@@ -118,6 +118,57 @@ import Testing
         let (a, b) = (Set(x), Set(y))
         return "lost: \(a.subtracting(b).sorted().prefix(3)) new: \(b.subtracting(a).sorted().prefix(3))"
     }
+    /// What a file for other programs and the sheet music say about a song.
+    @Test func filesAndSheetsHoldTheWholeSong() {
+        var wrong: [String: String] = [:]
+        var notes = 0
+        var bars = 0
+        func say(_ k: String, _ n: Int, _ t: String) { if wrong[k] == nil { wrong[k] = "song \(n): \(t)" } }
+        for n in 0..<150 {
+            var d = Dice(n + 5000)
+            let s = Self.song(&d)
+            guard let m = MIDIFile.read(MIDIFile.data(s)) else {
+                say("MIDI", n, "can't be read")
+                continue
+            }
+            for t in ["k", "b"] {
+                let name = s.track(t)!.name
+                func key(_ p: Int, _ b: Double) -> String { "\(p)@\(((b + 0.01) * 24).rounded() / 24)" }
+                let was = s.played(on: t)
+                notes += was.count
+                let now = m.parts.first { $0.name == name }?.notes ?? []
+                let (x, y) = (Set(was.map { key($0.pitch, $0.start) }), Set(now.map { key($0.pitch, $0.start) }))
+                if x != y { say("MIDI notes", n, "\(name): lost \(x.subtracting(y).sorted().prefix(4)) new \(y.subtracting(x).sorted().prefix(4))") }
+                guard let sheet = s.score(of: t) else {
+                    if !was.isEmpty { say("sheet", n, "none for \(name)") }
+                    continue
+                }
+                var heads = Set<String>()
+                for b in sheet.bars {
+                    bars += 1
+                    for staff in b.staves {
+                        var at = b.at
+                        for e in staff {
+                            if abs(e.at - at) > 0.02, abs(e.at - (at - b.at)) > 0.02 { say("sheet: bar in order", n, "\(name) bar \(b.number): \(e.at) instead of \(at)") }
+                            at += e.long
+                            for h in e.heads { heads.insert("\(h.pitch)") }
+                        }
+                        if !staff.isEmpty, abs(at - b.at - b.length) > 0.02 { say("sheet: bar is full", n, "\(name) bar \(b.number) holds \(at - b.at) of \(b.length)") }
+                    }
+                }
+                let missing = Set(was.map { "\($0.pitch)" }).subtracting(heads)
+                if !missing.isEmpty { say("sheet: notes", n, "\(name) misses \(missing.sorted())") }
+            }
+            if let t = m.tempo, abs(t - s.tempo) > 0.01 { say("MIDI tempo", n, "\(t) \(s.tempo)") }
+            let k = [KeyChange(beat: 0, key: s.key)] + (s.keyTrack ?? [])
+            if m.keys.map({ "\($0.key.tonic) \($0.beat)" }) != k.map({ "\($0.key.tonic) \($0.beat)" }) { say("MIDI keys", n, "\(m.keys) \(k)") }
+            let q = [MeterChange(beat: 0, top: s.meterTop, bottom: s.meterBottom)] + (s.meterTrack ?? [])
+            if m.meters.map({ "\($0.top) \($0.beat)" }) != q.map({ "\($0.top) \($0.beat)" }) { say("MIDI time signatures", n, "\(m.meters) \(q)") }
+            if m.names.map(\.name) != (s.markers ?? []).map(\.name) { say("MIDI parts", n, "\(m.names)") }
+        }
+        #expect(notes > 3000 && bars > 2000, "compared \(notes) notes, \(bars) bars")
+        for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
+    }
     @Test func whatIsntMeantStaysAsItWas() {
         var wrong: [String: (Int, String)] = [:]
         func same(_ what: String, _ n: Int, _ x: [String], _ y: [String]) { if x != y, wrong[what] == nil { wrong[what] = (n, Self.odd(x, y)) } }
