@@ -45,7 +45,7 @@ import SwiftUI
     private(set) var glow: Set<String> = []
     var open: Bool {
         get { AppModel.shared?.claudeOpen ?? false }
-        set { if let a = AppModel.shared, a.claudeOpen != newValue { a.claudeOpen = newValue } }
+        set { if let a = AppModel.shared, a.claudeOpen != newValue, a.usesClaude || !newValue { a.claudeOpen = newValue } }
     }
     let chat = Chat()
     @ObservationIgnored private var server: Wire.Server?
@@ -1071,10 +1071,9 @@ import SwiftUI
         if begun { return plus == nil ? Additions.tooMuch(new, quotes: given, said: chat.said) : nil }
         return Additions.unasked(from: asked ?? app.song, to: new, plus: plus, quotes: given, said: chat.said)
     }
-    /// Points Claude at something and puts the cursor in the box.
     /// Opens the chat with the cursor in the box, or closes it when you're already typing in it.
     func ask() {
-        if open, Keys.typing {
+        if open, chat.typing, Keys.typing {
             open = false
         } else {
             open = true
@@ -1082,6 +1081,7 @@ import SwiftUI
             chat.focus += 1
         }
     }
+    /// Points Claude at something and puts the cursor in the box.
     func point(at what: String?) {
         open = true
         chat.about = what

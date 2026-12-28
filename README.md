@@ -6,6 +6,7 @@ Composr has what you'd expect from a music program: tracks with regions, drum st
 correction. It starts empty, and nothing is written for you unless you ask.
 
 If you do ask, Claude works in the song you have open, with the same features you have. Every change is one step you can undo.
+Or switch it off in Settings, AI: the button, the panel and every command that asks Claude are gone then.
 **It never makes voices.** Every vocal is a person at a microphone.
 
 - **Everything included:** 213 sounds and 40 effects, among them recorded pianos, guitars, strings, brass and drums. No plug-ins, no account.
@@ -70,7 +71,7 @@ later take has them.
   whether your voice is on the note. Switch it off whenever you like. It's played by an instrument, never by an artificial voice, and it's never in the export.
 - **Pitch editor:** drag a sung note up or down, sideways to move it, or pull its end to hold it longer. Notes beside it stay where they are.
 - **Edit the recording:** make a stretch louder, quieter or silent, split it into phrases, reverse or normalize it. Two recordings that overlap crossfade by themselves.
-- **Repair** (in the Track panel): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
+- **Repair** (in the inspector): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
 - **Harmonies** out of your own take, in the scale or in the chords, everywhere or only in some bars. **Vocal Alignment** moves a double to the timing of the lead.
 - **Voice effects:** Resonance control for nasal and boxy tones, Vocal leveler, Exciter, Doubler, Vocal transformer, Vocoder, and a Match EQ that takes on
   the tone of another voice or of a song you listened to. **Vocal Presets** set a whole chain at once.

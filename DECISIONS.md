@@ -84,7 +84,7 @@ Each line: the choice, then why.
 - **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
 - **The drums overrule the beat tracker.** Programmed drums lie on an even grid. The tracker heard 97 bpm in 3/4 where the drums say 130 in 4/4.
 - **The recording is thrown away, and its voice and main tune aren't handed over as parts to use.** A reference is there to learn from. The beat stays yours.
-- **You can sign in to YouTube yourself.** YouTube stopped handing some songs out without. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
+- **You can sign in to YouTube yourself.** YouTube stopped handing some songs out without. Songs are asked for without the sign-in first: YouTube turned down a signed-in account for songs it gave to everybody else. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
 - **A new beat starts from a real song.** Written from memory, they all came out the same.
 - **Only what's broken is written again.** A rejected request waits, and Claude sends the correction. The critic never counts rests, builds, drops and fills as a groove, and small remarks never block.
 - **Facts carry over from song to song, taste doesn't.** Range, microphone and how a voice wants to be treated help every song. Sounds someone once liked, and the list of the last beats, shaped new songs without anybody asking: a sound from dark dancehall beats turned up in one that should have been the opposite.
@@ -152,7 +152,8 @@ Each line: the choice, then why.
 - **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** It should look as if Apple had made it.
 - **The inspector is the chosen track, and nothing else.** Claude, Lyrics and Track used to be tabs of one panel. Track settings are needed all the time and weren't there whenever something else was. Lyrics and Claude have a button and a panel of their own now, so words, track and Claude can be open together.
 - **Claude is there for those who open it.** The first start shows a music program. A button in the toolbar and ⌘J bring Claude in.
-- **Panels take turns when the song would get narrower than 600 points.** The one just opened stays. The browser gives way first, the track's settings last, and what gave way comes back when there's room.
+- **Claude can be taken out altogether.** One switch, and Composr is a music program without AI: no button, no panel, and no menu that mentions it. Half of it left behind would only remind people of what they switched off. Assistants somebody connected from outside have a switch of their own.
+- **Panels get narrower first, and take turns when the song would have less than 560 points.** Lyrics, Claude and the track's settings fit beside each other on a 13-inch MacBook that way. The one just opened stays. The browser gives way first, the track's settings last, and what gave way comes back when there's room, also after quitting.
 - **Input monitoring is a button on the track, I beside M and S,** as in Logic. It was in the track settings, and it's switched with nearly every take.
 - **The browser is a real sidebar.** Same look, search field and button as in every other Mac app.
 - **The message box is always there; suggestions are extras.** New Chat is always visible, and earlier chats are kept with the song.

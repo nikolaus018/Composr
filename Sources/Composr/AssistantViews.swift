@@ -52,7 +52,6 @@ struct SaveWarning: View {
 /// Claude beside the song: the conversation, with every change and idea in the place it happened, and a box to type in at the bottom.
 struct AssistantPanel: View {
     @Environment(AppModel.self) private var app
-    @State private var text = ""
     @State private var over = false
     @FocusState private var focus: Bool
     private enum Item: Identifiable {
@@ -108,7 +107,7 @@ struct AssistantPanel: View {
                 Spacer(minLength: 0)
                 if ready { welcome } else { setup(chat) }
                 Spacer(minLength: 0)
-                if ready { Suggestions(text: $text) { toEnd() } }
+                if ready { Suggestions(text: Bindable(chat).draft) { toEnd() } }
             } else {
                 ScrollViewReader { sv in
                     ScrollView {
@@ -157,21 +156,23 @@ struct AssistantPanel: View {
             chat.checkSignIn()
             chat.checkVersion()
             if ready { toEnd() }
-        }.onChange(of: chat.focus) { toEnd() }.onChange(of: ready) { if ready { toEnd() } else { focus = false } }
-            .overlay { if over { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2).padding(4) } }
-            .onDrop(of: [.fileURL], isTargeted: $over) { l in
-                for i in l {
-                    _ = i.loadObject(ofClass: URL.self) { u, _ in
-                        if let u {
-                            Task { @MainActor in
-                                text += (text.isEmpty ? "" : " ") + "\"\(u.path)\" "
-                                toEnd()
-                            }
+        }.onChange(of: focus) { chat.typing = focus }.onDisappear { chat.typing = false }.onChange(of: chat.focus) { toEnd() }.onChange(
+            of: ready
+        ) { if ready { toEnd() } else { focus = false } }
+        .overlay { if over { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2).padding(4) } }
+        .onDrop(of: [.fileURL], isTargeted: $over) { l in
+            for i in l {
+                _ = i.loadObject(ofClass: URL.self) { u, _ in
+                    if let u {
+                        Task { @MainActor in
+                            chat.draft += (chat.draft.isEmpty ? "" : " ") + "\"\(u.path)\" "
+                            toEnd()
                         }
                     }
                 }
-                return true
             }
+            return true
+        }
     }
     private func toEnd() {
         focus = true
@@ -202,13 +203,14 @@ struct AssistantPanel: View {
             Divider().padding(.bottom, 4)
             Sees()
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(chat.busy ? "Add something for after this" : "Message Claude", text: $text, axis: .vertical).lineLimit(1...8)
+                TextField(chat.busy ? "Add something for after this" : "Message Claude", text: Bindable(chat).draft, axis: .vertical)
+                    .lineLimit(1...8)
                     .textFieldStyle(.plain).focused($focus).onSubmit(send).padding(.vertical, 3)
-                if chat.busy, text.isEmpty {
+                if chat.busy, chat.draft.isEmpty {
                     Button("Stop", systemImage: "stop.circle.fill") { chat.cancel() }.help("Stop")
                 } else {
                     Button("Send", systemImage: "arrow.up.circle.fill", action: send).disabled(
-                        text.trimmingCharacters(in: .whitespaces).isEmpty
+                        chat.draft.trimmingCharacters(in: .whitespaces).isEmpty
                     ).help("Send (Return)")
                 }
             }.labelStyle(.iconOnly).buttonStyle(.borderless).imageScale(.large).padding(.leading, 12).padding(.trailing, 8).padding(
@@ -219,9 +221,9 @@ struct AssistantPanel: View {
         }
     }
     private func send() {
-        let t = text
+        let t = app.assistant.chat.draft
         guard !t.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        text = ""
+        app.assistant.chat.draft = ""
         app.assistant.chat.ask(t)
     }
     private func words(_ t: String) -> some View {
@@ -520,7 +522,22 @@ struct AssistantSettings: View {
         let a = app.assistant
         let chat = a.chat
         Form {
-            if Chat.claude != nil {
+            SwiftUI.Section {
+                Toggle(
+                    "Show Claude",
+                    isOn: Binding(
+                        get: { app.usesClaude },
+                        set: { v in
+                            if !v { chat.cancel() }
+                            app.usesClaude = v
+                            if v { chat.checkSignIn(again: true) }
+                        }))
+            } footer: {
+                Text(
+                    "Turn this off for a music program without AI. The Claude button, its panel and everything that asks Claude disappear. Your chats are kept."
+                )
+            }
+            if Chat.claude != nil, app.usesClaude {
                 SwiftUI.Section {
                     LabeledContent {
                         if chat.signedIn == nil {
@@ -545,16 +562,20 @@ struct AssistantSettings: View {
                     )
                 }
             }
-            SwiftUI.Section {
-                TextEditor(text: $you).font(.body).scrollContentBackground(.hidden).padding(.vertical, 2).frame(
-                    minHeight: 72, maxHeight: 160
-                ).accessibilityLabel("What Claude knows about you").onChange(of: you) { if you != Remembered.you { Remembered.you = you } }
-            } header: {
-                Text("What Claude Knows About You")
-            } footer: {
-                Text(
-                    "One note per line. Claude reads this in every song and adds facts about your voice and your gear. It doesn't keep what you liked: every song starts fresh."
-                )
+            if app.usesClaude {
+                SwiftUI.Section {
+                    TextEditor(text: $you).font(.body).scrollContentBackground(.hidden).padding(.vertical, 2).frame(
+                        minHeight: 72, maxHeight: 160
+                    ).accessibilityLabel("What Claude knows about you").onChange(of: you) {
+                        if you != Remembered.you { Remembered.you = you }
+                    }
+                } header: {
+                    Text("What Claude Knows About You")
+                } footer: {
+                    Text(
+                        "One note per line. Claude reads this in every song and adds facts about your voice and your gear. It doesn't keep what you liked: every song starts fresh."
+                    )
+                }
             }
             SwiftUI.Section {
                 LabeledContent {
@@ -626,6 +647,7 @@ struct AssistantSettings: View {
 
 /// Everything you can do with your hands, on one page.
 struct HelpView: View {
+    private var ai: Bool { AppModel.shared?.usesClaude != false }
     private var groups: [(String, [(String, String)])] {
         [
             (
@@ -700,7 +722,7 @@ struct HelpView: View {
                     ("⌥-click a record button", "That track records along with the others, from its own input"),
                     (
                         "Guide melody",
-                        "Notes with your words on them, to sing along to. Write them yourself, or ask Claude. They're never in the finished song"
+                        "Notes with your words on them, to sing along to.\(ai ? " Write them yourself, or ask Claude." : "") They're never in the finished song"
                     ),
                     ("Level and tuning", "Set once for a voice. Every later take has them"),
                     ("Microphone", "Choose it and check its level under the voices"),
@@ -729,7 +751,8 @@ struct HelpView: View {
                         "Choose a sound: type what you're after, ↓ to hear the next one, Return to keep it. \(Keys.stepKeys) steps through all of them"
                     ), ("Double-click a slider", "Put it back to where it normally is"), ("⌘K", "Musical typing: a keyboard on screen"),
                     ("⌘I", "Import audio or MIDI"), ("⌘E", "Export the song, stems or MIDI"),
-                    ("⌘J, ⇧⌘J", "Ask Claude, start a new chat"), ("Two-finger click a slider", "Automate it, or assign a MIDI controller"),
+                    ("⌘J, ⇧⌘J", ai ? "Ask Claude, start a new chat" : ""),
+                    ("Two-finger click a slider", "Automate it, or assign a MIDI controller"),
                     ("⌘S", "Save a version you can come back to. The song itself is always saved"),
                 ]
             ),
@@ -738,7 +761,11 @@ struct HelpView: View {
     var body: some View {
         Form {
             ForEach(groups, id: \.0) { g in
-                SwiftUI.Section(g.0) { ForEach(g.1, id: \.0) { r in LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) } } }
+                SwiftUI.Section(g.0) {
+                    ForEach(g.1.filter { !$0.1.isEmpty }, id: \.0) { r in
+                        LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) }
+                    }
+                }
             }
         }.formStyle(.grouped).frame(width: 680).frame(minHeight: 420, idealHeight: 640)
     }

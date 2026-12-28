@@ -108,7 +108,8 @@ enum PartTab: String, CaseIterable {
     var browsing = UserDefaults.standard.object(forKey: "browsing") as? Bool ?? true {
         willSet { if newValue != browsing { WindowHold.shared.hold() } }
         didSet {
-            UserDefaults.standard.set(browsing, forKey: "browsing")
+            // One that only made room is open again next time. SwiftUI says closed once more when a panel has gone, which isn't somebody closing it.
+            if !arranging, browsing != oldValue { UserDefaults.standard.set(browsing, forKey: "browsing") }
             if browsing, !oldValue { browserUp = Date() }
             if browsing != oldValue { changed(.browser, browsing) }
         }
@@ -116,7 +117,8 @@ enum PartTab: String, CaseIterable {
     /// How wide the window is.
     @ObservationIgnored var room: CGFloat = 1400 {
         didSet {
-            if room < oldValue ? !fits(shown) : !displaced.isEmpty { arrangeSoon() }
+            fitColumns()
+            if !fits(shown) || !displaced.isEmpty { arrangeSoon() }
             let c = room < 1080
             if c != compact { compact = c }
         }
@@ -133,11 +135,46 @@ enum PartTab: String, CaseIterable {
             }
         }
     }
-    /// Whether these leave the song enough room. One always does.
+    /// What the song needs beside its panels.
+    private static let songNeeds = 560.0
+    /// How wide the two that macOS lays out are right now.
+    @ObservationIgnored var browserWidth = 216.0 { didSet { if browserWidth != oldValue { fitColumns() } } }
+    @ObservationIgnored var inspectorWidth = 320.0 { didSet { if inspectorWidth != oldValue { fitColumns() } } }
+    /// Whether these leave the song enough room, with lyrics and Claude as narrow as they get. One always does.
     private func fits(_ b: [Beside]) -> Bool {
         b.count < 2
             || room
-                - b.reduce(0) { $0 + ($1 == .browser ? 216 : $1 == .lyrics ? lyricsWidth : $1 == .claude ? claudeWidth : 320) } >= 600
+                - b.reduce(0) {
+                    $0 + ($1 == .browser ? browserWidth : $1 == .inspector ? inspectorWidth : AppModel.columnWidths.lowerBound)
+                } >= AppModel.songNeeds
+    }
+    /// Lyrics and Claude as they're drawn: as wide as you made them, or narrower while there's too little room for that.
+    private(set) var columns = (lyrics: 320.0, claude: 320.0)
+    private func fitColumns() {
+        let least = AppModel.columnWidths.lowerBound
+        let free = room - AppModel.songNeeds - (browsing ? browserWidth : 0) - (panelOpen ? inspectorWidth : 0)
+        var c = (lyrics: lyricsWidth, claude: claudeWidth)
+        let over = (lyricsOpen ? c.lyrics : 0) + (claudeOpen ? c.claude : 0) - free
+        if over > 0 {
+            // Each gives of what it has to spare.
+            let a = lyricsOpen ? c.lyrics - least : 0
+            let b = claudeOpen ? c.claude - least : 0
+            let k = a + b > 0 ? min(1, over / (a + b)) : 0
+            c = (c.lyrics - a * k, c.claude - b * k)
+        }
+        if c != columns { columns = c }
+    }
+    /// Pulls one of them to a width. The other one stays, and so does the room the song needs.
+    func pull(claude: Bool, to w: Double) {
+        let other = claude ? lyricsOpen ? columns.lyrics : 0 : claudeOpen ? columns.claude : 0
+        let free = room - AppModel.songNeeds - (browsing ? browserWidth : 0) - (panelOpen ? inspectorWidth : 0) - other
+        let r = AppModel.columnWidths
+        let v = max(r.lowerBound, min(r.upperBound, free, w))
+        if claude {
+            (lyricsWidth, claudeWidth) = (lyricsOpen ? columns.lyrics : lyricsWidth, v)
+        } else {
+            (lyricsWidth, claudeWidth) = (v, claudeOpen ? columns.claude : claudeWidth)
+        }
     }
     /// The open ones, the newest last.
     @ObservationIgnored private lazy var shown = Beside.allCases.filter { self[keyPath: $0.path] }
@@ -150,6 +187,7 @@ enum PartTab: String, CaseIterable {
     private func changed(_ b: Beside, _ on: Bool) {
         shown.removeAll { $0 == b }
         if on { shown.append(b) }
+        fitColumns()
         guard !arranging else { return }
         displaced.removeAll { $0 == b }
         arrangeSoon()
@@ -209,27 +247,55 @@ enum PartTab: String, CaseIterable {
         let u = UserDefaults.standard
         return u.object(forKey: key) == nil && u.string(forKey: "panel") == n && u.object(forKey: "panelOpen") as? Bool ?? true
     }
-    /// Claude is only there for those who open it.
-    var claudeOpen = UserDefaults.standard.object(forKey: "claudeOpen") as? Bool ?? AppModel.wasTab("Claude", "claudeOpen") {
+    /// Whether Claude is part of the interface at all. Without it there's no button, no panel, and nothing anywhere that asks it: a music program without AI.
+    var usesClaude = AppModel.wantsClaude {
         didSet {
-            UserDefaults.standard.set(claudeOpen, forKey: "claudeOpen")
+            UserDefaults.standard.set(usesClaude, forKey: "usesClaude")
+            guard !usesClaude else { return }
+            // Also when it only made room: it mustn't come back with the others.
+            displaced.removeAll { $0 == .claude }
+            claudeOpen = false
+            assistant.chat.rest()
+        }
+    }
+    private static var wantsClaude: Bool { UserDefaults.standard.object(forKey: "usesClaude") as? Bool ?? true }
+    /// Claude is only there for those who open it.
+    var claudeOpen =
+        AppModel.wantsClaude && (UserDefaults.standard.object(forKey: "claudeOpen") as? Bool ?? AppModel.wasTab("Claude", "claudeOpen"))
+    {
+        didSet {
+            if !arranging, claudeOpen != oldValue { UserDefaults.standard.set(claudeOpen, forKey: "claudeOpen") }
             if claudeOpen != oldValue { changed(.claude, claudeOpen) }
             if !claudeOpen, oldValue, !arranging { Keys.takeBack(self) }
         }
     }
     var lyricsOpen = UserDefaults.standard.object(forKey: "lyricsOpen") as? Bool ?? AppModel.wasTab("Lyrics", "lyricsOpen") {
         didSet {
-            UserDefaults.standard.set(lyricsOpen, forKey: "lyricsOpen")
+            if !arranging, lyricsOpen != oldValue { UserDefaults.standard.set(lyricsOpen, forKey: "lyricsOpen") }
             if lyricsOpen != oldValue { changed(.lyrics, lyricsOpen) }
             if !lyricsOpen, oldValue, !arranging { Keys.takeBack(self) }
         }
     }
     static let columnWidths: ClosedRange<Double> = 280...440
-    var claudeWidth = AppModel.width("claudeWidth") { didSet { UserDefaults.standard.set(claudeWidth, forKey: "claudeWidth") } }
-    var lyricsWidth = AppModel.width("lyricsWidth") { didSet { UserDefaults.standard.set(lyricsWidth, forKey: "lyricsWidth") } }
+    @ObservationIgnored private var claudeWidth = AppModel.width("claudeWidth") {
+        didSet {
+            UserDefaults.standard.set(claudeWidth, forKey: "claudeWidth")
+            fitColumns()
+        }
+    }
+    @ObservationIgnored private var lyricsWidth = AppModel.width("lyricsWidth") {
+        didSet {
+            UserDefaults.standard.set(lyricsWidth, forKey: "lyricsWidth")
+            fitColumns()
+        }
+    }
     private static func width(_ key: String) -> Double {
         min(columnWidths.upperBound, max(columnWidths.lowerBound, UserDefaults.standard.object(forKey: key) as? Double ?? 320))
     }
+    @ObservationIgnored private var panelMoved = Date.distantPast
+    /// What SwiftUI says about the inspector: somebody pulled it shut. While it slides, that's only the end of an earlier change told late.
+    /// Opened again too soon, it once closed by itself.
+    func inspector(_ on: Bool) { if on != panelOpen, panelMoved.timeIntervalSinceNow < -0.8 { panelOpen = on } }
     /// The inspector: the chosen track, and nothing else.
     var panelOpen =
         AppModel.wasTab("Claude", "claudeOpen") || AppModel.wasTab("Lyrics", "lyricsOpen")
@@ -237,8 +303,11 @@ enum PartTab: String, CaseIterable {
     {
         willSet { if newValue != panelOpen { WindowHold.shared.hold() } }
         didSet {
-            UserDefaults.standard.set(panelOpen, forKey: "panelOpen")
-            if panelOpen != oldValue { changed(.inspector, panelOpen) }
+            if !arranging, panelOpen != oldValue { UserDefaults.standard.set(panelOpen, forKey: "panelOpen") }
+            if panelOpen != oldValue {
+                panelMoved = Date()
+                changed(.inspector, panelOpen)
+            }
         }
     }
     var writing: Bool {
@@ -662,6 +731,7 @@ enum PartTab: String, CaseIterable {
         }
         engine.onDevicesChanged = { Task { @MainActor in NotificationCenter.default.post(name: AppModel.devicesChanged, object: nil) } }
         AppModel.shared = self
+        fitColumns()
         engine.start(audio)
         assistant.start()
         // In every mode, so nothing waits while a menu is open or something is dragged.

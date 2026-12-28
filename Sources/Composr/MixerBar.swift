@@ -24,26 +24,40 @@ enum MixFilter: String, CaseIterable {
 struct MixBar: View {
     @Environment(AppModel.self) private var app
     var body: some View {
+        // Beside open panels there's less room: first the words before the menus go.
+        ViewThatFits(in: .horizontal) {
+            bar(words: true)
+            bar(words: false)
+        }.controlSize(.small).padding(.horizontal, 14).frame(height: 36)
+    }
+    private func bar(words: Bool) -> some View {
         @Bindable var app = app
-        HStack(spacing: 14) {
-            Picker("Show", selection: $app.mixFilter) { ForEach(MixFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.fixedSize()
-            Picker("Record Automation", selection: $app.autoWrite) {
-                ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.fixedSize().help(
+        return HStack(spacing: words ? 14 : 10) {
+            named("Show", words) {
+                Picker("Show", selection: $app.mixFilter) { ForEach(MixFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+            }.help("Which channels are shown")
+            named("Record Automation", words) {
+                Picker("Record Automation", selection: $app.autoWrite) {
+                    ForEach(AutomationMode.allCases, id: \.self) { Text(words || $0 != .off ? $0.title : "Automation Off").tag($0) }
+                }
+            }.help(
                 "Move any control while the song plays and it’s written down. Touch: until you let go. Latch: until the song stops.")
-            ReferenceSwitch()
-            Toggle("Mono", isOn: $app.hearsMono).toggleStyle(.button).help(
+            ReferenceSwitch().fixedSize()
+            Toggle("Mono", isOn: $app.hearsMono).toggleStyle(.button).fixedSize().help(
                 "Hear the mix in mono, as on a phone. Nothing in the song changes, and exports stay in stereo.")
             Spacer(minLength: 0)
             LoudnessReadout()
-        }.controlSize(.small).padding(.horizontal, 14).frame(height: 36)
+        }
+    }
+    @ViewBuilder private func named(_ n: String, _ words: Bool, @ViewBuilder _ p: () -> some View) -> some View {
+        if words { p().fixedSize() } else { p().labelsHidden().frame(maxWidth: 112).accessibilityLabel(n) }
     }
 }
 struct LoudnessReadout: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         HStack(spacing: 10) {
-            LoudnessNumbers(app: app, playing: app.playing).frame(minWidth: 0, maxWidth: .infinity).frame(height: 24)
+            LoudnessNumbers(app: app, playing: app.playing).frame(minWidth: 0, idealWidth: 126, maxWidth: .infinity).frame(height: 24)
             Button("Reset", systemImage: "arrow.counterclockwise") { app.loudness.reset() }.labelStyle(.iconOnly).buttonStyle(.borderless)
                 .help(
                     "Start measuring again")

@@ -532,8 +532,31 @@ extension SelfTest {
         check(
             a.assistant.open && w.firstResponder is NSTextView, "⌘J opens Claude, ready to write",
             "\(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing")")
+        // With both open, the keys go from one to the other. They closed the one you wanted to write in once.
+        let roomWas = a.room
+        a.room = 1800
+        a.assistant.chat.draft = "half a thought"
+        await shortcut("4", .command)
+        await wait(0.8)
+        check(
+            a.lyricsOpen && a.claudeOpen && LyricsText.typing, "⌘4 goes from Claude into the lyrics",
+            "\(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing")")
+        await shortcut("j", .command)
+        await wait(0.8)
+        check(
+            a.lyricsOpen && a.claudeOpen && !LyricsText.typing && w.firstResponder is NSTextView
+                && a.assistant.chat.draft == "half a thought",
+            "and ⌘J back, to what was typed there", "\(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing")")
+        await shortcut("j", .command)
+        await wait(0.5)
+        check(!a.claudeOpen && a.lyricsOpen, "pressed while you write there, it closes the panel")
+        a.assistant.chat.draft = ""
         w.makeFirstResponder(nil)
-        atOnce { a.claudeOpen = false }
+        atOnce {
+            a.claudeOpen = false
+            a.lyricsOpen = false
+        }
+        a.room = roomWas
         await wait(0.5)
         // Undo in the lyrics takes back a line, not everything that was typed.
         let words = a.song.lyrics

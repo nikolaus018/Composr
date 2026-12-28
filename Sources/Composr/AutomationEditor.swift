@@ -47,10 +47,15 @@ struct AutomationEditor: View {
                         }
                     }
                 }.fixedSize().help("What changes over time. A checkmark means it already does.")
-                Text(
-                    pts.isEmpty
-                        ? "Double-click to add a point. Keep holding to draw." : "Drag points or the line. Double-click adds and deletes."
-                ).foregroundStyle(.secondary).lineLimit(1)
+                // All of it or nothing: beside open panels only the first word was left.
+                ViewThatFits(in: .horizontal) {
+                    Text(
+                        pts.isEmpty
+                            ? "Double-click to add a point. Keep holding to draw."
+                            : "Drag points or the line. Double-click adds and deletes."
+                    ).foregroundStyle(.secondary).fixedSize()
+                    Color.clear.frame(width: 0, height: 1)
+                }
                 Spacer(minLength: 0)
                 Picker("Record", selection: Bindable(app).autoWrite) {
                     ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -140,7 +145,7 @@ struct AutomationEditor: View {
         case "pan": return (track.pan + 1) / 2
         case "send": return ((track.sends[q[1]] ?? -60) + 60) / 66
         case "macro":
-            if let s = track.sound, let i = Int(q[1]) { 
+            if let s = track.sound, let i = Int(q[1]) {
                 return s.macros[i] ?? Double((s.sampler != nil ? Preset.userAudio : Library.preset(s.preset)).macroDefault(i, s))
             }
         case "fx": if let (e, _, sp) = spec(q) { return Double(sp.normalized(Float(e.params[q[2]] ?? Double(sp.def)))) }

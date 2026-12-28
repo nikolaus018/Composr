@@ -89,7 +89,7 @@ public enum Tools {
         - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony of the song from there. It plays nothing by itself
         SONG
         - song {tempo?, key?: "F minor" or "find", meter?, transpose?, a4?: Hz, temperament?} · tempo_track {changes: [{bar, tempo, glide?}]}, [] for one tempo · key_track {changes: [{bar, key}]} and meter_track {changes: [{bar, meter: "6/8"}]} move no notes
-        - region {track, bar or part, to_bar?, to_track?, copy?, linked?, repeat?: times, start_bar?, end_bar?, loop_to?: bar, split_at?: bar, join?, mute?, unlink?, transpose?, name?, color?, remove?}
+        - region {track, bar or part, to_bar?: 9 or "8:4.5", to_track?, copy?, linked?, repeat?: times, start_bar?, end_bar?, loop_to?: bar, split_at?: bar, join?, mute?, unlink?, transpose?, name?, color?, remove?}
         - time {from: 9, to: 17 (the bar it ends before) or part, tracks?: [names], do: repeat | copy | move | clear | delete | split | insert, times?, at?: bar or list of bars, bars?: for insert, linked?} works across tracks and through the middle of regions, with automation and chords. repeat, delete and insert over all tracks move what follows
         - parts {set or add: [{name, bar, bars}], rename?, to?, move? or copy?: name, to_bar?, remove?} names intro, verse, hook; move and copy take all their music along
         A NEW BEAT is quicker to write as patterns, one for each part of the song, with all tracks in them. They become regions and named parts by themselves:
@@ -268,7 +268,12 @@ public enum Tools {
                     ),
                     ("name", t("For save: what to call it")),
                     ("query", t("For find: one or two words, like \"trap\", \"guitar dark\", \"piano jazz\"")),
-                    ("kind", t("For find: only these. After reference, melodic loops come in the order of how close they sound to that song", ["kit", "loop", "hit"])),
+                    (
+                        "kind",
+                        t(
+                            "For find: only these. After reference, melodic loops come in the order of how close they sound to that song",
+                            ["kit", "loop", "hit"])
+                    ),
                     ("tempo", n("For find: the tempo you're going to use, so loops that fit come first. Default: the song's")),
                     ("key", t("For find: the key you're going to use, like \"C minor\"")),
                     ("path", t("For use: the name as find gives it, or a full path. For folders: the path")),
@@ -347,7 +352,7 @@ public enum Tools {
         Tool(
             name: "settings", title: "App Settings",
             about:
-                "Reads the app's settings, and changes the ones in set: metronome, mono (hears the mix in mono, changes nothing), playback_speed (50–150 percent, only for listening and practicing; the song keeps its tempo), count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, mix_reference (a file's path, on, off or none: a finished song heard instead of the mix, equally loud), note_repeat (off, 1/8, 1/16 Triplet: held keys repeat), snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default), automation_on_tracks. Change them only when asked.",
+                "Reads the app's settings, and changes the ones in set: metronome, mono (hears the mix in mono, changes nothing), playback_speed (50–150 percent, only for listening and practicing; the song keeps its tempo), count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, mix_reference (a file's path, on, off or none: a finished song heard instead of the mix, equally loud), note_repeat (off, 1/8, 1/16 Triplet: held keys repeat), snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app (off takes Claude's button, panel and menu entries out of Composr), octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default), automation_on_tracks. Change them only when asked.",
             input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]
             ), reads: false),
         Tool(
@@ -464,7 +469,9 @@ public enum Tools {
         ("Favorites", "settings favorite"),
         ("Write lyrics", "change lyrics"), ("Rhymes and line ideas", "lyrics offer"), ("Say when each line is sung", "change lyrics"),
         ("See how you sang", "listen"), ("Write or play a melody to sing along to", "change guide"),
-        ("Put the lyrics on notes", "change guide"), ("Words on single notes", "change notes"), ("Hear or silence the guide melody", "change edit_track"), ("Keep or close ideas", "suggest pick"), ("Tempo, key, time signature, transpose", "change song"),
+        ("Put the lyrics on notes", "change guide"), ("Words on single notes", "change notes"),
+        ("Hear or silence the guide melody", "change edit_track"), ("Keep or close ideas", "suggest pick"),
+        ("Tempo, key, time signature, transpose", "change song"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
         ("Choose your own shortcuts", "settings shortcuts"), ("Turn a recording into notes or drums", "samples to_notes"),
@@ -494,6 +501,7 @@ public enum Tools {
         ("Automation on the tracks", "settings automation_on_tracks"), ("Hide silent takes", "settings hide_silent_takes"),
         ("Playback speed", "settings playback_speed"), ("Hear the mix in mono", "settings mono"), ("Rename a take", "change recording"),
         ("Record automation by moving controls", "settings record_automation"),
+        ("Take Claude out of the interface", "settings claude_in_app"),
         ("Arpeggiator, chord trigger and other note effects", "change note_effect"),
         ("Legato, strum, reverse, half and double speed, mute notes", "change edit_notes"),
         ("Pitch bend, modulation and sustain in a region", "change controllers"),
@@ -560,7 +568,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.18"
+    static let version = "5.19"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

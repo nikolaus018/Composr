@@ -37,7 +37,7 @@ struct ReferenceView: View {
                     Button("Back") { heard = nil }
                     Spacer()
                     Button("Use Tempo and Key") { use(h) }
-                    Button("Ask Claude for a Beat Like This") { ask(h) }.disabled(Chat.claude == nil)
+                    if app.usesClaude { Button("Ask Claude for a Beat Like This") { ask(h) }.disabled(Chat.claude == nil) }
                     Button("Done") { app.referencing = false }.keyboardShortcut(.defaultAction)
                 } else {
                     Button("Choose File…") { file() }.disabled(doing != nil || !Models.ready)

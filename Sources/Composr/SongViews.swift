@@ -14,13 +14,20 @@ struct MixView: View {
             Divider()
             GeometryReader { g in
                 HStack(spacing: 0) {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 0) {
-                            ForEach(list) { t in
-                                ChannelStrip(track: t)
-                                Divider()
-                            }
-                        }.frame(height: g.size.height)
+                    ScrollViewReader { sv in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 0) {
+                                ForEach(list) { t in
+                                    HStack(spacing: 0) {
+                                        ChannelStrip(track: t)
+                                        Divider()
+                                    }.id(t.id)
+                                }
+                            }.frame(height: g.size.height)
+                        }
+                        // The chosen track is in view, wherever it was chosen.
+                        .onAppear { if let t = app.trackID { sv.scrollTo(t) } }
+                        .onChange(of: app.trackID) { if let t = app.trackID { withAnimation { sv.scrollTo(t) } } }
                     }
                     if let m = app.song.master {
                         Divider()
@@ -154,7 +161,10 @@ struct ChannelStrip: View {
                 Meter(strip: strip).frame(width: 12)
             }.frame(minHeight: 110, maxHeight: .infinity)
             HStack(spacing: 4) {
-                Field(value: track.volume <= -59.5 ? "−∞" : String(format: "%.1f", track.volume), width: 46, small: true) { t in
+                Field(
+                    value: track.volume <= -59.5 ? "−∞" : String(format: "%.1f", track.volume).replacingOccurrences(of: "-", with: "−"),
+                    width: 46, small: true
+                ) { t in
                     guard let v = number(t.replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "dB", with: "")), v <= 12
                     else { return false }
                     app.editTrack(track.id, label: "Change Volume") { $0.volume = max(-60, v) }
@@ -229,9 +239,11 @@ struct ChannelStrip: View {
                         Button("Move Right") { app.moveTrack(track.id, by: 1) }
                     }
                     Button("Duplicate") { app.duplicateTrack(track.id) }
-                    Button("Ask Claude About This…") {
-                        app.trackID = track.id
-                        app.assistant.point(at: "\(track.name) in the mix")
+                    if app.usesClaude {
+                        Button("Ask Claude About This…") {
+                            app.trackID = track.id
+                            app.assistant.point(at: "\(track.name) in the mix")
+                        }
                     }
                 }
                 Divider()
@@ -288,10 +300,11 @@ struct PeakLabel: View {
         Button {
             Peaks.shared.reset()
         } label: {
-            Text(d < -80 ? "–" : String(format: "%.1f", d)).font(.caption.monospacedDigit()).foregroundStyle(
-                d > -0.05 ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)
-            ).frame(maxWidth: .infinity).padding(.vertical, 2).background(
-                d > -0.05 ? AnyShapeStyle(.red) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 4))
+            Text(d < -80 ? "–" : String(format: "%.1f", d).replacingOccurrences(of: "-", with: "−")).font(.caption.monospacedDigit())
+                .foregroundStyle(
+                    d > -0.05 ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)
+                ).frame(maxWidth: .infinity).padding(.vertical, 2).background(
+                    d > -0.05 ? AnyShapeStyle(.red) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 4))
         }.buttonStyle(Plain()).help("Peak level. Click to reset.").accessibilityLabel("Peak level").accessibilityValue(
             d < -80 ? "Silent" : String(format: "%.1f decibels", d))
     }

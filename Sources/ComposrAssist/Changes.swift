@@ -65,14 +65,19 @@ public enum Changes {
             } catch let e as AssistError {
                 wrong.append((i, op, e.message))
                 // What comes after a track or pattern that wasn't made would fail for no reason of its own.
-                if op.hasPrefix("add_") || op.hasPrefix("duplicate") || ["song", "time", "region", "parts", "playlist", "alternative", "chain"].contains(op) { break }
+                if op.hasPrefix("add_") || op.hasPrefix("duplicate")
+                    || ["song", "time", "region", "parts", "playlist", "alternative", "chain"].contains(op)
+                {
+                    break
+                }
             }
         }
         if let first = wrong.first {
             throw AssistError(
                 wrong.count == 1
                     ? "Change \(first.at + 1) (\(first.op)) didn't work, so none were made. \(first.text)"
-                    : "\(wrong.count) changes didn't work, so none were made.\n" + wrong.map { "Change \($0.at + 1) (\($0.op)): \($0.text)" }.joined(separator: "\n"),
+                    : "\(wrong.count) changes didn't work, so none were made.\n"
+                        + wrong.map { "Change \($0.at + 1) (\($0.op)): \($0.text)" }.joined(separator: "\n"),
                 at: first.at, more: wrong.dropFirst().map(\.at))
         }
         // What a later change of the same request puts in its place needn't be said.
@@ -107,6 +112,14 @@ public enum Changes {
                 throw AssistError("\"\(k)\" has to be a number from \(Notation.short(r.lowerBound)) to \(Notation.short(r.upperBound)).")
             }
             return n
+        }
+        /// A place in the song: a bar like 9 or 9.5, or a beat in it like "9:3.5", the way notes are written.
+        func beat(_ k: String) throws -> Double? {
+            guard let t = text(k), t.contains(":") else { return try number(k, 1...4000).map { song.beat(bar: $0) } }
+            guard let b = Notation.beat(t, song.barLines), b < song.beat(bar: 4000) else {
+                throw AssistError("\"\(k)\" is a bar, like 9, or a beat in it, like \"9:3\".")
+            }
+            return b
         }
         func track(any: Bool = false) throws -> Track { try song.find(track: text("track"), focus, any: any) }
         /// A drum row by the name it has there, or by the drum it plays.
@@ -459,7 +472,8 @@ public enum Changes {
             if let k = n.takes {
                 let w = [
                     abs(k.gain) > 0.05 ? "\(Notation.short(k.gain, 1)) dB gain" : nil,
-                    k.tuning.on ? "pitch correction \(Int((k.tuning.strength * 100).rounded()))%" : nil, k.useFeel ? "timing quantized" : nil,
+                    k.tuning.on ? "pitch correction \(Int((k.tuning.strength * 100).rounded()))%" : nil,
+                    k.useFeel ? "timing quantized" : nil,
                     (k.denoise ?? 0) > 0 ? "noise reduction" : nil, k.repair?.isOff == false ? "repairs" : nil,
                 ].compactMap { $0 }
                 if !w.isEmpty { c.said += ". What's sung on it gets, like the voice before: " + w.joined(separator: ", ") }
@@ -468,7 +482,8 @@ public enum Changes {
         "edit_track": Op(keys: [
             "track", "name", "sound", "volume", "pan", "pan_both_sides", "mute", "solo", "reverb", "echo", "sends", "output", "position",
             "color", "input",
-            "stereo_input", "hear_input", "guide", "group", "folded", "midi_out", "midi_channel", "sends_before_fader", "hidden", "locked", "notes",
+            "stereo_input", "hear_input", "guide", "group", "folded", "midi_out", "midi_channel", "sends_before_fader", "hidden", "locked",
+            "notes",
         ]) { c in
             let t = try c.track(any: true)
             var did: [String] = []
@@ -720,8 +735,11 @@ public enum Changes {
                 }
                 p.lanes.removeAll { $0.source == .written && $0.steps.isEmpty }
                 let out = Set(
-                    new.filter { n in !s.key(at: Notation.before + n.time).contains(n.pitch) && cx.chord(at: n.time)?.pitchClasses.contains(mod(n.pitch, 12)) != true }
-                        .map { mod($0.pitch, 12) })
+                    new.filter { n in
+                        !s.key(at: Notation.before + n.time).contains(n.pitch)
+                            && cx.chord(at: n.time)?.pitchClasses.contains(mod(n.pitch, 12)) != true
+                    }
+                    .map { mod($0.pitch, 12) })
                 if !out.isEmpty {
                     warn.append(
                         "\(out.sorted().map { Pitch.className($0, flats: s.key.prefersFlats) }.joined(separator: ", ")) \(out.count == 1 ? "isn't" : "aren't") in \(s.key(at: Notation.before + lo).name) or the chord there"

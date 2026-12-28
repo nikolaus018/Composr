@@ -149,6 +149,26 @@ extension SelfTest {
         check(
             c.lines.last?.text.contains("resumed") == true && c.lines.count == n + 2, "and the conversation goes on",
             c.lines.last?.text ?? "")
+        // What was typed ahead isn't lost with an answer that fails, nor by pressing Stop.
+        c.ask("crash")
+        c.ask("typed ahead")
+        await done()
+        check(
+            c.lines.last?.failed == true && c.waiting.map(\.q) == ["typed ahead"], "a failed answer leaves what was typed ahead",
+            "\(c.waiting)")
+        c.ask("on we go")
+        await done()
+        await wait(0.1)
+        await done()
+        check(
+            c.lines.last?.text.hasSuffix("typed ahead") == true && c.waiting.isEmpty, "which goes out after the next one",
+            c.lines.last?.text ?? "")
+        c.ask("slow")
+        c.ask("this too")
+        await wait(0.2)
+        c.cancel()
+        check(c.draft == "this too" && c.waiting.isEmpty, "Stop puts it back into the box", c.draft)
+        c.draft = ""
         a.edit { $0.tempo = 99 }
         a.saveNow()
         let had = c.lines.map(\.text)
@@ -161,6 +181,16 @@ extension SelfTest {
         check(
             c.lines.last?.text.contains("resumed") == true, "Claude remembers it too",
             c.busy ? "still busy" : c.lines.last?.text ?? "nothing")
+        // Try Again works in a song that was closed since.
+        c.ask("crash")
+        await done()
+        a.newSong(named: "Between")
+        check(c.draft.isEmpty, "another song has a box of its own")
+        a.open(first)
+        let tried = c.lines.count
+        c.retry()
+        check(c.busy && c.lines.count == tried - 1, "Try Again works after reopening the song", "\(c.lines.count) of \(tried)")
+        await done()
         try? Data(#"{"session":"gone","lines":[]}"#.utf8).write(to: first.appendingPathComponent("chat.json"))
         c.open(first)
         c.ask("old")
@@ -1449,6 +1479,13 @@ extension SelfTest {
         }
         r = await h.tool("versions", ["action": "compare", "name": "Robot mix"])
         check(!r.failed, "it compares versions", r.text)
+        // What's listed can be brought back in the words it's listed in.
+        if let l = r.text.components(separatedBy: "\n- ").dropFirst().first(where: { $0.contains(": only there") }) {
+            let steps = a.undoStack.count
+            r = await h.tool("versions", ["action": "bring", "name": "Robot mix", "what": .string(l.components(separatedBy: "\n")[0])])
+            check(!r.failed && a.undoStack.count == steps + 1, "it brings one thing back, called the way it was listed", r.text)
+            a.undo()
+        }
         r = await h.tool("versions", ["action": "new_alternative", "name": "Dark"])
         check(a.history.head == "Dark", "it starts an alternate")
         r = await h.tool("versions", ["action": "open_alternative", "name": "main"])

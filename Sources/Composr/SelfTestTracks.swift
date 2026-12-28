@@ -464,7 +464,7 @@ extension SelfTest {
         a.listing = true
         await wait(0.3)
         func table(_ v: NSView?) -> NSTableView? {
-            v.flatMap { ($0 as? NSTableView).flatMap { $0.numberOfColumns == 6 ? $0 : nil } ?? $0.subviews.lazy.compactMap(table).first }
+            v.flatMap { ($0 as? NSTableView).flatMap { $0.numberOfColumns == 7 ? $0 : nil } ?? $0.subviews.lazy.compactMap(table).first }
         }
         check(
             table(main?.contentView)?.numberOfRows == a.gridNotes.count, "the event list has a line for every note",
@@ -627,9 +627,23 @@ extension SelfTest {
         a.room = 1600
         await wait(0.3)
         check(open() == "track lyrics claude", "with less, the browser goes first", open())
+        // On a small MacBook all three on the right still fit, a little narrower than you made them.
+        a.room = 1470
+        await wait(0.3)
+        check(
+            open() == "track lyrics claude" && a.columns.lyrics < 320
+                && 1470 - a.inspectorWidth - a.columns.lyrics - a.columns.claude > 559,
+            "on a MacBook they get narrower first", "\(open()) \(a.columns)")
+        a.pull(claude: true, to: 440)
+        check(
+            1470 - a.inspectorWidth - a.columns.lyrics - a.columns.claude > 559, "pulled wide, one leaves the song its room", "\(a.columns)"
+        )
         a.room = 1000
         await wait(0.3)
         check(open() == "claude", "in a small window the newest is left", open())
+        check(
+            UserDefaults.standard.bool(forKey: "panelOpen") && UserDefaults.standard.bool(forKey: "lyricsOpen"),
+            "and those that made room are open again next time")
         a.inspecting = true
         await wait(0.3)
         check(open() == "track", "and the one just opened takes its place", open())
@@ -639,9 +653,71 @@ extension SelfTest {
         a.room = 1800
         await wait(1)
         check(open() == "browser lyrics claude", "with room the others come back, but not what was closed by hand", open())
+        // Opened again while it's still sliding away, or closed while it comes: what was asked for last holds, and can be seen.
+        if ProcessInfo.processInfo.environment["COMPOSR_HIDDEN"] == nil, let w = main, let all = w.contentView {
+            a.lyricsOpen = false
+            a.claudeOpen = false
+            func seen() -> Bool {
+                func look(_ v: NSView) -> Bool {
+                    if v.isHidden { return false }
+                    let r = v.convert(v.bounds, to: all)
+                    if v is NSScrollView, r.width > 250, r.minX > all.bounds.maxX - 460, r.maxX < all.bounds.maxX + 2 { return true }
+                    return v.subviews.contains(where: look)
+                }
+                return look(all)
+            }
+            var odd: [String] = []
+            for gap in [0.02, 0.1, 0.2, 0.3, 0.45, 0.6] {
+                for last in [true, false] {
+                    a.panelOpen = !last
+                    await wait(gap)
+                    a.panelOpen = last
+                    await wait(1.1)
+                    if a.panelOpen != last || seen() != last {
+                        odd.append("\(last ? "open" : "closed") after \(gap): \(a.panelOpen), seen \(seen())")
+                    }
+                }
+            }
+            check(odd.isEmpty, "the inspector stays the way it was asked for last, however quickly", odd.joined(separator: "; "))
+        }
         (a.browsing, a.panelOpen, a.lyricsOpen, a.claudeOpen) = (sides.1, sides.2, sides.3, sides.4)
         a.room = sides.0
         await wait(1)
+        // Without Claude nothing in the interface mentions it, and nothing opens it.
+        do {
+            let had = a.claudeOpen
+            a.claudeOpen = true
+            a.usesClaude = false
+            a.assistant.point(at: "the drums")
+            a.assistant.ask()
+            a.assistant.chat.ask("hello")
+            let m = NSMenu()
+            a.regionMenu(m, at: 0, on: a.trackID, region: a.song.arrangement.first?.id)
+            let left = Action.all(a).map(\.title) + m.items.map(\.title)
+            check(
+                !a.claudeOpen && !a.assistant.chat.busy && !left.contains { $0.contains("Claude") },
+                "switched off, Claude is gone from the menus and stays closed",
+                left.filter { $0.contains("Claude") }.joined(separator: ", "))
+            a.assistant.chat.about = nil
+            a.usesClaude = true
+            check(Action.all(a).contains { $0.id == "Ask Claude\u{2026}" }, "and switched on, it's back")
+            // One that only made room doesn't come back either.
+            a.room = 1000
+            a.claudeOpen = true
+            await wait(0.8)
+            a.panelOpen = false
+            a.panelOpen = true
+            await wait(0.8)
+            let away = !a.claudeOpen
+            a.usesClaude = false
+            a.room = 1800
+            await wait(1)
+            check(away && !a.claudeOpen, "and one that had made room doesn't come back while it's off", "\(away) \(a.claudeOpen)")
+            a.usesClaude = true
+            a.room = sides.0
+            a.claudeOpen = had
+            await wait(0.8)
+        }
         a.trackID = fader
         // A group's faders move together, also when they write automation.
         let g1 = a.song.parts[0].id

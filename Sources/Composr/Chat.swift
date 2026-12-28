@@ -11,6 +11,8 @@ import Observation
     struct Line: Identifiable, Codable {
         var id = UUID()
         var mine: Bool, text: String, at = Date(), failed: Bool?
+        /// What was really asked, when a button did the asking.
+        var q: String?
     }
     private(set) var lines: [Line] = []
     /// What Claude is writing right now.
@@ -21,6 +23,10 @@ import Observation
     private(set) var began = Date()
     /// Typed while Claude was busy. Sent as soon as it's done.
     private(set) var waiting: [(q: String, shown: String?)] = []
+    /// What's typed and not sent yet. It's kept here, because the panel can close to make room for another one.
+    var draft = ""
+    /// The cursor is in the message field.
+    @ObservationIgnored var typing = false
     /// Something you pointed at with Ask Claude, until the next message.
     var about: String?
     /// The cursor belongs in the message field, and isn't there yet.
@@ -71,7 +77,7 @@ import Observation
     /// Two checks can overlap, and the older one mustn't have the last word.
     @ObservationIgnored private var checks = 0
     func checkSignIn(again: Bool = false) {
-        guard let exe = Chat.claude, signedIn != true || again else { return }
+        guard let exe = Chat.claude, signedIn != true || again, AppModel.shared?.usesClaude != false else { return }
         checks += 1
         let mine = checks
         Task {
@@ -164,7 +170,10 @@ import Observation
     nonisolated private static func missing(_ exe: URL) -> ClaudeVersion? {
         // A stand-in in tests has notes of its own, so what's on this Mac never matters there.
         let test = ProcessInfo.processInfo.environment["COMPOSR_CLAUDE"] != nil
-        let u = test ? AppModel.home.appendingPathComponent("claude.json") : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
+        let u =
+            test
+            ? AppModel.home.appendingPathComponent("claude.json")
+            : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
         guard let d = try? Data(contentsOf: u), ClaudeVersion.missing(d, now: "0.0.0") != nil else { return nil }
         return ClaudeVersion.missing(d, now: String(decoding: run(exe, ["--version"]).out, as: UTF8.self))
     }
@@ -230,6 +239,8 @@ import Observation
         session = nil
         fork = false
         waiting = []
+        asked = nil
+        draft = ""
         about = nil
         writing = ""
         busy = false
@@ -315,6 +326,7 @@ import Observation
         fork = false
         about = nil
         waiting = []
+        asked = nil
         writing = ""
         busy = false
         doing = ""
@@ -341,6 +353,7 @@ import Observation
         fork = o.fork == true
         about = nil
         waiting = []
+        asked = nil
         writing = ""
         busy = false
         doing = ""
@@ -351,23 +364,25 @@ import Observation
         past = []
         save()
     }
-    private func say(_ t: String, mine: Bool = false, failed: Bool = false) {
-        lines.append(Line(mine: mine, text: t, failed: failed ? true : nil))
+    private func say(_ t: String, mine: Bool = false, failed: Bool = false, q: String? = nil) {
+        lines.append(Line(mine: mine, text: t, failed: failed ? true : nil, q: q))
         save()
     }
 
     /// `shown` is what appears in the conversation when a button asked instead of the keyboard.
     func ask(_ q: String, shown: String? = nil) {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, Chat.claude != nil else { return }
+        guard !q.isEmpty, Chat.claude != nil, AppModel.shared?.usesClaude != false else { return }
         if busy {
             waiting.append((q, shown))
             return
         }
         let what = about
         about = nil
-        say((shown ?? q) + (what.map { "\n\u{2192} \($0)" } ?? ""), mine: true)
-        send(what.map { "About \($0): \(q)" } ?? q, shown)
+        let full = what.map { "About \($0): \(q)" } ?? q
+        let said = (shown ?? q) + (what.map { "\n\u{2192} \($0)" } ?? "")
+        say(said, mine: true, q: said == full ? nil : full)
+        send(full, shown)
     }
     func unqueue(_ i: Int) { if waiting.indices.contains(i) { waiting.remove(at: i) } }
     private func send(_ q: String, _ shown: String?) {
@@ -380,7 +395,9 @@ import Observation
         turn += 1
         idle?.cancel()
         // What's open goes along, so Claude doesn't have to look first.
-        let now = AppModel.shared.map { a in a.isOpen ? "<now>\n\(a.assistant.glance)\n\n\(Chat.short)\n</now>" : "<now>No song is open.</now>" } ?? ""
+        let now =
+            AppModel.shared.map { a in a.isOpen ? "<now>\n\(a.assistant.glance)\n\n\(Chat.short)\n</now>" : "<now>No song is open.</now>" }
+            ?? ""
         // A new Claude in a chat that goes on hears how it got here.
         let told =
             session == nil
@@ -403,6 +420,8 @@ import Observation
     /// Stops what Claude is doing. The conversation goes on from here.
     func cancel() {
         guard busy else { return }
+        // What was typed ahead goes back into the box, it isn't thrown away.
+        draft = (waiting.filter { $0.shown == nil }.map(\.q) + [draft]).filter { !$0.isEmpty }.joined(separator: "\n")
         waiting = []
         let t = turn
         let p = process
@@ -498,7 +517,10 @@ import Observation
         let y = Remembered.you.trimmingCharacters(in: .whitespacesAndNewlines)
         return [
             manner, Tools.instructions.replacingOccurrences(of: Tools.pointer, with: ""), Tools.how,
-            y.isEmpty ? nil : "FACTS ABOUT THIS MUSICIAN, for recording and mixing their voice and leaving it room. They say nothing about what a beat should sound like: that comes from what they ask for in this song.\n" + y,
+            y.isEmpty
+                ? nil
+                : "FACTS ABOUT THIS MUSICIAN, for recording and mixing their voice and leaving it room. They say nothing about what a beat should sound like: that comes from what they ask for in this song.\n"
+                    + y,
         ].compactMap { $0 }.joined(separator: "\n\n")
     }
     private static var manner: String {
@@ -516,6 +538,8 @@ import Observation
     }
     /// Says how far along something slow is, in place of the general word for it.
     func step(_ t: String) { if busy { doing = t } }
+    /// Claude was taken out of the interface. An answer under way is finished first, because it may be Claude who was asked to do it.
+    func rest() { if !busy { quit() } }
     func quit() {
         idle?.cancel()
         let p = process
@@ -606,6 +630,10 @@ import Observation
             renew = false
             quit()
         }
+        guard AppModel.shared?.usesClaude != false else {
+            waiting = []
+            return quit()
+        }
         checkVersion()
         if !waiting.isEmpty {
             let n = waiting.removeFirst()
@@ -623,7 +651,7 @@ import Observation
         writing = ""
         busy = false
         doing = ""
-        waiting = []
+        // What was typed ahead stays. It goes out after the next answer.
         quit()
     }
     private func ended(_ p: Process, _ e: String) {
@@ -640,7 +668,8 @@ import Observation
     }
     /// Asks the last question again after something went wrong.
     func retry() {
-        guard let a = asked, !busy else { return }
+        // In a song that was closed since, the question is only in the conversation.
+        guard let a = asked ?? lines.last(where: \.mine).map({ ($0.q ?? $0.text, nil) }), !busy else { return }
         if lines.last?.failed == true { lines.removeLast() }
         send(a.q, a.shown)
     }

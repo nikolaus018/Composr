@@ -220,4 +220,26 @@ import Testing
         #expect(s.exactly(1...4).contains("B1"))
         #expect(s.exactly(900...901).contains("only"))
     }
+    /// YouTube gives songs to everybody and refuses them to some accounts, and others the other way round.
+    @Test func theSignInIsOnlyUsedWhereItsNeeded() throws {
+        var asked: [Bool] = []
+        func attempt(_ signedIn: Bool, _ first: Error?, _ second: Error? = nil) throws -> String {
+            asked = []
+            return try Finder.attempts(signedIn: signedIn) { own in
+                asked.append(own)
+                if let e = own ? second : first { throw e }
+                return "song"
+            }
+        }
+        let no = Unfetched(message: "403")
+        #expect(try attempt(true, nil) == "song" && asked == [false], "the account stays out of it")
+        #expect(try attempt(true, Refused(site: "YouTube")) == "song" && asked == [false, true])
+        #expect(try attempt(true, no) == "song" && asked == [false, true])
+        #expect(throws: Refused.self) { _ = try attempt(false, Refused(site: "YouTube")) }
+        #expect(asked == [false])
+        #expect(throws: Refused.self) { _ = try attempt(true, Refused(site: "", locked: true)) }
+        #expect(asked == [false], "copy protection isn't tried again")
+        #expect(throws: Refused.self) { _ = try attempt(true, Refused(site: "YouTube"), Refused(site: "YouTube", expired: true)) }
+        #expect(throws: Unfetched.self) { _ = try attempt(true, no, no) }
+    }
 }

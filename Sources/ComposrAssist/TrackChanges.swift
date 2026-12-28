@@ -95,14 +95,17 @@ extension Changes {
 
     /// What belongs to a voice and not to one place in it: repairs, tuning, harmonies.
     static let ofTheVoice: Set<String> = [
-        "op", "track", "bar", "level", "noise_reduction", "isolate", "room", "breaths", "pops", "s_sounds", "harmonies", "harmonies_follow", "tune",
+        "op", "track", "bar", "level", "noise_reduction", "isolate", "room", "breaths", "pops", "s_sounds", "harmonies", "harmonies_follow",
+        "tune",
         "stretch", "quantize",
     ]
     /// The same for every recording on a track. A take cut into phrases once needed one change for each piece, and some were forgotten.
     static func everywhere(_ c: inout Call, _ f: Op) throws {
         let t = try c.track()
         let o = c.o.object ?? [:]
-        if let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) }) ?? (o["tune"]?["notes"].isNull == false ? "tune's notes" : nil) {
+        if let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) })
+            ?? (o["tune"]?["notes"].isNull == false ? "tune's notes" : nil)
+        {
             throw AssistError("With bar \"all\" it's about every recording on \(t.name), so it can't take \(k). Say which bar for that.")
         }
         var done: Set<ID> = []
@@ -149,8 +152,7 @@ extension Changes {
             guard !r.isEmpty else { throw AssistError("Nothing is there. " + list(t, c.song)) }
             return r
         }
-        if let b = try c.number("bar", 1...4000) {
-            let at = c.song.beat(bar: b)
+        if let at = try c.beat("bar") {
             guard
                 let p = all.first(where: { $0.start <= at + 0.01 && $0.end > at + 0.01 })
                     ?? all.first(where: { $0.start < at + c.song.barLength(at: at) - 0.01 && $0.end > at + 0.01 })
@@ -178,7 +180,7 @@ extension Changes {
             guard c.song.isTracked else { throw AssistError("This song is made of patterns. Use edit_block.") }
             let t = try c.track()
             var ids = try regions(c, t)
-            func beat(_ k: String) throws -> Double? { try c.number(k, 1...4000).map { c.song.beat(bar: $0) } }
+            func beat(_ k: String) throws -> Double? { try c.beat(k) }
             var did: [String] = []
             if c.o["remove"].bool == true {
                 c.song.delete(regions: ids)
@@ -198,7 +200,7 @@ extension Changes {
                     }
                 }
                 guard n > 0 else {
-                    throw AssistError("Bar \(c.o["split_at"].number.map { Notation.short($0) } ?? "") isn't inside it. " + list(t, c.song))
+                    throw AssistError("Bar \(Notation.short(c.song.bar(b))) isn't inside it. " + list(t, c.song))
                 }
                 did.append("split at bar \(Notation.short(c.song.bar(b)))")
             }
@@ -278,14 +280,7 @@ extension Changes {
         },
         "time": Op(keys: ["from", "to", "part", "tracks", "do", "at", "times", "linked", "bars"]) { c in
             guard c.song.isTracked else { throw AssistError("This song is made of patterns. Use playlist and edit_block.") }
-            func beat(_ k: String) throws -> Double? {
-                if c.o[k].isNull { return nil }
-                if let n = c.o[k].number, n >= 1 { return c.song.beat(bar: n) }
-                guard let b = c.o[k].text.flatMap({ Notation.beat($0, c.song.barLines) }) else {
-                    throw AssistError("\"\(k)\" is a bar, like 9, or a place like \"9:3\".")
-                }
-                return b
-            }
+            func beat(_ k: String) throws -> Double? { try c.beat(k) }
             var a = try beat("from")
             var b = try beat("to")
             if let n = c.text("part") {
@@ -363,13 +358,10 @@ extension Changes {
             for k in ["move", "copy"] {
                 guard let n = c.text(k) else { continue }
                 let m = try part(n, c.song)
-                guard let b = try c.number("to_bar", 1...4000) else { throw AssistError("Say where to with to_bar.") }
-                if k == "move" {
-                    c.song.move(part: m.id, to: c.song.beat(bar: b))
-                } else {
-                    c.song.copy(part: m.id, to: c.song.beat(bar: b))
-                }
-                did.append("\(m.name) \(k == "move" ? "moved" : "copied") to bar \(Notation.short(b)) with everything in it")
+                guard let b = try c.beat("to_bar") else { throw AssistError("Say where to with to_bar.") }
+                let said = Notation.short(c.song.bar(b))
+                if k == "move" { c.song.move(part: m.id, to: b) } else { c.song.copy(part: m.id, to: b) }
+                did.append("\(m.name) \(k == "move" ? "moved" : "copied") to bar \(said) with everything in it")
             }
             if let n = c.text("remove") {
                 let m = try part(n, c.song)

@@ -501,6 +501,7 @@ extension Assistant {
             case "shortcuts": try shortcuts(v)
             case "automation_on_tracks": app.showsCurves = try on()
             case "keyboard": app.keysOpen = try on()
+            case "claude_in_app": app.usesClaude = try on()
             case "browser": app.browsing = try on()
             case "snap":
                 guard let s = Self.snaps.first(where: { $0.0 == v.text?.lowercased() }) else {
@@ -534,7 +535,7 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, mono, playback_speed, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
+                    "There's no setting called \"\(k)\". Settings: metronome, mono, playback_speed, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
                 )
             }
         }
@@ -556,7 +557,7 @@ extension Assistant {
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",
             "ghost_notes: \(app.ghosts ? "on" : "off")", "hide_silent_takes: \(app.hidesSilentTakes ? "on" : "off")",
             "keyboard: \(app.keysOpen ? "on" : "off")",
-            "browser: \(app.browsing ? "on" : "off")", "octave: \(app.octave / 12 - 1)",
+            "browser: \(app.browsing ? "on" : "off")", "claude_in_app: \(app.usesClaude ? "on" : "off")", "octave: \(app.octave / 12 - 1)",
             "output: \(name(app.audio.output)) (of \(all.filter { $0.outputs > 0 }.map(\.name).joined(separator: ", ")))",
             "input: \(name(app.audio.input)) (of \(all.filter { $0.inputs > 0 }.map(\.name).joined(separator: ", ")))",
             "buffer_size: \(app.audio.buffer) samples", "recording_delay: \(Notation.short(app.trim, 1)) ms",
@@ -601,9 +602,12 @@ extension Assistant {
             let c = try version(n)
             let o = AppModel.asTracks(try app.history.song(at: c.id))
             let d = SongDiff.changes(from: app.song, to: o)
+            // Said the way compare lists it, "Guitar: only there" means Guitar.
             guard let w = a["what"].text,
-                let x = d.first(where: { $0.what.lowercased() == w.lowercased() })
-                    ?? d.first(where: { $0.what.lowercased().contains(w.lowercased()) })
+                let name = w.components(separatedBy: ": ").first?.trimmingCharacters(in: CharacterSet(charactersIn: "- ")).lowercased(),
+                !name.isEmpty,
+                let x = d.first(where: { $0.what.lowercased() == w.lowercased() }) ?? d.first(where: { $0.what.lowercased() == name })
+                    ?? d.first(where: { $0.what.lowercased().contains(name) })
             else { throw AssistError("\"what\" is one of the differences: \(d.map(\.what).joined(separator: ", ")).") }
             try await quiet()
             let old = app.song

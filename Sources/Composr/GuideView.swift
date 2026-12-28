@@ -83,7 +83,9 @@ extension AppModel {
     }
     func write(words t: String, on notes: [GridNote]) {
         let w = Lyrics.typed(t)
-        let to = Dictionary(zip(notes.map(NoteKey.init), w.indices.map { Optional(w[$0]) } + Array(repeating: nil, count: max(0, notes.count - w.count)))) {
+        let to = Dictionary(
+            zip(notes.map(NoteKey.init), w.indices.map { Optional(w[$0]) } + Array(repeating: nil, count: max(0, notes.count - w.count)))
+        ) {
             a, _ in a
         }
         let keep = picked
@@ -128,7 +130,7 @@ struct GuideBar: View {
             HStack {
                 if app.song.guide == nil {
                     Menu("Add Melody", systemImage: "music.note") {
-                        Button("Ask Claude for a Melody") { app.askForMelody() }
+                        if app.usesClaude { Button("Ask Claude for a Melody") { app.askForMelody() } }
                         Button("Write or Play It Yourself") { app.openGuide() }
                     }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).fixedSize().help(
                         "Notes to sing along to while you record. Exports leave them out")
@@ -140,7 +142,7 @@ struct GuideBar: View {
                     Menu("Melody", systemImage: "ellipsis.circle") {
                         Button("Edit in Piano Roll") { app.openGuide() }
                         Button("Put Lyrics on Notes") { app.putWords() }.disabled(g.notes.isEmpty)
-                        Button("Ask Claude for a Melody") { app.askForMelody() }
+                        if app.usesClaude { Button("Ask Claude for a Melody") { app.askForMelody() } }
                         Divider()
                         Button("Delete Guide Melody", role: .destructive) { if let t = app.song.guide { app.deleteTrack(t.id) } }
                     }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help(
@@ -191,7 +193,8 @@ struct GuideStrip: View {
         let b = app.songBeat
         let l = g.notes.filter { $0.time >= b - 0.01 && $0.lyric != nil }.prefix(8)
         return "Guide melody. "
-            + l.map { "\($0.lyric!.replacingOccurrences(of: "-", with: "")) \(noteName($0.pitch, flats: app.song.key.prefersFlats))" }.joined(separator: ", ")
+            + l.map { "\($0.lyric!.replacingOccurrences(of: "-", with: "")) \(noteName($0.pitch, flats: app.song.key.prefersFlats))" }
+            .joined(separator: ", ")
     }
     private func listen(_ g: AppModel.GuideNotes) {
         guard app.recording == .audio, app.playing else { return }
@@ -228,7 +231,8 @@ struct GuideStrip: View {
         }
         c.fill(Path(CGRect(x: 0, y: tall - 0.5, width: s.width, height: 1)), with: .color(.primary.opacity(0.08)))
     }
-    private func row(_ c: GraphicsContext, _ r: CGRect, _ p: Song.Phrase, _ g: AppModel.GuideNotes, _ now: Double, _ hue: Color, sung: Bool) {
+    private func row(_ c: GraphicsContext, _ r: CGRect, _ p: Song.Phrase, _ g: AppModel.GuideNotes, _ now: Double, _ hue: Color, sung: Bool)
+    {
         let w = CGFloat(p.beat)
         func x(_ b: Double) -> CGFloat { r.minX + CGFloat(b - p.start) * w }
         // Words stand on one line below the notes.
@@ -246,7 +250,9 @@ struct GuideStrip: View {
         let run = lines.run(at: max(0, p.start))
         var b = (max(0, p.start) / run.unit).rounded(.up) * run.unit
         while b < p.end + 0.01 {
-            c.fill(Path(CGRect(x: x(b) - 1, y: top, width: 1, height: room + thick)), with: .color(.primary.opacity(lines.isLine(b) ? 0.2 : 0.07)))
+            c.fill(
+                Path(CGRect(x: x(b) - 1, y: top, width: 1, height: room + thick)),
+                with: .color(.primary.opacity(lines.isLine(b) ? 0.2 : 0.07)))
             b += run.unit
         }
         for (n, word) in zip(p.notes, p.words) {
@@ -257,7 +263,8 @@ struct GuideStrip: View {
             c.fill(Path(roundedRect: q, cornerRadius: 3), with: .color(hue.opacity(on ? 1 : gone ? 0.3 : 0.65)))
             if let t = n.lyric {
                 c.draw(
-                    Text(t).font(.system(size: Rows.letters(r.width), weight: .semibold)).foregroundStyle(.primary.opacity(gone ? 0.45 : 1)),
+                    Text(t).font(.system(size: Rows.letters(r.width), weight: .semibold)).foregroundStyle(
+                        .primary.opacity(gone ? 0.45 : 1)),
                     at: CGPoint(x: r.minX + word, y: r.maxY - words / 2 - 1), anchor: .leading)
             }
         }

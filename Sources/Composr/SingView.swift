@@ -55,7 +55,9 @@ extension AppModel {
         let n = c.first { $0.beat > b + 0.05 }
         // Only a pause is counted. Between lines that follow each other closely the numbers would never stop.
         let sung = i.flatMap { guideNotes.byLine[c[$0].line]?.last }.map { $0.time + ($0.length ?? 0.25) }
-        let pause = n.map { n in sung.map { n.beat - $0 >= 2 * unit - 0.01 && b >= $0 } ?? (i.map { n.beat - c[$0].beat > 4 * unit + 0.01 } ?? true) } ?? false
+        let pause =
+            n.map { n in sung.map { n.beat - $0 >= 2 * unit - 0.01 && b >= $0 } ?? (i.map { n.beat - c[$0].beat > 4 * unit + 0.01 } ?? true)
+            } ?? false
         return (i.map { c[$0].line }, n?.line, pause ? n.map { ($0.beat - b) / unit } ?? .infinity : .infinity)
     }
 }
@@ -82,7 +84,8 @@ struct SingView: View {
                 let notes = now.flatMap { melody[$0] } ?? []
                 SingLines(
                     lines: lines, at: at, now: now, next: p.next, left: app.playing && p.left <= 4 ? Int(p.left.rounded(.up)) : nil,
-                    notes: notes, step: notes.lastIndex { $0.time <= b + 0.03 }, sing: { app.sing(from: $0) }, ask: { app.askForMelody(line: $0) }
+                    notes: notes, step: notes.lastIndex { $0.time <= b + 0.03 }, sing: { app.sing(from: $0) },
+                    ask: app.usesClaude ? { app.askForMelody(line: $0) } : nil
                 ).equatable()
             }
             if cues.isEmpty {
@@ -90,7 +93,7 @@ struct SingView: View {
                     Text("These lines don’t know yet when they’re sung.").foregroundStyle(.secondary)
                     HStack {
                         Button("Tap Them In…") { app.startTiming() }
-                        Button("Ask Claude for a Melody") { app.askForMelody() }.buttonStyle(.borderedProminent)
+                        if app.usesClaude { Button("Ask Claude for a Melody") { app.askForMelody() }.buttonStyle(.borderedProminent) }
                     }
                 }.font(.callout).padding(14)
             }
@@ -105,11 +108,13 @@ struct SingTools: View {
         } else {
             Menu("Timing", systemImage: "metronome") {
                 Button("Tap the Lines In…") { app.startTiming() }
-                Button("Ask Claude to Time Them") {
-                    app.assistant.open = true
-                    app.assistant.chat.ask(
-                        "Time my lyrics to the song with the cues mode, one place for every line, so I can follow them in the Sing view while it plays.",
-                        shown: "Time my lyrics to the song")
+                if app.usesClaude {
+                    Button("Ask Claude to Time Them") {
+                        app.assistant.open = true
+                        app.assistant.chat.ask(
+                            "Time my lyrics to the song with the cues mode, one place for every line, so I can follow them in the Sing view while it plays.",
+                            shown: "Time my lyrics to the song")
+                    }
                 }
                 Divider()
                 Button("Remove All Times", role: .destructive) {
@@ -126,14 +131,15 @@ struct SingLines: View, Equatable {
     var lines: [String], at: [Int: Double], now: Int?, next: Int?, left: Int?
     /// The melody of the line that's sung now, and how far it has come.
     var notes: [GridNote] = [], step: Int?
-    var sing: (Double) -> Void, ask: (Int) -> Void
+    var sing: (Double) -> Void, ask: ((Int) -> Void)?
     /// Which lines can be seen whole. Nothing is drawn again when that changes.
     final class Seen { var lines: Set<Int> = [] }
     @State private var seen = Seen()
     /// How often the page was turned.
     @State private var turns = 0
     static func == (a: Self, b: Self) -> Bool {
-        a.lines == b.lines && a.at == b.at && a.now == b.now && a.next == b.next && a.left == b.left && a.step == b.step
+        a.lines == b.lines && (a.ask == nil) == (b.ask == nil) && a.at == b.at && a.now == b.now && a.next == b.next && a.left == b.left
+            && a.step == b.step
             && a.notes == b.notes
     }
     var body: some View {
@@ -168,8 +174,10 @@ struct SingLines: View, Equatable {
                             ).id(i).accessibilityElement(children: .combine).accessibilityAddTraits(at[i] == nil ? [] : .isButton)
                                 .contextMenu {
                                     if let b = at[i] { Button("Sing from Here") { sing(b) } }
-                                    Button("Ask Claude for a Melody for This Line") { ask(i) }
-                                }.onScrollVisibilityChange(threshold: 0.95) { v in if v { seen.lines.insert(i) } else { seen.lines.remove(i) } }
+                                    if let ask { Button("Ask Claude for a Melody for This Line") { ask(i) } }
+                                }.onScrollVisibilityChange(threshold: 0.95) { v in
+                                    if v { seen.lines.insert(i) } else { seen.lines.remove(i) }
+                                }
                                 .onDisappear { seen.lines.remove(i) }
                         }
                     }
@@ -280,11 +288,13 @@ struct SungSection: View {
                 }
             } else {
                 ForEach(said, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
-                Button("Ask Claude for Feedback") {
-                    app.assistant.open = true
-                    app.assistant.chat.ask(
-                        "Listen to my singing in \(app.section?.name ?? "this part") and give me feedback: what was good, and what to sing again.",
-                        shown: "How did I sing?")
+                if app.usesClaude {
+                    Button("Ask Claude for Feedback") {
+                        app.assistant.open = true
+                        app.assistant.chat.ask(
+                            "Listen to my singing in \(app.section?.name ?? "this part") and give me feedback: what was good, and what to sing again.",
+                            shown: "How did I sing?")
+                    }
                 }
             }
         }.task(

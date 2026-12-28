@@ -27,6 +27,11 @@ public struct Refused: LocalizedError {
                 : "\(site) wants a sign-in before it hands this song out. Try another upload, or a sound file: the musician can drop one into the chat."
     }
 }
+/// This copy of a song couldn't be had, for a reason of the site's own. Another copy may be fine.
+struct Unfetched: LocalizedError {
+    var message: String
+    var errorDescription: String? { message }
+}
 /// Finds and fetches songs with yt-dlp and ffmpeg from Homebrew. They run directly, never through a shell, and with no settings of their own.
 public enum Finder {
     static let sites = ["youtube.com", "youtu.be", "soundcloud.com", "bandcamp.com"]
@@ -40,11 +45,20 @@ public enum Finder {
     }
     public static var ready: Bool { (try? tool("yt-dlp")) != nil && (try? tool("ffmpeg")) != nil }
 
-    /// `me`: as the signed-in musician, if they signed in.
+    /// `me`: as the signed-in musician where the site asks for that, if they signed in.
+    /// Without the sign-in first: YouTube refuses songs to an account that it gives to everybody else, and an account that's hardly used stays out of trouble.
     private static func run(_ given: [String], in dir: URL, limit: Double, me: Bool = false) throws -> Data {
+        try attempts(signedIn: me && Login.cookies != nil) { try once(given, in: dir, limit: limit, own: $0 ? Login.cookies : nil) }
+    }
+    /// Once without the sign-in, and once with it if there is one. What went wrong the second time is only worth telling when it's about the sign-in.
+    static func attempts<T>(signedIn: Bool, _ f: (Bool) throws -> T) throws -> T {
+        do { return try f(false) } catch let e where signedIn && (e is Unfetched || (e as? Refused)?.locked == false) {
+            do { return try f(true) } catch let again as Refused { throw again } catch { throw e is Refused ? error : e }
+        }
+    }
+    private static func once(_ given: [String], in dir: URL, limit: Double, own: String?) throws -> Data {
         var args = given
         let jar = dir.appendingPathComponent("jar")
-        let own = me ? Login.cookies : nil
         if let own {
             guard FileManager.default.createFile(atPath: jar.path, contents: Data(own.utf8), attributes: [.posixPermissions: 0o600]) else {
                 throw AssistError("The song couldn't be fetched: there's no room to work in.")
@@ -94,8 +108,8 @@ public enum Finder {
             if t.contains("not a bot") || t.contains("Sign in to") || t.contains("login required") {
                 throw Refused(site: t.contains("[soundcloud") ? "SoundCloud" : "YouTube", expired: own != nil)
             }
-            throw AssistError(
-                "The song couldn't be fetched. " + (l.map { String($0.prefix(220)) } ?? "Try again, or name another version.")
+            throw Unfetched(
+                message: "The song couldn't be fetched. " + (l.map { String($0.prefix(220)) } ?? "Try again, or name another version.")
                     + " If this keeps happening, yt-dlp may be out of date: brew upgrade yt-dlp")
         }
         return try Data(contentsOf: out)
@@ -268,7 +282,8 @@ public enum Finder {
                 ], in: dir, limit: 180, me: f.link.hasPrefix("https://www.youtube.com/"))
             guard
                 let u = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).first(where: {
-                    $0.lastPathComponent.hasPrefix("song.")
+                    // What an attempt that failed left behind isn't the song.
+                    $0.lastPathComponent.hasPrefix("song.") && !["part", "ytdl", "temp"].contains($0.pathExtension)
                 })
             else { throw AssistError("The song couldn't be fetched. Try another version.") }
             return try read(u)
@@ -350,6 +365,11 @@ public actor References {
     public func listen(to what: String, voice: Bool = false, say: @escaping @Sendable (String, Double) -> Void) async throws -> (
         heard: Heard, others: [Found]
     ) {
+        do { return try await finding(what, voice, say) } catch let e as Unfetched { throw AssistError(e.message) }
+    }
+    private func finding(_ what: String, _ voice: Bool, _ say: @escaping @Sendable (String, Double) -> Void) async throws -> (
+        heard: Heard, others: [Found]
+    ) {
         let t = what.trimmingCharacters(in: CharacterSet(charactersIn: " \n\t\""))
         guard !t.isEmpty else { throw AssistError("Which song? Give its name and who made it, a link, or a file.") }
         let path = (t as NSString).expandingTildeInPath
@@ -391,6 +411,7 @@ public actor References {
         // Heard before, or the best match. If that one can't be had, the next that is just as surely this song. A site that wants a sign-in isn't asked again.
         let good = all.filter { Finder.fit($0, t) > max(0.3, Finder.fit(f, t) - 0.35) }
         var why: Refused?
+        var failed: Unfetched?
         var closed = Set<String>()
         var left = 5
         for x in Finder.known(good, t, { Self.kept($0) != nil }).map({ [$0] }) ?? good
@@ -399,9 +420,15 @@ public actor References {
             do { return (try await hearing(x, voice, say), Array(all.filter { $0.id != x.id }.prefix(4))) } catch let e as Refused {
                 if !e.locked { closed.insert(e.site) }
                 if why == nil || !e.locked { why = e }
+            } catch let e as Unfetched {
+                // Twice at the same site is the site's fault. The song may lie somewhere else too.
+                let site = x.site.replacingOccurrences(of: " Music", with: "")
+                if failed != nil { closed.insert(site) }
+                failed = failed ?? e
             }
         }
         if let why { throw why }
+        if let failed { throw failed }
         throw AssistError("The song couldn't be fetched.")
     }
     /// The colour of the voice in a song. One that was heard before this was measured is fetched once more.
@@ -411,7 +438,7 @@ public actor References {
         return (h.name, t)
     }
     public func listen(to f: Found, say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard {
-        try await hearing(f, false, say)
+        do { return try await hearing(f, false, say) } catch let e as Unfetched { throw AssistError(e.message) }
     }
     private func hearing(_ f: Found, _ voice: Bool, _ say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard {
         try await hear(f.id, voice) {

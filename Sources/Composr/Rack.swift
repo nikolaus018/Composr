@@ -230,9 +230,11 @@ struct ChannelName: View, @MainActor Equatable {
             pick()
             naming = true
         }
-        Button("Ask Claude About This…") {
-            pick()
-            app.assistant.point(at: "\(row.name) in \(app.section?.name ?? "")")
+        if app.usesClaude {
+            Button("Ask Claude About This…") {
+                pick()
+                app.assistant.point(at: "\(row.name) in \(app.section?.name ?? "")")
+            }
         }
         Button("Sound and Effects…") {
             pick()

@@ -45,7 +45,8 @@ let mcp = MCP(inside: ProcessInfo.processInfo.environment["COMPOSR_INSIDE"] != n
 }
 let out = NSLock()
 let all = DispatchGroup()
-func say(_ d: Data) { out.withLock { FileHandle.standardOutput.write(d + [10]) } }
+/// An assistant that quit in the middle of a request doesn't read any more. Then there's nobody left to work for.
+func say(_ d: Data) { out.withLock { do { try FileHandle.standardOutput.write(contentsOf: d + [10]) } catch { exit(0) } } }
 var tools: Task<Void, Never>?
 while let l = readLine(strippingNewline: true) {
     if l.allSatisfy(\.isWhitespace) { continue }

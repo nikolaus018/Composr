@@ -38,8 +38,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 ? .accessory : .regular)
         NSWindow.allowsAutomaticWindowTabbing = false
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+    /// In a test without a window, a dialog is the last one there is. With it the test ended, halfway and as if all were well.
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { !Quiet.on }
     func applicationWillTerminate(_ n: Notification) {
+        if Quiet.on {
+            print("FAIL  the app quit in the middle of the test")
+            fflush(stdout)
+            exit(4)
+        }
         MainActor.assumeIsolated {
             AppModel.shared?.leave()
             AppModel.shared?.assistant.stop()
@@ -196,16 +202,18 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Check Before Release…", ai: "listen check") { a.checking = true },
             ],
             [Action("Listen to a Reference Song…", ai: "reference") { a.referencing = true }],
-            [
-                Action("Ask Claude…", "j", ai: "look") { a.assistant.ask() },
-                Action("New Chat with Claude", "j", [.command, .shift], ai: "look") {
-                    a.assistant.open = true
-                    a.assistant.chat.startOver()
-                },
-            ],
         ]
+            + (a.usesClaude
+                ? [
+                    [
+                        Action("Ask Claude…", "j", ai: "look") { a.assistant.ask() },
+                        Action("New Chat with Claude", "j", [.command, .shift], ai: "look") {
+                            a.assistant.open = true
+                            a.assistant.chat.startOver()
+                        },
+                    ]
+                ] : [])
     }
-    /// What can be done with regions and with time, in songs made of tracks.
     /// What can be done to the selected notes, or to all of them.
     static func notes(_ a: AppModel) -> [[Action]] {
         let some = a.track?.kind == .instrument && !a.gridNotes.isEmpty
@@ -359,7 +367,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     a.pane = .roll
                 }, Action("Mixer", "3", ai: "show mixer") { a.screen = a.screen == .mix ? .song : .mix },
                 Action("Lyrics", "4", ai: "show lyrics") {
-                    if a.writing, Keys.typing || a.singing {
+                    if a.writing, LyricsText.typing || a.singing {
                         a.writing = false
                     } else {
                         a.writing = true
@@ -406,8 +414,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(a.panelOpen ? "Hide Inspector" : "Show Inspector", id: "Panel", "i", [.command, .option], ai: "show sound") {
                     a.panelOpen.toggle()
                 },
-                Action(a.claudeOpen ? "Hide Claude" : "Show Claude", id: "Claude", ai: "look") { a.claudeOpen.toggle() },
-            ],
+            ]
+                + (a.usesClaude
+                    ? [Action(a.claudeOpen ? "Hide Claude" : "Show Claude", id: "Claude", ai: "look") { a.claudeOpen.toggle() }] : []),
         ]
     }
 }
@@ -807,7 +816,8 @@ struct MenuItems: View {
             return true
         }
         if dy != 0 {
-            let list = a.song.tracks.filter { $0.kind != .master && $0.kind != .bus }
+            // The tracks you see: not the hidden ones, and a folded group once.
+            let list = a.rows
             if let i = list.firstIndex(where: { $0.id == a.trackID }), list.indices.contains(i - dy) { a.trackID = list[i - dy].id }
             return true
         }

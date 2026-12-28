@@ -38,6 +38,7 @@ struct LyricsPanel: View {
                 SingView()
             } else {
                 LyricsText(text: words, line: $line) { t in app.edit("lyrics", label: "Edit Lyrics") { $0.lyrics = t.isEmpty ? nil : t } }
+                    .padding(.trailing, 9)
                     .overlay(alignment: .topLeading) {
                         if words.isEmpty {
                             Text("Write your lyrics here.\n\nThe number beside a line is its syllables. Lines with the same color rhyme.")
@@ -60,7 +61,9 @@ struct LyricsPanel: View {
                         Button("Stop") { chat.cancel() }.controlSize(.small)
                     }.padding(.horizontal, 14).padding(.vertical, 8)
                 }
-                if ready {
+                if !app.usesClaude {
+                    // Without Claude the words are all yours, and the page is only for them.
+                } else if ready {
                     HStack(spacing: 6) {
                         ask("Rhymes", "Words that rhyme with the end of this line", now) {
                             "Offer 8 to 12 words or short phrases that rhyme with the end of line \(line + 1) of my lyrics (\"\(now)\") and fit what the song is about. Mix clean and near rhymes, no obvious ones first. Use the lyrics tool with kind words."
@@ -183,6 +186,8 @@ struct LyricsText: NSViewRepresentable {
     var text: String, line: Binding<Int>, set: (String) -> Void
     /// The editor on screen, for words that are clicked beside it.
     @MainActor private static weak var editor: NSTextView?
+    /// The cursor is in the words, and not in some other text.
+    @MainActor static var typing: Bool { editor.map { $0.window != nil && $0.window?.firstResponder === $0 } ?? false }
     /// Whoever opens the lyrics by key wants to write. Without this the letters would play the drums.
     @MainActor static func focus(atEnd: Bool = false) {
         Task {

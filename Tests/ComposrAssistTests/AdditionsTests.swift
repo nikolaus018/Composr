@@ -46,7 +46,8 @@ import Testing
         s.files = [AudioFile(id: "f", name: "f", seconds: 4, channels: 1)]
         s.tracks = [Track(id: "v", name: "Lead", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
         let u = s.newRecording(
-            AudioClip(name: "Take", start: 0, length: 8, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice), on: "v", at: 0,
+            AudioClip(name: "Take", start: 0, length: 8, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice),
+            on: "v", at: 0,
             name: "Take")
         var b = s
         b.change(clipIn: u) { $0.tuning.on = true }
@@ -57,10 +58,16 @@ import Testing
     }
     /// What people really wrote when they wanted a song as it is, and what they wrote when they didn't.
     @Test func copiesAreRecognised() {
-        for t in ["actually try to 1:1 it", "make a new song where you clone ghost girl by lilpeep", "this isnt 1:1 can you try harder", "kannst du das nachbauen", "remake this beat", "note for note bitte"] {
+        for t in [
+            "actually try to 1:1 it", "make a new song where you clone ghost girl by lilpeep", "this isnt 1:1 can you try harder",
+            "kannst du das nachbauen", "remake this beat", "note for note bitte",
+        ] {
             #expect(Additions.copies(t), "\(t)")
         }
-        for t in ["make this beat more raf camora", "copy my vocals to finish the hook", "make a beat like gucci tom ford", "duplicate the track", "its at 11:15", "start it at 1:1 please", "vocals from 1:1 to 9:1", "kopier die vocals"] {
+        for t in [
+            "make this beat more raf camora", "copy my vocals to finish the hook", "make a beat like gucci tom ford", "duplicate the track",
+            "its at 11:15", "start it at 1:1 please", "vocals from 1:1 to 9:1", "kopier die vocals",
+        ] {
             #expect(!Additions.copies(t), "\(t)")
         }
     }
@@ -68,9 +75,13 @@ import Testing
     @Test func placesAndMistakesTakeOneRound() throws {
         var s = Song(name: "t", tempo: 120, key: Key(9, .minor))
         s.tracked = true
-        s.tracks = [Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")), Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.tracks = [
+            Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")),
+            Track(id: Song.masterID, name: "Master", kind: .master),
+        ]
         _ = s.newRegion(on: "k", at: 32, length: 16)
-        let said = try Changes.apply([["op": "notes", "track": "Keys", "bar": 9, "notes": "1:1 A3 1, 2:3 C4 1, 4:4 E4 1"]], to: &s, Focus())
+        let said = try Changes.apply(
+            [["op": "notes", "track": "Keys", "bar": 9, "notes": "1:1 A3 1, 2:3 C4 1, 4:4 E4 1"]], to: &s, Focus())
         let r = s.regions(on: "k")
         #expect(r.count == 1 && s.written(in: r[0]).map { $0.time } == [32, 38, 47], "\(s.written(in: r[0]).map { $0.time }) \(said)")
         // Counted from the song they mean what they say.
@@ -109,14 +120,18 @@ import Testing
         let said = "the lead is extremely weak and sloppy, idk you\u{2019}re the Producer"
         #expect(Additions.unasked(from: s, to: more, quotes: [], said: said)?.contains("Keys (Grand Piano)") == true)
         #expect(Additions.unasked(from: s, to: more, quotes: ["add some keys"], said: said) != nil, "words nobody said")
-        #expect(Additions.unasked(from: s, to: more, quotes: ["you're the producer"], said: said.replacingOccurrences(of: "\u{2019}", with: "'")) == nil)
+        #expect(
+            Additions.unasked(
+                from: s, to: more, quotes: ["you're the producer"], said: said.replacingOccurrences(of: "\u{2019}", with: "'")) == nil)
         // One quote covers one thing, and saying it twice doesn't make two.
         let both = try Self.after(more, [["op": "effect", "track": "Lead", "effect": "Lo-fi tape"]])
         #expect(Additions.unasked(from: s, to: both, quotes: ["the producer", "The producer"], said: said) != nil)
         // One out, one in is a swap.
         let swap = try Self.after(more, [["op": "delete_track", "track": "Lead"]])
         #expect(Additions.unasked(from: s, to: swap, quotes: [], said: said) == nil)
-        #expect(Additions.unasked(from: s, to: try Self.after(s, [["op": "edit_track", "track": "Lead", "volume": -12]]), quotes: [], said: said) == nil)
+        #expect(
+            Additions.unasked(
+                from: s, to: try Self.after(s, [["op": "edit_track", "track": "Lead", "volume": -12]]), quotes: [], said: said) == nil)
     }
     @Test func aNewBeatStartsSmall() throws {
         #expect(Additions.tooMuch(try Self.beat(), quotes: [], said: "make a beat like pashanim") == nil)
@@ -124,8 +139,25 @@ import Testing
         #expect(Additions.tooMuch(long, quotes: [], said: "make a beat like pashanim")?.contains("48 bars") == true)
         #expect(Additions.tooMuch(long, quotes: ["an entire song"], said: "make an entire song in this style") == nil)
         let full = try Self.beat(
-            8, [("A", "Dark Pluck"), ("B", "808 Sub"), ("C", "Grand Piano"), ("D", "Night Pad"), ("E", "Nylon Guitar"), ("F", "Analog Pluck")])
+            8,
+            [("A", "Dark Pluck"), ("B", "808 Sub"), ("C", "Grand Piano"), ("D", "Night Pad"), ("E", "Nylon Guitar"), ("F", "Analog Pluck")])
         #expect(Additions.tooMuch(full, quotes: [], said: "make a beat like pashanim") != nil)
+    }
+    @Test func aBeatMayBeAsLongAsTheVoiceItsMadeFor() throws {
+        func sung(over s: Song, bars: Double) -> Song {
+            var s = s
+            let v = Track(name: "Voice", kind: .audio)
+            s.tracks.insert(v, at: 0)
+            let beats = bars * s.barLength
+            let c = AudioClip(
+                name: "v", start: 0, length: beats, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: s.tempo, stretch: .voice)
+            _ = s.newRecording(c, on: v.id, at: 0, name: "Voice")
+            return s
+        }
+        let words = "can i rap lyrics and you build a beat around that"
+        #expect(Additions.tooMuch(sung(over: try Self.beat(), bars: 9.1), quotes: [], said: words) == nil, "the voice is no beat")
+        #expect(Additions.tooMuch(sung(over: try Self.beat(12), bars: 9.1), quotes: [], said: words) == nil)
+        #expect(Additions.tooMuch(sung(over: try Self.beat(48), bars: 9.1), quotes: [], said: words)?.contains("48 bars") == true)
     }
     @Test func theSwitchTurnsOneThingOff() throws {
         let s = try Self.beat()
@@ -151,6 +183,8 @@ import Testing
                 ["op": "notes", "track": "Lead", "bar": 1, "notes": "1:1 G3 2"], ["op": "song", "tempo": 99],
             ])
         let l = HandEdits.text(from: s, to: t).joined(separator: "; ")
-        #expect(l.contains("deleted the track Bass (808 Sub)") && l.contains("turned Lead down") && l.contains("changed what plays on Lead") && l.contains("99 bpm"), "\(l)")
+        #expect(
+            l.contains("deleted the track Bass (808 Sub)") && l.contains("turned Lead down") && l.contains("changed what plays on Lead")
+                && l.contains("99 bpm"), "\(l)")
     }
 }

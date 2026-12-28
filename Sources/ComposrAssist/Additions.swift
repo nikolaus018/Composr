@@ -42,10 +42,14 @@ public enum Additions {
         let s = " " + plain(said) + " "
         // "1:1" is also the first beat of the song, so "at 1:1" and "bar 1:1" don't count.
         let w = said.lowercased().split(whereSeparator: { $0.isWhitespace || ",.!?()\"".contains($0) }).map(String.init)
-        for (i, x) in w.enumerated() where ["1:1", "1-1", "1zu1", "1to1"].contains(x) && !(i > 0 && ["at", "bar", "from", "bei", "ab", "takt"].contains(w[i - 1])) && !(i + 1 < w.count && ["to", "bis"].contains(w[i + 1])) { return true }
+        for (i, x) in w.enumerated()
+        where ["1:1", "1-1", "1zu1", "1to1"].contains(x) && !(i > 0 && ["at", "bar", "from", "bei", "ab", "takt"].contains(w[i - 1]))
+            && !(i + 1 < w.count && ["to", "bis"].contains(w[i + 1]))
+        { return true }
         if s.contains(" 1 zu 1 ") || s.contains(" 1 to 1 ") { return true }
         return [
-            "clone", "cloned", "exact copy", "copy this song", "copy that song", "remake", "recreate", "replicate", "note for note", "nachbauen", "nachbau",
+            "clone", "cloned", "exact copy", "copy this song", "copy that song", "remake", "recreate", "replicate", "note for note",
+            "nachbauen", "nachbau",
             "eins zu eins", "exactly like the original", "genau wie das original", "cover of",
         ].contains { s.contains(" " + $0 + " ") }
     }
@@ -74,7 +78,8 @@ public enum Additions {
             guard let was = old.track(t.id), !empty(was, old) else {
                 let own = source(t, new)
                 if empty(t, new) || old.parts.contains(where: { !empty($0, old) && !source($0, old).isDisjoint(with: own) }) { continue }
-                if o.contains(where: { q in q.effect == nil && new.track(q.track).map { !source($0, new).isDisjoint(with: own) } == true }) {
+                if o.contains(where: { q in q.effect == nil && new.track(q.track).map { !source($0, new).isDisjoint(with: own) } == true })
+                {
                     continue
                 }
                 o.append(Added(track: t.id, name: name(t)))
@@ -127,9 +132,16 @@ public enum Additions {
     public static func tooMuch(_ s: Song, quotes: [String], said: String) -> String? {
         guard real(quotes, in: said).isEmpty else { return nil }
         let s = s.withoutGuides()
-        let bars = (s.totalBeats / s.barLength).rounded(.up)
+        // Whoever sang first gets a beat as long as what they sang, and their voice is no part of the beat.
+        // Nine bars of a voice alone were once sent back three times as too long a beat.
+        func end(voices: Bool) -> Double {
+            s.placed.filter { p in s.track(of: p.use).flatMap { s.track($0) }.map { s.isVoice($0) == voices } == true }.map(\.end).max()
+                ?? 0
+        }
+        let bars = (end(voices: false) / s.barLength - 0.01).rounded(.up)
+        let sung = (end(voices: true) / s.barLength / 4 - 0.01).rounded(.up) * 4
         let n = s.parts.filter { sounds($0) && !s.isVoice($0) && !empty($0, s) }.count
-        guard bars > 8.01 || n > 5 else { return nil }
+        guard bars > max(8, sung) || n > 5 else { return nil }
         return
             "A new beat starts as its core: 8 bars, with the main loop, drums, bass and at most one or two more tracks. This is \(Int(bars)) bars with \(n) tracks. Make the core, then stop and let them hear it. If they asked for a whole song, a finished one or a copy of one, send fix true with an empty do and \"asked\": their own words for that, copied from their message."
     }
@@ -191,7 +203,9 @@ public enum HandEdits {
             let (u, v) = (voice(a), voice(b))
             if u.count == v.count {
                 if zip(u, v).contains(where: { $0.tuning != $1.tuning }) { o.append("changed the pitch correction of \(n)") }
-                if zip(u, v).contains(where: { $0.repair != $1.repair || $0.denoise != $1.denoise }) { o.append("changed the repairs of \(n)") }
+                if zip(u, v).contains(where: { $0.repair != $1.repair || $0.denoise != $1.denoise }) {
+                    o.append("changed the repairs of \(n)")
+                }
                 if zip(u, v).contains(where: { $0.harmonies != $1.harmonies }) { o.append("changed the harmonies of \(n)") }
             }
         }

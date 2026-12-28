@@ -20,7 +20,11 @@ struct RootView: View {
                             if on != app.browsing { app.toggleBrowser() }
                         })
                 ) {
-                    BrowserView().navigationSplitViewColumnWidth(min: 190, ideal: 216, max: 320)
+                    BrowserView().onGeometryChange(for: CGFloat.self) {
+                        $0.size.width
+                    } action: {
+                        if app.browsing, (190...320).contains($0) { app.browserWidth = $0 }
+                    }.navigationSplitViewColumnWidth(min: 190, ideal: 216, max: 320)  // last, or macOS doesn't hear of it
                 } detail: {
                     HStack(spacing: 0) {
                         Steady(width: 420) {
@@ -41,14 +45,22 @@ struct RootView: View {
                             }.notices()
                         }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id)
                         if app.lyricsOpen {
-                            SideColumn(name: "Lyrics", width: $app.lyricsWidth) { LyricsPanel() }.transition(.move(edge: .trailing))
+                            SideColumn(name: "Lyrics", width: app.columns.lyrics, pull: { app.pull(claude: false, to: $0) }) {
+                                LyricsPanel()
+                            }.transition(.move(edge: .trailing))
                         }
                         if app.claudeOpen {
-                            SideColumn(name: "Claude", width: $app.claudeWidth) { AssistantPanel() }.transition(.move(edge: .trailing))
+                            SideColumn(name: "Claude", width: app.columns.claude, pull: { app.pull(claude: true, to: $0) }) {
+                                AssistantPanel()
+                            }.transition(.move(edge: .trailing))
                         }
                     }.animation(.default, value: app.lyricsOpen).animation(.default, value: app.claudeOpen).background(Look.desk)
-                }.inspector(isPresented: $app.panelOpen) {
-                    Steady(width: 280) { TrackPanel() }.inspectorColumnWidth(min: 280, ideal: 320, max: 440)
+                }.inspector(isPresented: Binding(get: { app.panelOpen }, set: { app.inspector($0) })) {
+                    Steady(width: 280) { TrackPanel() }.onGeometryChange(for: CGFloat.self) {
+                        $0.size.width
+                    } action: {
+                        if app.panelOpen, (280...440).contains($0) { app.inspectorWidth = $0 }
+                    }.inspectorColumnWidth(min: 280, ideal: 320, max: 440)
                 }
                 .toolbar { MainToolbar() }.navigationTitle(Binding(get: { app.head.name }, set: { app.rename($0) })).navigationSubtitle(
                     app.history.head == "main" ? "" : app.history.head
@@ -250,7 +262,7 @@ struct TrackPanel: View {
 /// Lyrics or Claude beside the song, each for itself, as wide as you like.
 struct SideColumn<C: View>: View {
     var name: String
-    @Binding var width: Double
+    var width: Double, pull: (Double) -> Void
     @ViewBuilder var content: C
     @State private var from: Double?
     var body: some View {
@@ -259,8 +271,7 @@ struct SideColumn<C: View>: View {
                 Color.clear.frame(width: 9).contentShape(Rectangle()).pointerStyle(.columnResize).gesture(
                     DragGesture(coordinateSpace: .global).onChanged { d in
                         if from == nil { from = width }
-                        let r = AppModel.columnWidths
-                        width = min(r.upperBound, max(r.lowerBound, from! - d.translation.width))
+                        pull(from! - d.translation.width)
                     }.onEnded { _ in from = nil })
             }.zIndex(1)
             Steady(width: 280) { content.padding(.top, 10) }.frame(width: width)
@@ -327,23 +338,27 @@ struct MainToolbar: ToolbarContent {
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help(
-                Shortcuts.help("Export your song", "Export…", "⌘E"))
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
             Toggle("Lyrics", systemImage: "quote.bubble", isOn: Bindable(app).writing).help(
                 Shortcuts.help(app.writing ? "Hide the lyrics" : "Write the lyrics, or sing along", "Lyrics", "⌘4"))
         }
-        ToolbarItem(placement: .primaryAction) {
-            Toggle("Claude", systemImage: "sparkles", isOn: Bindable(app).claudeOpen).symbolEffect(
-                .pulse, isActive: !app.claudeOpen && (app.assistant.working != nil || app.assistant.chat.busy)
-            ).help(Shortcuts.help(app.claudeOpen ? "Hide Claude" : "Ask Claude about this song", "Ask Claude\u{2026}", "⌘J"))
+        if app.usesClaude {
+            ToolbarItem(placement: .primaryAction) {
+                Toggle("Claude", systemImage: "sparkles", isOn: Bindable(app).claudeOpen).symbolEffect(
+                    .pulse, isActive: !app.claudeOpen && (app.assistant.working != nil || app.assistant.chat.busy)
+                ).help(Shortcuts.help(app.claudeOpen ? "Hide Claude" : "Ask Claude about this song", "Ask Claude\u{2026}", "⌘J"))
+            }
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Toggle("Inspector", systemImage: "sidebar.trailing", isOn: Bindable(app).panelOpen).help(
+            // Like the button of the sidebar on the other side, it isn't lit: whether it's open can be seen.
+            Button(app.panelOpen ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.help(
                 Shortcuts.help(app.panelOpen ? "Hide track settings" : "Show track settings", "Panel", "⌥⌘I"))
+        }
+        // What takes the song out of Composr stands apart from what's opened and closed beside it.
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help(
+                Shortcuts.help("Export your song", "Export…", "⌘E"))
         }
     }
 }

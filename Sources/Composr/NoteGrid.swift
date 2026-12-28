@@ -1081,12 +1081,14 @@ final class NoteCanvas: NSView {
         m.addItem(.separator())
         add("Select All", "a", on: !state.notes.isEmpty) { app.pickAll() }
         m.addItem(.separator())
-        add("Ask Claude About This…") {
-            let n = app.pickedNotes.count
-            app.assistant.point(
-                at: n > 0
-                    ? "\(n) selected note\(n == 1 ? "" : "s") in \(app.track?.name ?? "")"
-                    : "\(app.track?.name ?? "") in \(app.section?.name ?? "")")
+        if app.usesClaude {
+            add("Ask Claude About This…") {
+                let n = app.pickedNotes.count
+                app.assistant.point(
+                    at: n > 0
+                        ? "\(n) selected note\(n == 1 ? "" : "s") in \(app.track?.name ?? "")"
+                        : "\(app.track?.name ?? "") in \(app.section?.name ?? "")")
+            }
         }
         if find(p) != nil {
             m.addItem(.separator())

@@ -436,9 +436,11 @@ struct TrackHeader: View, @MainActor Equatable {
             app.side = .sound
             app.inspecting = true
         }
-        Button("Ask Claude About This…") {
-            app.trackID = t.id
-            app.assistant.point(at: t.name)
+        if app.usesClaude {
+            Button("Ask Claude About This…") {
+                app.trackID = t.id
+                app.assistant.point(at: t.name)
+            }
         }
         if t.kind == .audio {
             Toggle("Record Along with Others", isOn: Binding(get: { app.armed.contains(t.id) }, set: { _ in app.arm(t.id) }))
@@ -1196,10 +1198,12 @@ extension AppModel {
                 self.edit(label: "Add Part") { $0.place([k]) }
                 self.rename(marker: k.id)
             }
-            m.add("Ask Claude About This…") { [weak self] in
-                guard let self else { return }
-                self.assistant.point(
-                    at: "bars \(Int(self.song.bar(span.a) + 0.001)) to \(Int((self.song.bar(span.b) - 1.001).rounded(.up)))")
+            if usesClaude {
+                m.add("Ask Claude About This…") { [weak self] in
+                    guard let self else { return }
+                    self.assistant.point(
+                        at: "bars \(Int(self.song.bar(span.a) + 0.001)) to \(Int((self.song.bar(span.b) - 1.001).rounded(.up)))")
+                }
             }
         } else if let region, let p = song.region(region) {
             let ids = chosenRegions
@@ -1273,9 +1277,11 @@ extension AppModel {
                     }
                 }
             }
-            m.add("Ask Claude About This…") { [weak self] in
-                guard let self else { return }
-                self.assistant.point(at: "\(self.track?.name ?? "") at bar \(Int(self.song.bar(p.start) + 0.001))")
+            if usesClaude {
+                m.add("Ask Claude About This…") { [weak self] in
+                    guard let self else { return }
+                    self.assistant.point(at: "\(self.track?.name ?? "") at bar \(Int(self.song.bar(p.start) + 0.001))")
+                }
             }
         } else {
             if let t, let k = song.track(t), k.kind == .instrument || k.kind == .drums {

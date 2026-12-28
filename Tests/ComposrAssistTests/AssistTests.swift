@@ -1547,7 +1547,8 @@ struct StingingTests {
         s.tracked = true
         s.files = [AudioFile(id: "f", name: "f", seconds: 4, channels: 1)]
         s.tracks = [Track(id: "v", name: "Voice", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
-        let c = AudioClip(name: "Take", start: 0, length: 8, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice)
+        let c = AudioClip(
+            name: "Take", start: 0, length: 8, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice)
         let u = s.newRecording(c, on: "v", at: 0, name: "Take")
         _ = s.repeated([u], times: 1, linked: true)
         return (s, st, u)
@@ -1571,6 +1572,19 @@ struct StingingTests {
             [["op": "recording", "track": "Voice", "bar": 2.25, "level_at": [["from": "2:2", "to": "2:2.2", "level": "soften"]]]],
             to: &s, Focus(), store: st)
         #expect(s.clip(in: u)!.levels?.first?.soften == 4200)
+    }
+    @Test func placesOfRegionsAreBarsOrBeatsInThem() throws {
+        var (s, st, u) = song()
+        let bar = s.barLength
+        _ = try Changes.apply([["op": "region", "track": "Voice", "bar": 2.25, "end_bar": "2:3.5"]], to: &s, Focus(), store: st)
+        #expect(abs(s.region(u)!.end - (bar + 2.5)) < 0.01, "\(s.region(u)!.end)")
+        let id = u
+        _ = try Changes.apply([["op": "region", "track": "Voice", "bar": "2:1", "to_bar": "6:2"]], to: &s, Focus(), store: st)
+        #expect(abs(s.region(id)!.start - (5 * bar + 1)) < 0.01, "\(s.region(id)!.start)")
+        #expect(throws: AssistError.self) {
+            _ = try Changes.apply(
+                [["op": "region", "track": "Voice", "bar": "6:2", "to_bar": "somewhere: else"]], to: &s, Focus(), store: st)
+        }
     }
     @Test func aStretchListenedToAloneTellsPlacesAsTheRulerHasThem() {
         let (s, st, _) = song()
