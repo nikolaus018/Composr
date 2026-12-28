@@ -51,7 +51,10 @@ import Testing
                     s.rhythms.append(r)
                     s.sections[i].parts[t]!.lanes = [l]
                     if Int.random(in: 0..<4, using: &d) == 0 { s.arrangement[s.arrangement.count - 1].variation.transpose = 12 }
-                    if Int.random(in: 0..<5, using: &d) == 0 { s.loop(u, until: p.end + p.length * 0.5) }
+                    if Int.random(in: 0..<5, using: &d) == 0 {
+                        s.loop(u, until: p.end + p.length * 0.5)
+                        s.makeRoom(for: [u])
+                    }
                     if Int.random(in: 0..<5, using: &d) == 0 { s.copy([u], by: bar(n + long) - bar(n), linked: true) }
                 }
                 n += long
@@ -163,6 +166,60 @@ import Testing
             t.absorb()
             same("tidied", n, all, Self.facts(t, 0, end))
             if let x = try? JSONEncoder().encode(s), let y = try? JSONDecoder().decode(Song.self, from: x) { same("saved", n, all, Self.facts(y, 0, end)) }
+            t = s
+            t.deleteTime(0, a)
+            same("beginning cut", n, Self.facts(s, a, end), Self.facts(t, 0, end - a))
+            t = s
+            t.copy(part: "m1", to: s.markers![0].end)
+            same("part copied: itself", n, Self.facts(s, v.at, v.end, words: false), Self.facts(t, v.at, v.end, words: false))
+            same("part copied: after", n, Self.facts(s, v.at, end), Self.facts(t, v.end, end + v.length))
+            t = s
+            t.copy(part: "m1", to: 0, linked: false)
+            same("part copied to the front", n, Self.facts(s, v.at, v.end, words: false), Self.facts(t, 0, v.length, words: false))
+            same("part copied to the front: after", n, all, Self.facts(t, v.length, end + v.length))
+            t = s
+            // Recordings fade into what they were put on, so only the notes.
+            t.paste(s.excerpt(a, b, tracks: ["k", "b"]), at: a)
+            same("pasted onto itself", n, all, Self.facts(t, 0, end))
+            t = s
+            for u in t.arrangement.map(\.id) { t.unlink(u) }
+            same("unlinked", n, all, Self.facts(t, 0, end))
+            for track in ["k", "b"] {
+                let l = s.regions(on: track)
+                guard let last = l.last, let one = l.randomElement(using: &d) else { continue }
+                t = s
+                t.join(l.map(\.use.id))
+                same("joined", n, all, Self.facts(t, 0, end))
+                t = s
+                t.move([last.use.id], by: 64)
+                t.move([last.use.id], by: -64)
+                same("moved there and back", n, all, Self.facts(t, 0, end))
+                // Pulled in to less than one round, it doesn't go round any more.
+                guard one.length < one.natural + 0.001 else { continue }
+                t = s
+                t.trim(one.use.id, end: one.start + one.length * 0.5)
+                t.trim(one.use.id, end: one.end)
+                same("end pulled in and out", n, all, Self.facts(t, 0, end))
+                t = s
+                t.trim(one.use.id, start: one.start + one.length * 0.5)
+                t.trim(one.use.id, start: one.start)
+                same("front pulled in and out", n, all, Self.facts(t, 0, end))
+                t = s
+                t.addAlternative(to: track, copy: true)
+                same("alternative copied", n, all, Self.facts(t, 0, end))
+                if let was = t.track(track)?.alternatives?.first?.id {
+                    t.addAlternative(to: track, copy: false)
+                    t.switchAlternative(of: track, to: was)
+                    same("alternative there and back", n, all, Self.facts(t, 0, end))
+                }
+            }
+            let quiet = s.barLines.beat(3)
+            if s.meterTrack?.contains(where: { abs($0.beat - quiet) < 0.01 }) != true {
+                t = s
+                t.setMeter(7, 8, from: quiet)
+                t.remove(.meter, at: quiet)
+                same("time signature there and gone", n, all, Self.facts(t, 0, end))
+            }
         }
         for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), song \(v.0): \(v.1)") }
     }

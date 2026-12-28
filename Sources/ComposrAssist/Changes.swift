@@ -579,8 +579,8 @@ public enum Changes {
                 throw AssistError("\"lines\" maps drums to patterns, like {\"Kick\": \"X...x...\"}.")
             }
             let len = c.song.context(at)?.length ?? bar
-            // With a bar of the song, "bars" is how long the beat goes on from there. Only a list means single bars.
-            let long = c.o["bar"] != nil && c.o["bars"].number != nil
+            // A number is how long the beat goes on. Only a list means single bars.
+            let long = c.o["bars"].number != nil
             let only = try (long ? nil : c.o["bars"].list)?.map { j -> Int in
                 guard let b = j.number.map({ Int($0) }), b >= 1, Double(b - 1) * bar < len - 0.01 else {
                     throw AssistError("\"bars\" are bar numbers inside the pattern, like [4, 8].")
