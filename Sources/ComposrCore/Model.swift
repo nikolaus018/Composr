@@ -712,7 +712,13 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
         let r = compRegions
         func whose(_ s: Double) -> ID? { (r.last { $0.start <= s / spb + 0.02 } ?? r.first)?.take.id }
         timing = timing?.map { $0.take == nil ? TimeEdit(at: $0.at, to: $0.to, take: whose($0.at)) : $0 }
-        levels = levels?.map { $0.take == nil ? $0.at($0.from, $0.to, take: whose(($0.from + $0.to) / 2)) : $0 }
+        // One that goes on over a join is there once for each of the takes that meet.
+        levels = levels?.flatMap { e -> [LevelEdit] in
+            guard e.take == nil else { return [e] }
+            var ids: [ID] = []
+            for q in r where q.start * spb < e.to - 0.001 && q.end * spb > e.from + 0.001 && !ids.contains(q.take.id) { ids.append(q.take.id) }
+            return ids.isEmpty ? [e.at(e.from, e.to, take: whose(e.from))] : ids.map { e.at(e.from, e.to, take: $0) }
+        }
     }
     mutating func claimPins() {
         let spb = 60 / tempo
