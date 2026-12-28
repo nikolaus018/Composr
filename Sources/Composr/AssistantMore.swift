@@ -394,8 +394,6 @@ extension Assistant {
         case "sound", "effects", "groove":
             app.side = a["view"].text == "sound" ? .sound : a["view"].text == "effects" ? .effects : .part
             app.inspecting = true
-            app.assistant.open = false
-            app.writing = false
         case "browser": app.browsing = true
         case "versions": app.versions = true
         case "export": app.exporting = true

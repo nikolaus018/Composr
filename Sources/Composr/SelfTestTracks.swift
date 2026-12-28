@@ -597,6 +597,51 @@ extension SelfTest {
         a.forgetSound("Self Test")
         a.notice = nil
         a.inspecting = false
+        // Hearing yourself is one click beside the record button, on the track it belongs to, also when another one is chosen.
+        a.addVoice()
+        let voice = a.trackID!
+        a.trackID = fader
+        a.toggleMonitor(voice)
+        check(a.song.track(voice)!.monitor && a.trackID == fader, "input monitoring from the track\u{2019}s own button")
+        a.undo()
+        check(!a.song.track(voice)!.monitor, "undone like mute and solo")
+        a.toggleMonitor(fader)
+        check(!a.song.track(fader)!.monitor, "an instrument has no input to hear")
+        a.trackID = voice
+        Action.all(a).first { $0.id == "Input Monitoring" }!.run()
+        check(a.song.track(voice)!.monitor, "and from the menu, for the chosen track")
+        a.deleteTrack(voice)
+        // Track settings, lyrics and Claude each have a place of their own. In a small window they take turns, and what made room comes back.
+        let sides = (a.room, a.browsing, a.panelOpen, a.lyricsOpen, a.claudeOpen)
+        func open() -> String {
+            [("browser", a.browsing), ("track", a.panelOpen), ("lyrics", a.lyricsOpen), ("claude", a.claudeOpen)].filter(\.1).map(\.0)
+                .joined(separator: " ")
+        }
+        a.room = 1800
+        a.browsing = true
+        a.panelOpen = true
+        a.lyricsOpen = true
+        a.claudeOpen = true
+        await wait(1)
+        check(open() == "browser track lyrics claude", "with room, all of them are open together", open())
+        a.room = 1600
+        await wait(0.3)
+        check(open() == "track lyrics claude", "with less, the browser goes first", open())
+        a.room = 1000
+        await wait(0.3)
+        check(open() == "claude", "in a small window the newest is left", open())
+        a.inspecting = true
+        await wait(0.3)
+        check(open() == "track", "and the one just opened takes its place", open())
+        a.inspecting = false
+        await wait(0.3)
+        check(open() == "claude", "closing it brings back what was there", open())
+        a.room = 1800
+        await wait(1)
+        check(open() == "browser lyrics claude", "with room the others come back, but not what was closed by hand", open())
+        (a.browsing, a.panelOpen, a.lyricsOpen, a.claudeOpen) = (sides.1, sides.2, sides.3, sides.4)
+        a.room = sides.0
+        await wait(1)
         a.trackID = fader
         // A group's faders move together, also when they write automation.
         let g1 = a.song.parts[0].id
@@ -795,7 +840,7 @@ extension SelfTest {
                 "both halves of a split are their own", "\(r.map(\.start))")
             // Every panel fits its width, for every kind of track.
             a.addVoice()
-            a.panel(.channel, true)
+            a.inspecting = true
             for t in a.song.tracks {
                 a.trackID = t.id
                 await wait(0.5)

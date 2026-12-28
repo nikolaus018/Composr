@@ -295,6 +295,8 @@ public final class AudioEngine: @unchecked Sendable {
     }
     /// The renderer may still hold the feed for one more block, so closed inputs are kept a while.
     private var retiredInputs: [InputUnit] = [] { didSet { if retiredInputs.count > 4 { retiredInputs.removeFirst() } } }
+    /// Whether it was allowed already. Asking this way never shows a dialog.
+    public static var microphoneAllowed: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
     public static func requestMicrophone(_ done: @escaping @Sendable (Bool) -> Void) {
         AVCaptureDevice.requestAccess(for: .audio, completionHandler: done)
     }

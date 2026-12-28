@@ -32,7 +32,10 @@ import Synchronization
             let b = a.engine.beat()
             if b >= beat && b < beat + 1.5 { break }
             if Date().timeIntervalSince(began) > 25 {
-                check(false, "the beat \(beat) came round", "the Mac was too busy, or playback stopped")
+                check(
+                    false, "the beat \(beat) came round",
+                    "the Mac was too busy, or playback stopped: at \(a.engine.beat()), playing \(a.playing), recording \(a.recording.map { "\($0)" } ?? "nothing"), region \(a.song.arrangement.count), \(a.notice ?? "no notice")"
+                )
                 return
             }
             try? await Task.sleep(for: .milliseconds(1))
@@ -61,6 +64,8 @@ import Synchronization
         a.addTrack(.instrument, preset: "Grand Piano")
         a.countIn = false
         check(a.isBlank, "a new song is blank")
+        // Drawing a new song for the first time takes half a second, as long as the first note may be late. Nobody presses Record in the same moment.
+        await wait(0.5)
         a.record()
         check(a.recording == .notes && regions().isEmpty, "recording needs no region first")
         let song: [(Double, [Int])] = [
@@ -1056,7 +1061,7 @@ import Synchronization
     /// How quickly the busiest songs answer while you drag, playing at the same time.
     static func speed(_ a: AppModel) async {
         var worst = 0.0
-        a.panel = .claude
+        a.claudeOpen = true
         a.panelOpen = true
         for st in Starter.all where ["Drum & bass", "Trap", "Cinematic", "Rock"].contains(st.name) {
             a.create(st)

@@ -109,25 +109,79 @@ enum PartTab: String, CaseIterable {
         willSet { if newValue != browsing { WindowHold.shared.hold() } }
         didSet {
             UserDefaults.standard.set(browsing, forKey: "browsing")
-            if browsing, !oldValue, room < 1080, panelOpen { panelOpen = false }
+            if browsing, !oldValue { browserUp = Date() }
+            if browsing != oldValue { changed(.browser, browsing) }
         }
     }
-    /// How wide the window is. In a small one the browser and the panel take turns, so there's always room to work.
+    /// How wide the window is.
     @ObservationIgnored var room: CGFloat = 1400 {
         didSet {
-            // It makes room by itself in a small window, and comes back by itself when there's room again.
-            if room < 1080, oldValue >= 1080, browsing, panelOpen {
-                browsing = false
-                browserWaits = true
-            } else if room >= 1080, browserWaits {
-                browserWaits = false
-                browsing = true
-            }
+            if room < oldValue ? !fits(shown) : !displaced.isEmpty { arrangeSoon() }
             let c = room < 1080
             if c != compact { compact = c }
         }
     }
-    @ObservationIgnored private var browserWaits = false
+    /// What can be open beside the song. Each has its own button, and they know nothing of each other: only the room decides how many there are.
+    private enum Beside: CaseIterable {
+        case browser, inspector, lyrics, claude
+        var path: ReferenceWritableKeyPath<AppModel, Bool> {
+            switch self {
+            case .browser: \.browsing
+            case .inspector: \.panelOpen
+            case .lyrics: \.lyricsOpen
+            case .claude: \.claudeOpen
+            }
+        }
+    }
+    /// Whether these leave the song enough room. One always does.
+    private func fits(_ b: [Beside]) -> Bool {
+        b.count < 2
+            || room
+                - b.reduce(0) { $0 + ($1 == .browser ? 216 : $1 == .lyrics ? lyricsWidth : $1 == .claude ? claudeWidth : 320) } >= 600
+    }
+    /// The open ones, the newest last.
+    @ObservationIgnored private lazy var shown = Beside.allCases.filter { self[keyPath: $0.path] }
+    /// Those that made room for another one. They come back when there's room again.
+    @ObservationIgnored private var displaced: [Beside] = []
+    @ObservationIgnored private var arranging = false
+    @ObservationIgnored private var arrangement: Task<Void, Never>?
+    /// When the browser came on screen.
+    @ObservationIgnored var browserUp = Date.distantPast
+    private func changed(_ b: Beside, _ on: Bool) {
+        shown.removeAll { $0 == b }
+        if on { shown.append(b) }
+        guard !arranging else { return }
+        displaced.removeAll { $0 == b }
+        arrangeSoon()
+    }
+    /// A moment later, never in the middle of the change itself: SwiftUI's list quits the app when the browser goes while it's still being filled.
+    private func arrangeSoon() {
+        guard arrangement == nil else { return }
+        arrangement = Task {
+            let young = 0.7 + browserUp.timeIntervalSinceNow
+            if young > 0 { try? await Task.sleep(for: .seconds(young)) }
+            arrangement = nil
+            arrange()
+        }
+    }
+    /// The one just opened stays. The browser goes first, then lyrics or Claude, whichever has been open longer. The track's settings go last.
+    private func arrange() {
+        arranging = true
+        defer { arranging = false }
+        while !fits(shown) {
+            let others = shown.dropLast()
+            let b = others.contains(.browser) ? .browser : others.first { $0 != .inspector } ?? .inspector
+            self[keyPath: b.path] = false
+            displaced.append(b)
+        }
+        while let b = displaced.last, fits(shown + [b]) {
+            displaced.removeLast()
+            self[keyPath: b.path] = true
+            // It was there before the others.
+            shown.removeAll { $0 == b }
+            shown.insert(b, at: 0)
+        }
+    }
     /// Little room: labels keep to the essentials.
     private(set) var compact = false
     let browser = Browser()
@@ -150,35 +204,48 @@ enum PartTab: String, CaseIterable {
     var hidesSilentTakes = UserDefaults.standard.bool(forKey: "hidesSilentTakes") {
         didSet { UserDefaults.standard.set(hidesSilentTakes, forKey: "hidesSilentTakes") }
     }
-    /// The panel on the right: one at a time, and it stays the way you left it.
-    enum Panel: String, CaseIterable {
-        case claude = "Claude"
-        case lyrics = "Lyrics"
-        case channel = "Channel"
+    /// Lyrics and Claude used to be tabs of the inspector. Whoever had one open there finds it open in its own place, and the inspector closed.
+    private static func wasTab(_ n: String, _ key: String) -> Bool {
+        let u = UserDefaults.standard
+        return u.object(forKey: key) == nil && u.string(forKey: "panel") == n && u.object(forKey: "panelOpen") as? Bool ?? true
     }
-    var panel = Panel(rawValue: UserDefaults.standard.string(forKey: "panel") ?? "") ?? .claude {
-        didSet { UserDefaults.standard.set(panel.rawValue, forKey: "panel") }
+    /// Claude is only there for those who open it.
+    var claudeOpen = UserDefaults.standard.object(forKey: "claudeOpen") as? Bool ?? AppModel.wasTab("Claude", "claudeOpen") {
+        didSet {
+            UserDefaults.standard.set(claudeOpen, forKey: "claudeOpen")
+            if claudeOpen != oldValue { changed(.claude, claudeOpen) }
+            if !claudeOpen, oldValue, !arranging { Keys.takeBack(self) }
+        }
     }
-    var panelOpen = UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true {
+    var lyricsOpen = UserDefaults.standard.object(forKey: "lyricsOpen") as? Bool ?? AppModel.wasTab("Lyrics", "lyricsOpen") {
+        didSet {
+            UserDefaults.standard.set(lyricsOpen, forKey: "lyricsOpen")
+            if lyricsOpen != oldValue { changed(.lyrics, lyricsOpen) }
+            if !lyricsOpen, oldValue, !arranging { Keys.takeBack(self) }
+        }
+    }
+    static let columnWidths: ClosedRange<Double> = 280...440
+    var claudeWidth = AppModel.width("claudeWidth") { didSet { UserDefaults.standard.set(claudeWidth, forKey: "claudeWidth") } }
+    var lyricsWidth = AppModel.width("lyricsWidth") { didSet { UserDefaults.standard.set(lyricsWidth, forKey: "lyricsWidth") } }
+    private static func width(_ key: String) -> Double {
+        min(columnWidths.upperBound, max(columnWidths.lowerBound, UserDefaults.standard.object(forKey: key) as? Double ?? 320))
+    }
+    /// The inspector: the chosen track, and nothing else.
+    var panelOpen =
+        AppModel.wasTab("Claude", "claudeOpen") || AppModel.wasTab("Lyrics", "lyricsOpen")
+        ? false : UserDefaults.standard.object(forKey: "panelOpen") as? Bool ?? true
+    {
         willSet { if newValue != panelOpen { WindowHold.shared.hold() } }
         didSet {
             UserDefaults.standard.set(panelOpen, forKey: "panelOpen")
-            if panelOpen, !oldValue, room < 1080, browsing { browsing = false }
-        }
-    }
-    func panel(_ p: Panel, _ on: Bool) {
-        if on {
-            panel = p
-            panelOpen = true
-        } else if panelOpen, panel == p {
-            panelOpen = false
+            if panelOpen != oldValue { changed(.inspector, panelOpen) }
         }
     }
     var writing: Bool {
-        get { panelOpen && panel == .lyrics }
+        get { lyricsOpen }
         set {
             if newValue, (lyrics ?? "").isEmpty { singing = false }
-            panel(.lyrics, newValue)
+            if lyricsOpen != newValue { lyricsOpen = newValue }
         }
     }
     /// The lyrics follow the song instead of being written.
@@ -196,8 +263,8 @@ enum PartTab: String, CaseIterable {
     var timingLines: [Int]?
     var timed: [Int: Double] = [:]
     var inspecting: Bool {
-        get { panelOpen && panel == .channel }
-        set { panel(.channel, newValue) }
+        get { panelOpen }
+        set { if panelOpen != newValue { panelOpen = newValue } }
     }
     /// Shows the notes of a recording instead of its takes.
     var tuning = false
@@ -1330,7 +1397,20 @@ enum PartTab: String, CaseIterable {
             engine.load(song.carryingGuide().played(at: pace), o)
         }
         updateMIDITarget()
+        listenIn()
     }
+    /// A track that's switched to input monitoring is heard, also in a song that was just opened, or when Claude or undo switched it on. The button would be lit and nothing come through.
+    private func listenIn() {
+        guard song.tracks.contains(where: { $0.monitor && $0.kind == .audio }) else {
+            listened = false
+            return
+        }
+        guard !listened, !engine.inputReady, ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] == nil else { return }
+        listened = true  // once, so a missing microphone isn't reported with every edit
+        guard AudioEngine.microphoneAllowed else { return }
+        engine.openInput()
+    }
+    @ObservationIgnored private var listened = false
     /// Songs and versions from before are made of patterns. They come back as tracks.
     static func asTracks(_ s: Song) -> Song { s.isTracked ? s : s.toTracks() }
     /// The part of the song that's repeating right now.
@@ -2078,17 +2158,23 @@ enum PartTab: String, CaseIterable {
             }
         }
     }
-    func toggleMonitor() {
-        guard let t = track, t.kind == .audio else { return }
-        if t.monitor {
-            editTrack { $0.monitor = false }
-            return
+    /// Whether you hear yourself through a track, and those chosen together with it.
+    func toggleMonitor(_ id: ID? = nil) {
+        guard let t = (id ?? trackID).flatMap({ song.track($0) }), t.kind == .audio else { return }
+        let on = !t.monitor
+        let set = { (m: AppModel) in
+            m.editTracks(t.id, label: on ? "Turn Input Monitoring On" : "Turn Input Monitoring Off") {
+                if $0.kind == .audio { $0.monitor = on }
+            }
         }
+        // Tests switch it without a microphone, so macOS has nothing to ask.
+        if !on || ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil { return set(self) }
+        let here = sitting
         AudioEngine.requestMicrophone { ok in
             Task { @MainActor in
-                guard let m = AppModel.shared else { return }
+                guard let m = AppModel.shared, m.sitting == here else { return }
                 if ok, m.engine.openInput() {
-                    m.editTrack { $0.monitor = true }
+                    set(m)
                 } else if !ok {
                     m.notice = "Composr needs microphone access. Turn it on in System Settings › Privacy & Security › Microphone."
                 }

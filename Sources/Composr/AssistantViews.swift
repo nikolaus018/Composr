@@ -694,6 +694,7 @@ struct HelpView: View {
                 "Singing",
                 [
                     ("Red button", "Record that voice. The song plays along"),
+                    ("I, or ⌃I", "Input monitoring: hear yourself through the track's effects. Use headphones"),
                     ("Sing it again", "Adds a take. Choose whether you hear the new one, the earlier one, or both at once"),
                     ("Sing a few bars again", "Drag across them on the track, then record. Everything around them stays"),
                     ("⌥-click a record button", "That track records along with the others, from its own input"),
@@ -721,7 +722,7 @@ struct HelpView: View {
                 "Everything Else",
                 [
                     ("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘5", "Versions: hear, compare and bring back"),
-                    ("⌘6, ⌘7", "Automation, track settings"), ("⌥⌘S, ⌥⌘I", "Show or hide the browser and the panel"),
+                    ("⌘6, ⌘7", "Automation, track settings"), ("⌥⌘S, ⌥⌘I", "Show or hide the browser and the inspector"),
                     ("⌥⌘N", "New region at the playhead"), ("⌘P", "The song as sheet music, to print"),
                     (
                         "⌘B",
@@ -755,7 +756,8 @@ private struct NewerClaude: View {
                     Text("Updating Claude Code…").foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 } else {
-                    Image(systemName: chat.stuck ? "exclamationmark.triangle" : "arrow.down.circle").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Image(systemName: chat.stuck ? "exclamationmark.triangle" : "arrow.down.circle").foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text(
                         chat.stuck
                             ? "Claude Code couldn\u{2019}t be updated from here. Update it the way you installed it."

@@ -330,6 +330,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(t?.solo == true ? "Unsolo" : "Solo", id: "Solo", "s", [.control, .shift], ai: "change edit_track", on: plays) {
                     if let t = a.trackID { a.solo(t) }
                 },
+                Action(
+                    t?.monitor == true ? "Turn Input Monitoring Off" : "Turn Input Monitoring On", id: "Input Monitoring", "i", .control,
+                    ai: "change edit_track", on: t?.kind == .audio
+                ) { a.toggleMonitor() },
             ],
             [
                 Action(
@@ -402,6 +406,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(a.panelOpen ? "Hide Inspector" : "Show Inspector", id: "Panel", "i", [.command, .option], ai: "show sound") {
                     a.panelOpen.toggle()
                 },
+                Action(a.claudeOpen ? "Hide Claude" : "Show Claude", id: "Claude", ai: "look") { a.claudeOpen.toggle() },
             ],
         ]
     }

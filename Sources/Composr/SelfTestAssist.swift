@@ -65,7 +65,9 @@ extension SelfTest {
         check(a.song.parts.contains { $0.name == "Old Lead" }, "a song with something in it")
         c.ask("slow, the lead is weak, you decide")
         let no = await h.handle("change", keys(), "Claude")
-        check(no.failed && no.text.contains("Extra Keys") && !a.song.parts.contains { $0.name == "Extra Keys" }, "something extra is sent back", no.text)
+        check(
+            no.failed && no.text.contains("Extra Keys") && !a.song.parts.contains { $0.name == "Extra Keys" },
+            "something extra is sent back", no.text)
         let lie = await h.handle("change", ["why": "Keys", "do": [], "fix": true, "asked": ["add a piano"]], "Claude")
         check(lie.failed, "also with words nobody said", lie.text)
         let yes = await h.handle("change", ["why": "Keys", "do": [], "fix": true, "asked": ["you decide"]], "Claude")
@@ -181,13 +183,15 @@ extension SelfTest {
             await wait(0.2)
             let all = "She said wait for me\nWhen she go, she never come back"
             check(a.song.lyrics == all, "typed words are in the song at once", a.song.lyrics ?? "none")
-            a.panel = .claude
+            a.panelOpen = false
             await wait(0.4)
-            a.panel = .channel
-            await wait(0.4)
+            a.writing = false
+            // Opened again while it still slides away, it's the same text with its own undo. Here it's gone first.
+            for _ in 0..<60 where words() != nil { await wait(0.05) }
+            check(words() == nil, "the lyrics close")
             a.writing = true
             await wait(0.5)
-            check(a.song.lyrics == all && words()?.string == all, "they survive switching tabs", words()?.string ?? "no text")
+            check(a.song.lyrics == all && words()?.string == all, "they survive closing the lyrics", words()?.string ?? "no text")
             if let v = words() {
                 v.undoManager?.undo()
                 await wait(0.2)
@@ -252,7 +256,9 @@ extension SelfTest {
             let h = AppModel.home
             let note = h.appendingPathComponent("claude.json")
             let fails = h.appendingPathComponent("update-fails")
-            for f in ["claude.json", "update-fails", "claude-version"] { try? FileManager.default.removeItem(at: h.appendingPathComponent(f)) }
+            for f in ["claude.json", "update-fails", "claude-version"] {
+                try? FileManager.default.removeItem(at: h.appendingPathComponent(f))
+            }
             UserDefaults.standard.removeObject(forKey: "skippedModel")
             func soon(_ ok: () -> Bool) async { for _ in 0..<60 where !ok() { await wait(0.05) } }
             c.checkVersion()
@@ -264,7 +270,9 @@ extension SelfTest {
             ).write(to: note)
             c.checkVersion()
             await soon { c.newer != nil }
-            check(c.newer?.model == "Opus 9.9" && c.newer?.needs == "2.1.354", "a model that needs a newer Claude Code is announced", "\(String(describing: c.newer))")
+            check(
+                c.newer?.model == "Opus 9.9" && c.newer?.needs == "2.1.354", "a model that needs a newer Claude Code is announced",
+                "\(String(describing: c.newer))")
             try? Data().write(to: fails)
             c.update()
             check(c.updating, "it shows that it's updating")
@@ -332,7 +340,10 @@ extension SelfTest {
                 "why": "Beat",
                 "do": [
                     ["op": "add_track", "name": "Keys", "sound": "Grand Piano"],
-                    ["op": "notes", "track": "Keys", "bar": 1, "bars": 24, "notes": "1:1 C3 4, 5:1 Eb3 4, 9:1 G3 4, 13:1 C3 4, 17:1 Ab3 4, 21:1 G3 4"],
+                    [
+                        "op": "notes", "track": "Keys", "bar": 1, "bars": 24,
+                        "notes": "1:1 C3 4, 5:1 Eb3 4, 9:1 G3 4, 13:1 C3 4, 17:1 Ab3 4, 21:1 G3 4",
+                    ],
                 ],
             ], "Claude")
         let full = a.song.totalBeats

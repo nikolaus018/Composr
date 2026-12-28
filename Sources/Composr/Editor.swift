@@ -305,7 +305,6 @@ struct RollBar: View {
                             Button("Quantize, Swing and Humanize…") {
                                 app.side = .part
                                 app.inspecting = true
-                                app.assistant.open = false
                             }
                         }.fixedSize().help("Swing and feel for this region. The notes themselves stay where you put them.")
                     }
@@ -366,7 +365,6 @@ struct AudioBar: View {
             Button("Audio Settings…") {
                 app.side = .part
                 app.inspecting = true
-                app.assistant.open = false
             }
         }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
     }
@@ -444,7 +442,6 @@ struct MoreMenu: View {
             Button("Sound and Effects…") {
                 app.side = .sound
                 app.inspecting = true
-                app.assistant.open = false
             }
             Divider()
             Button("Delete All Notes", role: .destructive) { app.setNotes([]) }.disabled(!has)

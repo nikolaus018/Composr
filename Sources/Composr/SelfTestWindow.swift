@@ -15,7 +15,7 @@ extension SelfTest {
                     MainActor.assumeIsolated {
                         guard let a = AppModel.shared else { return }
                         let t =
-                            "window \(NSApp.windows.first?.frame.size ?? .zero) room \(a.room) browser \(a.browsing) panel \(a.panelOpen) \(a.panel) \(a.screen) keys \(a.keysOpen) notice \(a.notice ?? "-") scenes \(a.scenes) offer \(a.assistant.offer != nil) start \(a.showStart) naming \(a.naming != nil)\n"
+                            "window \(NSApp.windows.first?.frame.size ?? .zero) room \(a.room) browser \(a.browsing) panel \(a.panelOpen) lyrics \(a.lyricsOpen) claude \(a.claudeOpen) \(a.screen) keys \(a.keysOpen) notice \(a.notice ?? "-") scenes \(a.scenes) offer \(a.assistant.offer != nil) start \(a.showStart) naming \(a.naming != nil)\n"
                         FileHandle.standardError.write(Data(t.utf8))
                     }
                 }
@@ -173,6 +173,7 @@ extension SelfTest {
             String(format: "%.0f ms, %d regions", open, a.song.arrangement.count))
         await wait(1)
         a.panelOpen = false
+        a.claudeOpen = false
         a.reload(jump: 0)
         a.engine.flush()
         a.play(from: 0)
@@ -280,7 +281,6 @@ extension SelfTest {
         a.addNote(at: 0, 60)
         await wait(0.4)
         for open in [false, true] {
-            a.panel = .channel
             a.panelOpen = open
             await wait(0.7)
             var pick: [Double] = []
@@ -399,7 +399,15 @@ extension SelfTest {
                 await wait(0.3)
                 let real = w.frame.size
                 func open(_ n: String?) {
-                    if let n { a.panel(n == "Claude" ? .claude : n == "lyrics" ? .lyrics : .channel, true) } else { a.panelOpen = false }
+                    guard let n else {
+                        a.panelOpen = false
+                        a.lyricsOpen = false
+                        a.claudeOpen = false
+                        return
+                    }
+                    if n.contains("Claude") { a.claudeOpen = true }
+                    if n.contains("lyrics") { a.lyricsOpen = true }
+                    if n.contains("settings") { a.panelOpen = true }
                 }
                 for screen in ["steps", "roll", "voice", "curves", "mixer"] {
                     a.screen = .song
@@ -415,7 +423,7 @@ extension SelfTest {
                     case "curves": a.tab = .automation
                     default: a.screen = .mix
                     }
-                    for n in ["Claude", "lyrics", "settings"] {
+                    for n in ["Claude", "lyrics", "settings", "Claude, lyrics and settings"] {
                         // Slowly, then closed and opened again before it has finished moving.
                         for pause in [0.4, 0.06] {
                             open(n)
@@ -460,25 +468,29 @@ extension SelfTest {
             w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true)
             atOnce {
                 a.panelOpen = false
+                a.lyricsOpen = false
+                a.claudeOpen = false
                 a.browsing = false
             }
             await wait(1)
             w.setFrame(NSRect(origin: NSPoint(x: 0, y: (NSScreen.main?.visibleFrame.minY ?? 0)), size: size), display: true)
             await wait(0.3)
             let real = w.frame.size
-            for step in 0..<10 {
+            for step in 0..<14 {
                 let go = {
-                    switch step % 5 {
+                    switch step % 7 {
                     case 0, 2: a.browsing = true
                     case 1: a.browsing = false
                     case 3: a.panelOpen = true
+                    case 4: a.claudeOpen = true
+                    case 5: a.claudeOpen = false
                     default: a.panelOpen = false
                     }
                 }
-                step < 5 ? atOnce(go) : go()
-                await wait(step < 5 ? 1.1 : 0.1)
+                step < 7 ? atOnce(go) : go()
+                await wait(step < 7 ? 1.1 : 0.1)
                 tried += 1
-                if let x = broken(w, real, still: step < 5) { worst.append("sidebar step \(step) at \(Int(size.width)): \(x)") }
+                if let x = broken(w, real, still: step < 7) { worst.append("sidebar step \(step) at \(Int(size.width)): \(x)") }
             }
             await wait(0.5)
             if let x = broken(w, real) { worst.append("sidebar at rest at \(Int(size.width)): \(x)") }

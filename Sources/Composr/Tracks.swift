@@ -233,7 +233,7 @@ struct TrackHeaders: View {
         }
     }
 }
-/// Name, record, mute, solo and volume, always in the same places.
+/// Name, record, input monitoring, mute, solo and volume, always in the same places.
 struct TrackHeader: View, @MainActor Equatable {
     @Environment(AppModel.self) private var app
     var t: Track
@@ -297,6 +297,7 @@ struct TrackHeader: View, @MainActor Equatable {
                             "Locked: its regions can\u{2019}t be changed. Two-finger click to unlock")
                     }
                     record
+                    if folded == 0, t.kind == .audio { MonitorToggle(track: t) }
                     LetterToggle(letter: "M", name: "Mute", on: t.mute, tint: .red) {
                         let v = !t.mute
                         app.editTracks(t.id, label: "Mute") { $0.mute = v }

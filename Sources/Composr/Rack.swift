@@ -238,7 +238,6 @@ struct ChannelName: View, @MainActor Equatable {
             pick()
             app.side = .sound
             app.inspecting = true
-            app.assistant.open = false
         }
         if kit {
             Button("Use Your Own Sound…") {
@@ -483,7 +482,7 @@ struct InputBar: View {
 }
 /// The M and S every mixer has.
 struct LetterToggle: View {
-    var letter: String, name: String, on: Bool, tint: Color, flip: () -> Void
+    var letter: String, name: String, on: Bool, tint: Color, about: String? = nil, flip: () -> Void
     var body: some View {
         Button(action: flip) {
             Text(letter).font(.system(size: 10, weight: .bold)).foregroundStyle(
@@ -492,8 +491,20 @@ struct LetterToggle: View {
                 on ? AnyShapeStyle(tint) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 4)
             ).contentShape(Rectangle())
         }
-        .buttonStyle(Plain()).help(on ? "Turn \(name.lowercased()) off" : name).accessibilityLabel(name).accessibilityAddTraits(
+        .buttonStyle(Plain()).help(on ? "Turn \(name.lowercased()) off" : about ?? name).accessibilityLabel(name).accessibilityAddTraits(
             on ? .isSelected : [])
+    }
+}
+
+/// Hearing yourself while you record. Switched all the time, so it's beside the record button and in the mixer.
+struct MonitorToggle: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        LetterToggle(
+            letter: "I", name: "Input Monitoring", on: track.monitor, tint: .orange,
+            about: "Input monitoring: hear yourself through this track\u{2019}s effects. Use headphones"
+        ) { app.toggleMonitor(track.id) }
     }
 }
 

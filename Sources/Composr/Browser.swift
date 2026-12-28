@@ -77,7 +77,7 @@ struct BrowserView: View {
         VStack(spacing: 0) {
             Picker("Browse", selection: $b.kind) { ForEach(Browser.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(
                 .segmented
-            ).labelsHidden().padding(.horizontal, 12).padding(.bottom, 8)
+            ).labelsHidden().padding(.horizontal, 12).padding(.bottom, 8).onAppear { app.browserUp = Date() }
             List(selection: $pick) { if b.kind == .sounds { sounds(b) } else { samples(b) } }.listStyle(.sidebar).searchable(
                 text: $b.query, placement: .sidebar, prompt: b.kind == .sounds ? "Search Sounds" : "Search Samples"
             ).searchFocused($focus, equals: .search).focused($focus, equals: .list).onSubmit(of: .search) { b.cursor = .list }

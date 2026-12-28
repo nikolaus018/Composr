@@ -150,8 +150,11 @@ Each line: the choice, then why.
 - **When a line is sung is part of the line** (`▸17.3 words`). It survives editing, can be typed, and the Sing view follows it.
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
 - **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** It should look as if Apple had made it.
-- **One panel on the right, with named tabs: Claude, Lyrics, Channel.** Five look-alike toolbar toggles made people guess. The panel keeps its place and its tab, also between songs.
-- **The browser is a real sidebar.** Same look, search field and button as in every other Mac app. In a small window it takes turns with the panel, so there's always room to work.
+- **The inspector is the chosen track, and nothing else.** Claude, Lyrics and Track used to be tabs of one panel. Track settings are needed all the time and weren't there whenever something else was. Lyrics and Claude have a button and a panel of their own now, so words, track and Claude can be open together.
+- **Claude is there for those who open it.** The first start shows a music program. A button in the toolbar and ⌘J bring Claude in.
+- **Panels take turns when the song would get narrower than 600 points.** The one just opened stays. The browser gives way first, the track's settings last, and what gave way comes back when there's room.
+- **Input monitoring is a button on the track, I beside M and S,** as in Logic. It was in the track settings, and it's switched with nearly every take.
+- **The browser is a real sidebar.** Same look, search field and button as in every other Mac app.
 - **The message box is always there; suggestions are extras.** New Chat is always visible, and earlier chats are kept with the song.
 - **Content never decides the window's size.** Everything sits in `Steady`, which only takes the space it's given. A new chat once made the panel ask for more height than the screen has, and the whole window came apart.
 - **Double-clicking a kit changes the kit; it doesn't add another.** People try kits over a beat. An instrument without notes is replaced too. "Add as New Channel" is in the browser's menu.

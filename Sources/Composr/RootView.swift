@@ -22,32 +22,44 @@ struct RootView: View {
                 ) {
                     BrowserView().navigationSplitViewColumnWidth(min: 190, ideal: 216, max: 320)
                 } detail: {
-                    Steady(width: 420) {
-                        VStack(spacing: 0) {
-                            if let e = app.saveError {
-                                SaveWarning(why: e)
-                                Divider()
-                            }
-                            if let o = app.assistant.offer, !app.assistant.open {
-                                OfferBar(offer: o)
-                                Divider()
-                            }
-                            if app.screen == .mix { MixView() } else { WorkView() }
-                            if app.keysOpen, app.screen == .song, app.isPlayable {
-                                Divider()
-                                KeyStrip().transition(.move(edge: .bottom))
-                            }
-                        }.notices()
-                    }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id).background(Look.desk)
-                }.inspector(isPresented: $app.panelOpen) { SidePanel().inspectorColumnWidth(min: 280, ideal: 320, max: 440) }
-                    .toolbar { MainToolbar() }.navigationTitle(Binding(get: { app.head.name }, set: { app.rename($0) })).navigationSubtitle(
-                        app.history.head == "main" ? "" : app.history.head
-                    )
-                    .onGeometryChange(for: CGFloat.self) {
-                        $0.size.width
-                    } action: {
-                        app.room = $0
-                    }
+                    HStack(spacing: 0) {
+                        Steady(width: 420) {
+                            VStack(spacing: 0) {
+                                if let e = app.saveError {
+                                    SaveWarning(why: e)
+                                    Divider()
+                                }
+                                if let o = app.assistant.offer, !app.assistant.open {
+                                    OfferBar(offer: o)
+                                    Divider()
+                                }
+                                if app.screen == .mix { MixView() } else { WorkView() }
+                                if app.keysOpen, app.screen == .song, app.isPlayable {
+                                    Divider()
+                                    KeyStrip().transition(.move(edge: .bottom))
+                                }
+                            }.notices()
+                        }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id)
+                        if app.lyricsOpen {
+                            SideColumn(name: "Lyrics", width: $app.lyricsWidth) { LyricsPanel() }.transition(.move(edge: .trailing))
+                        }
+                        if app.claudeOpen {
+                            SideColumn(name: "Claude", width: $app.claudeWidth) { AssistantPanel() }.transition(.move(edge: .trailing))
+                        }
+                    }.animation(.default, value: app.lyricsOpen).animation(.default, value: app.claudeOpen).background(Look.desk)
+                }.inspector(isPresented: $app.panelOpen) {
+                    Steady(width: 280) { TrackPanel() }.inspectorColumnWidth(min: 280, ideal: 320, max: 440)
+                }
+                .toolbar { MainToolbar() }.navigationTitle(Binding(get: { app.head.name }, set: { app.rename($0) })).navigationSubtitle(
+                    app.history.head == "main" ? "" : app.history.head
+                )
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.width
+                } action: {
+                    // While a sidebar slides, this is narrower than the window for a moment. Panels went by it once, and closed and opened each other in the middle of it until the app quit.
+                    let w = WindowHold.window?.contentView?.bounds.width ?? $0
+                    if w > 0, w != app.room { app.room = w }
+                }
             } else {
                 Steady { StartView().notices() }
             }
@@ -200,10 +212,10 @@ struct Steady<C: View>: View {
 /// By itself SwiftUI makes a small window wider when a sidebar opens. Here the sidebar takes its room from the song, and the window stays as you left it.
 @MainActor final class WindowHold {
     static let shared = WindowHold()
+    static var window: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
     private var limit: NSLayoutConstraint?, job: Task<Void, Never>?
     func hold() {
-        guard let c = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.contentView, c.bounds.width > 0
-        else { return }
+        guard let c = Self.window?.contentView, c.bounds.width > 0 else { return }
         if limit == nil {
             let l = c.widthAnchor.constraint(lessThanOrEqualToConstant: c.bounds.width)
             l.isActive = true
@@ -219,26 +231,40 @@ struct Steady<C: View>: View {
         }
     }
 }
-/// Claude, the lyrics and the channel's settings, in the place where Mac apps keep what belongs to the document.
-struct SidePanel: View {
+/// The chosen track's settings. SwiftUI keeps what's in a closed inspector up to date as well, and that made every edit slower for nothing. So it's only there while it can be seen, and until it has slid away.
+struct TrackPanel: View {
     @Environment(AppModel.self) private var app
+    @State private var leaving = false
     var body: some View {
-        @Bindable var app = app
-        Steady(width: 280) {
-            VStack(spacing: 0) {
-                Picker("Panel", selection: $app.panel) {
-                    ForEach(AppModel.Panel.allCases, id: \.self) { Text($0 == .channel ? "Track" : $0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 14).padding(.vertical, 10)
-                Group {
-                    switch app.panel {
-                    case .claude: AssistantPanel()
-                    case .lyrics: LyricsPanel()
-                    case .channel: Inspector()
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        Group { if app.panelOpen || leaving { Inspector().padding(.top, 1) } else { Color.clear } }.task(id: app.panelOpen) {
+            if app.panelOpen {
+                leaving = true
+            } else {
+                try? await Task.sleep(for: .seconds(0.6))
+                if !Task.isCancelled { leaving = false }
             }
         }
+    }
+}
+
+/// Lyrics or Claude beside the song, each for itself, as wide as you like.
+struct SideColumn<C: View>: View {
+    var name: String
+    @Binding var width: Double
+    @ViewBuilder var content: C
+    @State private var from: Double?
+    var body: some View {
+        HStack(spacing: 0) {
+            Divider().overlay {
+                Color.clear.frame(width: 9).contentShape(Rectangle()).pointerStyle(.columnResize).gesture(
+                    DragGesture(coordinateSpace: .global).onChanged { d in
+                        if from == nil { from = width }
+                        let r = AppModel.columnWidths
+                        width = min(r.upperBound, max(r.lowerBound, from! - d.translation.width))
+                    }.onEnded { _ in from = nil })
+            }.zIndex(1)
+            Steady(width: 280) { content.padding(.top, 10) }.frame(width: width)
+        }.accessibilityElement(children: .contain).accessibilityLabel(name)
     }
 }
 
@@ -306,13 +332,18 @@ struct MainToolbar: ToolbarContent {
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Button(app.panelOpen ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }
-                .symbolEffect(
-                    .pulse, isActive: !app.panelOpen && (app.assistant.working != nil || app.assistant.chat.busy)
-                ).help(
-                    app.panelOpen
-                        ? Shortcuts.help("Hide Claude, lyrics and track settings", "Panel", "⌥⌘I")
-                        : Shortcuts.help("Show Claude, lyrics and track settings", "Panel", "⌥⌘I"))
+            Toggle("Lyrics", systemImage: "quote.bubble", isOn: Bindable(app).writing).help(
+                Shortcuts.help(app.writing ? "Hide the lyrics" : "Write the lyrics, or sing along", "Lyrics", "⌘4"))
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Toggle("Claude", systemImage: "sparkles", isOn: Bindable(app).claudeOpen).symbolEffect(
+                .pulse, isActive: !app.claudeOpen && (app.assistant.working != nil || app.assistant.chat.busy)
+            ).help(Shortcuts.help(app.claudeOpen ? "Hide Claude" : "Ask Claude about this song", "Ask Claude\u{2026}", "⌘J"))
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            Toggle("Inspector", systemImage: "sidebar.trailing", isOn: Bindable(app).panelOpen).help(
+                Shortcuts.help(app.panelOpen ? "Hide track settings" : "Show track settings", "Panel", "⌥⌘I"))
         }
     }
 }

@@ -522,8 +522,10 @@ extension SelfTest {
             check(false, "a drum channel")
         }
         // ⌘J with the panel closed: you can write at once. Opening the panel by itself leaves the keyboard with the song.
-        a.panel = .claude
-        atOnce { a.panelOpen = false }
+        atOnce {
+            a.panelOpen = false
+            a.claudeOpen = false
+        }
         await wait(0.5)
         await shortcut("j", .command)
         await wait(1.2)
@@ -531,13 +533,12 @@ extension SelfTest {
             a.assistant.open && w.firstResponder is NSTextView, "⌘J opens Claude, ready to write",
             "\(w.firstResponder.map { "\(type(of: $0))" } ?? "nothing")")
         w.makeFirstResponder(nil)
-        atOnce { a.panelOpen = false }
+        atOnce { a.claudeOpen = false }
         await wait(0.5)
         // Undo in the lyrics takes back a line, not everything that was typed.
         let words = a.song.lyrics
         a.edit { $0.lyrics = "" }
-        a.panelOpen = true
-        a.panel = .lyrics
+        a.lyricsOpen = true
         a.singing = false
         await wait(0.8)
         if let v = find(NSTextView.self) {
@@ -565,7 +566,7 @@ extension SelfTest {
         // Tapping in the lyrics: Space and Return tap, and neither stops the music.
         let old = a.song.lyrics
         a.edit { $0.lyrics = "one\ntwo\nthree" }
-        a.panelOpen = true
+        a.lyricsOpen = true
         a.singing = true
         a.startTiming()
         await wait(0.7)

@@ -164,6 +164,7 @@ struct ChannelStrip: View {
             }
             if track.kind != .master {
                 HStack(spacing: 6) {
+                    if track.kind == .audio { MonitorToggle(track: track) }
                     LetterToggle(letter: "M", name: "Mute", on: track.mute, tint: .red) {
                         app.editTrack(track.id, label: "Mute") { $0.mute.toggle() }
                     }

@@ -335,8 +335,9 @@ extension SelfTest {
                 a.tab = pick(PartTab.allCases)!
                 return "tab"
             case 22:
-                a.panel = pick(AppModel.Panel.allCases)!
+                a.lyricsOpen = Bool.random(using: &d)
                 a.panelOpen = Bool.random(using: &d)
+                a.claudeOpen = Bool.random(using: &d)
                 return "panel"
             case 23:
                 a.browsing.toggle()

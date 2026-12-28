@@ -44,8 +44,8 @@ import SwiftUI
     /// Parts that just changed, as "track|section", so the song can show where.
     private(set) var glow: Set<String> = []
     var open: Bool {
-        get { AppModel.shared.map { $0.panelOpen && $0.panel == .claude } ?? false }
-        set { AppModel.shared?.panel(.claude, newValue) }
+        get { AppModel.shared?.claudeOpen ?? false }
+        set { if let a = AppModel.shared, a.claudeOpen != newValue { a.claudeOpen = newValue } }
     }
     let chat = Chat()
     @ObservationIgnored private var server: Wire.Server?
@@ -1038,13 +1038,15 @@ import SwiftUI
             }
             let l = HandEdits.text(from: left, to: s)
             if !l.isEmpty {
-                o += "\nSince your last change, the musician: " + l.prefix(14).joined(separator: "; ")
+                o +=
+                    "\nSince your last change, the musician: " + l.prefix(14).joined(separator: "; ")
                     + (l.count > 14 ? "; and \(l.count - 14) more" : "")
             }
         }
         let bad = added.filter { $0.out != nil }.suffix(12)
         if !bad.isEmpty {
-            o += "\nThings you added to this song that didn't last. Don't bring them back, or anything close to them, unless they ask: "
+            o +=
+                "\nThings you added to this song that didn't last. Don't bring them back, or anything close to them, unless they ask: "
                 + bad.map { "\($0.name) (\($0.out!))" }.joined(separator: "; ")
         }
         return o
