@@ -39,7 +39,12 @@ struct RepairSection: View {
                         } }
                     }
                     Button("Soften") {
-                        app.sharpSpots(of: clip.id) { found in change(nil) { Stinging.soften(found, in: &$0) } }
+                        app.sharpSpots(of: clip.id) { found in
+                            app.rework(clip: clip.id, label: "Soften Sharp Spots") { x in
+                                Stinging.soften(found, in: &x)
+                                return [x]
+                            }
+                        }
                     }
                 }
             }.help("Listens for S sounds, breaths and shrill moments that hurt, and turns down only those.")
@@ -264,6 +269,22 @@ struct MatchMenu: View {
     }
 }
 extension AppModel {
+    /// For what takes a while to work out: changes a recording wherever it is by now. Another region may be open since, or the recording gone.
+    /// It once went into whatever was open at that moment, and a drum region ended up with a voice in it.
+    func rework(clip id: ID, label: String, _ f: (inout AudioClip) -> [AudioClip]) {
+        guard recording == nil else { return }
+        edit(label: label) { s in
+            for i in s.sections.indices {
+                for t in s.sections[i].parts.keys.sorted() {
+                    guard let k = s.sections[i].parts[t]?.clips.firstIndex(where: { $0.id == id }) else { continue }
+                    var c = s.sections[i].parts[t]!.clips[k]
+                    let new = f(&c)
+                    s.sections[i].parts[t]!.clips.replaceSubrange(k...k, with: new)
+                    return
+                }
+            }
+        }
+    }
     /// Finds the moments of a recording that sting and hands them over, or says that none stand out.
     func sharpSpots(of clip: ID, then use: @escaping @MainActor ([Stinging]) -> Void) {
         let s = song
@@ -273,6 +294,11 @@ extension AppModel {
         notice = "Listening for sharp spots…"
         Task {
             let found = await Task.detached { Stinging.find(t, in: s, store: st) }.value.filter { $0.clip == clip }
+            // Taken back or deleted while it was listened to.
+            guard song.sections.contains(where: { $0.parts.values.contains { $0.clips.contains { $0.id == clip } } }) else {
+                notice = nil
+                return
+            }
             guard !found.isEmpty else {
                 notice = "No single moment stands out as sharp."
                 return

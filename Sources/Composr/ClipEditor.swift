@@ -555,12 +555,11 @@ final class ClipCanvas: TimeCanvas {
             }
         } else {
             m.add("Soften Sharp Spots") { [weak self] in
-                guard let self else { return }
-                self.app?.sharpSpots(of: c.id) { found in
-                    self.serial += 1
-                    self.base = self.s.clips
-                    self.id = c.id
-                    self.change { Stinging.soften(found, in: &$0) }
+                self?.app?.sharpSpots(of: c.id) { [weak self] found in
+                    self?.app?.rework(clip: c.id, label: "Soften Sharp Spots") { x in
+                        Stinging.soften(found, in: &x)
+                        return [x]
+                    }
                 }
             }
             m.add("Normalize") { [weak self] in self?.normalize(c) }
@@ -610,11 +609,11 @@ final class ClipCanvas: TimeCanvas {
     private func normalize(_ c: AudioClip) {
         guard let st = app?.engine.store else { return }
         Task { [weak self] in
-            guard let g = await Task.detached(operation: { st.peak(c) }).value, let self else { return }
-            self.serial += 1
-            self.base = self.s.clips
-            self.id = c.id
-            self.change { $0.gain = ((-1 - g) * 10).rounded() / 10 }
+            guard let g = await Task.detached(operation: { st.peak(c) }).value else { return }
+            self?.app?.rework(clip: c.id, label: "Normalize") { x in
+                x.gain = ((-1 - g) * 10).rounded() / 10
+                return [x]
+            }
         }
     }
     /// Cut into the parts where something is heard, with the silence between them gone.
@@ -627,9 +626,9 @@ final class ClipCanvas: TimeCanvas {
                 self.app?.notice = "There’s no silence in \(c.name) to cut at."
                 return
             }
-            self.serial += 1
             haptic(.levelChange)
-            self.commit(self.s.clips.flatMap { $0.id == c.id ? c.split(into: p) : [$0] })
+            // Cut or trimmed in the meantime, the places found don't fit any more.
+            self.app?.rework(clip: c.id, label: "Split into Phrases") { $0 == c ? c.split(into: p) : [$0] }
         }
     }
 

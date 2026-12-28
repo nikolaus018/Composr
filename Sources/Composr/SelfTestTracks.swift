@@ -705,6 +705,26 @@ extension SelfTest {
         }
         (a.browsing, a.panelOpen, a.lyricsOpen, a.claudeOpen) = (sides.1, sides.2, sides.3, sides.4)
         a.room = sides.0
+        // What takes a while to work out finds its recording, also when another region is open by then.
+        do {
+            let had = a.stepMark
+            a.engine.store.insert("late", [(0..<96000).map { Float(sin(Double($0) * 0.03)) * 0.2 }])
+            a.place(AudioFile(id: "late", name: "Late", seconds: 2, channels: 1), at: 64, on: nil)
+            let sound = a.useID.flatMap { a.song.clip(in: $0) }
+            if let other = a.song.parts.first(where: { $0.kind != .audio && !a.song.regions(on: $0.id).isEmpty }), let sound {
+                a.open(region: a.song.regions(on: other.id)[0].use.id)
+                let was = a.part
+                a.rework(clip: sound.id, label: "Normalize") { x in
+                    x.gain = 3
+                    return [x]
+                }
+                let now = a.song.sections.flatMap { $0.parts.values.flatMap(\.clips) }.filter { $0.id == sound.id }
+                check(a.part == was && now.map(\.gain) == [3], "a slow command changes its own recording, not the region that's open", "\(now.map(\.gain))")
+            } else {
+                check(false, "a recording and another region to test with")
+            }
+            while a.stepMark > had, a.canUndo { a.undo() }
+        }
         await wait(1)
         // Without Claude nothing in the interface mentions it, and nothing opens it.
         do {
