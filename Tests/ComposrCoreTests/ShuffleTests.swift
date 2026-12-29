@@ -283,6 +283,83 @@ import Testing
         }
         for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
     }
+    /// The notes, recordings and settings of one track.
+    static func track(_ s: Song, _ t: ID, as name: ID? = nil) -> [String] {
+        s.regions(on: t).flatMap { p -> [String] in
+            guard let x = s.effective(p.use)?.parts[t], let cx = s.regionContext(p.use.id) else { return [] }
+            let rounds = Array(stride(from: 0, to: p.end - p.origin - 0.001, by: p.natural))
+            return ["region \(p.start) \(p.length) \(p.use.muted == true)"] + rounds.flatMap { k in
+                Resolver.resolve(x, in: cx, rhythms: s.rhythms, feels: s.feels).filter { p.origin + k + $0.start >= p.start - 0.001 && p.origin + k + $0.start < p.end - 0.001 }.map {
+                    "\($0.pitch + p.use.variation.transpose) \((($0.start + k + p.origin) * 1000).rounded()) \(($0.velocity * 1000).rounded())"
+                }
+            } + x.clips.map { "\($0.takes.map(\.file)) \($0.length) \($0.comp.map(\.start))" }
+        }.sorted()
+    }
+    /// Something a person might do to a song.
+    static func change(_ s: inout Song, _ d: inout Dice) {
+        let r = s.arrangement.map(\.id)
+        guard let u = r.randomElement(using: &d), let p = s.region(u), let t = s.track(of: p.use) else { return }
+        switch Int.random(in: 0..<12, using: &d) {
+        case 0: s.split(u, at: p.start + p.length * 0.4)
+        case 1: s.move([u], by: Double(Int.random(in: -8...16, using: &d)))
+        case 2: s.copy([u], by: Double(Int.random(in: 4...24, using: &d)), linked: Bool.random(using: &d))
+        case 3: s.delete(regions: [u])
+        case 4: s.trim(u, end: p.start + p.length * 0.7)
+        case 5: s.crop(u)
+        case 6: s.tracks[s.trackIndex(t)!].volume = Double(Int.random(in: -30...0, using: &d))
+        case 7: s.insertTime(at: s.barLines.beat(3), 8)
+        case 8: s.transpose(2)
+        case 9: s.addAlternative(to: t, copy: Bool.random(using: &d))
+        case 10: s.join(s.regions(on: t).prefix(2).map(\.use.id))
+        default: s.unlink(u)
+        }
+        s.prune()
+    }
+    @Test func whatsBroughtBackIsWhatItWas() throws {
+        var wrong: [String: String] = [:]
+        for n in 0..<200 * Self.many {
+            var d = Dice(n + 60000)
+            let a = Self.song(&d)
+            var b = a
+            for _ in 0..<Int.random(in: 1...8, using: &d) { Self.change(&b, &d) }
+            for t in ["k", "b", "v"] {
+                var c = SongDiff.take(track: t, from: a, into: b)
+                c.prune()
+                if Self.track(c, t) != Self.track(a, t), wrong["a track from a version"] == nil { wrong["a track from a version"] = "song \(n), \(t): \(Self.odd(Self.track(a, t), Self.track(c, t)))" }
+                if c.track(t)?.volume != a.track(t)?.volume { wrong["its volume"] = "song \(n)" }
+                for o in ["k", "b", "v"] where o != t && Self.track(c, o) != Self.track(b, o) && wrong["the other tracks"] == nil {
+                    wrong["the other tracks"] = "song \(n), \(o) for \(t): \(Self.odd(Self.track(b, o), Self.track(c, o)))"
+                }
+                // Into another song, with everything on it.
+                var e = Song(name: "new", tempo: a.tempo, key: a.key)
+                e.tracked = true
+                e.tracks = [Track(id: Song.masterID, name: "M", kind: .master)]
+                e.meterTop = a.meterTop
+                e.meterBottom = a.meterBottom
+                guard let new = e.bring(track: t, from: b, content: true)?.track else {
+                    wrong["a track for another song"] = "song \(n), \(t): nothing came"
+                    continue
+                }
+                e.prune()
+                e.harmony = b.harmony
+                e.keyTrack = b.keyTrack
+                e.meterTrack = b.meterTrack
+                e.key = b.key
+                if Self.track(e, new) != Self.track(b, t), wrong["a track for another song"] == nil { wrong["a track for another song"] = "song \(n), \(t): \(Self.odd(Self.track(b, t), Self.track(e, new)))" }
+            }
+            // One region that was changed or deleted.
+            for x in a.sections.shuffled(using: &d).prefix(2) {
+                guard let t = x.track else { continue }
+                var c = SongDiff.take(section: x.id, from: a, into: b)
+                c.prune()
+                let then = a.sections.first { $0.id == x.id }!, now = c.section(x.id)
+                if now?.parts[t]?.lanes.count != then.parts[t]?.lanes.count || now.map({ c.length(of: $0) }) != a.length(of: then), wrong["a region from a version"] == nil {
+                    wrong["a region from a version"] = "song \(n), \(x.name): \(now.map { "\(c.length(of: $0))" } ?? "gone") instead of \(a.length(of: then))"
+                }
+            }
+        }
+        for (k, v) in wrong.sorted(by: { $0.key < $1.key }) { Issue.record("\(k), \(v)") }
+    }
     /// What a file for other programs and the sheet music say about a song.
     @Test func filesAndSheetsHoldTheWholeSong() {
         var wrong: [String: String] = [:]
