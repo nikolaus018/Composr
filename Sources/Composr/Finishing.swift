@@ -131,7 +131,7 @@ struct MasterMenu: View {
                 Divider()
                 Button("Check Before Release…") { app.checking = true }
             }.controlSize(.small).help(
-                "Listens to the whole song and sets tone, glue and loudness on the master. It replaces the effects there")
+                "Set tone, glue and loudness for the whole song. Replaces the effects on the master")
         }
     }
 }

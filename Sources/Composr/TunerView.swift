@@ -37,9 +37,7 @@ struct TunerView: View {
                 shown == nil
                     ? "Play or sing one note" : good ? "In tune" : "\(Int(abs(off).rounded())) cents \(off < 0 ? "too low" : "too high")"
             ).foregroundStyle(.secondary).monospacedDigit()
-        }.padding(18).frame(width: 270)
-        // It hangs over the tracks, whose colors would shine through the glass and swallow the needle.
-        .presentationBackground(Color(nsColor: .windowBackgroundColor)).onReceive(clock) { t in
+        }.padding(18).frame(width: 270).onReceive(clock) { t in
             guard let p = app.heardPitch else {
                 // A note that fades away stays to be read for a moment.
                 if t.timeIntervalSince(at) > 1.2 { shown = nil }

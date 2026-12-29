@@ -30,7 +30,7 @@ struct OfferBar: View {
             }
             Button("Discard") { a.dismiss() }.help("Leave the song as it was")
             Button("Keep") { a.keep() }.buttonStyle(.borderedProminent).disabled(offer.choice == nil).help(
-                "Keep the idea you're hearing. Undo still takes it back.")
+                "Keep the idea you’re hearing. Undo still takes it back")
         }.padding(.horizontal, 16).padding(.vertical, 8).background(.bar).accessibilityElement(children: .contain).accessibilityLabel(
             "Ideas from \(offer.by)")
     }
@@ -41,7 +41,7 @@ struct SaveWarning: View {
     var why: String
     var body: some View {
         HStack(spacing: 12) {
-            Label("Your song can't be saved. \(why)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow)
+            Label("Your song can’t be saved. \(why)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.primary, .yellow)
                 .lineLimit(2)
             Spacer()
             Button("Try Again") { app.retrySave() }
@@ -100,7 +100,7 @@ struct AssistantPanel: View {
                 Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(
                     chat.lines.isEmpty && !chat.busy
                 ).help(
-                    Shortcuts.help("Start a new chat", "New Chat with Claude", "⇧⌘J") + ". This one is kept, and the song stays as it is.")
+                    Shortcuts.help("Start a new chat", "New Chat with Claude", "⇧⌘J") + ". This one is kept, and the song stays as it is")
             }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
             // Ideas can come from another assistant while nothing was said here yet.
             if items.isEmpty, !chat.busy, a.offer == nil, !YouTube.shared.wanted {
@@ -124,7 +124,7 @@ struct AssistantPanel: View {
                             if YouTube.shared.wanted, !chat.busy {
                                 SignInToYouTube {
                                     chat.ask(
-                                        "I'm signed in to YouTube now, so the song can be fetched. Go on with what I asked for.",
+                                        "I’m signed in to YouTube now, so the song can be fetched. Go on with what I asked for.",
                                         shown: "Signed in to YouTube")
                                 }
                             }
@@ -253,7 +253,7 @@ struct AssistantPanel: View {
                     HStack {
                         Button("Try Again") { chat.retry() }
                         Button("Switch Account…") { chat.signIn() }.help(
-                            "Opens Terminal and your browser to sign in to Claude Code with another account")
+                            "Sign in to Claude Code with another account, in Terminal and your browser")
                     }.controlSize(.small)
                 }
             }
@@ -273,7 +273,7 @@ struct AssistantPanel: View {
                         set: { on in app.edit(label: "\(on ? "Switched On" : "Switched Off") \(x.name)") { x.turn(on, in: &$0) } })
                 ) { Text(x.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading) }
                 .toggleStyle(.switch).controlSize(.mini).padding(.leading, 22)
-                .help("Hear the song with and without this. Claude is told what you switch off.")
+                .help("Hear the song with and without this. Claude is told what you switch off")
             }
         }.font(.callout).foregroundStyle(.secondary)
     }
@@ -320,12 +320,9 @@ struct AssistantPanel: View {
         }.padding(12).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Look.line) }
     }
     private var welcome: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "sparkles").font(.system(size: 30)).foregroundStyle(.tint)
-            Text("Ask Claude").font(.title3.weight(.semibold))
-            Text("Claude knows this song and can do anything here that you can. Say it in your own words.").foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }.padding(.horizontal, 24)
+        ContentUnavailableView(
+            "Ask Claude", systemImage: "sparkles",
+            description: Text("Claude knows this song and can do anything here that you can. Say it in your own words."))
     }
     @ViewBuilder private func setup(_ chat: Chat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -358,7 +355,7 @@ struct Working: View {
                 let s = max(0, Int(t.date.timeIntervalSince(c.began)))
                 if s >= 5 { Text("\(s / 60):\(String(format: "%02d", s % 60))").monospacedDigit().foregroundStyle(.tertiary) }
             }
-        }.foregroundStyle(.secondary).help("Big changes can take a few minutes. You can go on working, or press Stop.")
+        }.foregroundStyle(.secondary).help("Big changes can take a few minutes. You can go on working, or press Stop")
     }
 }
 /// The line above the message box. On its own, so moving notes doesn't redraw the conversation.
@@ -395,7 +392,7 @@ private struct Suggestions: View {
                 ForEach(
                     [
                         ("Make a Beat…", "Make a beat that feels like "), ("Write a Melody…", "Write a melody that "),
-                        ("Find a Sound…", "Find me a sound that's "),
+                        ("Find a Sound…", "Find me a sound that’s "),
                     ], id: \.0
                 ) { p in
                     Button(p.0) {
@@ -573,7 +570,7 @@ struct AssistantSettings: View {
                     Text("What Claude Knows About You")
                 } footer: {
                     Text(
-                        "One note per line. Claude reads this in every song and adds facts about your voice and your gear. It doesn't keep what you liked: every song starts fresh."
+                        "One note per line. Claude reads this in every song and adds facts about your voice and your gear. It doesn’t keep what you liked: every song starts fresh."
                     )
                 }
             }
@@ -599,7 +596,7 @@ struct AssistantSettings: View {
                 }
             } footer: {
                 Text(
-                    "Assistants on this Mac can read and change the open song while you work. They can't see your screen or move your pointer. Every change can be undone, and nothing changes while you're recording."
+                    "Assistants on this Mac can read and change the open song while you work. They can’t see your screen or move your pointer. Every change can be undone, and nothing changes while you’re recording."
                 )
             }
             SwiftUI.Section {
@@ -661,14 +658,14 @@ struct HelpView: View {
             (
                 "Play and Record",
                 [
-                    ("Space", "Play or stop, also a sound you're trying in the browser. While you tap in the lyrics, it taps"),
+                    ("Space", "Play or stop, also a sound you’re trying in the browser. While you tap in the lyrics, it taps"),
                     ("Esc", "Silence a sound that rings on"), ("Return", "Go to the beginning, or to the start of the loop"),
                     ("⌘G", "Go to a bar, a beat or a part of the song"), ("⌥⌘← →", "One bar back or on"),
                     ("⌃⌘← →", "To the part before or after"),
                     ("← and →", "With nothing selected, move the playhead by a bar. ⌥ moves by a beat"),
                     ("⇧⌘L", "Loop part of the song. Drag across the bar numbers to choose which"), ("⇧⌘M", "Metronome"),
                     ("⌘R", "Record on the selected track. In a loop, every time round is a take"),
-                    ("⇧⌘R", "Capture what you just played, even if you weren't recording"),
+                    ("⇧⌘R", "Capture what you just played, even if you weren’t recording"),
                     ("Letters", "Play the selected track. On drums, the middle row is the kit"),
                     ("\(Keys.octaveKeys.down) and \(Keys.octaveKeys.up)", "Octave down and up"),
                 ]
@@ -678,7 +675,7 @@ struct HelpView: View {
                 [
                     ("Click", "Add or remove a step. Drag to paint a row"),
                     ("Drag a step", "Up and down for velocity, sideways to move it"),
-                    ("Two-finger click", "Velocity, roll and probability"), ("M and S", "Mute and solo, for each drum too"),
+                    ("Control-click", "Velocity, roll and probability"), ("M and S", "Mute and solo, for each drum too"),
                     ("⌘C and ⌘V", "Take the selected row to another region or drum"),
                     ("Drop a sound file", "On a drum to replace it, or below to add a track"),
                     ("Drag a name", "Put the track somewhere else"),
@@ -693,7 +690,7 @@ struct HelpView: View {
                     ("Click “Velocity”", "Draw pitch bend, modulation or the sustain pedal there instead. ⇧ draws a straight line"),
                     ("⌃M", "Mute the selected notes. Edit › Change Notes has legato, strum, reverse and more"),
                     ("Arrow keys", "Move selected notes. ⇧ moves by an octave or a bar"),
-                    ("Delete", "Remove what's selected, or what's under the pointer"),
+                    ("Delete", "Remove what’s selected, or what’s under the pointer"),
                     ("⌘C and ⌘V", "Copy notes. They land where you last clicked"),
                     ("Pinch, or ⌘+ and ⌘−", "Zoom, in every editor. ⌘0 or a double tap with two fingers shows everything"),
                 ]
@@ -705,9 +702,9 @@ struct HelpView: View {
                     ("Drag a region", "Move it, also to another track. ⌥ copies, ⌥⇧ makes a linked copy. ⌃ ignores the grid"),
                     ("Pull an edge", "Trim. The upper right corner repeats the region instead"),
                     ("Drag across empty space", "Choose time on those tracks. With ⌘ also right through regions"),
-                    ("⌘D and ⇧⌘D", "Repeat what's chosen, once or as often as you say"),
+                    ("⌘D and ⇧⌘D", "Repeat what’s chosen, once or as often as you say"),
                     ("⌘C and ⌘V", "Copy. It lands where you last clicked"), ("⌘T and ⌥⌘J", "Split at the playhead, join"),
-                    ("A part's name", "Click to choose everything in it, drag to move it, ⌥ to copy it"),
+                    ("A part’s name", "Click to choose everything in it, drag to move it, ⌥ to copy it"),
                     ("Bar numbers", "Click to move the playhead, drag to loop"),
                     ("Two recordings that overlap", "They crossfade by themselves"),
                 ]
@@ -716,20 +713,20 @@ struct HelpView: View {
                 "Singing",
                 [
                     ("Red button", "Record that voice. The song plays along"),
-                    ("I, or ⌃I", "Input monitoring: hear yourself through the track's effects. Use headphones"),
+                    ("I, or ⌃I", "Input monitoring: hear yourself through the track’s effects. Use headphones"),
                     ("Sing it again", "Adds a take. Choose whether you hear the new one, the earlier one, or both at once"),
                     ("Sing a few bars again", "Drag across them on the track, then record. Everything around them stays"),
                     ("⌥-click a record button", "That track records along with the others, from its own input"),
                     (
                         "Guide melody",
-                        "Notes with your words on them, to sing along to.\(ai ? " Write them yourself, or ask Claude." : "") They're never in the finished song"
+                        "Notes with your words on them, to sing along to.\(ai ? " Write them yourself, or ask Claude." : "") They’re never in the finished song"
                     ),
                     ("Level and tuning", "Set once for a voice. Every later take has them"),
                     ("Microphone", "Choose it and check its level under the voices"),
                     ("Click a take", "Use that take there. Drag across it to use only a part"),
                     ("The speaker on a take", "Play all of it together with the others, or silence it"),
                     ("Noise Reduction", "In the track settings, for hiss, hum and cheap microphones"),
-                    ("Save as Sample", "Two-finger click a region to have it in every song, like a producer tag"),
+                    ("Save as Sample", "Control-click a region to have it in every song, like a producer tag"),
                 ]
             ),
             (
@@ -744,15 +741,16 @@ struct HelpView: View {
                 "Everything Else",
                 [
                     ("⌘1, ⌘2, ⌘3, ⌘4", "Steps, piano roll, mixer, lyrics"), ("⌘5", "Versions: hear, compare and bring back"),
-                    ("⌘6, ⌘7", "Automation, track settings"), ("⌥⌘S, ⌥⌘I", "Show or hide the browser and the inspector"),
-                    ("⌥⌘N", "New region at the playhead"), ("⌘P", "The song as sheet music, to print"),
+                    ("⌘6", "Automation"), ("⌃⌘S, ⌥⌘I", "Show or hide the browser and the inspector"),
+                    ("⌘F", "Find a sound, or a song in the list of songs"),
+                    ("⌥⌘N", "New region at the playhead"), ("⌘P", "Print the song as sheet music"),
                     (
                         "⌘B",
-                        "Choose a sound: type what you're after, ↓ to hear the next one, Return to keep it. \(Keys.stepKeys) steps through all of them"
+                        "Choose a sound: type what you’re after, ↓ to hear the next one, Return to keep it. \(Keys.stepKeys) steps through all of them"
                     ), ("Double-click a slider", "Put it back to where it normally is"), ("⌘K", "Musical typing: a keyboard on screen"),
                     ("⌘I", "Import audio or MIDI"), ("⌘E", "Export the song, stems or MIDI"),
                     ("⌘J, ⇧⌘J", ai ? "Ask Claude, start a new chat" : ""),
-                    ("Two-finger click a slider", "Automate it, or assign a MIDI controller"),
+                    ("Control-click a slider", "Automate it, or assign a MIDI controller"),
                     ("⌘S", "Save a version you can come back to. The song itself is always saved"),
                 ]
             ),
@@ -763,7 +761,11 @@ struct HelpView: View {
             ForEach(groups, id: \.0) { g in
                 SwiftUI.Section(g.0) {
                     ForEach(g.1.filter { !$0.1.isEmpty }, id: \.0) { r in
-                        LabeledContent(r.0) { Text(r.1).multilineTextAlignment(.trailing) }
+                        // Two columns, so the eye finds the start of every line.
+                        HStack(alignment: .firstTextBaseline, spacing: 16) {
+                            Text(r.0).frame(width: 190, alignment: .leading)
+                            Text(r.1).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        }.accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -792,7 +794,7 @@ private struct NewerClaude: View {
                     ).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button(chat.stuck ? "Try Again" : "Update") { chat.update() }.buttonStyle(.bordered).controlSize(.small).help(
-                        "Has Claude Code on this Mac update itself, to version \(version.needs) or newer. Your chats stay as they are")
+                        "Update Claude Code to version \(version.needs) or newer. Your chats stay")
                     Button("Not Now", systemImage: "xmark") { chat.skipVersion() }.labelStyle(.iconOnly).buttonStyle(.borderless).help(
                         "Hide this until there\u{2019}s another new model")
                 }

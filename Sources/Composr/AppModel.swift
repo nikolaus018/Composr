@@ -94,7 +94,7 @@ enum PartTab: String, CaseIterable {
     var undoName: String { undoing ?? "Undo" }
     var redoName: String { redoing ?? "Redo" }
     /// Shown until a save works again: losing work quietly is the worst thing an app like this can do.
-    private(set) var saveError: String?
+    var saveError: String?
     /// The song as it was created. If it's left like that, its file goes again.
     @ObservationIgnored private var fresh: Song?
     // Selection
@@ -458,6 +458,10 @@ enum PartTab: String, CaseIterable {
     let movie = MoviePlayer()
     /// The window with the sheet music is wanted.
     var scoring = false
+    /// And its print window with it.
+    var printing = false
+    /// Counts up when the cursor is wanted in the search field above the songs.
+    var songSearch = 0
     var showsHidden = false
     /// Draws what changes over time across the regions of each track.
     var showsCurves = UserDefaults.standard.object(forKey: "showsCurves") as? Bool ?? true {
@@ -1162,7 +1166,7 @@ enum PartTab: String, CaseIterable {
         if s.tempo != song.tempo, s.tempoTrack == song.tempoTrack, s.tempoTrack?.first?.beat ?? 1 < 0.01 { s.tempoTrack![0].bpm = s.tempo }
         guard s != song else { return }
         if let n = Song.broken(lock: song, s) {
-            notice = "\(n) is locked, so nothing was changed. Two-finger click its name to unlock it."
+            notice = "\(n) is locked, so nothing was changed. Control-click its name to unlock it."
             return
         }
         if !marked {
@@ -1473,6 +1477,15 @@ enum PartTab: String, CaseIterable {
                     }
                 }
             }
+        }
+    }
+    /// ⌘F: into the search field of the songs, or of the browser.
+    func search() {
+        if showStart || !isOpen {
+            songSearch += 1
+        } else {
+            browsing = true
+            browser.cursor = .search
         }
     }
     /// Closed, the browser gives the keyboard back to the song. SwiftUI would hand it to the next text it finds, and Space and the notes you play went into the lyrics.

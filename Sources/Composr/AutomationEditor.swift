@@ -46,7 +46,7 @@ struct AutomationEditor: View {
                             }
                         }
                     }
-                }.fixedSize().help("What changes over time. A checkmark means it already does.")
+                }.fixedSize().help("What changes over time. A checkmark means it already does")
                 // All of it or nothing: beside open panels only the first word was left.
                 ViewThatFits(in: .horizontal) {
                     Text(
@@ -60,7 +60,7 @@ struct AutomationEditor: View {
                 Picker("Record", selection: Bindable(app).autoWrite) {
                     ForEach(AutomationMode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.fixedSize().help(
-                    "Move any control while the song plays and it’s written down. Touch: until you let go. Latch: until the song stops.")
+                    "Write down what you move while the song plays: Touch until you let go, Latch until it stops")
                 Menu("Shapes") {
                     Button("Fade In") { put([AutomationPoint(0, 0), AutomationPoint(len, rest())]) }
                     Button("Fade Out") { put([AutomationPoint(0, rest()), AutomationPoint(len, 0)]) }
@@ -89,15 +89,8 @@ struct AutomationEditor: View {
         }.padding(.horizontal, 16).padding(.bottom, 14)
     }
     private func pick(_ t: String, _ n: String) -> some View {
-        Button {
-            app.automating = t
-        } label: {
-            if app.automation(track.id).contains(where: { $0.target == t }) {
-                Label(n, systemImage: "checkmark")
-            } else {
-                Text(n)
-            }
-        }
+        Toggle(
+            n, isOn: Binding(get: { app.automation(track.id).contains { $0.target == t } }, set: { _ in app.automating = t }))
     }
     private func macros() -> [(String, String)] {
         guard let s = track.sound else { return [] }

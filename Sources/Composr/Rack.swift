@@ -106,7 +106,7 @@ struct ChannelName: View, @MainActor Equatable {
         HStack(spacing: 7) {
             RoundedRectangle(cornerRadius: 2).fill(Look.hue(row.hue)).frame(width: 3, height: 20)
             HStack(spacing: 3) {
-                LetterToggle(letter: "M", name: "Mute", on: row.off, tint: .red) { mute(kit) }
+                LetterToggle(letter: "M", name: "Mute", on: row.off, tint: .cyan) { mute(kit) }
                 LetterToggle(letter: "S", name: "Solo", on: alone, tint: .yellow) { app.solo(row.track, pad: kit ? row.pitch : nil) }
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -182,7 +182,7 @@ struct ChannelName: View, @MainActor Equatable {
                         naming = false
                         return true
                     }
-                }.padding(14)
+                }.padding(14).presentationBackground(Look.over)
             }
             .contextMenu { menu(t, kit, own) }.accessibilityElement(children: .contain).accessibilityLabel(
                 kit ? "\(row.name), \(t?.name ?? "")" : row.name
@@ -373,7 +373,7 @@ struct InputLevel: View {
                     Path(roundedRect: CGRect(x: 0, y: s.height * (1 - q), width: s.width, height: s.height * q), cornerRadius: 2),
                     with: .color(v > 0.98 ? .red : v > 0.7 ? .orange : .green))
             }
-        }.frame(width: 5, height: 24).help("Microphone level. Aim for the upper half, without red.").accessibilityLabel("Microphone level")
+        }.frame(width: 5, height: 24).help("Microphone level. Aim for the upper half, without red").accessibilityLabel("Microphone level")
     }
 }
 /// Which microphone is used and how loud it is, right where you're about to sing.
@@ -487,8 +487,8 @@ struct LetterToggle: View {
     var letter: String, name: String, on: Bool, tint: Color, about: String? = nil, flip: () -> Void
     var body: some View {
         Button(action: flip) {
-            Text(letter).font(.system(size: 10, weight: .bold)).foregroundStyle(
-                on ? AnyShapeStyle(tint == .yellow ? Color.black : .white) : AnyShapeStyle(.secondary)
+            Text(letter).font(.subheadline.weight(.medium)).foregroundStyle(
+                on ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary)
             ).frame(width: 18, height: 18).background(
                 on ? AnyShapeStyle(tint) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 4)
             ).contentShape(Rectangle())

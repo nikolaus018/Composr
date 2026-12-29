@@ -40,7 +40,7 @@ struct ScoreView: View {
                             }.padding(20).frame(maxWidth: .infinity)
                         }.onChange(of: app.playing) {
                             if app.playing, let i = here(parts[0]), let p = pages.rect(bar: i)?.page {
-                                withAnimation { s.scrollTo(p, anchor: .top) }
+                                withAnimation(Look.still ? nil : .default) { s.scrollTo(p, anchor: .top) }
                             }
                         }
                     }
@@ -61,7 +61,14 @@ struct ScoreView: View {
                 Button("Print", systemImage: "printer") { ScorePaper.run(pages) }.disabled(parts.isEmpty).keyboardShortcut("p").help(
                     "Print (⌘P)")
             }
-        }.navigationTitle(app.isOpen ? app.song.name : "Score").onAppear {
+        }.navigationTitle(app.isOpen ? app.song.name : "Score").task(id: app.printing) {
+            guard app.printing else { return }
+            // The window has to be there first, or there's nothing to hang the print window on.
+            try? await Task.sleep(for: .seconds(0.4))
+            guard !Task.isCancelled, app.printing else { return }
+            app.printing = false
+            if parts.isEmpty { beep() } else { ScorePaper.run(pages) }
+        }.onAppear {
             if !chosen { track = app.track.flatMap { $0.kind == .audio || $0.kind == .bus ? nil : $0.id } }
             chosen = true
         }.onDisappear { app.scoring = false }

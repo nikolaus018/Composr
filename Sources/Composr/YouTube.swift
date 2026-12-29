@@ -133,7 +133,7 @@ private struct SignInPage: View {
                         Menu("Use the Sign-In from a Browser") {
                             ForEach(Login.browsers, id: \.id) { b in Button(b.name) { y.borrow(b.id) } }
                         }.fixedSize().disabled(y.working).help(
-                            "If Google won’t let you sign in here. macOS may ask for permission to read that browser’s cookies.")
+                            "Use that browser’s sign-in. macOS may ask for permission to read its cookies")
                         if y.working { ProgressView().controlSize(.small) }
                     }
                 }

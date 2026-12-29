@@ -141,7 +141,7 @@ struct MovieView: View {
                                     app.edit("movie", label: "Move Movie") { $0.movie?.offset = v }
                                     return true
                                 }
-                            }.help("Seconds into the movie where the song begins. Below zero the movie starts in the middle of the song")
+                            }.help("Seconds into the movie where the song begins")
                             Toggle("Movie Sound", isOn: Bindable(m).hears).disabled(m.facts?.sound == false)
                             Spacer()
                             if let b = m.busy {

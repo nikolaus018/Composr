@@ -47,7 +47,7 @@ struct RepairSection: View {
                         }
                     }
                 }
-            }.help("Listens for S sounds, breaths and shrill moments that hurt, and turns down only those.")
+            }.help("Turn down S sounds, breaths and shrill moments that hurt, and nothing else")
         } header: {
             HStack {
                 Text("Repair")
@@ -124,14 +124,14 @@ struct HarmonySection: View {
                 Picker("Notes From", selection: Binding(get: { h.chords }, set: { x in change(nil) { $0.harmonies?.chords = x } })) {
                     Text("Scale").tag(false)
                     Text("Chords").tag(true)
-                }.help("Scale keeps the same distance to your voice. Chords picks the notes of the chord that’s playing.")
+                }.help("Scale keeps the same distance to your voice. Chords follows the chord that’s playing")
                 LabeledContent("Bars") {
                     Field(prompt: "All", value: h.bars(start: clip.start, bar: bar), width: 120) { t in
                         guard let s = Harmonies.bars(t, start: clip.start, bar: bar) else { return false }
                         change(nil) { $0.harmonies?.only = s.isEmpty ? nil : s }
                         return true
                     }
-                }.help("Where the harmonies sing, like 9–16, 33–40. Leave it empty for everywhere.")
+                }.help("Where the harmonies sing, like 9–16, 33–40. Leave it empty for everywhere")
             }
             Menu("Add Harmony", systemImage: "plus") {
                 ForEach(HarmonyVoice.common, id: \.self) { s in Button(HarmonyVoice.name(s)) { add(s) } }
@@ -179,7 +179,7 @@ struct TimingSection: View {
                 ) {
                     Text("None").tag("")
                     ForEach(others) { Text($0.name).tag($0.id) }
-                }.help("Moves every word to where the other voice sings it. For doubles and harmonies.")
+                }.help("Moves every word to where the other voice sings it. For doubles and harmonies")
                 if to != nil, let a = clip.align {
                     Slide(
                         name: "Tightness", value: a.amount, range: 0...1, reset: 1, text: "\(Int((a.amount * 100).rounded()))%",

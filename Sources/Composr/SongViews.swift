@@ -32,7 +32,7 @@ struct MixView: View {
                         }
                         // The chosen track is in view, wherever it was chosen.
                         .onAppear { if let t = app.trackID { sv.scrollTo(t) } }
-                        .onChange(of: app.trackID) { if let t = app.trackID { withAnimation { sv.scrollTo(t) } } }
+                        .onChange(of: app.trackID) { if let t = app.trackID { withAnimation(Look.still ? nil : .default) { sv.scrollTo(t) } } }
                     }
                     if let m = app.song.master {
                         Divider()
@@ -121,7 +121,7 @@ struct ChannelStrip: View, @MainActor Equatable {
                         ForEach(buses) { b in
                             let db = track.sends[b.id] ?? -60
                             HStack(spacing: 5) {
-                                Text(b.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(width: 36, alignment: .leading)
+                                Text(b.name).font(.caption2.weight(.regular)).foregroundStyle(.secondary).lineLimit(1).frame(width: 36, alignment: .leading)
                                 Slider(
                                     value: Binding(
                                         get: { Send.percent(db) / 100 },
@@ -194,13 +194,13 @@ struct ChannelStrip: View, @MainActor Equatable {
                     else { return false }
                     app.editTrack(track.id, label: "Change Volume") { $0.volume = max(-60, v) }
                     return true
-                }.help("Volume in dB. Type a number, or double-click the fader for 0.")
+                }.help("Volume in dB. Type a number, or double-click the fader for 0")
                 PeakLabel(strip: strip).frame(width: 40)
             }
             if track.kind != .master {
                 HStack(spacing: 6) {
                     if track.kind == .audio { MonitorToggle(track: track) }
-                    LetterToggle(letter: "M", name: "Mute", on: track.mute, tint: .red) {
+                    LetterToggle(letter: "M", name: "Mute", on: track.mute, tint: .cyan) {
                         app.editTrack(track.id, label: "Mute") { $0.mute.toggle() }
                     }
                     LetterToggle(letter: "S", name: "Solo", on: track.solo, tint: .yellow) { app.solo(track.id) }
@@ -237,7 +237,7 @@ struct ChannelStrip: View, @MainActor Equatable {
             // The same height for every channel, so the faders line up.
             if !groups.isEmpty {
                 Text(track.group.map { "Group: \($0)" } ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(
-                    "Volume, mute and solo of this group move together. Hold ⌥ to move one alone.")
+                    "Volume, mute and solo move together. Hold ⌥ to move one alone")
             }
         }.padding(.horizontal, 10).padding(.vertical, 12).frame(width: 118).background(
             on ? AnyShapeStyle(.selection.opacity(0.22)) : AnyShapeStyle(.clear)
@@ -311,7 +311,7 @@ struct FaderScale: View {
             for d in [12.0, 6, 0, -6, -12, -20, -30, -45] {
                 let y = (1 - Fader.pos(d)) * (s.height - 24) + 12
                 c.draw(
-                    Text(d == 0 ? "0" : "\(Int(abs(d)))").font(.system(size: 8.5, weight: d == 0 ? .bold : .regular)).foregroundStyle(
+                    Text(d == 0 ? "0" : "\(Int(abs(d)))").font(.caption2.weight(d == 0 ? .bold : .regular)).foregroundStyle(
                         AnyShapeStyle(.secondary)), at: CGPoint(x: s.width / 2, y: y))
             }
         }.accessibilityHidden(true)
@@ -330,11 +330,12 @@ struct PeakLabel: View {
                     d > -0.05 ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)
                 ).frame(maxWidth: .infinity).padding(.vertical, 2).background(
                     d > -0.05 ? AnyShapeStyle(.red) : AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 4))
-        }.buttonStyle(Plain()).help("Peak level. Click to reset.").accessibilityLabel("Peak level").accessibilityValue(
+        }.buttonStyle(Plain()).help("Peak level. Click to reset").accessibilityLabel("Peak level").accessibilityValue(
             d < -80 ? "Silent" : String(format: "%.1f decibels", d))
     }
 }
 struct Fader: View {
+    @Environment(\.appearsActive) private var active
     var db: Double, tint: Color, set: (Double) -> Void
     @State private var from: Double?
     /// More travel around unity, where it matters.
@@ -346,7 +347,7 @@ struct Fader: View {
             let y = (1 - Fader.pos(db)) * H
             ZStack(alignment: .top) {
                 Capsule().fill(.quaternary).frame(width: 4).padding(.vertical, 12)
-                Capsule().fill(Color.accentColor).frame(width: 4, height: max(0, H - y)).offset(y: y + 12)
+                Capsule().fill(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)).frame(width: 4, height: max(0, H - y)).offset(y: y + 12)
                 Rectangle().fill(.tertiary).frame(width: 22, height: 1).offset(y: (1 - Fader.pos(0)) * H + 12)
                 RoundedRectangle(cornerRadius: 6).fill(.white).shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5).overlay {
                     Rectangle().fill(.black.opacity(0.35)).frame(width: 16, height: 1.5)
@@ -388,7 +389,7 @@ struct VersionsView: View {
                         }.tag(c.id).padding(.vertical, 2)
                     }
                 }
-            }.listStyle(.sidebar).frame(width: 250)
+            }.listStyle(.sidebar).scrollContentBackground(.hidden).frame(width: 250)
             Divider()
             VStack(spacing: 0) {
                 if let c = picked.flatMap({ h.commits[$0] }), let other = app.compare?.song {
@@ -442,21 +443,18 @@ struct VersionsView: View {
                         naming = .version
                     }.disabled(clean)
                     Menu(h.head == "main" ? "Main Song" : h.head) {
-                        ForEach(names, id: \.self) { b in
-                            Button {
-                                if b != h.head {
+                        Picker(
+                            "Alternative",
+                            selection: Binding(
+                                get: { h.head },
+                                set: { b in
+                                    guard b != h.head else { return }
                                     app.switchTo(branch: b)
                                     picked = nil
                                     app.endCompare()
-                                }
-                            } label: {
-                                if b == h.head {
-                                    Label(b == "main" ? "Main Song" : b, systemImage: "checkmark")
-                                } else {
-                                    Text(b == "main" ? "Main Song" : b)
-                                }
-                            }
-                        }
+                                })
+                        ) { ForEach(names, id: \.self) { Text($0 == "main" ? "Main Song" : $0).tag($0) } }.pickerStyle(.inline)
+                            .labelsHidden()
                         Divider()
                         Button("New Alternative…") {
                             name = ""

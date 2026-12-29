@@ -512,7 +512,7 @@ extension SelfTest {
                 "Return takes one, and Delete there leaves the song alone", "\(was ?? "-") to \(now ?? "-")")
             a.undo()
             check(a.song.track(kit.id)?.sound?.preset == was, "as one step")
-            await shortcut("s", [.command, .option])
+            await shortcut("s", [.command, .control])
             typing = false
             await wait(0.8)
             check(

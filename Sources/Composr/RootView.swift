@@ -37,12 +37,12 @@ struct RootView: View {
                                     OfferBar(offer: o)
                                     Divider()
                                 }
-                                if app.screen == .mix { MixView() } else { WorkView() }
+                                Group { if app.screen == .mix { MixView() } else { WorkView() } }.notices()
                                 if app.keysOpen, app.screen == .song, app.isPlayable {
                                     Divider()
-                                    KeyStrip().transition(.move(edge: .bottom))
+                                    KeyStrip().transition(Look.still ? .opacity : .move(edge: .bottom))
                                 }
-                            }.notices()
+                            }
                         }.animation(.default, value: app.keysOpen).animation(.default, value: app.assistant.offer?.id)
                         SideColumn(
                             name: "Lyrics", open: app.lyricsOpen, width: app.columns.lyrics, pull: { app.pull(claude: false, to: $0) }
@@ -147,8 +147,9 @@ struct RootView: View {
     }
 }
 extension View {
-    /// Messages lie over the top of what's worked on, inside it. Only the message itself is animated: when one came along with a song that was just being opened, an animation around everything made AppKit measure the window in circles until it gave up.
-    func notices() -> some View { overlay(alignment: .top) { Notices() } }
+    /// Messages lie over the lower edge of what's worked on, like the status bar of the Finder. At the top they covered the bar numbers and Add Track, for as long as a long task took.
+    /// They lie over it instead of taking room of their own, so nothing moves away under the pointer. Only the message itself is animated: when one came along with a song that was just being opened, an animation around everything made AppKit measure the window in circles until it gave up.
+    func notices() -> some View { overlay(alignment: .bottom) { Notices() } }
 }
 private struct Notices: View {
     @Environment(AppModel.self) private var app
@@ -175,7 +176,7 @@ private struct Underway: View {
             if let stop = app.stopFinishing { Button("Stop", action: stop) }
         }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity).background(
             Color(nsColor: .windowBackgroundColor)
-        ).overlay(alignment: .bottom) { VStack(spacing: 0) { Divider() } }.accessibilityElement(children: .contain)
+        ).overlay(alignment: .top) { VStack(spacing: 0) { Divider() } }.accessibilityElement(children: .contain)
             .accessibilityAddTraits(.updatesFrequently)
     }
 }
@@ -195,13 +196,15 @@ struct Notice: View {
         }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity).background(
             Color(nsColor: .windowBackgroundColor)
         ).overlay(
-            alignment: .bottom
+            alignment: .top
         ) {
             VStack(spacing: 0) { Divider() }
         }.task(id: text) {
             try? await Task.sleep(for: .seconds(7))
             if app.notice == text { app.notice = nil }
-        }.accessibilityAddTraits(.updatesFrequently)
+        }.accessibilityElement(children: .contain).onChange(of: text, initial: true) {
+            AccessibilityNotification.Announcement(text).post()
+        }
     }
 }
 
@@ -325,9 +328,9 @@ struct MainToolbar: ToolbarContent {
                 systemImage: app.recording != nil ? "record.circle.fill" : "record.circle"
             ) { app.record() }.foregroundStyle(.red).help(Shortcuts.help("Record on the selected track", "Record", "⌘R")).popover(
                 isPresented: Bindable(app).tunerOpen, arrowEdge: .bottom
-            ) { TunerView() }
+            ) { TunerView().presentationBackground(Look.over) }
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help(
-                Shortcuts.help("Loop part of the song", "Loop", "⇧⌘L") + ". Drag across the bar numbers to choose which.")
+                Shortcuts.help("Loop part of the song. Drag across the bar numbers to choose it", "Loop", "⇧⌘L"))
         }
         ToolbarItem(placement: .principal) {
             Button {
@@ -340,7 +343,7 @@ struct MainToolbar: ToolbarContent {
                     if !app.compact { Text(printed(app.head.key.name)).foregroundStyle(.secondary) }
                 }.padding(.horizontal, 6)
             }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) {
-                SongSettings { settings = false }.frame(width: 320)
+                SongSettings { settings = false }.frame(width: 320).presentationBackground(Look.over)
             }
         }
         // In a small window these two are in the tempo popover only.
@@ -360,29 +363,26 @@ struct MainToolbar: ToolbarContent {
                 }
             }
         }
+        // Everything that opens and closes a part of the window lights up while it's open, all in the same grey, as in Logic.
+        // Blue is for what changes what you hear: loop, metronome and count-in.
+        // One item for all of them: beside an inspector macOS puts single ones into one capsule with Export, whatever space is between.
         ToolbarItem(placement: .primaryAction) {
-            Toggle(
-                "Mixer", systemImage: "slider.vertical.3",
-                isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })
-            ).help(app.screen == .mix ? Shortcuts.help("Back to the song", "Mixer", "⌘3") : Shortcuts.help("Mixer", "Mixer", "⌘3"))
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
-            Toggle("Lyrics", systemImage: "quote.bubble", isOn: Bindable(app).writing).help(
-                Shortcuts.help(app.writing ? "Hide the lyrics" : "Write the lyrics, or sing along", "Lyrics", "⌘4"))
-        }
-        if app.usesClaude {
-            ToolbarItem(placement: .primaryAction) {
-                Toggle("Claude", systemImage: "sparkles", isOn: Bindable(app).claudeOpen).symbolEffect(
-                    .pulse, isActive: !app.claudeOpen && (app.assistant.working != nil || app.assistant.chat.busy)
-                ).help(Shortcuts.help(app.claudeOpen ? "Hide Claude" : "Ask Claude about this song", "Ask Claude\u{2026}", "⌘J"))
-            }
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
-            // Like the button of the sidebar on the other side, it isn't lit: whether it's open can be seen.
-            Button(app.panelOpen ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing") { app.panelOpen.toggle() }.help(
-                Shortcuts.help(app.panelOpen ? "Hide track settings" : "Show track settings", "Panel", "⌥⌘I"))
+            ControlGroup {
+                Toggle(
+                    "Mixer", systemImage: "slider.vertical.3",
+                    isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })
+                ).help(Shortcuts.help(app.screen == .mix ? "Go back to the song" : "Balance the tracks", "Mixer", "⌘3"))
+                Toggle("Lyrics", systemImage: "quote.bubble", isOn: Bindable(app).writing).help(
+                    Shortcuts.help(app.writing ? "Hide the lyrics" : "Write the lyrics, or sing along", "Lyrics", "⌘4"))
+                if app.usesClaude {
+                    Toggle("Claude", systemImage: "sparkles", isOn: Bindable(app).claudeOpen).symbolEffect(
+                        .pulse, isActive: !app.claudeOpen && (app.assistant.working != nil || app.assistant.chat.busy)
+                    ).help(
+                        Shortcuts.help(app.claudeOpen ? "Hide Claude" : "Ask Claude about this song", "Ask Claude\u{2026}", "⌘J"))
+                }
+                Toggle("Inspector", systemImage: "sidebar.trailing", isOn: Bindable(app).panelOpen).help(
+                    Shortcuts.help(app.panelOpen ? "Hide the settings of the track" : "Show the settings of the track", "Panel", "⌥⌘I"))
+            }.tint(Look.lit)
         }
         // What takes the song out of Composr stands apart from what's opened and closed beside it.
         ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -417,120 +417,125 @@ struct SongSettings: View {
     @State private var taps: [Date] = []
     var body: some View {
         Form {
-            LabeledContent("Tempo") {
-                HStack {
-                    Field(value: String(format: "%g", app.song.tempo), width: 64, first: true, done: close) { t in
-                        guard let v = number(t), (20...300).contains(v) else { return false }
-                        app.edit("tempo") { $0.tempo = v }
-                        return true
-                    }
-                    Stepper(
-                        "Tempo",
-                        value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }),
-                        step: 1
-                    ).labelsHidden()
-                }
-            }
-            LabeledContent("Playback Speed") {
-                HStack {
-                    Slider(value: Binding(get: { app.pace }, set: { app.pace = ($0 * 20).rounded() / 20 }), in: 0.5...1.5).resets {
-                        app.pace = 1
-                    }
-                    .accessibilityLabel("Playback Speed").disabled(app.recording != nil)
-                    Text("\(Int((app.pace * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
-                        width: 42, alignment: .trailing)
-                }
-            }.help(
-                "Plays slower or faster without changing the song or its pitch. Sing something hard at 80%: at full speed it fits by itself."
-            )
-            Toggle("Metronome", isOn: Bindable(app).metronome)
-            Picker("Clicks", selection: Bindable(app).click.split) {
-                Text("Every Beat").tag(1)
-                Text("Twice a Beat").tag(2)
-                Text("Three Times a Beat").tag(3)
-                Text("Four Times a Beat").tag(4)
-            }
-            Picker("Click Sound", selection: Bindable(app).click.sound) {
-                Text("Click").tag(0)
-                Text("Wood Block").tag(1)
-                Text("Tone").tag(2)
-            }
-            LabeledContent("Click Volume") { Slider(value: Bindable(app).click.volume, in: 0.1...1).frame(width: 130) }
-            Picker(
-                "Count-In",
-                selection: Binding(
-                    get: { app.countIn ? app.countInBars : 0 },
-                    set: {
-                        app.countIn = $0 > 0
-                        if $0 > 0 { app.countInBars = $0 }
-                    })
-            ) {
-                Text("Off").tag(0)
-                Text("1 Bar").tag(1)
-                Text("2 Bars").tag(2)
-                Text("4 Bars").tag(4)
-            }
-            LabeledContent("Tap Tempo") {
-                Button("Tap") {
-                    let n = Date()
-                    taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]
-                    if taps.count >= 4 {
-                        let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0])
-                        app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) }
-                    }
-                }
-            }
-            Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) {
-                ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) }
-            }
-            Picker("Scale", selection: Binding(get: { app.song.key.scale }, set: { s in app.edit { $0.key = Key($0.key.tonic, s) } })) {
-                ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) }
-            }
-            LabeledContent("From Your Notes") { Button("Detect Key") { app.findKey() } }.help(
-                "Works out the key from the notes in your song")
-            LabeledContent("Tuning (A4)") {
-                HStack {
-                    Field(value: String(format: "%g Hz", app.song.tuning.map(\.a4) ?? Double(440)), width: 76) { t in
-                        guard let v = number(t.replacingOccurrences(of: "Hz", with: "")), (380...480).contains(v) else { return false }
-                        app.tune { $0.a4 = v }
-                        return true
-                    }
-                    Menu("Usual Tunings") {
-                        ForEach([440.0, 432, 441, 442, 443, 415], id: \.self) { v in
-                            Button(String(format: "%g Hz", v)) { app.tune { $0.a4 = v } }
+            SwiftUI.Section {
+                LabeledContent("Tempo") {
+                    HStack {
+                        Field(value: String(format: "%g", app.song.tempo), width: 64, first: true, done: close) { t in
+                            guard let v = number(t), (20...300).contains(v) else { return false }
+                            app.edit("tempo") { $0.tempo = v }
+                            return true
                         }
-                    }.labelsHidden().menuStyle(.borderlessButton).fixedSize()
+                        Stepper(
+                            "Tempo",
+                            value: Binding(get: { app.song.tempo }, set: { v in app.edit("tempo") { $0.tempo = min(300, max(20, v)) } }),
+                            step: 1
+                        ).labelsHidden()
+                        Button("Tap") {
+                            let n = Date()
+                            taps = taps.filter { n.timeIntervalSince($0) < 3 } + [n]
+                            if taps.count >= 4 {
+                                let v = 60 * Double(taps.count - 1) / n.timeIntervalSince(taps[0])
+                                app.edit("tempo") { $0.tempo = min(300, max(20, v.rounded())) }
+                            }
+                        }.help("Tap at least four beats, and the tempo follows")
+                    }
                 }
-            }.help("How high the A above middle C is. 440 Hz is usual everywhere")
-            Picker(
-                "Temperament",
-                selection: Binding(get: { app.song.tuning?.temperament ?? .equal }, set: { v in app.tune { $0.temperament = v } })
-            ) { ForEach(SongTuning.Temperament.allCases, id: \.self) { Text($0.title).tag($0) } }.help(
-                "How the notes stand to each other. Equal is usual. The others are purer in the song\u{2019}s key and rougher in keys far from it"
-            )
-            LabeledContent("Transpose Song") {
-                HStack {
-                    ForEach([("Down", "minus", -1), ("Up", "plus", 1)], id: \.0) { n, i, d in
-                        Button {
-                            app.transposeSong(d)
-                        } label: {
-                            Image(systemName: i).frame(width: 12, height: 12)
-                        }.accessibilityLabel("Transpose \(n)")
+                Picker(
+                    "Time Signature",
+                    selection: Binding(
+                        get: { "\(app.song.meterTop)/\(app.song.meterBottom)" },
+                        set: { v in
+                            let p = v.split(separator: "/").compactMap { Int($0) }
+                            app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1], from: 0) }
+                        })
+                ) {
+                    let usual = ["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"]
+                    let now = "\(app.song.meterTop)/\(app.song.meterBottom)"
+                    ForEach(usual + (usual.contains(now) ? [] : [now]), id: \.self) { Text($0).tag($0) }
+                }
+                LabeledContent("Playback Speed") {
+                    HStack {
+                        Slider(value: Binding(get: { app.pace }, set: { app.pace = ($0 * 20).rounded() / 20 }), in: 0.5...1.5).resets {
+                            app.pace = 1
+                        }
+                        .accessibilityLabel("Playback Speed").disabled(app.recording != nil)
+                        Text("\(Int((app.pace * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
+                            width: 42, alignment: .trailing)
+                    }
+                }.help(
+                    "Play slower or faster, at the same pitch. What you record fits at full speed"
+                )
+            }
+            SwiftUI.Section {
+                Toggle("Metronome", isOn: Bindable(app).metronome)
+                Picker("Clicks", selection: Bindable(app).click.split) {
+                    Text("Every Beat").tag(1)
+                    Text("Twice a Beat").tag(2)
+                    Text("Three Times a Beat").tag(3)
+                    Text("Four Times a Beat").tag(4)
+                }
+                Picker("Click Sound", selection: Bindable(app).click.sound) {
+                    Text("Click").tag(0)
+                    Text("Wood Block").tag(1)
+                    Text("Tone").tag(2)
+                }
+                LabeledContent("Click Volume") { Slider(value: Bindable(app).click.volume, in: 0.1...1).frame(width: 130) }
+                Picker(
+                    "Count-In",
+                    selection: Binding(
+                        get: { app.countIn ? app.countInBars : 0 },
+                        set: {
+                            app.countIn = $0 > 0
+                            if $0 > 0 { app.countInBars = $0 }
+                        })
+                ) {
+                    Text("Off").tag(0)
+                    Text("1 Bar").tag(1)
+                    Text("2 Bars").tag(2)
+                    Text("4 Bars").tag(4)
+                }
+            }
+            SwiftUI.Section {
+                Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) {
+                    ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) }
+                }
+                Picker("Scale", selection: Binding(get: { app.song.key.scale }, set: { s in app.edit { $0.key = Key($0.key.tonic, s) } })) {
+                    ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) }
+                }
+                LabeledContent("Key from Your Notes") { Button("Detect") { app.findKey() } }
+                LabeledContent("Transpose Song") {
+                    HStack {
+                        ForEach([("Down", "minus", -1), ("Up", "plus", 1)], id: \.0) { n, i, d in
+                            Button {
+                                app.transposeSong(d)
+                            } label: {
+                                Image(systemName: i).frame(width: 12, height: 12)
+                            }.accessibilityLabel("Transpose \(n)")
+                        }
                     }
                 }
             }
-            Picker(
-                "Time Signature",
-                selection: Binding(
-                    get: { "\(app.song.meterTop)/\(app.song.meterBottom)" },
-                    set: { v in
-                        let p = v.split(separator: "/").compactMap { Int($0) }
-                        app.edit(label: "Change Time Signature") { $0.setMeter(p[0], p[1], from: 0) }
-                    })
-            ) {
-                let usual = ["4/4", "3/4", "2/4", "5/4", "7/4", "6/8", "7/8", "9/8", "12/8"]
-                let now = "\(app.song.meterTop)/\(app.song.meterBottom)"
-                ForEach(usual + (usual.contains(now) ? [] : [now]), id: \.self) { Text($0).tag($0) }
+            SwiftUI.Section {
+                LabeledContent("Tuning") {
+                    HStack {
+                        Field(value: String(format: "%g Hz", app.song.tuning.map(\.a4) ?? Double(440)), width: 76) { t in
+                            guard let v = number(t.replacingOccurrences(of: "Hz", with: "")), (380...480).contains(v) else { return false }
+                            app.tune { $0.a4 = v }
+                            return true
+                        }
+                        Menu("Usual Tunings", systemImage: "chevron.down") {
+                            ForEach([440.0, 432, 441, 442, 443, 415], id: \.self) { v in
+                                Button(String(format: "%g Hz", v)) { app.tune { $0.a4 = v } }
+                            }
+                        }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
+                    }
+                }.help("How high the A above middle C is. 440 Hz is usual")
+                Picker(
+                    "Temperament",
+                    selection: Binding(get: { app.song.tuning?.temperament ?? .equal }, set: { v in app.tune { $0.temperament = v } })
+                ) { ForEach(SongTuning.Temperament.allCases, id: \.self) { Text($0.title).tag($0) } }.help(
+                    "Equal is usual. The others are purer in the song\u{2019}s key and rougher in distant ones"
+                )
             }
         }.formStyle(.grouped)
     }
@@ -637,7 +642,7 @@ struct KeyStrip: View {
                             at: CGPoint(x: r.midX, y: h - 10))
                     } else if p % 12 == 0 {
                         c.draw(
-                            Text(noteName(p)).font(.system(size: 9)).foregroundColor(.black.opacity(0.4)),
+                            Text(noteName(p)).font(.caption2.weight(.regular)).foregroundColor(.black.opacity(0.4)),
                             at: CGPoint(x: r.midX, y: h - 9))
                     }
                 }

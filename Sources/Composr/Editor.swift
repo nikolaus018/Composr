@@ -88,7 +88,7 @@ struct CountIn: View {
             if b < -0.001, n < 32 {
                 Text("\(n)").font(.system(size: 150, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.red).opacity(
                     1 - part * 0.6
-                ).scaleEffect(1 - part * 0.12).frame(maxWidth: .infinity, maxHeight: .infinity)
+                ).scaleEffect(Look.still ? 1 : 1 - part * 0.12).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -120,7 +120,7 @@ struct EditorBar: View {
             if app.recording == nil, let u = app.use, app.song.isLinked(u.section) {
                 Menu("Linked", systemImage: "link") {
                     Button("Unlink from Its Copies") { app.edit(label: "Unlink") { $0.unlink(u.id) } }
-                }.fixedSize().help("This region has linked copies. What you change here changes in all of them.")
+                }.fixedSize().help("What you change here changes in all linked copies")
             }
             if app.recording != nil {
                 Spacer()
@@ -137,15 +137,7 @@ struct EditorBar: View {
                     Label("Stop", systemImage: "stop.fill")
                 }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)")
             } else if app.tab == .automation {
-                Menu(app.track?.name ?? "") {
-                    ForEach(app.song.tracks.filter { $0.kind != .master }) { x in
-                        Button {
-                            app.trackID = x.id
-                        } label: {
-                            if x.id == app.trackID { Label(x.name, systemImage: "checkmark") } else { Text(x.name) }
-                        }
-                    }
-                }.fontWeight(.semibold).fixedSize().help("Which track you’re automating")
+                TrackChoice(app.song.tracks.filter { $0.kind != .master || $0.id == app.trackID }, on: app.trackID).equatable().help("Which track you’re automating")
                 Spacer()
             } else if app.pane == .steps, app.track?.kind != .audio, app.track?.kind != .instrument {
                 ViewThatFits(in: .horizontal) {
@@ -164,6 +156,32 @@ struct EditorBar: View {
         }.menuStyle(.button).buttonStyle(.borderless).lineLimit(1).padding(.horizontal, 14).frame(
             minWidth: 0, maxWidth: .infinity, alignment: .leading
         ).clipped()
+    }
+}
+/// Which track is open in the editor. A pop-up button has all its items made each time, so it's only drawn again when they changed and not with every note that's moved.
+struct TrackChoice: View, @MainActor Equatable {
+    struct Item: Equatable, Identifiable { var id: ID, name: String }
+    @Environment(AppModel.self) private var app
+    var all: [Item], on: ID?
+    init(_ l: [Track], on: ID?) {
+        all = l.map { Item(id: $0.id, name: $0.name) }
+        self.on = on
+    }
+    static func == (a: Self, b: Self) -> Bool { a.all == b.all && a.on == b.on }
+    var body: some View {
+        Picker("Track", selection: Binding(get: { on ?? "" }, set: { app.trackID = $0 })) { ForEach(all) { Text($0.name).tag($0.id) } }
+            .labelsHidden().fixedSize()
+    }
+}
+struct SnapChoice: View, @MainActor Equatable {
+    @Environment(AppModel.self) private var app
+    var on: Double
+    static func == (a: Self, b: Self) -> Bool { a.on == b.on }
+    private static let all = [("Beat", 1), ("1/8", 0.5), ("1/16", 0.25), ("1/32", 0.125), ("Triplets", 1.0 / 3), ("Off", 1.0 / 96)]
+    var body: some View {
+        Picker(
+            "Snap", selection: Binding(get: { Self.all.first { abs($0.1 - on) < 0.001 }?.1 ?? 1.0 / 96 }, set: { app.snap = $0 })
+        ) { ForEach(Self.all, id: \.1) { Text($0.0).tag($0.1) } }.fixedSize()
     }
 }
 /// `less` leaves out what matters least first, so the bar fits any width and never pushes the rest of the window aside.
@@ -197,14 +215,13 @@ struct StepsBar: View {
                 } message: {
                     Text("From 1 to 512 bars.")
                 }
-            Menu(["0.25": "1/16 Steps", "0.125": "1/32 Steps", "0.5": "1/8 Steps"][String(grid)] ?? "Triplets") {
-                Picker("Steps", selection: Binding(get: { grid }, set: { g in app.setGrid(g) })) {
-                    Text("1/8 Steps").tag(0.5)
-                    Text("1/16 Steps").tag(0.25)
-                    Text("1/32 Steps").tag(0.125)
-                    Text("Triplets").tag(1.0 / 3)
-                }.pickerStyle(.inline).labelsHidden()
-            }.fixedSize().help("How finely the steps divide the bar")
+            Picker("Steps", selection: Binding(get: { grid }, set: { g in app.setGrid(g) })) {
+                Text("1/8 Steps").tag(0.5)
+                Text("1/16 Steps").tag(0.25)
+                Text("1/32 Steps").tag(0.125)
+                Text("Triplets").tag(1.0 / 3)
+                if ![0.5, 0.25, 0.125, 1.0 / 3].contains(grid) { Text("Other").tag(grid) }
+            }.labelsHidden().fixedSize().help("How finely the steps divide the bar")
             if less < 2 {
                 HStack(spacing: 6) {
                     if less < 1 { Text("Swing").foregroundStyle(.secondary) }
@@ -240,15 +257,7 @@ struct RollBar: View {
             let has = app.part?.lanes.isEmpty == false
             if let t = app.track, t.kind != .drums {
                 if less < 3 {
-                    Menu(t.name) {
-                        ForEach(tunes) { x in
-                            Button {
-                                app.trackID = x.id
-                            } label: {
-                                if x.id == t.id { Label(x.name, systemImage: "checkmark") } else { Text(x.name) }
-                            }
-                        }
-                    }.fontWeight(.semibold).fixedSize().help("Which track you’re writing for")
+                    TrackChoice(tunes, on: t.id).equatable().help("Which track you’re writing for")
                 }
                 if t.kind == .instrument {
                     Button {
@@ -266,7 +275,7 @@ struct RollBar: View {
                     }.help(Shortcuts.help("Change the sound", "Choose Sound…", "⌘B")).popover(
                         isPresented: $app.choosing, arrowEdge: .bottom
                     ) {
-                        SoundList().frame(width: 280, height: 440)
+                        SoundList().frame(width: 280, height: 440).presentationBackground(Look.over)
                     }
                 }
             }
@@ -277,10 +286,7 @@ struct RollBar: View {
                 if !app.picked.isEmpty {
                     SelectionBar(less: less)
                 } else {
-                    Menu("Snap: \(snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "Off")") {
-                        Picker("Snap", selection: $app.snap) { ForEach(snaps, id: \.1) { Text($0.0).tag($0.1) } }.pickerStyle(.inline)
-                            .labelsHidden()
-                    }.fixedSize().help("What notes snap to. Hold ⌘ to ignore it.")
+                    SnapChoice(on: app.snap).equatable().help("What notes snap to. Hold ⌘ to ignore it")
                     if has {
                         Menu(less > 0 ? "Groove" : "Groove: \(app.song.feel(app.part?.feel)?.name ?? "Straight")") {
                             Picker(
@@ -306,15 +312,12 @@ struct RollBar: View {
                                 app.side = .part
                                 app.inspecting = true
                             }
-                        }.fixedSize().help("Swing and feel for this region. The notes themselves stay where you put them.")
+                        }.fixedSize().help("Swing and feel for this region. The notes stay where you put them")
                     }
                 }
                 MoreMenu()
             }
         }
-    }
-    private var snaps: [(String, Double)] {
-        [("Beat", 1), ("1/8", 0.5), ("1/16", 0.25), ("1/32", 0.125), ("Triplets", 1.0 / 3), ("Off", 1.0 / 96)]
     }
 }
 struct AudioBar: View {
@@ -351,7 +354,7 @@ struct AudioBar: View {
                                 separator: ", ")
                         ).tag(n)
                     }
-                }.labelsHidden().fixedSize().help("These takes sound together. Choose which one to tune.")
+                }.labelsHidden().fixedSize().help("These takes sound together. Choose which one to tune")
             }
             Picker("View", selection: $app.tuning) {
                 Text(c.takes.count > 1 ? "Takes" : "Waveform").tag(false)
@@ -445,7 +448,7 @@ struct MoreMenu: View {
             }
             Divider()
             Button("Delete All Notes", role: .destructive) { app.setNotes([]) }.disabled(!has)
-        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().popover(isPresented: $chords, arrowEdge: .bottom) { ChordField() }
+        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().popover(isPresented: $chords, arrowEdge: .bottom) { ChordField().presentationBackground(Look.over) }
     }
 }
 /// The chords under the region, typed. They light up the matching rows in the piano roll.
@@ -489,7 +492,7 @@ struct ReviewBar: View {
                 if r.over {
                     Toggle("Keep Earlier Notes", isOn: Binding(get: { r.keep }, set: { app.choosePass(r.choice, keep: $0) })).toggleStyle(
                         .checkbox
-                    ).fixedSize().padding(.leading, 4).help("Turn this off to replace them with what you just played.")
+                    ).fixedSize().padding(.leading, 4).help("Turn this off to replace them with what you just played")
                 }
                 Spacer()
                 Button("Done") { app.review = nil }.buttonStyle(.borderedProminent)
@@ -512,7 +515,7 @@ struct OverlapBar: View {
                 Picker("Take", selection: Binding(get: { o.keep }, set: { app.keep($0) })) {
                     ForEach(AppModel.Overlap.Keep.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().fixedSize().help(
-                    "Both plays them together. All takes are kept either way, and the speaker beside each take turns it on or off later.")
+                    "All takes are kept. The speaker beside each one turns it on or off later")
                 Spacer()
                 Button("Done") { app.overlap = nil }.buttonStyle(.borderedProminent)
             }.padding(.horizontal, 16)

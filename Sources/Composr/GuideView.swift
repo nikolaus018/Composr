@@ -137,7 +137,7 @@ struct GuideBar: View {
                     Spacer()
                 } else {
                     Toggle("Play Melody", isOn: Binding(get: { app.hearsGuide }, set: { app.hearGuide($0) })).toggleStyle(.switch)
-                        .help("Hear the melody while the song plays and while you record. Exports leave it out")
+                        .help("Hear the melody while you play and record. Exports leave it out")
                     Spacer()
                     Menu("Melody", systemImage: "ellipsis.circle") {
                         Button("Edit in Piano Roll") { app.openGuide() }

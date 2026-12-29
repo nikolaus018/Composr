@@ -184,7 +184,7 @@ struct BringTracksView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    TextField("Search Songs", text: $query).textFieldStyle(.roundedBorder).padding(10)
+                    SearchBox(text: $query, prompt: "Search Songs").padding(10)
                     List(songs, id: \.self, selection: $from) { Text($0.deletingPathExtension().lastPathComponent).lineLimit(1) }
                 }.frame(width: 240)
                 Divider()

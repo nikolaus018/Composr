@@ -54,11 +54,11 @@ struct MySoundsMenu: View {
         let _ = app.browser.saved
         let drums = track.kind == .drums
         let names = Shelf.now.soundNames.filter { Library.preset(Shelf.now.sounds?[$0]?.sound.preset ?? "").isDrums == drums }
-        Menu("My Sounds", systemImage: "star") {
+        LabeledContent("My Sounds") { Menu("Choose") {
             ForEach(names, id: \.self) { n in Button(n) { app.useMine(n, on: track.id) } }
             if !names.isEmpty { Divider() }
             Button("Save This Sound\u{2026}") { app.saveSound(track.id) }.disabled(!SavedSound.can(track))
-        }.fixedSize().help("Keep this sound with its effects for every song, or use one you kept")
+        }.fixedSize() }.help("Keep this sound with its effects for every song, or use one you kept")
     }
 }
 /// More sounds on the same keys, or on some of them.
@@ -68,16 +68,18 @@ struct LayerSettings: View {
     var body: some View {
         let layers = track.layers ?? []
         SwiftUI.Section {
-            HStack {
-                Menu("Add Layer", systemImage: "plus") {
+            LabeledContent("Add Layer") {
+                Menu("Choose") {
                     ForEach(Library.categories.filter { $0 != "Drums" }, id: \.self) { c in
                         Menu(c) {
                             ForEach(Library.presets.filter { $0.category == c }) { p in Button(p.name) { app.addLayer(p, to: track.id) } }
                         }
                     }
                 }.fixedSize()
-                if !layers.isEmpty {
-                    Menu("Split Keyboard", systemImage: "rectangle.split.2x1") {
+            }
+            if !layers.isEmpty {
+                LabeledContent("Split Keyboard") {
+                    Menu("Choose") {
                         ForEach([36, 48, 60, 72], id: \.self) { k in
                             Button("At \(noteName(k))") { app.split(track.id, at: k) }
                         }

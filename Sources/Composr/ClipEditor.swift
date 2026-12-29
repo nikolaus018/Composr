@@ -65,7 +65,7 @@ struct AudioEditor: View {
                 ? "\(silent(c)) silent take\(silent(c) == 1 ? " is" : "s are") hidden. The menu \u{22EF} above shows \(silent(c) == 1 ? "it" : "them") again."
                 : c.takes.count > 1
                     ? "Drag across a take to use it there, or across the bar on top to choose a piece: Delete cuts it out."
-                    : "Drag across the waveform to choose a piece: Delete cuts it out, a two-finger click offers more."
+                    : "Drag across the waveform to choose a piece: Delete cuts it out, a Control-click offers more."
     }
 }
 /// The last few seconds of what the microphone hears, while it records.

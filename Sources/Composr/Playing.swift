@@ -212,7 +212,7 @@ extension AppModel {
         }
         // Said before anybody plays, not after.
         if let l = song.tracks.first(where: { $0.locked == true && ($0.id == t.id || t.kind == .audio && armed.contains($0.id)) }) {
-            notice = "\(l.name) is locked. Two-finger click its name and choose Unlock Track to record on it."
+            notice = "\(l.name) is locked. Control-click its name and choose Unlock Track to record on it."
             return
         }
         if t.kind == .audio {

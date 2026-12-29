@@ -9,8 +9,14 @@ enum Look {
         well = Color(nsColor: .textBackgroundColor)
     static let line = Color(nsColor: .separatorColor), text = Color.primary, dim = Color.secondary
     static let now = Color.accentColor, head = Color.primary
+    /// A toolbar button whose panel is open: grey, as in Logic, so the toolbar keeps to one color.
+    static let lit = Color.gray
+    /// Behind popovers. They hang over the tracks, and a thinner material lets their colors shine through what's written on it.
+    static let over = Material.ultraThick
     /// How the inspector slides, measured. Everything that opens and closes beside the song moves like it, so nothing arrives before the rest.
-    static let slide = Animation.easeInOut(duration: 0.25)
+    @MainActor static var slide: Animation? { still ? nil : .easeInOut(duration: 0.25) }
+    /// Reduce Motion is on in System Settings: things are there at once instead of sliding in.
+    @MainActor static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     static let hues: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .indigo, .mint, .yellow, .brown]
     static let hueNames = ["Blue", "Green", "Orange", "Purple", "Pink", "Teal", "Indigo", "Mint", "Yellow", "Brown"]
     static func hue(_ i: Int) -> Color { hues[mod(i, hues.count)] }
@@ -57,7 +63,7 @@ struct Slide: View {
                     if auto, let o = over {
                         Button("Automated", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
                             app.automate(o.target, o.track)
-                        }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption).help("This is automated. Click to see the curve.")
+                        }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption).help("This is automated. Click to see the curve")
                     }
                 }
             }
@@ -146,6 +152,45 @@ struct Field: View {
                 draft = value
                 letGoOfText()
             }
+    }
+}
+/// The system's search field, for where there's no toolbar or sidebar to put one in: with its symbol, its round ends and the button that clears it.
+struct SearchBox: NSViewRepresentable {
+    @Binding var text: String
+    var prompt: String
+    /// Takes the keyboard as soon as it's on screen.
+    var first = false
+    var done: (() -> Void)?
+    final class Box: NSSearchField {
+        var first = false
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if first, let w = window { DispatchQueue.main.async { [weak self] in w.makeFirstResponder(self) } }
+        }
+    }
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var parent: SearchBox
+        init(_ p: SearchBox) { parent = p }
+        func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSSearchField { parent.text = f.stringValue } }
+        func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+            guard s == #selector(NSResponder.insertNewline(_:)), let done = parent.done else { return false }
+            done()
+            return true
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> Box {
+        let f = Box()
+        f.first = first
+        f.delegate = context.coordinator
+        f.placeholderString = prompt
+        f.setAccessibilityLabel(prompt)
+        f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return f
+    }
+    func updateNSView(_ f: Box, context: Context) {
+        context.coordinator.parent = self
+        if f.stringValue != text { f.stringValue = text }
     }
 }
 /// Two bars beside a fader, on the scale printed between them. Made of plain layers: drawn as a picture 24 times a second, ten channels kept a third of a processor core busy.

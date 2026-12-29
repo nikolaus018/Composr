@@ -88,11 +88,11 @@ struct ZoneRows: View {
                 app.editTrack(track, label: "Remove Recording") { $0.sound?.sampler?.zones?.removeAll { $0.id == z.id } }
             }.disabled(l.count == 1)
             Button("Map Automatically") { app.mapZones(track) }.help(
-                "Spreads the recordings over the keys by their notes, louder ones for harder playing")
+                "Spread the recordings over the keys by their notes and loudness")
         }
         if source.slices.isEmpty {
             Button("Add Recordings\u{2026}") { app.zonePanel(track) }.help(
-                "More recordings of this instrument, at other notes or played harder. The nearest one plays for each key.")
+                "Add this instrument at other notes, or played harder. Each key plays the nearest")
         }
     }
     private func name(_ z: SampleZone) -> String { app.song.files.first { $0.id == z.file }?.name ?? "Recording" }
@@ -150,7 +150,7 @@ struct ZoneMap: View {
                 if hit.indices.contains(i) { pick(hit[i].id) }
             }
         }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
-            .help("Which recording plays: keys from left to right, soft to hard from bottom to top").accessibilityLabel(
+            .help("Keys from left to right, soft to hard from bottom to top").accessibilityLabel(
                 "\(zones.count) recordings over the keys")
     }
 }

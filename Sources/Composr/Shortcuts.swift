@@ -64,7 +64,7 @@ struct Shortcut: Equatable {
         let taken = [
             "cmd z", "shift cmd z", "cmd x", "cmd c", "cmd v", "cmd a", "cmd w", "cmd q", "cmd h", "option cmd h", "cmd m", "cmd ,",
             "cmd ?",
-            "cmd space", "cmd tab", "ctrl cmd space", "ctrl cmd f", "ctrl cmd q", "option cmd escape",
+            "cmd space", "cmd tab", "option cmd t", "ctrl cmd space", "ctrl cmd f", "ctrl cmd q", "option cmd escape",
         ]
         return taken.contains { Shortcut($0) == self } ? "\(sign) belongs to macOS or to editing." : nil
     }
@@ -106,10 +106,7 @@ struct ShortcutSettings: View {
     var body: some View {
         let keys = Shortcuts.shared
         VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $find, prompt: Text("Search")).textFieldStyle(.roundedBorder).labelsHidden()
-            }.padding(12)
+            SearchBox(text: $find, prompt: "Search Commands").padding(12)
             List {
                 ForEach(Action.menus(app), id: \.0) { m in
                     let l = m.1.flatMap { $0 }.filter { find.isEmpty || $0.title.localizedCaseInsensitiveContains(find) }

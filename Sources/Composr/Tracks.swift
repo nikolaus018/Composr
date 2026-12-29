@@ -175,7 +175,7 @@ struct TracksCorner: View {
                     Toggle("Show \(away) Hidden Track\(away == 1 ? "" : "s")", isOn: $app.showsHidden)
                 }
             }.menuStyle(.borderlessButton).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help(
-                "What regions snap to, and how tall the tracks are. Hold Control while dragging to move freely.")
+                "What regions snap to, and how tall the tracks are")
         }.padding(.horizontal, 10).frame(width: 232, height: TracksCanvas.top).background(Look.desk).overlay(alignment: .bottom) {
             Divider()
         }
@@ -227,7 +227,7 @@ struct TrackHeaders: View {
                 ) { app.showsHidden.toggle() }.buttonStyle(.borderless).controlSize(.small).foregroundStyle(.secondary).padding(
                     .vertical, 8
                 ).help(
-                    "Hidden tracks play all the same. Two-finger click one to have it back for good")
+                    "Hidden tracks still play. Control-click one to stop hiding it")
             }
             Spacer(minLength: 0)
         }.padding(.top, TracksCanvas.top).frame(width: 232).frame(maxHeight: .infinity, alignment: .top).overlay(alignment: .trailing) {
@@ -299,11 +299,11 @@ struct TrackHeader: View, @MainActor Equatable {
                     }
                     if t.locked == true {
                         Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(.secondary).help(
-                            "Locked: its regions can\u{2019}t be changed. Two-finger click to unlock")
+                            "Locked: its regions can\u{2019}t be changed. Control-click to unlock")
                     }
                     record
                     if folded == 0, t.kind == .audio { MonitorToggle(track: t) }
-                    LetterToggle(letter: "M", name: "Mute", on: t.mute, tint: .red) {
+                    LetterToggle(letter: "M", name: "Mute", on: t.mute, tint: .cyan) {
                         let v = !t.mute
                         app.editTracks(t.id, label: "Mute") { $0.mute = v }
                     }
@@ -461,7 +461,7 @@ struct TrackHeader: View, @MainActor Equatable {
         Button("Duplicate Track") { app.duplicateTrack(t.id) }
         Button("New Track with the Same Sound") { app.duplicateTrack(t.id, regions: false) }
         Divider()
-        Button(t.hidden == true ? "Don\u{2019}t Hide" : "Hide Track") { app.hide(t.id) }
+        Button(t.hidden == true ? "Unhide Track" : "Hide Track") { app.hide(t.id) }
         AlternativesMenu(track: t)
         if t.kind == .instrument {
             Toggle(

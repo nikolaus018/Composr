@@ -855,7 +855,7 @@ final class TracksCanvas: TimeCanvas {
         for q in all.enumerated().sorted(by: { ($0.element.beat, $0.offset) < ($1.element.beat, $1.offset) }).map(\.element) {
             let word = NSAttributedString(
                 string: q.text,
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: NSColor.labelColor])
+                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor])
             let own = q.beat * beatW + 24
             let r = NSRect(x: max(own, free), y: v.minY + 5, width: word.size().width + 8, height: 13)
             guard r.minX - own < 130 else { continue }

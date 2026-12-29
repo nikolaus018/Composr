@@ -516,7 +516,7 @@ final class KeyNames: NSView {
             let t = NSAttributedString(
                 string: noteName(p, flats: s.key.prefersFlats),
                 attributes: [
-                    .font: NSFont.systemFont(ofSize: min(11, max(8.5, h * 0.5)), weight: c ? .bold : .regular),
+                    .font: NSFont.systemFont(ofSize: min(11, max(10, h * 0.5)), weight: c ? .bold : .regular),
                     .foregroundColor: dark(p) ? NSColor.white : NSColor.black.withAlphaComponent(c || on ? 0.85 : 0.4),
                 ])
             let z = t.size()

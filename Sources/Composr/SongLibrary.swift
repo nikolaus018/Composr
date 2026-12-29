@@ -130,6 +130,7 @@ struct StartView: View {
     @State private var info: [URL: SongInfo] = [:]
     @State private var order = [KeyPathComparator(\SongInfo.modified, order: .reverse)]
     @State private var query = ""
+    @FocusState private var searching: Bool
     @State private var name = ""
     @SceneStorage("songColumns") private var columns = TableColumnCustomization<SongInfo>()
     @FocusState private var list: Bool
@@ -199,7 +200,7 @@ struct StartView: View {
             }.background(Look.panel)
         }.background(Look.desk).navigationTitle("Songs").toolbar { tools(one) }.searchable(
             text: $query, placement: .toolbar, prompt: "Search Songs"
-        )
+        ).searchFocused($searching).onChange(of: app.songSearch) { searching = true }
         .alert("Rename Song", isPresented: Binding(get: { app.songRenaming != nil }, set: { if !$0 { app.songRenaming = nil } })) {
             TextField("Name", text: $name)
             Button("Rename") { rename() }
@@ -312,7 +313,7 @@ struct StartView: View {
                 picked.isEmpty
             ).help("Show in Finder")
             Button("Move to Trash", systemImage: "trash") { app.trash(Array(picked)) }.disabled(picked.isEmpty).help(
-                "Move the selected songs to the Trash. Undo brings them back.")
+                "Move the selected songs to the Trash. Undo brings them back")
         }
     }
     private func open(_ s: SongInfo) -> Bool { app.store?.url.standardizedFileURL == s.url.standardizedFileURL }

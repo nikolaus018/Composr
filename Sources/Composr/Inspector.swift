@@ -43,14 +43,14 @@ struct SoundList: View {
             }
         }.listStyle(.inset).safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                TextField("Search Sounds", text: $query).textFieldStyle(.roundedBorder).controlSize(.large).padding(10).onSubmit {
+                SearchBox(text: $query, prompt: "Search Sounds", first: true) {
                     guard let p = found.first(where: { $0.name == app.track?.sound?.preset }) ?? found.first else {
                         beep()
                         return
                     }
                     if p.name != app.track?.sound?.preset { app.choose(p) }
                     app.choosing = false
-                }
+                }.controlSize(.large).padding(10)
                 Divider()
             }.background(.bar)
         }.onAppear {
@@ -83,9 +83,21 @@ enum Side: String, CaseIterable {
     case effects = "Effects"
 }
 
+/// Looks at the song for a part of the form and hands on what changed.
+private struct Watch<T: Equatable>: View {
+    @Environment(AppModel.self) private var app
+    @Binding var to: T?
+    var now: @MainActor (AppModel) -> T?
+    var body: some View {
+        let n = now(app)
+        Color.clear.onChange(of: n, initial: true) { if to != n { to = n } }
+    }
+}
 /// Everything about the selected channel on one page: its level, its sound, its timing and its effects.
 struct Inspector: View {
     @Environment(AppModel.self) private var app
+    @State private var part: PartRows.Shown?
+    @State private var notes: SelectedRows.Shown?
     var body: some View {
         if let t = app.track {
             ScrollViewReader { sv in
@@ -97,14 +109,17 @@ struct Inspector: View {
                     if t.kind == .instrument { NoteEffectSettings(track: t) }
                     if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
                     if t.kind == .instrument { LayerSettings(track: t) }
-                    if app.screen == .song { if t.kind == .audio { ClipSettings() } else if app.isPlayable { PartSettings() } }
-                    if app.screen == .song, app.pane == .roll, t.kind == .instrument { SelectedNotes() }
+                    if app.screen == .song { if t.kind == .audio { ClipSettings() } else if let part { PartRows(shown: part) } }
+                    if app.screen == .song, app.pane == .roll, t.kind == .instrument, let notes { SelectedRows(shown: notes) }
                     if app.screen != .mix { EffectSettings(track: t) }
-                }.formStyle(.grouped).onChange(of: app.sideWanted, initial: true) {
+                }.formStyle(.grouped).background {
+                    Watch(to: $part, now: PartRows.now)
+                    Watch(to: $notes, now: SelectedRows.now)
+                }.onChange(of: app.sideWanted, initial: true) {
                     guard let s = app.sideWanted else { return }
                     app.sideWanted = nil
                     if app.screen == .mix { return }
-                    DispatchQueue.main.async { withAnimation { sv.scrollTo(s, anchor: .top) } }
+                    DispatchQueue.main.async { withAnimation(Look.still ? nil : .default) { sv.scrollTo(s, anchor: .top) } }
                 }
             }
         } else {
@@ -185,28 +200,29 @@ struct ParamRow: View {
     }
 }
 
+/// The groove of a recording that follows the song's.
 struct PartSettings: View {
     @Environment(AppModel.self) private var app
-    var body: some View {
-        if let p = app.part, let l = app.lane, let f = app.song.feel(p.feel) ?? app.song.feels.first {
-            PartRows(
-                feel: f, feels: app.song.feels.filter { $0.id != "straight12" || $0.id == f.id }.map { .init(id: $0.id, name: $0.name) },
-                push: p.push, notes: !app.isDrums, length: app.lengthStyle,
-                gate: l.articulation.style == .short ? l.articulation.amount : nil
-            ).equatable()
-        }
-    }
+    var body: some View { if let s = PartRows.now(app) { PartRows(shown: s) } }
 }
-/// Drawn again only when one of these changed, not with every note that's moved.
-private struct PartRows: View, @MainActor Equatable {
-    struct Preset: Equatable, Identifiable { var id: ID, name: String }
+/// The timing of the open region: what the form shows of it, worked out beside the form.
+/// Inside it, a row that looks at the song has the whole form laid out again with every note that's moved.
+struct PartRows: View {
+    struct Groove: Equatable, Identifiable { var id: ID, name: String }
+    struct Shown: Equatable { var feel: Feel, feels: [Groove], push: Double, notes: Bool, length: Articulation.Style, gate: Double? }
     @Environment(AppModel.self) private var app
-    var feel: Feel, feels: [Preset], push: Double, notes: Bool, length: Articulation.Style, gate: Double?
-    static func == (a: Self, b: Self) -> Bool {
-        a.feel == b.feel && a.feels == b.feels && a.push == b.push && a.notes == b.notes && a.length == b.length && a.gate == b.gate
+    var shown: Shown
+    @MainActor static func now(_ app: AppModel) -> Shown? {
+        guard app.screen == .song, let p = app.part, let l = app.lane, let f = app.song.feel(p.feel) ?? app.song.feels.first else {
+            return nil
+        }
+        return Shown(
+            feel: f, feels: app.song.feels.filter { $0.id != "straight12" || $0.id == f.id }.map { Groove(id: $0.id, name: $0.name) },
+            push: p.push, notes: !app.isDrums, length: app.lengthStyle,
+            gate: l.articulation.style == .short ? l.articulation.amount : nil)
     }
     var body: some View {
-        let f = feel
+        let (f, push, notes, length, gate, feels) = (shown.feel, shown.push, shown.notes, shown.length, shown.gate, shown.feels)
         if notes {
             SwiftUI.Section("Notes") {
                 Picker("Length", selection: Binding(get: { length }, set: { app.setLength($0) })) {
@@ -235,7 +251,7 @@ private struct PartRows: View, @MainActor Equatable {
             Slide(
                 name: "Quantize", value: f.tighten, range: 0...1, reset: 1,
                 text: f.tighten == 0 ? "Off" : "\(Int((f.tighten * 100).rounded()))%",
-                help: "How far your playing is pulled to the grid. What you played is kept, so you can change your mind."
+                help: "How far your playing is pulled to the grid. What you played is kept"
             ) { v in app.changeFeel("tight") { $0.tighten = v } }
             Slide(
                 name: "Swing", value: f.swing, range: 50...75, reset: 50,
@@ -243,13 +259,13 @@ private struct PartRows: View, @MainActor Equatable {
             ) { v in app.changeFeel("swing") { $0.swing = v < 50.4 ? 50 : v } }
             Slide(
                 name: "Delay", value: push + f.push, range: -40...40, reset: 0,
-                text: abs(push + f.push) < 0.5 ? "0 ms" : String(format: "%+.0f ms", push + f.push),
-                help: "Plays the whole track a little early or late."
+                text: abs(push + f.push) < 0.5 ? "0 ms" : String(format: "%+.0f ms", push + f.push), neutral: 0,
+                help: "Play the whole track a little early or late"
             ) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
             Slide(
                 name: "Humanize", value: f.human, range: 0...25, reset: 0,
                 text: f.human < 0.5 ? "Off" : String(format: "±%.0f ms", f.human),
-                help: "Small differences in timing and velocity, like a person playing."
+                help: "Small differences in timing and velocity, like a person playing"
             ) { v in
                 app.changeFeel("human") {
                     $0.human = v
@@ -260,23 +276,21 @@ private struct PartRows: View, @MainActor Equatable {
         }.id(Side.part)
     }
 }
-struct SelectedNotes: View {
+/// What can be done to the selected notes, worked out beside the form as well.
+struct SelectedRows: View {
+    struct Shown: Equatable { var title: String, velocity: Double, long: Bool, off: Bool }
     @Environment(AppModel.self) private var app
-    var body: some View {
+    var shown: Shown
+    @MainActor static func now(_ app: AppModel) -> Shown? {
+        guard app.screen == .song, app.pane == .roll, app.track?.kind == .instrument else { return nil }
         let n = app.pickedNotes
-        SelectedRows(
+        return Shown(
             title: n.isEmpty
                 ? "No Notes Selected" : n.count == 1 ? "Note \(noteName(n[0].pitch, flats: app.keyHere.prefersFlats))" : "\(n.count) Notes",
-            velocity: n.map(\.velocity).max() ?? 0.8, long: n.contains { $0.length != nil }, off: n.isEmpty || app.recording != nil
-        ).equatable()
+            velocity: n.map(\.velocity).max() ?? 0.8, long: n.contains { $0.length != nil }, off: n.isEmpty || app.recording != nil)
     }
-}
-private struct SelectedRows: View, @MainActor Equatable {
-    @Environment(AppModel.self) private var app
-    var title: String, velocity: Double, long: Bool, off: Bool
-    static func == (a: Self, b: Self) -> Bool { a.title == b.title && a.velocity == b.velocity && a.long == b.long && a.off == b.off }
     var body: some View {
-        let v = velocity
+        let (title, v, long, off) = (shown.title, shown.velocity, shown.long, shown.off)
         // Always here, so selecting a note doesn't rearrange the page.
         Group {
             SwiftUI.Section(title) {
@@ -329,7 +343,7 @@ struct TrackSettings: View {
             ) {
                 Text("Balance").tag(false)
                 Text("Stereo Pan").tag(true)
-            }.help("Balance turns the far side down. Stereo Pan moves both sides over, so nothing of a stereo sound is lost")
+            }.help("Balance turns the far side down. Stereo Pan moves both sides over")
             if track.kind == .instrument || track.kind == .drums { MIDIOutRows(track: track) }
             NotesField(track: track).id("notes" + track.id)
         }
@@ -443,8 +457,8 @@ struct NoteEffectSettings: View {
     var body: some View {
         let on = track.noteEffects ?? []
         SwiftUI.Section {
-            HStack {
-                Menu("Add Note Effect", systemImage: "plus") {
+            LabeledContent("Add Note Effect") {
+                Menu("Choose") {
                     ForEach(NoteEffect.Kind.allCases, id: \.self) { k in
                         Button {
                             app.addNoteEffect(k, to: track.id)
@@ -454,9 +468,11 @@ struct NoteEffectSettings: View {
                         }.disabled(on.contains { $0.kind == k })
                     }
                 }.fixedSize()
-                if !on.isEmpty {
-                    Button("Turn into Notes") { app.writeNoteEffects(track.id) }.help(
-                        "Writes what these effects play into the regions, where you can change every note, and takes the effects off")
+            }
+            if !on.isEmpty {
+                LabeledContent("Turn into Notes") {
+                    Button("Convert") { app.writeNoteEffects(track.id) }.help(
+                        "Write what these effects play into the regions as notes, and remove the effects")
                 }
             }
         } header: {
@@ -536,12 +552,8 @@ struct EffectSettings: View {
             }
         }
         SwiftUI.Section("Effects") {
-            if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }
-            HStack {
-                AddEffect(track: track, voice: app.reach.voice) { app.effectOpen = $0 }
-                Spacer()
-                ChainMenu(track: track)
-            }
+            AddEffect(track: track, voice: app.reach.voice) { app.effectOpen = $0 }.labelStyle(.titleOnly)
+            LabeledContent("Effect Chain") { ChainMenu(track: track) }
         }.id(Side.effects)
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }
     }
@@ -565,7 +577,7 @@ struct VocalPresets: View {
                         }
                     }
                 }.fixedSize()
-            }.help("A whole chain of effects to start from. It replaces the effects on this track.")
+            }.help("A chain of effects to start from. Replaces the effects on this track")
         }
     }
 }
@@ -640,8 +652,8 @@ struct EffectSection: View {
                             on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
                         ).help(
                             on
-                                ? "You\u{2019}re hearing the track without \(k.name), as loud as with it. Click to hear \(k.name) again."
-                                : "Hear the track without \(k.name), equally loud, so you compare the sound and not the loudness")
+                                ? "Hear the track with \(k.name) again"
+                                : "Hear the track without \(k.name), equally loud")
                     }
                     Menu("Options", systemImage: "ellipsis.circle") {
                         Button("Move Up") { move(-1) }.disabled(index == 0)
@@ -678,15 +690,15 @@ struct AddEffect: View {
     var track: Track, voice: Bool, compact = false, added: (ID) -> Void = { _ in }
     var body: some View {
         if compact {
-            menu.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(.secondary).frame(
+            menu("Add Effect").labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(.secondary).frame(
                 maxWidth: .infinity, minHeight: 18
             ).help("Add an effect")
         } else {
-            menu.fixedSize()
+            LabeledContent("Add Effect") { menu("Choose").fixedSize() }
         }
     }
-    private var menu: some View {
-        Menu("Add Effect", systemImage: "plus") {
+    private func menu(_ title: String) -> some View {
+        Menu(title, systemImage: "plus") {
             ForEach(
                 (voice ? ["Voice"] : []) + ["Tone", "Dynamics", "Space", "Colour", "Movement"]
                     + (voice ? [] : ["Voice"]), id: \.self
@@ -810,7 +822,7 @@ struct ChainMenu: View {
     @Environment(AppModel.self) private var app
     var track: Track
     var body: some View {
-        Menu("Chain", systemImage: "square.stack.3d.down.right") {
+        Menu("Choose") {
             Button("Copy All Effects") { app.effectsCopied = track.effects }.disabled(track.effects.isEmpty)
             Button("Paste Effects") { app.pasteEffects(on: track.id) }.disabled(app.effectsCopied.isEmpty)
             Divider()
@@ -853,7 +865,7 @@ struct MIDIOutRows: View {
                 ForEach(l + (o.map { l.contains($0.device) ? [] : [$0.device] } ?? []), id: \.self) {
                     Text(l.contains($0) ? $0 : "\($0) (not connected)").tag($0)
                 }
-            }.help("Plays an instrument outside of this Mac with this track\u{2019}s notes. Record what it plays on an audio track.")
+            }.help("Play an instrument outside of this Mac with this track\u{2019}s notes")
             if let o {
                 Picker(
                     "MIDI Channel",
@@ -865,7 +877,7 @@ struct MIDIOutRows: View {
                     isOn: Binding(
                         get: { o.along == true },
                         set: { v in app.editTrack(track.id, label: "MIDI Out") { $0.midiOut?.along = v ? true : nil } })
-                ).help("Off, only the instrument outside is heard while you work. Exports always use the track\u{2019}s own sound.")
+                ).help("Hear this sound along with the instrument outside. Exports always use this sound")
             }
         }
     }

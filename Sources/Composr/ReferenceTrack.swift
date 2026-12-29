@@ -104,7 +104,7 @@ struct ReferenceSwitch: View {
         if let n = r.name {
             HStack(spacing: 2) {
                 Toggle(isOn: Binding(get: { r.on }, set: { r.hear($0, app) })) { Text("Reference") }.toggleStyle(.button).help(
-                    "Hear \(n) instead of your mix, equally loud. Your song goes on silently, so you don\u{2019}t lose your place.")
+                    "Hear \(n) instead of your mix, equally loud")
                 if r.loading { ProgressView().controlSize(.mini) }
                 Menu("Reference Track", systemImage: "chevron.down") {
                     Section(n) {

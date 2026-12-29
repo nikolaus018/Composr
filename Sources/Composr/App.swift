@@ -55,11 +55,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 /// One command in the menus.
 @MainActor struct Action: Identifiable {
-    var id: String, title: String, key: KeyEquivalent?, mods: EventModifiers, ai: String, on: Bool, run: () -> Void
+    var id: String, title: String, key: KeyEquivalent?, mods: EventModifiers, ai: String, on: Bool, checked: Bool?, run: () -> Void
     /// `ai` is how Claude does the same thing: a tool, or a tool and what to ask it for. It has no default on purpose: you and the AI have the same features, and a test checks it.
+    /// `checked` is for one of several things to choose from, like the editors: the one that's on has a checkmark.
     init(
         _ title: String, id: String? = nil, _ key: KeyEquivalent? = nil, _ mods: EventModifiers = .command, ai: String, on: Bool = true,
-        _ run: @escaping () -> Void
+        checked: Bool? = nil, _ run: @escaping () -> Void
     ) {
         self.id = id ?? title
         self.title = title
@@ -67,6 +68,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         self.mods = mods
         self.ai = ai
         self.on = on
+        self.checked = checked
         self.run = run
     }
 
@@ -74,12 +76,20 @@ final class Delegate: NSObject, NSApplicationDelegate {
     /// By the menu they're in.
     static func menus(_ a: AppModel) -> [(String, [[Action]])] {
         [
-            ("File", new(a) + save(a) + file(a)), ("Edit", edit(a) + notes(a)), ("Transport", transport(a)), ("Song", song(a)),
+            ("File", new(a) + save(a) + file(a)), ("Edit", edit(a) + find(a) + notes(a)), ("Transport", transport(a)), ("Song", song(a)),
             ("Region", region(a)), ("Track", channel(a)), ("View", view(a)),
         ]
     }
     static func edit(_ a: AppModel) -> [[Action]] {
         [
+            [
+                Action("Deselect All", "a", [.command, .shift], ai: "show") {
+                    a.picked = []
+                    a.regionsPicked = []
+                    a.span = nil
+                    _ = a.surface?.letGo()
+                }
+            ],
             [
                 Action("Duplicate", "d", ai: "change region") {
                     if a.picked.isEmpty { _ = a.surface?.duplicateSelection() } else { a.duplicatePicked() }
@@ -88,6 +98,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Words on Notes…", ai: "change notes", on: a.track?.kind == .instrument && !a.picked.isEmpty) { a.typeWords() },
             ]
         ]
+    }
+    /// Puts the cursor into the search field that's on screen, or the one of the browser.
+    static func find(_ a: AppModel) -> [[Action]] {
+        [[Action(a.showStart || !a.isOpen ? "Find Songs…" : "Find Sounds…", id: "Find", "f", ai: "find") { a.search() }]]
     }
     static func new(_ a: AppModel) -> [[Action]] {
         [
@@ -106,6 +120,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
             [
                 Action("Import Audio or MIDI…", "i", ai: "samples use") { a.importPanel() },
                 Action("Export…", "e", ai: "export") { a.exporting = true },
+            ],
+            [
+                Action("Print Score…", id: "Print", "p", ai: "show score", on: a.isOpen) {
+                    a.printing = true
+                    a.scoring = true
+                }
             ],
         ]
     }
@@ -155,7 +175,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Play Selection", ai: "play part", on: a.selectedTime != nil) { if let t = a.selectedTime { a.play(from: t.a) } },
             ],
             [
-                Action(a.loopRange != nil ? "Turn Loop Off" : "Loop", id: "Loop", "l", [.command, .shift], ai: "play loop") {
+                Action(a.loopRange != nil ? "Turn Loop Off" : "Turn Loop On", id: "Loop", "l", [.command, .shift], ai: "play loop") {
                     a.toggleCycle()
                 }
             ],
@@ -203,6 +223,18 @@ final class Delegate: NSObject, NSApplicationDelegate {
             ],
             [Action("Listen to a Reference Song…", ai: "reference") { a.referencing = true }],
         ]
+            + [
+                [
+                    Action("Write Lyrics", id: "Lyrics", "4", ai: "show lyrics") {
+                        if a.writing, LyricsText.typing || a.singing {
+                            a.writing = false
+                        } else {
+                            a.writing = true
+                            LyricsText.focus()
+                        }
+                    }
+                ]
+            ]
             + (a.usesClaude
                 ? [
                     [
@@ -354,69 +386,68 @@ final class Delegate: NSObject, NSApplicationDelegate {
         ]
     }
     static func view(_ a: AppModel) -> [[Action]] {
-        [
+        let notes = a.track?.kind == .instrument
+        let grid = a.screen == .song && a.tab == .notes
+        /// What lies under the piano roll.
+        func lane(_ n: String, _ l: ControlLane.Kind?) -> Action {
+            Action(n, ai: "show piano roll", on: notes, checked: notes && grid && !a.listing && a.underNotes == l) { a.showLane(l) }
+        }
+        return [
             [
-                Action("Steps", "1", ai: "show steps") {
+                Action("Steps", "1", ai: "show steps", checked: grid && a.isDrums) {
                     a.screen = .song
                     a.tab = .notes
                     a.pane = .steps
                 },
-                Action("Piano Roll", "2", ai: "show piano roll") {
+                Action("Piano Roll", "2", ai: "show piano roll", checked: grid && notes && !a.listing) {
                     a.screen = .song
                     a.tab = .notes
                     a.pane = .roll
-                }, Action("Mixer", "3", ai: "show mixer") { a.screen = a.screen == .mix ? .song : .mix },
-                Action("Lyrics", "4", ai: "show lyrics") {
-                    if a.writing, LyricsText.typing || a.singing {
-                        a.writing = false
-                    } else {
-                        a.writing = true
-                        LyricsText.focus()
-                    }
+                    a.listing = false
                 },
-                Action("Automation", "6", ai: "show automation", on: a.track != nil) {
+                Action("Event List", ai: "show event list", on: notes, checked: grid && notes && a.listing) {
+                    a.screen = .song
+                    a.showLane(a.underNotes)
+                    a.listing = true
+                },
+                Action("Automation", "6", ai: "show automation", on: a.track != nil, checked: a.screen == .song && a.tab == .automation) {
                     a.screen = .song
                     a.tab = a.tab == .automation ? .notes : .automation
-                }, Action("Track Settings", "7", ai: "show sound") { a.inspecting.toggle() },
-            ],
-            [
-                Action(
-                    a.listing ? "Show Piano Roll" : "Show Event List", id: "Event List", ai: "show event list",
-                    on: a.track?.kind == .instrument
-                ) {
-                    let v = !a.listing
-                    a.showLane(a.underNotes)
-                    a.listing = v
                 },
-                Action("Velocity Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(nil) },
-                Action("Pitch Bend Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.bend) },
-                Action("Modulation Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.mod) },
-                Action("Sustain Lane", ai: "show piano roll", on: a.track?.kind == .instrument) { a.showLane(.sustain) },
             ],
+            [lane("Velocity Lane", nil), lane("Pitch Bend Lane", .bend), lane("Modulation Lane", .mod), lane("Sustain Lane", .sustain)],
             [
                 Action("Zoom In", "+", ai: "show steps") { a.surface?.zoomStep(1.4) },
                 Action("Zoom Out", "-", ai: "show steps") { a.surface?.zoomStep(1 / 1.4) },
-                Action(a.scenes ? "Show Tracks" : "Show Scenes", id: "Scenes", "g", [.command, .option], ai: "show scenes") {
-                    a.scenes.toggle()
-                },
-                Action("Show Score", id: "Score", "p", ai: "show score", on: a.isOpen) { a.scoring = true },
-                Action("Show Movie", id: "Movie", ai: "songs movie", on: a.isOpen) { a.watching = true },
                 Action("Zoom to Fit", "0", ai: "show steps") { a.surface?.zoomToFit() },
                 Action("Zoom to Selection", ai: "show bars", on: a.span != nil || !a.regionsPicked.isEmpty) { a.zoomToSelection() },
             ],
             [
+                Action(a.screen == .mix ? "Hide Mixer" : "Show Mixer", id: "Mixer", "3", ai: "show mixer") {
+                    a.screen = a.screen == .mix ? .song : .mix
+                },
+                Action(a.scenes ? "Hide Scenes" : "Show Scenes", id: "Scenes", "g", [.command, .option], ai: "show scenes") {
+                    a.scenes.toggle()
+                },
                 Action(a.keysOpen ? "Hide Musical Typing" : "Show Musical Typing", id: "Keyboard", "k", ai: "settings keyboard") {
                     a.keysOpen.toggle()
                 },
-                Action(a.browsing ? "Hide Browser" : "Show Browser", id: "Browser", "s", [.command, .option], ai: "settings browser") {
+                Action(a.scoring ? "Hide Score" : "Show Score", id: "Score", ai: "show score", on: a.isOpen) { a.scoring.toggle() },
+                Action(a.watching ? "Hide Movie" : "Show Movie", id: "Movie", ai: "songs movie", on: a.isOpen) { a.watching.toggle() },
+            ],
+            [
+                Action(a.browsing ? "Hide Browser" : "Show Browser", id: "Browser", "s", [.command, .control], ai: "settings browser") {
                     a.toggleBrowser()
                 },
-                Action(a.panelOpen ? "Hide Inspector" : "Show Inspector", id: "Panel", "i", [.command, .option], ai: "show sound") {
-                    a.panelOpen.toggle()
-                },
+                Action(a.lyricsOpen ? "Hide Lyrics" : "Show Lyrics", id: "Lyrics Panel", ai: "show lyrics") { a.lyricsOpen.toggle() },
             ]
                 + (a.usesClaude
-                    ? [Action(a.claudeOpen ? "Hide Claude" : "Show Claude", id: "Claude", ai: "look") { a.claudeOpen.toggle() }] : []),
+                    ? [Action(a.claudeOpen ? "Hide Claude" : "Show Claude", id: "Claude", ai: "look") { a.claudeOpen.toggle() }] : [])
+                + [
+                    Action(a.panelOpen ? "Hide Inspector" : "Show Inspector", id: "Panel", "i", [.command, .option], ai: "show sound") {
+                        a.panelOpen.toggle()
+                    }
+                ],
         ]
     }
 }
@@ -475,9 +506,12 @@ struct Menus: Commands {
             Button("Delete") { text(#selector(NSText.delete(_:))) { if app.surface?.dropSelection() != true { app.deletePicked() } } }
             Button("Select All") { text(#selector(NSText.selectAll(_:))) { if app.surface?.pickEverything() != true { app.pickAll() } } }
                 .keyboardShortcut("a")
+            MenuItems(groups: Array(Action.edit(app).prefix(1)), live: live)
+            Divider()
+            MenuItems(groups: Action.find(app), live: !app.sheetUp && !YouTube.shared.inFront)
             Divider()
             Group {
-                MenuItems(groups: Action.edit(app), live: live)
+                MenuItems(groups: Array(Action.edit(app).dropFirst()), live: live)
                 Picker("Quantize Strength", selection: Bindable(app).quantizeStrength) {
                     ForEach([100, 90, 75, 50, 25], id: \.self) { Text("\($0)%").tag($0) }
                 }
@@ -539,7 +573,13 @@ struct MenuItems: View {
             }
         }
     }
-    private func button(_ a: Action) -> some View { Button(a.title) { a.run() }.disabled(!live || !a.on) }
+    @ViewBuilder private func button(_ a: Action) -> some View {
+        if let on = a.checked {
+            Toggle(a.title, isOn: Binding(get: { on }, set: { _ in a.run() })).disabled(!live || !a.on)
+        } else {
+            Button(a.title) { a.run() }.disabled(!live || !a.on)
+        }
+    }
 }
 
 /// Plain-key shortcuts, and the computer keyboard as a piano.
@@ -698,7 +738,7 @@ struct MenuItems: View {
         }
         let typing = e.window?.firstResponder is NSTextView
         // From the search field on into what was found.
-        if typing, k == 125, a.browsing, ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField {
+        if typing, k == 125, a.browsing, e.window === window, ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField {
             a.browser.cursor = .list
             return true
         }

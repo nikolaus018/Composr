@@ -185,7 +185,7 @@ struct ScenesView: View {
                             Divider()
                             Button("Forget It") { app.dropScenes() }
                         }
-                    }.fixedSize().help("Everything you started is written down. Put it into the tracks as you played it")
+                    }.fixedSize().help("Put what you started into the tracks, as you played it")
                 }
             }.controlSize(.small).padding(.horizontal, 14).frame(height: 36)
         }.background(Look.desk)
@@ -248,9 +248,9 @@ private struct SceneCell: View {
                         RoundedRectangle(cornerRadius: 6).fill(c.opacity(on ? 0.55 : 0.25))
                         SceneArt(regions: regions, part: part).padding(.horizontal, 6).padding(.top, 20).padding(.bottom, 5)
                         HStack(spacing: 5) {
-                            Image(systemName: on ? "stop.fill" : "play.fill").font(.system(size: 9)).symbolEffect(
+                            Image(systemName: on ? "stop.fill" : "play.fill").font(.caption2).symbolEffect(
                                 .pulse, isActive: soon || ending)
-                            Text(app.song.section(regions[0].use.section)?.name ?? part.name).font(.system(size: 10.5, weight: .semibold))
+                            Text(app.song.section(regions[0].use.section)?.name ?? part.name).font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
                         }.padding(.horizontal, 7).padding(.top, 4)
                         if on || soon { RoundedRectangle(cornerRadius: 6).strokeBorder(c, lineWidth: soon ? 1 : 2) }

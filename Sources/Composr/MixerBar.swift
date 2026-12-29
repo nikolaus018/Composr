@@ -41,10 +41,10 @@ struct MixBar: View {
                     ForEach(AutomationMode.allCases, id: \.self) { Text(words || $0 != .off ? $0.title : "Automation Off").tag($0) }
                 }
             }.help(
-                "Move any control while the song plays and it’s written down. Touch: until you let go. Latch: until the song stops.")
+                "Write down what you move while the song plays: Touch until you let go, Latch until it stops")
             ReferenceSwitch().fixedSize()
             Toggle("Mono", isOn: $app.hearsMono).toggleStyle(.button).fixedSize().help(
-                "Hear the mix in mono, as on a phone. Nothing in the song changes, and exports stay in stereo.")
+                "Hear the mix in mono, as on a phone. Exports stay in stereo")
             Spacer(minLength: 0)
             LoudnessReadout()
         }

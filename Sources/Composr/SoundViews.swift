@@ -25,7 +25,7 @@ struct EQCurve: View {
                             set(b.1, 0)
                         }
                     })
-        }.help("Drag a point to shape the sound. Double-click it for 0 dB.").background(Look.well, in: RoundedRectangle(cornerRadius: 6))
+        }.help("Drag a point to shape the sound. Double-click it for 0 dB").background(Look.well, in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("EQ curve")
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
@@ -35,13 +35,13 @@ struct EQCurve: View {
             c.fill(Path(CGRect(x: x(f, W), y: 0, width: 1, height: H)), with: .color(Look.line))
             if [100.0, 1000, 10000].contains(f) {
                 c.draw(
-                    Text(f < 1000 ? "100" : f < 10000 ? "1k" : "10k").font(.system(size: 9)).foregroundStyle(.tertiary),
+                    Text(f < 1000 ? "100" : f < 10000 ? "1k" : "10k").font(.caption2.weight(.regular)).foregroundStyle(.tertiary),
                     at: CGPoint(x: x(f, W) + 3, y: H - 7), anchor: .leading)
             }
         }
         for d in [-12.0, 12] {
             c.draw(
-                Text(d > 0 ? "+12" : "−12").font(.system(size: 9)).foregroundStyle(.tertiary), at: CGPoint(x: 3, y: y(d, H)),
+                Text(d > 0 ? "+12" : "−12").font(.caption2.weight(.regular)).foregroundStyle(.tertiary), at: CGPoint(x: 3, y: y(d, H)),
                 anchor: .leading)
         }
         c.fill(Path(CGRect(x: 0, y: H / 2, width: W, height: 1)), with: .color(.primary.opacity(0.2)))
@@ -93,7 +93,7 @@ struct BandDisplay: View {
                 Canvas { c, s in draw(&c, s, down) }.background { SpectrumShape(track: track) }
             }.contentShape(Rectangle()).gesture(
                 DragGesture(minimumDistance: 0).onChanged { drag($0, g.size) }.onEnded { _ in grab = nil })
-        }.help("Drag a line to move where the bands meet. Drag a band up or down for its gain.").background(
+        }.help("Drag a line to move where bands meet, or a band up and down for its gain").background(
             Look.well, in: RoundedRectangle(cornerRadius: 6)
         ).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("Bands")
     }
@@ -165,7 +165,7 @@ struct ClipSettings: View {
                     }
                 }
                 Toggle("Input Monitoring", isOn: Binding(get: { t.monitor }, set: { _ in app.toggleMonitor() })).help(
-                    "Hear yourself through this track’s effects while you record. Use headphones. On other tracks, effects that need time to work rest meanwhile, so nothing comes late."
+                    "Hear yourself through this track’s effects while you record. Use headphones"
                 )
                 Toggle("Count-In", isOn: Bindable(app).countIn)
             }.id(Side.part)
@@ -221,7 +221,7 @@ struct ClipSettings: View {
                 }.disabled(app.finishing != nil)
                 if let u = app.useID, app.song.clip(in: u)?.id == c.id {
                     Button("Line Up with Song") { app.lineUp(u) }.help(
-                        "For a sample from another song: finds its tempo and moves it a little, so its bars fall on the bars here"
+                        "Find the sample’s tempo and move it so its bars fall on the bars here"
                     ).disabled(app.finishing != nil)
                 }
                 Button("Slice to Instrument") {

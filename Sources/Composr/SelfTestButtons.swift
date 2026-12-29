@@ -81,6 +81,7 @@ extension SelfTest {
         if m.contains(.command) { f.insert(.maskCommand) }
         if m.contains(.shift) { f.insert(.maskShift) }
         if m.contains(.option) { f.insert(.maskAlternate) }
+        if m.contains(.control) { f.insert(.maskControl) }
         guard
             let k = (0..<51).map(CGKeyCode.init).first(where: { q in
                 CGEvent(keyboardEventSource: nil, virtualKey: q, keyDown: true).flatMap { e in
@@ -335,10 +336,34 @@ extension SelfTest {
                 return f(v)
             }.map { _ = w.makeFirstResponder($0) }
         case "look":
-            NSApp.appearance = p.count > 1 && p[1] != "system" ? NSAppearance(named: p[1] == "light" ? .aqua : .darkAqua) : nil
+            // `look light contrast` is what Increase Contrast in System Settings does to colors.
+            let strong = p.contains("contrast")
+            NSApp.appearance =
+                p.count > 1 && p[1] != "system"
+                ? NSAppearance(
+                    named: p[1] == "light"
+                        ? strong ? .accessibilityHighContrastAqua : .aqua : strong ? .accessibilityHighContrastDarkAqua : .darkAqua) : nil
             await wait(0.5)
         case "front":
             inFront(w)
+            await wait(0.6)
+        // A window at the back is drawn grey. This one is drawn as if it were in front, so its colors can be judged from a photo.
+        case "active":
+            let on = p.last != "off"
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in on }
+            for n in [
+                "_hasActiveAppearance", "_hasActiveAppearanceIgnoringKeyFocus", "_hasKeyAppearance", "_hasMainAppearance", "hasKeyAppearance",
+                "hasMainAppearance",
+            ] {
+                let s = NSSelectorFromString(n)
+                if let m = class_getInstanceMethod(type(of: w), s) {
+                    class_replaceMethod(type(of: w), s, imp_implementationWithBlock(yes), method_getTypeEncoding(m))
+                }
+            }
+            for n in on ? ["acquireKeyAppearance", "acquireMainAppearance"] : ["resignKeyAppearance", "resignMainAppearance"] {
+                let s = NSSelectorFromString(n)
+                if w.responds(to: s) { w.perform(s) }
+            }
             await wait(0.6)
         case "who":
             return
@@ -400,6 +425,12 @@ extension SelfTest {
             }
         case "keys": return "\(Keys.labels.joined(separator: " ")) | octave \(Keys.octaveKeys)"
         case "say": break
+        // Messages that otherwise need a full disk or a long wait: `message text`, `broken text`, `busy 0.4 text`.
+        case "message": a.notice = p.dropFirst().joined(separator: " ")
+        case "broken": a.saveError = p.count > 1 ? p.dropFirst().joined(separator: " ") : nil
+        case "busy":
+            a.finishing = p.count > 2 ? p.dropFirst(2).joined(separator: " ") : nil
+            a.finished = p.count > 2 ? Double(p[1]) : nil
         case "settings":
             // The settings window, on the tab with this number.
             let n = Int(l.split(separator: " ").last ?? "") ?? 0
