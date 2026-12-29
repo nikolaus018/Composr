@@ -106,6 +106,17 @@ final class TracksCanvas: TimeCanvas {
         let i = row(p.y)
         return s.lanes.indices.contains(i) ? s.lanes[i] : nil
     }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        removeAllToolTips()
+        addToolTip(visibleRect, owner: self, userData: nil)
+    }
+    /// The whole name of a region that's too short to show it.
+    @objc func view(_ v: NSView, stringForToolTip t: NSView.ToolTipTag, point p: NSPoint, userData: UnsafeMutableRawPointer?) -> String {
+        guard let b = block(p) else { return "" }
+        let w = (b.name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .semibold)]).width
+        return w + (b.linked ? 14 : 0) + 8 > rect(b).width ? b.name : ""
+    }
     func rect(_ b: TracksState.Block) -> NSRect {
         let i = row(of: b.track) ?? 0
         return NSRect(x: b.start * beatW + 0.5, y: y(i) + 1.5, width: max(3, b.length * beatW - 1), height: s.tall - 3)

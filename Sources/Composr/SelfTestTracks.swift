@@ -689,7 +689,8 @@ extension SelfTest {
                 change()
                 for _ in 0..<40 {
                     await wait(0.015)
-                    if let t = words(all) { l.append(Int(t.frame.width.rounded())) }
+                    // Two points wide is a text that hasn't been laid out yet, before anything of it can be seen.
+                    if let t = words(all), t.frame.width > 10 { l.append(Int(t.frame.width.rounded())) }
                 }
                 return l.reduce(into: []) { if $0.last != $1 { $0.append($1) } }
             }

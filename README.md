@@ -54,7 +54,7 @@ Listening to reference songs needs [models that aren't in this repository](#mode
 
 ![The mixer, with effects, sends, faders and meters for every track](docs/images/mixer.png)
 
-Any slider can change over time. Two-finger click it and choose Automate.
+Any slider can change over time. Control-click it and choose Automate.
 
 ![A filter opening over eight bars](docs/images/automation.png)
 
@@ -80,7 +80,7 @@ later take has them.
 
 - **Sing a few bars again:** drag across them on the track and record. Everything around them stays.
 - **Over a short beat** you can sing as long as you like: it goes on under your voice.
-- **Split into Instruments** takes a finished recording apart into voice, drums, bass, guitar, piano and the rest, each on its own track. Tempo, key and time signature can change inside a song: two-finger click on the ruler, and drag a change to move it. Recordings follow every tempo change.
+- **Split into Instruments** takes a finished recording apart into voice, drums, bass, guitar, piano and the rest, each on its own track. Tempo, key and time signature can change inside a song: Control-click on the ruler, and drag a change to move it. Recordings follow every tempo change.
 - **Playback Speed** plays the song slower or faster without changing it. Sing something hard at 80%, and at full speed it fits.
 - **Score** shows any track or the whole song as sheet music, to read along, print or save as a PDF. **Movie** plays a video along with the song and exports it with your music in it.
 - **Scenes** play the parts of your song live, in any order and mix, started on the beat. What you performed can become the song.

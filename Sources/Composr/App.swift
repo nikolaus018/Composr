@@ -84,6 +84,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
         [
             [
                 Action("Deselect All", "a", [.command, .shift], ai: "show") {
+                    // In a text it's the text's own selection.
+                    if let v = NSApp.keyWindow?.firstResponder as? NSTextView {
+                        v.setSelectedRange(NSRange(location: NSMaxRange(v.selectedRange()), length: 0))
+                        return
+                    }
                     a.picked = []
                     a.regionsPicked = []
                     a.span = nil

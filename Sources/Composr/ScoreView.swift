@@ -71,7 +71,7 @@ struct ScoreView: View {
         }.onAppear {
             if !chosen { track = app.track.flatMap { $0.kind == .audio || $0.kind == .bus ? nil : $0.id } }
             chosen = true
-        }.onDisappear { app.scoring = false }
+        }.onDisappear { (app.scoring, app.printing) = (false, false) }
     }
     private func here(_ s: Score) -> Int? {
         let b = app.engine.beat()

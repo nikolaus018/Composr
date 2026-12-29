@@ -150,6 +150,13 @@ Each line: the choice, then why.
 - **When a line is sung is part of the line** (`▸17.3 words`). It survives editing, can be typed, and the Sing view follows it.
 - **Rebuilt after the first version.** It showed everything at once. Now only the song and one part are visible, and the rest opens on request.
 - **Apple's own controls everywhere, custom drawing only for the grids, waveforms and faders.** It should look as if Apple had made it.
+- **A lit toolbar button is grey when it opens a panel, and blue when it changes what you hear.** All panels follow one rule, the inspector's too. It's how Logic does it. The guidelines only ask for a visible state and a toolbar in one color. Before, the inspector's button never lit, because its sidebar can be seen anyway.
+- **Mute is teal, solo yellow, input monitoring orange, and red means recording.** As in Logic: one color for one thing.
+- **Messages lie at the lower edge.** At the top they covered the bar numbers and Add Track, for minutes while a song was taken apart. They lie over the content, because nothing may move away under the pointer.
+- **A song that can't be saved is told in a bar that stays, not in an alert.** The music goes on, and the bar goes when it's solved.
+- **Popovers have a thick material.** They hang over colored regions, which made them hard to read.
+- **Lyrics and Claude stay columns of their own beside the system's inspector.** macOS has one inspector per window, and they're meant to be open together.
+- **A form's rows are never wrapped in `.equatable()`.** The form takes the whole group for one row. What the rows show is worked out beside the form instead.
 - **The inspector is the chosen track, and nothing else.** Claude, Lyrics and Track used to be tabs of one panel. Track settings are needed all the time and weren't there whenever something else was. Lyrics and Claude have a button and a panel of their own now, so words, track and Claude can be open together.
 - **Claude is there for those who open it.** The first start shows a music program. A button in the toolbar and ⌘J bring Claude in.
 - **Claude can be taken out altogether.** One switch, and Composr is a music program without AI: no button, no panel, and no menu that mentions it. Half of it left behind would only remind people of what they switched off. Assistants somebody connected from outside have a switch of their own.
