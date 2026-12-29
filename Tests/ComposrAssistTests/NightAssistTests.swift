@@ -24,4 +24,10 @@ import Testing
         _ = try Changes.apply([["op": "region", "track": "Keys", "bar": 1, "end_bar": 5]], to: &t, Focus(), store: st)
         #expect(ends(t) == [[0, 16], [16, 24]] && t.region(b) == nil && t.region(a) != nil && t.region(c) != nil)
     }
+    @Test func askingForSeveralEffectsAtOnceFindsEach() throws {
+        let t = try Catalog.find("effects", "EQ compressor width", track: nil, nil)
+        #expect(t.contains("Compressor —") && t.contains("EQ —") && t.hasPrefix("Nothing matches all"), "\(t.prefix(200))")
+        #expect(try Catalog.find("effects", "zzz qqq", track: nil, nil).hasPrefix("No effects match"))
+        #expect(try !Catalog.find("effects", "compressor", track: nil, nil).hasPrefix("Nothing"))
+    }
 }

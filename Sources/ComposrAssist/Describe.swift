@@ -312,10 +312,17 @@ public enum Catalog {
             ? "" : "Vocal presets, for the vocal_preset op: " + l.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + "\n\n"
     }
     public static func find(_ kind: String, _ q: String?, track: Track?, _ s: Song?) throws -> String {
+        let all = try find(kind, q, track: track, s, any: false)
+        guard all.hasPrefix("No "), (q ?? "").split(separator: " ").count > 1 else { return all }
+        // "EQ compressor width" asks for three things at once, and nothing is all three.
+        let some = try find(kind, q, track: track, s, any: true)
+        return some.hasPrefix("No ") ? all : "Nothing matches all of that. These match a part of it:\n" + some
+    }
+    private static func find(_ kind: String, _ q: String?, track: Track?, _ s: Song?, any: Bool) throws -> String {
         let words = (q ?? "").lowercased().split(separator: " ").map(String.init)
         func ok(_ t: String...) -> Bool {
             let all = t.joined(separator: " ").lowercased()
-            return words.allSatisfy { all.contains($0) }
+            return any ? words.contains { $0.count > 1 && all.contains($0) } : words.allSatisfy { all.contains($0) }
         }
         func list(_ x: [String], _ what: String) -> String {
             return x.isEmpty ? "No \(what) match \"\(q ?? "")\"." : x.joined(separator: "\n")
