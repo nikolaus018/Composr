@@ -54,7 +54,11 @@ enum PartTab: String, CaseIterable {
         var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0, unit = 1.0, lines = BarLines(bar: 4)
         /// Where the last region ends.
         var end = 0.0
+        /// What changes on the way, for what's shown at the playhead.
+        var tempos: [TempoChange] = [], keys: [KeyChange] = []
         init(_ s: Song) {
+            tempos = s.tempoTrack ?? []
+            keys = s.keyTrack ?? []
             name = s.name
             tempo = s.tempo
             key = s.key
@@ -454,6 +458,7 @@ enum PartTab: String, CaseIterable {
         didSet { if scenes, !oldValue { screen = .song } }
     }
     let live = LiveSet()
+    let stepInput = StepInput()
     /// The window with the movie is wanted.
     var watching = false
     let movie = MoviePlayer()
@@ -499,6 +504,18 @@ enum PartTab: String, CaseIterable {
     /// What regions snap to, in beats. 0 follows the zoom.
     var regionSnap = UserDefaults.standard.double(forKey: "regionSnap") {
         didSet { UserDefaults.standard.set(regionSnap, forKey: "regionSnap") }
+    }
+    /// Automation drawn over a region goes where the region goes.
+    var curvesFollow = UserDefaults.standard.object(forKey: "curvesFollow") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(curvesFollow, forKey: "curvesFollow") }
+    }
+    /// The toolbar counts minutes and seconds instead of bars.
+    var showsTime = UserDefaults.standard.bool(forKey: "showsTime") {
+        didSet { UserDefaults.standard.set(showsTime, forKey: "showsTime") }
+    }
+    func clock(at b: Double) -> String {
+        let t = Int(song.seconds(until: b) * 10 + 0.01)
+        return String(format: "%d:%02d.%d", t / 600, t / 10 % 60, t % 10)
     }
     var trackHeight = CGFloat(UserDefaults.standard.object(forKey: "trackHeight") as? Double ?? 60) {
         didSet { UserDefaults.standard.set(Double(trackHeight), forKey: "trackHeight") }
@@ -696,6 +713,8 @@ enum PartTab: String, CaseIterable {
     var covers = 0
     /// The list of everything this song's folder holds.
     var listingAudio = false
+    /// The notepad of the song is open.
+    var jotting = false
     /// Counts saved templates, so menus show them.
     var setups = 0
     func clearClips() {
@@ -729,7 +748,7 @@ enum PartTab: String, CaseIterable {
         }
     }
     /// Something in front of the song wants an answer first, so the menus wait, as in every Mac app.
-    var sheetUp: Bool { exporting || referencing || versions || bringing || checking || listingAudio || repeating }
+    var sheetUp: Bool { exporting || referencing || versions || bringing || checking || listingAudio || repeating || jotting }
     var notice: String?
     var learn: String?
     /// What the lane under the piano roll shows; nil is velocity.
@@ -1070,9 +1089,13 @@ enum PartTab: String, CaseIterable {
         var title: String, ask: String
         /// Something that was only just made goes again when it isn't given a name.
         var drop: (() -> Void)? = nil
+        /// Whether something has this name already, which would be lost.
+        var taken: ((String) -> Bool)? = nil
         var keep: (String) -> Void
     }
     var naming: Naming?
+    /// A name that's taken, and what happens when somebody means it.
+    var replacing: (name: String, go: () -> Void)?
     var named = ""
     /// Effects waiting to be pasted on another channel.
     var effectsCopied: [EffectSlot] = []
@@ -1334,6 +1357,36 @@ enum PartTab: String, CaseIterable {
             }
         }
     }
+    /// The other regions that were chosen together with the open one. What's set for it is set for them.
+    var alongside: [ID] {
+        guard let u = useID, regionsPicked.count > 1, regionsPicked.contains(u) else { return [] }
+        return song.arrangement.filter { $0.id != u && regionsPicked.contains($0.id) }.map(\.id)
+    }
+    /// The same change in every chosen region that has notes or drums.
+    func editParts(_ key: String? = nil, label: String? = nil, _ f: (inout Part, inout Song) -> Void) {
+        let more = alongside
+        guard !more.isEmpty else { return editPart(nil, key, label: label, f) }
+        guard let t = trackID, let sid = sectionID else { return }
+        edit(key.map { $0 + "all" }, label: label) { s in
+            var done: Set<ID> = []
+            let all = [(sid, t)] + more.compactMap { u in s.region(u).flatMap { p in s.track(of: p.use).map { (p.use.section, $0) } } }
+            for (x, t) in all where done.insert(x).inserted {
+                guard let i = s.sectionIndex(x), var p = s.sections[i].parts[t], x == sid || !p.lanes.isEmpty else { continue }
+                f(&p, &s)
+                s.sections[i].parts[t] = p
+            }
+        }
+    }
+    /// The same change to every chosen recording.
+    func editClips(_ key: String? = nil, _ f: (inout AudioClip) -> Void) {
+        guard let u = useID else { return }
+        let all = [u] + alongside
+        edit(key.map { $0 + "all" }, label: "Change Recordings") { s in
+            // Linked regions share one recording, so it changes once.
+            var done: Set<ID> = []
+            for u in all { if let c = s.clip(in: u), done.insert(c.id).inserted { s.change(clipIn: u, f) } }
+        }
+    }
     func editLane(_ id: ID? = nil, _ key: String? = nil, _ f: (inout Lane) -> Void) {
         guard let id = id ?? lane?.id else { return }
         editPart(nil, key) { p, _ in if let i = p.lanes.firstIndex(where: { $0.id == id }) { f(&p.lanes[i]) } }
@@ -1391,6 +1444,8 @@ enum PartTab: String, CaseIterable {
         edit(label: "Add \(t.name)") { s in
             let end = s.tracks.firstIndex { $0.kind == .bus || $0.kind == .master } ?? s.tracks.count
             s.tracks.insert(t, at: voices.last.flatMap { s.trackIndex($0.id) }.map { $0 + 1 } ?? end)
+            // The first one starts with what was set up for the microphone. The others are like the voice that's there.
+            if voices.isEmpty, let c = Shelf.now.firstVoice { s.use(c, on: t.id) }
         }
         trackID = t.id
         tab = .notes

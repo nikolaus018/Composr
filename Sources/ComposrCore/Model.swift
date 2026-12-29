@@ -716,7 +716,9 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
         levels = levels?.flatMap { e -> [LevelEdit] in
             guard e.take == nil else { return [e] }
             var ids: [ID] = []
-            for q in r where q.start * spb < e.to - 0.001 && q.end * spb > e.from + 0.001 && !ids.contains(q.take.id) { ids.append(q.take.id) }
+            for q in r where q.start * spb < e.to - 0.001 && q.end * spb > e.from + 0.001 && !ids.contains(q.take.id) {
+                ids.append(q.take.id)
+            }
             return ids.isEmpty ? [e.at(e.from, e.to, take: whose(e.from))] : ids.map { e.at(e.from, e.to, take: $0) }
         }
     }
@@ -1202,12 +1204,13 @@ public struct Song: Codable, Hashable, Sendable {
         }
     }
     /// Pulls a block's front edge to a beat. The music stays where it is; the pattern goes round further to the left.
-    public mutating func pullFront(of id: ID, to beat: Double) {
+    /// - Parameter least: how much stays of it. By hand that's enough to take hold of again. A cut is where it was made, however little is left behind it.
+    public mutating func pullFront(of id: ID, to beat: Double, least: Double = 0.25) {
         pin()
         guard let p = placed.first(where: { $0.use.id == id }), let i = arrangement.firstIndex(where: { $0.id == id }), p.natural > 0 else {
             return
         }
-        let b = min(max(0, beat), p.end - 0.25)
+        let b = min(max(0, beat), p.end - least)
         let k = b - p.origin
         let s = k - (k / p.natural + 1e-9).rounded(.down) * p.natural
         let l = p.end - b
@@ -1225,7 +1228,7 @@ public struct Song: Codable, Hashable, Sendable {
         b.id = newID()
         b.span = p.length
         arrangement.insert(b, at: i + 1)
-        pullFront(of: b.id, to: beat)
+        pullFront(of: b.id, to: beat, least: 0.005)
         let l = beat - p.start
         arrangement[i].span = abs(l - (p.natural - p.skip)) < 1e-6 ? nil : l
         return b.id

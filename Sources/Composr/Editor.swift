@@ -287,6 +287,9 @@ struct RollBar: View {
                 if !app.picked.isEmpty {
                     SelectionBar(less: less)
                 } else {
+                    if app.stepsIn, less < 2 {
+                        Text(less < 1 ? "Step input: → rests, ⌫ goes back, Esc ends" : "Step input").foregroundStyle(.secondary)
+                    }
                     SnapChoice(on: app.snap).equatable().help("What notes snap to. Hold ⌘ to ignore it")
                     if has {
                         Menu(less > 0 ? "Groove" : "Groove: \(app.song.feel(app.part?.feel)?.name ?? "Straight")") {
@@ -430,6 +433,7 @@ struct MoreMenu: View {
                 ForEach(Array(NoteEffects.chordNames.enumerated()), id: \.0) { Text($0.1).tag(Int?.some($0.0)) }
             }
             Button("Capture Last Performance") { app.keepRecent() }
+            Toggle("Step Input", isOn: Binding(get: { app.stepInput.on }, set: { _ in app.toggleStepInput() }))
             Divider()
             Toggle("Fold to Scale (\(app.keyHere.name))", isOn: Bindable(app).onlyKeyNotes)
             Toggle("Ghost Notes from Other Tracks", isOn: Bindable(app).ghosts)

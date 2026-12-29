@@ -231,15 +231,10 @@ extension Song {
         makeRoom(for: new)
         for (t, lanes) in e.automation {
             guard let to = goes[t], let i = trackIndex(to) else { continue }
-            for l in lanes {
-                if let k = tracks[i].automation?.firstIndex(where: { $0.target == l.target }) {
-                    tracks[i].automation![k].replace(b, b + e.length, with: l)
-                } else {
-                    var n = AutomationLane(
-                        target: l.target, points: [AutomationPoint(0, l.points.first?.value ?? 0, hold: true, off: true)])
-                    n.replace(b, b + e.length, with: l)
-                    tracks[i].automation = (tracks[i].automation ?? []) + [n]
-                }
+            // Curves of effects belong to the track they're on.
+            for l in lanes
+            where to == t || !l.target.hasPrefix("fx.") || tracks[i].effects.contains(where: { l.target.hasPrefix("fx.\($0.id).") }) {
+                lay(l, on: to, b, b + e.length)
             }
         }
         if whole {
@@ -272,7 +267,9 @@ extension Song {
                 t += k.map { TempoChange(beat: b + $0.beat, bpm: $0.bpm, glide: $0.glide == true) } + [after]
                 if !t.contains(where: { $0.beat < 0.01 }) { t.append(TempoChange(beat: 0, bpm: tempo)) }
                 t.sort { $0.beat < $1.beat }
-                t = t.reduce(into: []) { o, c in if o.last.map({ $0.bpm == c.bpm && $0.glide != true && c.glide != true }) != true { o.append(c) } }
+                t = t.reduce(into: []) { o, c in
+                    if o.last.map({ $0.bpm == c.bpm && $0.glide != true && c.glide != true }) != true { o.append(c) }
+                }
                 if b < 0.01 { tempo = t[0].bpm }
                 tempoTrack = t.count > 1 ? t : nil
             }
@@ -291,6 +288,17 @@ extension Song {
             }
         }
         return new
+    }
+    /// Puts a piece of a curve on a track between two beats. Before and after, a track without one goes by its own setting.
+    mutating func lay(_ l: AutomationLane, on t: ID, _ a: Double, _ b: Double) {
+        guard let i = trackIndex(t) else { return }
+        if let k = tracks[i].automation?.firstIndex(where: { $0.target == l.target }) {
+            tracks[i].automation![k].replace(a, b, with: l)
+        } else {
+            var n = AutomationLane(target: l.target, points: [AutomationPoint(0, l.points.first?.value ?? 0, hold: true, off: true)])
+            n.replace(a, b, with: l)
+            tracks[i].automation = (tracks[i].automation ?? []) + [n]
+        }
     }
     /// The words are written down in bars. When only the bar lines moved, they're counted anew, so each is sung where it was.
     mutating func keepWords(from was: BarLines) {

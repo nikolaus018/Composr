@@ -32,6 +32,7 @@ extension SelfTest {
         case "shots": await shots(a)
         case "hands": await hands(a)
         case "tracks": await tracks(a)
+        case "doors": await doors(a)
         case "assist": await assist(a)
         case "window": await window(a)
         case "chat": await chat(a)
@@ -205,7 +206,9 @@ extension SelfTest {
             await wait(0.03)
         }
         mix.sort()
-        check(mix[27] < 40, "faders in the mixer follow at once", String(format: "%.0f ms typical, %.0f in the slowest tenth", mix[15], mix[27]))
+        check(
+            mix[27] < 40, "faders in the mixer follow at once",
+            String(format: "%.0f ms typical, %.0f in the slowest tenth", mix[15], mix[27]))
         a.screen = .song
         await wait(0.4)
         a.pane = .roll
@@ -359,12 +362,20 @@ extension SelfTest {
             await wait(0.3)
             print(
                 String(
-                    format: "%d tracks: volume among the tracks %.1f ms, mixer opens %.0f ms, fader %.1f ms, choosing %.1f ms, mute %.1f ms, playing %.0f%% of a core", n, song, open, drag,
+                    format:
+                        "%d tracks: volume among the tracks %.1f ms, mixer opens %.0f ms, fader %.1f ms, choosing %.1f ms, mute %.1f ms, playing %.0f%% of a core",
+                    n, song, open, drag,
                     choose, mute, load))
             fflush(stdout)
-            if n == 6 { few = [drag, choose, mute, open, song] } else if n == 60 {
-                check(song < max(20, few[4] * 1.6), "volume moves as easily among sixty tracks", String(format: "%.1f ms, %.1f with six", song, few[4]))
-                check(drag < max(12, few[0] * 2), "a fader moves as easily with sixty tracks", String(format: "%.1f ms, %.1f with six", drag, few[0]))
+            if n == 6 {
+                few = [drag, choose, mute, open, song]
+            } else if n == 60 {
+                check(
+                    song < max(20, few[4] * 1.6), "volume moves as easily among sixty tracks",
+                    String(format: "%.1f ms, %.1f with six", song, few[4]))
+                check(
+                    drag < max(12, few[0] * 2), "a fader moves as easily with sixty tracks",
+                    String(format: "%.1f ms, %.1f with six", drag, few[0]))
                 check(mute < max(12, few[2] * 2), "so does mute", String(format: "%.1f ms, %.1f with six", mute, few[2]))
                 check(choose < max(16, few[1] * 2), "and choosing a track", String(format: "%.1f ms, %.1f with six", choose, few[1]))
                 check(open < 400, "and it opens at once", String(format: "%.0f ms, %.0f with six", open, few[3]))
@@ -432,30 +443,55 @@ extension SelfTest {
             await wait(1.2)
             let regions = a.song.arrangement.map(\.id)
             var now: [(String, Double)] = []
-            now.append(("select a region", await often { k in a.open(region: regions[k % 6]); a.regionsPicked = [regions[k % 6]] }))
-            now.append(("move a region", await often { k in
-                a.edit("grow\(k)") { s in if let i = s.arrangement.firstIndex(where: { $0.id == regions[1] }) { s.arrangement[i].at = Double(20 + k % 2 * 4) } }
-            }))
+            now.append(
+                (
+                    "select a region",
+                    await often { k in
+                        a.open(region: regions[k % 6])
+                        a.regionsPicked = [regions[k % 6]]
+                    }
+                ))
+            now.append(
+                (
+                    "move a region",
+                    await often { k in
+                        a.edit("grow\(k)") { s in
+                            if let i = s.arrangement.firstIndex(where: { $0.id == regions[1] }) {
+                                s.arrangement[i].at = Double(20 + k % 2 * 4)
+                            }
+                        }
+                    }
+                ))
             now.append(("undo", await often { _ in a.undo() }))
             now.append(("write a note", await often { k in a.addNote(at: Double(k) * 0.25 + 0.125, 70 + k % 5) }))
             if let c = a.tracksCanvas {
                 now.append(("zoom", await often { k in c.zoomStep(k % 2 == 0 ? 1.3 : 1 / 1.3) }))
                 now.append(("scroll", await often { k in c.scrollTo(x: CGFloat(k % 5) * 60) }))
             }
-            now.append(("copy and paste", await often(6) { k in
-                a.regionsPicked = Set(a.song.arrangement.prefix(2).map(\.id))
-                a.copySelection()
-                a.paste(at: Double(each * 16 + k * 32), on: nil)
-            }))
+            now.append(
+                (
+                    "copy and paste",
+                    await often(6) { k in
+                        a.regionsPicked = Set(a.song.arrangement.prefix(2).map(\.id))
+                        a.copySelection()
+                        a.paste(at: Double(each * 16 + k * 32), on: nil)
+                    }
+                ))
             check(a.song.arrangement.count == regions.count + 12, "pasting adds regions", "\(a.song.arrangement.count - regions.count)")
             now.append(("rename", await often(6) { k in a.editTrack(a.song.parts[0].id) { $0.name = "Name \(k)" } }))
             now.append(("tempo", await often(6) { k in a.edit("t") { $0.tempo = Double(90 + k) } }))
-            print("\(tracks) tracks, \(regions.count) regions: " + now.map { String(format: "%@ %.0f", $0.0, $0.1) }.joined(separator: ", ") + " ms")
+            print(
+                "\(tracks) tracks, \(regions.count) regions: " + now.map { String(format: "%@ %.0f", $0.0, $0.1) }.joined(separator: ", ")
+                    + " ms")
             fflush(stdout)
             for (n, v) in now {
-                if tracks == 4 { few[n] = v } else {
+                if tracks == 4 {
+                    few[n] = v
+                } else {
                     let most = tracks == 12 ? max(34, few[n]! * 1.7) : max(60, few[n]! * 2.5)
-                    if v > most { check(false, "\(n) stays quick with \(tracks) tracks", String(format: "%.0f ms, %.0f in a sketch", v, few[n]!)) }
+                    if v > most {
+                        check(false, "\(n) stays quick with \(tracks) tracks", String(format: "%.0f ms, %.0f in a sketch", v, few[n]!))
+                    }
                 }
             }
         }

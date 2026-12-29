@@ -1235,6 +1235,37 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         Shelf.change { $0.chains["New"] = [] }
         #expect(said.contains("saved"), "\(said)")
     }
+    @Test func channelPresetsAndWhatNewVoicesStartWith() throws {
+        Shelf.open(nil)
+        defer { Shelf.open(nil) }
+        var s = beat()
+        func run(_ o: JSON) throws -> String { try Changes.apply([o], to: &s, Focus())[0] }
+        _ = try run(["op": "add_track", "name": "Lead", "kind": "voice", "volume": -3, "reverb": 40])
+        _ = try run(["op": "effect", "track": "Lead", "effect": "Tape", "add": true])
+        let fx = try s.find(track: "Lead", Focus()).effects.map(\.type)
+        #expect(try run(["op": "channel_preset", "track": "Lead", "save": "My Mic"]).contains("pitch correction"))
+        #expect(try Catalog.find("effects", "channel preset", track: nil, nil).contains("My Mic"))
+        _ = try run(["op": "channel_preset", "new_voices": "my mic"])
+        // Another song: its first voice starts like that, and with dry it doesn't.
+        var t = beat()
+        _ = try Changes.apply([["op": "add_track", "name": "N", "kind": "voice"]], to: &t, Focus())
+        let n = try t.find(track: "N", Focus())
+        let wet = try s.find(track: "Lead", Focus()).sends["reverb"]
+        #expect(n.effects.map(\.type) == fx && n.volume == -3 && n.sends["reverb"] == wet)
+        var d = beat()
+        _ = try Changes.apply([["op": "add_track", "name": "N", "kind": "voice", "dry": true]], to: &d, Focus())
+        #expect(try d.find(track: "N", Focus()).effects.isEmpty)
+        fails(["op": "channel_preset", "track": "Keys", "use": "My Mic"], "recordings", in: s)
+        fails(["op": "channel_preset", "track": "Lead", "use": "Nope"], "My Mic", in: s)
+        _ = try run(["op": "channel_preset", "forget": "My Mic"])
+        #expect(Shelf.now.firstVoice == nil && Shelf.now.channelNames(.audio).isEmpty)
+        // Sounds the same way.
+        _ = try run(["op": "sound", "track": "Keys", "save": "Night Keys"])
+        _ = try run(["op": "sound", "track": "Keys", "new_tracks": "Night Keys"])
+        #expect(Shelf.now.firstSound(.instrument)?.sound.preset == "Grand Piano")
+        _ = try run(["op": "sound", "track": "Keys", "forget": "Night Keys"])
+        #expect(Shelf.now.firstSound(.instrument) == nil && Shelf.now.soundNames.isEmpty)
+    }
     @Test func chainsAndSettingsAreKeptAndCopied() throws {
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(newID()).json")
         Shelf.open(f)
@@ -1286,6 +1317,23 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         s.absorb()
         s.prune()
         return t
+    }
+    @Test func aRegionCanLandOnABarAndComeApart() throws {
+        var s = Self.song()
+        let bass = try s.find(track: "Bass", Focus())
+        let long = s.regions(on: bass.id)[1].length
+        _ = try run(["op": "region", "track": "Bass", "bar": 9, "unlink": true], &s)
+        #expect(try run(["op": "region", "track": "Bass", "bar": 9, "land_on": 21], &s).contains("ends at bar 21"))
+        #expect(s.regions(on: bass.id)[1].end == 80 && s.regions(on: bass.id)[1].length == long)
+        #expect(throws: AssistError.self) { try run(["op": "region", "track": "Bass", "bar": 1, "land_on": 2], &s) }
+        #expect(throws: AssistError.self) { try run(["op": "region", "track": "Bass", "bar": 1, "land_on": 9, "to_bar": 3], &s) }
+        #expect(throws: AssistError.self) { try run(["op": "region", "track": "Bass", "bar": 1, "unloop": true], &s) }
+        let n = s.regions(on: bass.id).count
+        _ = try run(["op": "region", "track": "Bass", "bar": 1, "loop_to": 13], &s)
+        _ = try run(["op": "region", "track": "Bass", "bar": 1, "unloop": true], &s)
+        #expect(s.regions(on: bass.id).count == n + 2, "three rounds of four bars")
+        #expect(try run(["op": "song", "notes": "Sing the hook again"], &s).contains("notes"))
+        #expect(s.notes == "Sing the hook again" && Describe.overview(s, Focus()).contains("Sing the hook again"))
     }
     @Test func placesAreBarsOfTheSong() throws {
         var s = Self.song()

@@ -17,6 +17,16 @@ extension AppModel {
         play(from: b)
     }
 
+    /// Says for a single line when it's sung. The others stay where they are.
+    func time(line i: Int, _ m: SingLines.Move) {
+        let now = cues.first { $0.line == i }?.beat
+        switch m {
+        case .here: setCues([i: max(0, (songBeat * 4).rounded() / 4)], label: "Time a Line")
+        case .by(let d): if let now { setCues([i: max(0, now + d)], label: "Time a Line") }
+        case .nowhere: setCues([i: Double?.none], label: "Time a Line")
+        }
+    }
+
     // Tapping the lines in while the song plays.
     func startTiming() {
         guard recording == nil else { return }
@@ -85,7 +95,7 @@ struct SingView: View {
                 SingLines(
                     lines: lines, at: at, now: now, next: p.next, left: app.playing && p.left <= 4 ? Int(p.left.rounded(.up)) : nil,
                     notes: notes, step: notes.lastIndex { $0.time <= b + 0.03 }, sing: { app.sing(from: $0) },
-                    ask: app.usesClaude ? { app.askForMelody(line: $0) } : nil
+                    ask: app.usesClaude ? { app.askForMelody(line: $0) } : nil, set: { app.time(line: $0, $1) }
                 ).equatable()
             }
             if cues.isEmpty {
@@ -132,6 +142,13 @@ struct SingLines: View, Equatable {
     /// The melody of the line that's sung now, and how far it has come.
     var notes: [GridNote] = [], step: Int?
     var sing: (Double) -> Void, ask: ((Int) -> Void)?
+    /// One line sung somewhere else.
+    enum Move {
+        case here
+        case by(Double)
+        case nowhere
+    }
+    var set: (Int, Move) -> Void = { _, _ in }
     /// Which lines can be seen whole. Nothing is drawn again when that changes.
     final class Seen { var lines: Set<Int> = [] }
     @State private var seen = Seen()
@@ -174,6 +191,13 @@ struct SingLines: View, Equatable {
                             ).id(i).accessibilityElement(children: .combine).accessibilityAddTraits(at[i] == nil ? [] : .isButton)
                                 .contextMenu {
                                     if let b = at[i] { Button("Sing from Here") { sing(b) } }
+                                    Button("Starts at the Playhead") { set(i, .here) }
+                                    if at[i] != nil {
+                                        Button("Half a Beat Earlier") { set(i, .by(-0.5)) }
+                                        Button("Half a Beat Later") { set(i, .by(0.5)) }
+                                        Button("Remove Its Time") { set(i, .nowhere) }
+                                    }
+                                    Divider()
                                     if let ask { Button("Ask Claude for a Melody for This Line") { ask(i) } }
                                 }.onScrollVisibilityChange(threshold: 0.95) { v in
                                     if v { seen.lines.insert(i) } else { seen.lines.remove(i) }

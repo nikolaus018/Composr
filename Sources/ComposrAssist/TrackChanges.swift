@@ -177,7 +177,8 @@ extension Changes {
 
     static let onTracks: [String: Op] = [
         "region": Op(keys: [
-            "track", "bar", "part", "to_bar", "to_track", "copy", "linked", "repeat", "start_bar", "end_bar", "loop_to", "split_at", "join",
+            "track", "bar", "part", "to_bar", "land_on", "to_track", "copy", "linked", "repeat", "start_bar", "end_bar", "loop_to",
+            "unloop", "automation", "split_at", "join",
             "mute", "unlink", "transpose", "name", "color", "remove",
         ]) { c in
             guard c.song.isTracked else { throw AssistError("This song is made of patterns. Use edit_block.") }
@@ -220,17 +221,35 @@ extension Changes {
                 for u in ids { c.song.loop(u, until: b) }
                 did.append("goes round until bar \(Notation.short(c.song.bar(b)))")
             }
+            if c.o["unloop"].bool == true {
+                let n = ids.count
+                ids = ids.flatMap { c.song.unloop($0) }
+                guard ids.count > n else { throw AssistError("It plays only once there, so there are no rounds to take apart.") }
+                did.append("every round is a region of its own, \(ids.count) in all")
+            }
             if ["start_bar", "end_bar", "loop_to"].contains(where: { !c.o[$0].isNull }) { c.song.makeRoom(for: ids) }
             if c.o["join"].bool == true {
                 guard ids.count > 1, let j = c.song.join(ids) else {
                     throw AssistError(
-                        "Those can't be joined: it takes two or more regions with notes, or pieces of one recording. Name them with part, or bar \"all\"."
+                        "Those can't be joined: it takes two or more regions with notes, or pieces of one recording. Name them with part, or bar \"all\". Pieces of different recordings become one with samples bounce."
                     )
                 }
                 ids = [j]
                 did.append("joined")
             }
-            let to = try beat("to_bar")
+            var to = try beat("to_bar")
+            // Something that leads up to a moment is placed by where it ends.
+            if let z = try beat("land_on") {
+                let p = c.song.placed.filter { ids.contains($0.use.id) }
+                guard to == nil, let a = p.map(\.start).min(), let b = p.map(\.end).max() else {
+                    throw AssistError("Say either to_bar, where it starts, or land_on, where it ends.")
+                }
+                guard z - (b - a) > -1e-6 else { throw AssistError("It's longer than the song is up to there. Trim its front first.") }
+                to = z - (b - a)
+                did.append("ends at bar \(Notation.short(c.song.bar(z)))")
+            }
+            // Automation drawn over them goes along, unless it was asked to stay.
+            let curves = c.o["automation"].bool != false
             var down = 0
             if let n = c.text("to_track") {
                 let w = try c.song.find(track: n, c.focus)
@@ -241,11 +260,11 @@ extension Changes {
                 let by = (to ?? first) - first
                 let copy = c.o["copy"].bool == true || c.o["linked"].bool == true
                 if copy {
-                    ids = c.song.copy(ids, by: by, tracks: down, linked: c.o["linked"].bool == true)
+                    ids = c.song.copy(ids, by: by, tracks: down, linked: c.o["linked"].bool == true, curves: curves)
                     guard !ids.isEmpty else {
                         throw AssistError("It doesn't fit there: recordings go on audio tracks, notes on instruments and drums.")
                     }
-                } else if !c.song.move(ids, by: by, tracks: down) {
+                } else if !c.song.move(ids, by: by, tracks: down, curves: curves) {
                     throw AssistError("It doesn't fit there: recordings go on audio tracks, notes on instruments and drums.")
                 }
                 did.append(
@@ -253,7 +272,7 @@ extension Changes {
                 )
             }
             if let n = try c.number("repeat", 1...256) {
-                ids += c.song.repeated(ids, times: Int(n), linked: c.o["linked"].bool == true)
+                ids += c.song.repeated(ids, times: Int(n), linked: c.o["linked"].bool == true, curves: curves)
                 did.append("\(Int(n)) more after it")
             }
             if let v = c.o["mute"].bool {

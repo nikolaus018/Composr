@@ -983,6 +983,7 @@ extension SelfTest {
             a.open(u)
             await wait(0.5)
         }
+        await together(a)
         // The parts of the song played live, as scenes, and kept.
         do {
             if a.song.markers?.isEmpty != false {

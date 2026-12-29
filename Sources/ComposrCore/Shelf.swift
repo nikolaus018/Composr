@@ -7,7 +7,28 @@ public struct Shelf: Codable, Sendable, Equatable {
     public var chains: [String: [EffectSlot]] = [:]
     /// Sounds with their effects, by name.
     public var sounds: [String: SavedSound]?
+    /// Whole channels, by name.
+    public var channels: [String: SavedChannel]?
+    /// What a new track starts with, by its kind: the name of a channel for recordings, of a sound for instruments and drums.
+    public var starts: [String: String]?
     public init() {}
+    public func channelNames(_ k: TrackKind) -> [String] {
+        (channels ?? [:]).filter { $0.value.fits(k) }.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+    /// The channel a new voice starts with, if one was chosen.
+    public var firstVoice: SavedChannel? {
+        starts?[TrackKind.audio.rawValue].flatMap { channels?[$0] }.flatMap { $0.kind == .audio ? $0 : nil }
+    }
+    public func firstSound(_ k: TrackKind) -> SavedSound? { starts?[k.rawValue].flatMap { sounds?[$0] } }
+    /// Takes one away. Nothing starts with it any more.
+    public mutating func forget(channel n: String) {
+        channels?[n] = nil
+        if starts?[TrackKind.audio.rawValue] == n { starts?[TrackKind.audio.rawValue] = nil }
+    }
+    public mutating func forget(sound n: String) {
+        sounds?[n] = nil
+        for k in [TrackKind.instrument, .drums] where starts?[k.rawValue] == n { starts?[k.rawValue] = nil }
+    }
     public var soundNames: [String] { (sounds ?? [:]).keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
     public func names(_ kind: String) -> [String] {
         (settings[kind] ?? [:]).keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }

@@ -21,10 +21,11 @@ extension AppModel {
         }
         if let n { return keep(n) }
         named = k.name
-        naming = Naming(title: "Save Sound", ask: "A name for this sound and its effects", keep: keep)
+        naming = Naming(
+            title: "Save Sound", ask: "A name for this sound and its effects", taken: { Shelf.now.sounds?[$0] != nil }, keep: keep)
     }
     func forgetSound(_ n: String) {
-        Shelf.change { $0.sounds?[n] = nil }
+        Shelf.change { $0.forget(sound: n) }
         browser.saved += 1
     }
     /// Puts one of your sounds on a track of the same kind, or on a new one.
@@ -59,8 +60,101 @@ struct MySoundsMenu: View {
                 ForEach(names, id: \.self) { n in Button(n) { app.useMine(n, on: track.id) } }
                 if !names.isEmpty { Divider() }
                 Button("Save This Sound\u{2026}") { app.saveSound(track.id) }.disabled(!SavedSound.can(track))
+                if !names.isEmpty {
+                    StartsWith(kind: track.kind, names: names, plain: drums ? "808 Kit" : "Grand Piano")
+                    Menu("Delete") { ForEach(names, id: \.self) { n in Button(n) { app.forgetSound(n) } } }
+                }
             }.fixedSize()
         }.help("Keep this sound with its effects for every song, or use one you kept")
+    }
+}
+/// What a new track of this kind begins with.
+struct StartsWith: View {
+    @Environment(AppModel.self) private var app
+    var kind: TrackKind, names: [String], plain: String
+    var body: some View {
+        let _ = app.browser.saved
+        Picker(
+            kind == .audio ? "New Voices Start With" : "New Tracks Start With",
+            selection: Binding(
+                get: { Shelf.now.starts?[kind.rawValue] ?? "" },
+                set: { n in
+                    Shelf.change { $0.starts = ($0.starts ?? [:]).merging([kind.rawValue: n]) { $1 }.filter { !$0.value.isEmpty } }
+                    app.browser.saved += 1
+                })
+        ) {
+            Text(plain).tag("")
+            Divider()
+            ForEach(names, id: \.self) { Text($0).tag($0) }
+        }.pickerStyle(.menu)
+    }
+}
+extension AppModel {
+    /// Keeps a whole channel, with everything a microphone or an instrument needs, for every song.
+    func saveChannel(_ t: ID) {
+        guard let k = song.track(t) else { return }
+        let first = k.kind == .audio && Shelf.now.channelNames(.audio).isEmpty
+        named = first ? "My Microphone" : k.name
+        naming = Naming(
+            title: "Save Channel Preset",
+            ask: k.kind == .audio
+                ? "Keeps effects, sends, level, pitch correction and repairs for every song."
+                : "Keeps its effects and sends for every song.",
+            taken: { Shelf.now.channels?[$0] != nil }
+        ) { [weak self] n in
+            guard let self, let c = song.saved(channel: t) else { return }
+            Shelf.change { $0.channels = ($0.channels ?? [:]).merging([n: c]) { $1 } }
+            browser.saved += 1
+            notice = "\u{201C}\(n)\u{201D} is under Channel Preset in every song."
+        }
+    }
+    func use(channel n: String, on t: ID) {
+        guard let c = Shelf.now.channels?[n] else { return }
+        edit(label: "Channel Preset \(n)") { $0.use(c, on: t) }
+        effectOpen = nil
+    }
+}
+/// A whole channel at once: your own ones, and for a voice finished chains to start from. Up where a singer looks first.
+struct ChannelPresets: View {
+    @Environment(AppModel.self) private var app
+    var track: Track
+    var body: some View {
+        let _ = app.browser.saved
+        let mine = Shelf.now.channelNames(track.kind)
+        LabeledContent("Channel Preset") {
+            Menu("Choose") {
+                if !mine.isEmpty {
+                    SwiftUI.Section("My Presets") { ForEach(mine, id: \.self) { n in Button(n) { app.use(channel: n, on: track.id) } } }
+                }
+                if track.kind == .audio {
+                    SwiftUI.Section("Vocal Presets") {
+                        ForEach(VocalPreset.all) { p in
+                            Button {
+                                let tone = VoiceTone.sung(track.id, in: app.song, store: app.engine.store)
+                                app.edit(label: "Vocal Preset \(p.name)") { $0.apply(p, to: track.id, tone: tone) }
+                                app.effectOpen = nil
+                            } label: {
+                                Text(p.name)
+                                Text(p.about)
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button("Save Channel Preset\u{2026}") { app.saveChannel(track.id) }
+                if !mine.isEmpty {
+                    if track.kind == .audio { StartsWith(kind: .audio, names: mine, plain: "Basic Vocal Chain") }
+                    Menu("Delete") {
+                        ForEach(mine, id: \.self) { n in
+                            Button(n) {
+                                Shelf.change { $0.forget(channel: n) }
+                                app.browser.saved += 1
+                            }
+                        }
+                    }
+                }
+            }.fixedSize()
+        }.help("Effects, sends and tuning in one go. Save your own for every song. Replaces the effects on this track")
     }
 }
 /// More sounds on the same keys, or on some of them.

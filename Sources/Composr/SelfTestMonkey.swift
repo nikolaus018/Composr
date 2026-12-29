@@ -202,7 +202,69 @@ extension SelfTest {
                     a: x, b: x + L * Double(Int.random(in: 1...8, using: &d)),
                     tracks: Set(ids.filter { _ in Int.random(in: 0...2, using: &d) > 0 }))
             }
-            switch Int.random(in: 0..<54, using: &d) {
+            switch Int.random(in: 0..<66, using: &d) {
+            case 54, 55:
+                // Several of one kind chosen together, and something set for all of them.
+                guard let t = pick(ids) else { return "" }
+                let mine = s.regions(on: t).map(\.use.id)
+                guard let u = pick(mine) else { return "" }
+                a.open(region: u)
+                a.regionsPicked = Set(mine)
+                let v = num(0...1)
+                if s.track(t)?.kind == .audio {
+                    a.editClips("monkey") {
+                        $0.gain = v * 6
+                        $0.tuning.turn(v > 0.5)
+                    }
+                    return "set several recordings"
+                }
+                a.changeFeel("swing") { $0.swing = 50 + v * 20 }
+                if v > 0.6 { a.setLength(.legato) }
+                return "groove of several regions"
+            case 56:
+                a.toggleStepInput()
+                return "step input"
+            case 57, 58, 59:
+                if let t = pick(s.parts.filter { $0.kind == .instrument }.map(\.id)) { a.trackID = t }
+                if !a.stepInput.on { a.toggleStepInput() }
+                for _ in 0..<4 {
+                    let p = Int.random(in: 48...72, using: &d)
+                    let both = Bool.random(using: &d)
+                    a.down(p, 0.8)
+                    if both { a.down(p + 4, 0.6) }
+                    a.up(p)
+                    if both { a.up(p + 4) }
+                    if Int.random(in: 0...3, using: &d) == 0 { a.step(rest: pick([-2, 1, 3])!) }
+                    if Int.random(in: 0...5, using: &d) == 0 { a.stepBack() }
+                }
+                return "notes step by step"
+            case 60:
+                if let t = pick(s.tracks.map(\.id)) { a.soloAlone(t, pad: pick([nil, nil, 36])!) }
+                return "solo alone"
+            case 61:
+                if let t = pick(ids), let c = s.regions(on: t).compactMap({ s.clip(in: $0.use.id) }).first { a.spreadVoice(c.id, on: t) }
+                return "one voice for all"
+            case 62:
+                if let x = pick(s.tracks), let c = s.saved(channel: x.id), let t = pick(s.tracks.filter { $0.kind == x.kind }) {
+                    var c = c
+                    if s.tracks.count < 14, Int.random(in: 0...3, using: &d) == 0 {
+                        let n = "Bus \(Int.random(in: 1...3, using: &d))"
+                        c.sends.append(SavedChannel.Send(bus: newID(), name: n, level: -12, early: true))
+                    }
+                    a.edit { $0.use(c, on: t.id) }
+                }
+                return "a kept channel"
+            case 63:
+                a.regionsPicked = Set(regions.filter { _ in Int.random(in: 0...2, using: &d) == 0 })
+                a.unloopPicked()
+                return "rounds into regions"
+            case 64:
+                if let u = pick(regions) { a.edit { $0.change(clipIn: u) { $0.dropSilentTakes() } } }
+                return "drop silent takes"
+            case 65:
+                a.curvesFollow.toggle()
+                a.showsTime.toggle()
+                return "settings"
             case 0:
                 if let t = pick(a.song.parts.map(\.id)) { a.newRegion(on: t, at: bar()) }
                 return "new region"
@@ -340,7 +402,7 @@ extension SelfTest {
                 a.claudeOpen = Bool.random(using: &d)
                 return "panel"
             case 23:
-                a.browsing.toggle()
+                a.toggleBrowser()
                 return "browser"
             case 24:
                 a.keysOpen.toggle()
@@ -449,6 +511,8 @@ extension SelfTest {
                 fflush(stdout)
             }
             a.exporting = false
+            a.jotting = false
+            a.replacing = nil
             a.referencing = false
             a.versions = false
             a.showStart = false

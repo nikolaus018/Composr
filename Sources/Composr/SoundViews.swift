@@ -26,7 +26,8 @@ struct EQCurve: View {
                         }
                     })
         }.help("Drag a point to shape the sound. Double-click it for 0 dB").background(Look.well, in: RoundedRectangle(cornerRadius: 6))
-            .clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("EQ curve")
+            .clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
+            .accessibilityLabel("EQ curve")
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
         let W = s.width
@@ -95,7 +96,8 @@ struct BandDisplay: View {
                 DragGesture(minimumDistance: 0).onChanged { drag($0, g.size) }.onEnded { _ in grab = nil })
         }.help("Drag a line to move where bands meet, or a band up and down for its gain").background(
             Look.well, in: RoundedRectangle(cornerRadius: 6)
-        ).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("Bands")
+        ).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
+            .accessibilityLabel("Bands")
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize, _ down: [Double]) {
         let e = [0] + splits.map { x($0, s.width) } + [s.width]
@@ -171,7 +173,8 @@ struct ClipSettings: View {
             }.id(Side.part)
         }
         if let c = clip {
-            SwiftUI.Section("Audio") {
+            let more = app.alongside.filter { app.song.clip(in: $0) != nil }.count
+            SwiftUI.Section(more > 0 ? "Audio: \(more + 1) Recordings" : "Audio") {
                 Slide(name: "Gain", value: c.gain, range: -24...18, reset: 0, text: dB(c.gain)) { v in change(c, "gain") { $0.gain = v } }
                 Picker("Time Stretch", selection: Binding(get: { c.stretch }, set: { v in change(c) { $0.stretch = v } })) {
                     Text("Voice").tag(AudioClip.Stretch.voice)
@@ -199,7 +202,7 @@ struct ClipSettings: View {
                 LabeledContent("Start Beat") {
                     Field(value: Notation.short(c.start + 1), width: 60) { t in
                         guard let v = number(t), v >= 1 else { return false }
-                        change(c) { $0.start = v - 1 }
+                        change(c, alone: true) { $0.start = v - 1 }
                         return true
                     }
                 }
@@ -207,7 +210,7 @@ struct ClipSettings: View {
                     Field(value: String(format: "%g", c.tempo), width: 60) { t in
                         guard let v = number(t), (20...300).contains(v) else { return false }
                         app.asOne("Original Tempo") {
-                            change(c) { $0.madeAt(v) }
+                            change(c, alone: true) { $0.madeAt(v) }
                             if let s = app.sectionID { app.edit(label: "Original Tempo") { $0.refit(s, by: v / c.tempo) } }
                         }
                         return true
@@ -284,10 +287,20 @@ struct ClipSettings: View {
                 HarmonySection(clip: c) { k, f in change(c, k, f) }
                 TimingSection(clip: c) { k, f in change(c, k, f) }
             }
+            if c.stretch == .voice, let t = app.track, app.song.regions(on: t.id).count > 1 {
+                SwiftUI.Section {
+                    Button("Apply to All Recordings on This Track") { app.spreadVoice(c.id, on: t.id) }.help(
+                        "Pitch correction, noise reduction and repairs of this recording for all others on the track, and for the next ones"
+                    )
+                }
+            }
             if c.useFeel { PartSettings() }
         }
     }
-    private func change(_ c: AudioClip, _ key: String? = nil, _ f: @escaping (inout AudioClip) -> Void) {
+    private func change(_ c: AudioClip, _ key: String? = nil, alone: Bool = false, _ f: @escaping (inout AudioClip) -> Void) {
+        if !alone, !app.alongside.isEmpty, app.useID.flatMap({ app.song.clip(in: $0) })?.id == c.id {
+            return app.editClips(key.map { "clip" + $0 }, f)
+        }
         app.editPart(nil, key.map { "clip" + $0 }) { p, _ in if let i = p.clips.firstIndex(where: { $0.id == c.id }) { f(&p.clips[i]) } }
     }
 }

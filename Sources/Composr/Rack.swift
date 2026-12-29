@@ -48,6 +48,8 @@ struct RackView: View {
                     _ = i.loadObject(ofClass: NSString.self) { t, _ in
                         if let t = t as? String, t.hasPrefix("composr-sound:") {
                             Task { @MainActor in app.addSound(Library.preset(String(t.dropFirst(14)))) }
+                        } else if let t = t as? String, t.hasPrefix("composr-" + AppModel.mine) {
+                            Task { @MainActor in app.useMine(String(t.dropFirst(8 + AppModel.mine.count)), on: app.trackID) }
                         }
                     }
                 }
@@ -107,7 +109,10 @@ struct ChannelName: View, @MainActor Equatable {
             RoundedRectangle(cornerRadius: 2).fill(Look.hue(row.hue)).frame(width: 3, height: 20)
             HStack(spacing: 3) {
                 LetterToggle(letter: "M", name: "Mute", on: row.off, tint: .cyan) { mute(kit) }
-                LetterToggle(letter: "S", name: "Solo", on: alone, tint: .yellow) { app.solo(row.track, pad: kit ? row.pitch : nil) }
+                LetterToggle(letter: "S", name: "Solo", on: alone, tint: .yellow, about: "Solo. ⌥-click to hear only this") {
+                    let pad = kit ? row.pitch : nil
+                    NSEvent.modifierFlags.contains(.option) ? app.soloAlone(row.track, pad: pad) : app.solo(row.track, pad: pad)
+                }
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name).lineLimit(1).fontWeight(on ? .semibold : .regular)

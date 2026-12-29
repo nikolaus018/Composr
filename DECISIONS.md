@@ -114,6 +114,10 @@ Each line: the choice, then why.
 - **Listening is measured.** Language models can't hear, and guesses about a mix are worse than none.
 
 ## Interface
+- **A channel preset leaves the fader of a mixed track alone.** Volume and pan are only used on a track with nothing on it. Somebody who tries their microphone's preset on a finished song wants its sound, not its level. What was tuned by hand, a take's gain and its transposition stay as well.
+- **Instruments have My Sounds, voices and buses have channel presets.** Both on every track were two names for nearly the same thing.
+- **Automation goes where its region goes.** Only curves with a point under the region: one drawn over the whole song belongs to the song. To another track only level, pan and sends go along, because the effects of the first one aren't there.
+- **What's set for several chosen regions is set to the same value,** gain included, as in Logic's region inspector.
 - **A recording goes into the pattern that's open.** Then into earlier takes at that place, and only then into a new pattern. Retakes used to pile up as "Vocals take" patterns, and the vocal pattern stayed empty.
 - **One pattern holds all the voices of a song, each on its own channel.** A pattern is for singing when it has nothing but voices in it; then the song plays along, the rack shows only the voices with a record button each, and it grows to the front or the back as needed. A second voice once turned it into an ordinary pattern: the beat went silent and the next take made a new pattern.
 - **Add Voice copies the sound, not the singing.** Duplicate Channel copies both.

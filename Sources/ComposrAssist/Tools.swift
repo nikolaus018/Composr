@@ -77,8 +77,8 @@ public enum Tools {
     /// Every op with its fields, in one place, so the model sees exactly what `Changes` accepts.
     static let guide = """
         Changes the song. "do" lists changes, in order. All happen or none do. Each is an object with "op" and its fields. The ops for tracks, sounds, effects, mixing, recordings and words are explained under "do".
-        WHERE: a song is made of tracks, with regions on them. Places are bars of the song, as on the ruler: "9:1" is bar 9, beat 1. Say which region with bar: 9 (any bar inside it) or part: "Hook" ("Hook@2" is the second one). Without either it's the open region. drums, notes, hits and drum_row make a region where there's none; then give bars too. Linked regions change together; unlink one first to change only that.
-        MUSIC (track, bar or part)
+        WHERE: a song is made of tracks, with regions on them. Places are bars of the song, as on the ruler: "9:1" is bar 9, beat 1. Say which region with bar: 9 (any bar inside it) or part: "Hook" ("Hook@2" is the second one). Otherwise it's the open region. drums, notes, hits and drum_row make a region where there's none; then give bars too. Linked regions change together; unlink one first to change only that.
+        MUSIC
         - drums {track, bar, bars?, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", groove?, replace?: true to drop drums not listed} Only listed drums change; "" removes one
         - notes {track, bar, bars?, notes: "9:1 C2 1, 9:3 Eb2 0.5 v76", mode?: replace (default) | add | remove, from?: "11:1", to?: "13:1" to touch only that stretch}
         - hits {track, bar, drum, hits: "9:1 v120, 9:2.5 v50, 9:4 r3 c50", mode?} single hits: v velocity 1–127, r roll, c probability in percent
@@ -86,27 +86,27 @@ public enum Tools {
         - groove {track, bar, preset?, like?: another track, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25} · quantize {track, bar, grid?: "1/16", strength?: 1–100} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
         - edit_notes {track, bar, do: legato | remove_overlaps | join | fit_to_key | reverse | flip | half_speed | double_speed | strum_up | strum_down | humanize | vary_velocity | thin_out | mute | unmute, from?: "9:1", to?: "10:1"}
         - controllers {track, bar, pitch_bend?: "9:1 0, 9:2 -2" semitones, mod_wheel?: "9:1 0, 11:1 60", sustain?: "9:1 down, 9:4 up"} "" removes one
-        - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony of the song from there. It plays nothing by itself
+        - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony from there.
         SONG
-        - song {tempo?, key?: "F minor" or "find", meter?, transpose?, a4?: Hz, temperament?} · tempo_track {changes: [{bar, tempo, glide?}]}, [] for one tempo · key_track {changes: [{bar, key}]} and meter_track {changes: [{bar, meter: "6/8"}]} move no notes
-        - region {track, bar or part, to_bar?: 9 or "8:4.5", to_track?, copy?, linked?, repeat?: times, start_bar?, end_bar?, loop_to?: bar, split_at?: bar, join?, mute?, unlink?, transpose?, name?, color?, remove?}
-        - time {from: 9, to: 17 (the bar it ends before) or part, tracks?: [names], do: repeat | copy | move | clear | delete | split | insert, times?, at?: bar or list of bars, bars?: for insert, linked?} works across tracks and through the middle of regions, with automation and chords. repeat, delete and insert over all tracks move what follows
-        - parts {set or add: [{name, bar, bars}], rename?, to?, move? or copy?: name, to_bar?, remove?} names intro, verse, hook; move and copy take all their music along
-        A NEW BEAT is quicker to write as patterns, one for each part of the song, with all tracks in them. They become regions and named parts by themselves:
-        - add_pattern {name, bars, chords?, copy?} · then drums, notes, chords, groove, copy_part {track, from, to: [..]} and mute_part {track, pattern, muted} with pattern: name, counting from 1:1 of the pattern · playlist {blocks: [{pattern, bar, bars?, transpose?}]} lays them out. edit_pattern {pattern, name?, bars?, tempo?, swing?, double?, clear?}, delete_pattern and edit_block {pattern, bar, to_bar?, bars?, copy?, muted?, remove?, unique?} change them within the same request
+        - song {tempo?, key?: "F minor" or "find", meter?, transpose?, a4?: Hz, temperament?, notes?: the song's notepad} · tempo_track {changes: [{bar, tempo, glide?}]}, [] for one tempo · key_track {changes: [{bar, key}]} and meter_track {changes: [{bar, meter: "6/8"}]} move no notes
+        - region {track, bar or part, to_bar?: 9 or "8:4.5", land_on?: bar where it ends, to_track?, copy?, linked?, repeat?: times, start_bar?, end_bar?, automation?: false leaves it there, loop_to?: bar, unloop?: every round on its own, split_at?: bar, join?, mute?, unlink?, transpose?, name?, color?, remove?}
+        - time {from: 9, to: 17 (the bar it ends before) or part, tracks?: [names], do: repeat | copy | move | clear | delete | split | insert, times?, at?: bar or list of bars, bars?: for insert, linked?} works across tracks and through regions, with automation and chords. repeat, delete and insert over all tracks move what follows
+        - parts {set or add: [{name, bar, bars}], rename?, to?, move? or copy?: name, to_bar?, remove?} names intro, verse, hook; move and copy take their music along
+        A NEW BEAT is quicker as patterns, one for each part, with all tracks in them. They become regions and named parts:
+        - add_pattern {name, bars, chords?, copy?} · then drums, notes, chords, groove, copy_part {track, from, to: [..]} and mute_part {track, pattern, muted} with pattern: name, counting from 1:1 of the pattern · playlist {blocks: [{pattern, bar, bars?, transpose?}]} lays them out. edit_pattern {pattern, name?, bars?, tempo?, swing?, double?, clear?}, delete_pattern, edit_block {pattern, bar, to_bar?, bars?, copy?, muted?, remove?, unique?} change them in the same request
         """
     /// The rest of the ops, told with the list itself, because one description may only be so long.
     static let rest = """
         More ops:
         CHANNELS AND MIX
-        - add_track {name, sound: exact name from find (or kind: "voice" for someone to sing on, which starts with a clean basic vocal chain or like the voice that's there; with dry: true nothing at all is on it, no effects, tuning or gain, for a new mic or a raw take, "audio" for other recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} (10 is a touch, 25 clearly there, 45 deep, more is washed out; drums and bass little or none) · edit_track {track, name?, sound?, volume?, pan?, pan_both_sides?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?, group?: name or none (faders, mute and solo of a group move together when the musician moves one), folded?: shows its group as one row, midi_out?: device or none, midi_channel?, sends_before_fader?: [buses], hidden?, locked?: true protects its regions, notes?: text} · add_track {name, like: a voice} makes another voice with the same effects, level and input and nothing sung on it · duplicate_track {track, name?} (with everything recorded and played on it) · delete_track {track} · alternative {track, do: "new"|"copy"|"switch"|"rename"|"delete", which?: its name, name?} other versions of what's on one track, one playing at a time
-        - sound {track, set: {"Brightness": 60}} controls from find; save?: name keeps it with its effects for every song, use?: name takes one of those
+        - add_track {name, sound: exact name from find (or kind: "voice" for someone to sing on, which starts with a clean basic vocal chain or like the voice that's there; with dry: true nothing at all is on it, no effects, tuning or gain, for a new mic or a raw take, "audio" for other recordings, "bus" for shared effects), volume?: dB, pan?: −100–100, reverb?: 0–100, echo?: 0–100} (10 is a touch, 25 clearly there, 45 deep, more is washed out; drums and bass little or none) · edit_track {track, name?, sound?, volume?, pan?, pan_both_sides?, mute?, solo?, reverb?, echo?, sends?: {bus: 0–100}, output?: bus, position?, color?, input?, stereo_input?, hear_input?, group?: name or none (faders, mute and solo of a group move together when the musician moves one), folded?: shows its group as one row, midi_out?: device or none, midi_channel?, sends_before_fader?: [buses], hidden?, locked?: true protects its regions, notes?: text} · add_track {name, like: a voice} makes another voice with the same effects, level and input and nothing sung on it · duplicate_track {track, name?} (with everything on it) · delete_track {track} · alternative {track, do: "new"|"copy"|"switch"|"rename"|"delete", which?: its name, name?} other versions of what's on one track, one playing at a time
+        - sound {track, set: {"Brightness": 60}} controls from find; save?: name keeps it with its effects for every song, use?: name takes one of those, forget?: name, new_tracks?: name or none for new ones to start with
         - layer {track, sound: exact name, volume?: dB, low?: "C1", high?: "B2", transpose?, softest?: 0–100, which?, remove?, main_low?, main_high?: keys for the track's own sound} more sounds on the same notes, or a split keyboard
-        - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track or one drum ("Drums: Kick"), on?, reset?, remove?, position?, add?: another one, which?: 2 for the second, settings?: name of ready or saved ones, save_settings?: name} · chain {track, from?: another track, use?: saved name, save?: name, add?: true keeps what's there} copies or keeps a whole row of effects
+        - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track or one drum ("Drums: Kick"), on?, reset?, remove?, position?, add?: another one, which?: 2 for the second, settings?: name of ready or saved ones, save_settings?: name} · chain {track, from?: another track, use?: saved name, save?: name, add?: true keeps what's there} copies or keeps a row of effects · channel_preset {track, save?: name | use?: name, new_voices?: name or none, forget?: name} keeps a whole channel for every song, with sends, tuning and repairs; new_voices is what a first voice starts with
         - note_effect {track, effect: Arpeggiator | Chord Trigger | Transpose | Velocity, set?: {"Rate": "1/16", "Order": "Up & Down", "Octaves": 2, "Chord": "Seventh"}, on?, remove?, write_notes?: true turns what they play into real notes} changes notes before the instrument plays them
         - automate {track, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "9:1 -20, 12:1 0", in bars of the song} · balance {} sets every fader from measured loudness
         - master {loudness?: -14 (LUFS), amount?: 0–100} listens to the whole song and sets the master: tone, glue, limiter with true peak. Last, when the mix is right; it replaces the effects on the master
-        - One drum's sound: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
+        - One drum: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
         - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch, zones?: [{which: 1, root_note?, keys?: "C2-B3", velocity?: "1-64", gain?: dB, remove?}] for one made of several recordings}; sound set {"Granular": "on"} makes a cloud of grains of it, held at any pitch
         - recording, match_takes, vocal_preset and match_tone edit, mend and mix what was sung, and guide writes a melody to sing along to. They're explained under "op"
         WORDS
@@ -115,7 +115,7 @@ public enum Tools {
     /// What can be done with recordings, told with the name of the op, because the other two texts are full.
     static let voices = """
         What to do. For what was sung or recorded:
-        - recording {track, bar or part (bar: "all" for level, repairs, tuning and harmonies on every recording of the track), recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | tape (pitch goes along with speed) | off, tempo?: the bpm it was played at, or "find" to hear it out (a voice split out of a song is heard with that song's other instruments), line_up?: bar | beat moves it by up to half a bar so its bars or beats fall on the song's, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the song, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, name_takes?: {"Take 3": "Best one"}, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, level_at?: [{from: "57:1", to: "61:1", level: dB, silent, repair or reset}] for a word that's too quiet; repair takes a bump, click or cough out of up to 2 seconds and leaves the word, soften (with cut?: -8, above?: 4200) turns down only a sharp S, breath or shrill moment (listen names them), fade_shape?: straight | slow | fast | smooth, reverse?, normalize?, phrases?: true cuts it where nobody sings and drops the silence, remove?}. Recordings on one track that overlap after a move crossfade by themselves
+        - recording {track, bar or part (bar: "all" for level, repairs, tuning and harmonies on every recording of the track), recording?, level?, fade_in?: "200 ms", fade_out?, start?, bars?, stretch?: voice | instrument | tape (pitch goes along with speed) | off, tempo?: the bpm it was played at, or "find" to hear it out (a voice split out of a song is heard with that song's other instruments), line_up?: bar | beat moves it by up to half a bar so its bars or beats fall on the song's, quantize?, use_takes?: [{take, from: "3:1", to: "5:1"}] in bars of the song, hear?: ["Take 1", "Take 8"] or "all" plays all of those takes together with the rest, on the same channel (a canon, a double, a take a newer one covered), silence?: takes nobody should hear, drop_silent_takes?: true deletes those, name_takes?: {"Take 3": "Best one"}, nudge?: {take, ms: −40 is earlier} moves one take in time, noise_reduction?: 0–100 takes out steady hiss and hum, also under the words (60 is a good start; better than a gate), layer?: "Take 2" moves it to a voice of its own, only when it needs its own level or effects, into?: "N" moves this recording into that channel as a take, tune?: {on, to: scale | chords | chromatic, amount: 0–100, retune: ms, 0 is the hard-tuned effect, vibrato, transpose, formant, notes: "1:2.5 C4"}, level_at?: [{from: "57:1", to: "61:1", level: dB, silent, repair or reset}] for a word that's too quiet; repair takes a bump, click or cough out of up to 2 seconds and leaves the word, soften (with cut?: -8, above?: 4200) turns down only a sharp S, breath or shrill moment (listen names them), fade_shape?: straight | slow | fast | smooth, reverse?, normalize?, phrases?: true cuts it where nobody sings and drops the silence, remove?}. Recordings on one track that overlap after a move crossfade by themselves
         - recording also takes hold of single sung notes, found at the place they're heard: sung_notes?: [{at: "3:2.5", length?: 2 holds it for two beats or cuts it short, also past the end or into a gap left by a cut, to?: "3:2" or ms?: -40 moves only this one, level?: dB or silent, split?: "3:3" cuts it there, join?: true with the next, formant?: -6–6, reset?}], quantize_notes?: "1/8" (quantize_strength?: 1–100) puts all of them on the grid, only when asked: it takes the feel out of a voice; "off" puts every moved note back as sung
         - recording can also mend and multiply a voice: isolate?: 0–100 keeps only the voice, without TV, traffic or a beat from the speakers, room?: 0–100 takes out echo, breaths?: 0–100 turns them down, pops?: 0–100 for thumps on P and mouth clicks, s_sounds?: 0–100 evens out S sounds that stand out, also in later takes (30–60; only when an S hurts, and instead of harder de-essing, not on top of it), harmonies?: [{steps: 2, level?: -7, pan?: −100–100, formant?}] sings along out of the same take, in steps of the scale (2 a third above, -3 a fourth below, 7 an octave), [] removes them, harmonies_bars?: "9-16, 33-40", or "all", harmonies_follow?: scale | chords, align_to?: a voice whose timing it follows, or none, align_amount?: 0–100
         - match_takes {track, like?: take} makes takes from other days, distances or microphones equally loud and alike in colour, in one step; off?: true undoes it
@@ -340,7 +340,8 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs", "recordings", "tuner", "scenes", "score", "event list", "pitch", "waveform",
+                            "versions", "export", "songs", "recordings", "song notes", "tuner", "scenes", "score", "event list", "pitch",
+                            "waveform",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
                 ("track", t("Select this track")),
@@ -352,7 +353,7 @@ public enum Tools {
         Tool(
             name: "settings", title: "App Settings",
             about:
-                "Reads the app's settings, and changes the ones in set: metronome, mono (hears the mix in mono, changes nothing), playback_speed (50–150 percent, only for listening and practicing; the song keeps its tempo), count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, mix_reference (a file's path, on, off or none: a finished song heard instead of the mix, equally loud), note_repeat (off, 1/8, 1/16 Triplet: held keys repeat), snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app (off takes Claude's button, panel and menu entries out of Composr), octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default), automation_on_tracks. Change them only when asked.",
+                "Reads the app's settings, and changes the ones in set: metronome, mono (hears the mix in mono, changes nothing), playback_speed (50–150 percent, only for listening and practicing; the song keeps its tempo), count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, mix_reference (a file's path, on, off or none: a finished song heard instead of the mix, equally loud), note_repeat (off, 1/8, 1/16 Triplet: held keys repeat), snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app (off takes Claude's button, panel and menu entries out of Composr), octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default), automation_on_tracks, automation_follows_regions, position_in_minutes. Change them only when asked.",
             input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]
             ), reads: false),
         Tool(
@@ -443,7 +444,8 @@ public enum Tools {
         ("Click, paint, move and remove steps", "change drums"), ("A step's exact velocity, roll and probability", "change hits"),
         ("Rename, swap, mute, solo or remove a drum row", "change drum_row"), ("Volume, tune and length of one drum", "change sound"),
         ("Swing, bars, steps, color of a pattern", "change edit_pattern"), ("Rename and delete patterns", "change delete_pattern"),
-        ("Write, move, copy, resize and delete notes", "change notes"), ("Move selected notes by pitch or time", "change move_notes"),
+        ("Write, move, copy, resize and delete notes", "change notes"),
+        ("Step input: write notes one by one with the keys", "change notes"), ("Move selected notes by pitch or time", "change move_notes"),
         ("Velocity lane", "change notes"), ("Quantize notes", "change quantize"), ("How long notes last", "change note_length"),
         ("Select notes", "show piano roll"), ("Chords of a pattern", "change chords"),
         ("Groove, swing, delay, quantize, humanize, a groove from another track", "change groove"),
@@ -471,7 +473,9 @@ public enum Tools {
         ("See how you sang", "listen"), ("Write or play a melody to sing along to", "change guide"),
         ("Put the lyrics on notes", "change guide"), ("Words on single notes", "change notes"),
         ("Hear or silence the guide melody", "change edit_track"), ("Keep or close ideas", "suggest pick"),
-        ("Tempo, key, time signature, transpose", "change song"),
+        ("Tempo, key, time signature, transpose", "change song"), ("Notes about the song", "change song"),
+        ("Turn repeats into regions of their own", "change region"),
+        ("Solo one track alone, turn off all solos and mutes", "change edit_track"),
         ("Play from a bar", "play song"), ("Loop a stretch of the song", "play loop"), ("Record", "play record"),
         ("Sing only the selected bars again", "play record"), ("Record several tracks at once", "play with"),
         ("Choose your own shortcuts", "settings shortcuts"), ("Turn a recording into notes or drums", "samples to_notes"),
@@ -500,6 +504,8 @@ public enum Tools {
         ("Select several tracks", "change edit_track"),
         ("Automation on the tracks", "settings automation_on_tracks"), ("Hide silent takes", "settings hide_silent_takes"),
         ("Playback speed", "settings playback_speed"), ("Hear the mix in mono", "settings mono"), ("Rename a take", "change recording"),
+        ("Delete all silent takes", "change recording"), ("Say for one line when it's sung", "change lyrics"),
+        ("Settings for several recordings or regions at once", "change recording"),
         ("Record automation by moving controls", "settings record_automation"),
         ("Take Claude out of the interface", "settings claude_in_app"),
         ("Arpeggiator, chord trigger and other note effects", "change note_effect"),
@@ -513,6 +519,7 @@ public enum Tools {
         ("Take noise out of a recording", "change recording"), ("Isolate a voice, remove the room, breaths and pops", "change recording"),
         ("Harmonies from a take", "change recording"), ("Align a double to the lead", "change recording"),
         ("Vocal presets", "change vocal_preset"), ("Copy effects to another channel, save chains", "change chain"),
+        ("Channel presets, and what new voices start with", "change channel_preset"),
         ("Saved settings of an effect", "change effect"), ("Match the tone of another voice or song", "change match_tone"),
         ("Carrier of a vocoder", "change effect"), ("Loudness of the mix", "listen"), ("Open any screen", "show mixer"),
         ("Tuner", "show tuner"),
@@ -568,7 +575,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.22"
+    static let version = "5.23"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

@@ -346,8 +346,15 @@ public enum Catalog {
         case "grooves": return list((s?.feels ?? FeelLibrary.all).filter { ok($0.name) }.map(Describe.feel), "grooves")
         case "effects":
             let mine = Shelf.now
+            let start = mine.starts?[TrackKind.audio.rawValue]
+            let whole: [String] = (mine.channels ?? [:]).keys.sorted().filter { ok("channel preset", $0) }.map { n in
+                let fx = (mine.channels?[n]?.effects ?? []).compactMap { EffectKind.find($0.type)?.name }.joined(separator: " → ")
+                return "\(n) — channel preset (channel_preset op): \(fx)"
+                    + (n == start ? ", what the first voice of a new song starts with" : "")
+            }
             let kept =
-                mine.chainNames.filter { ok("saved chain", $0) }.map {
+                whole
+                + mine.chainNames.filter { ok("saved chain", $0) }.map {
                     "\($0) — saved chain: \((mine.chains[$0] ?? []).compactMap { EffectKind.find($0.type)?.name }.joined(separator: " → "))"
                 }
                 + mine.settings.keys.sorted().flatMap { k in
@@ -472,7 +479,9 @@ public enum Ear {
             ? [
                 "Against \"\(r.name)\": loudness and balance are close\(tune != nil && r.tune != nil ? ", and so are colour, width and density of the melodic parts" : ""). That says nothing about whether the tune, the groove or the character fit, so don't tell them it sounds like that song. They decide."
             ]
-            : ["Against \"\(r.name)\", without its voice. These are differences, not faults. Close one only if it's in the way of what the musician asked for, and never by adding a part:"]
+            : [
+                "Against \"\(r.name)\", without its voice. These are differences, not faults. Close one only if it's in the way of what the musician asked for, and never by adding a part:"
+            ]
                 + gaps.map { "- " + $0 }
     }
     static let names = ["sub and kick (below 120 Hz)", "low mids (120–500)", "mids (500–2k)", "presence (2k–8k)", "air (above 8k)"]
@@ -520,7 +529,9 @@ public enum Ear {
             }
         let list =
             only.map { [$0] }
-            ?? s.parts.filter { t in !t.mute && t.guide != true && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.isEmpty == false } }
+            ?? s.parts.filter { t in
+                !t.mute && t.guide != true && s.sections.contains { secs.contains($0.id) && $0.parts[t.id]?.isEmpty == false }
+            }
         guard !list.isEmpty else { return "\(title) is silent: nothing plays in it." }
         // The whole mix and every track at once.
         let jobs: [Track?] = only == nil ? [nil] + list : list
@@ -612,10 +623,14 @@ public enum Ear {
                 let r = 10 * log10(mine / theirs)
                 o.append(
                     String(
-                        format: "%@ while singing: %+.1f dB against the whole beat. In released songs it's between about -7 and -2, rap lower and pop higher; %@",
+                        format:
+                            "%@ while singing: %+.1f dB against the whole beat. In released songs it's between about -7 and -2, rap lower and pop higher; %@",
                         v.name, r,
                         r < -8.5
-                            ? "this one gets buried." : r > -1.2 ? "this one is louder than in nearly any song, which gets tiring and hurts when it's turned up." : "this is right."))
+                            ? "this one gets buried."
+                            : r > -1.2
+                                ? "this one is louder than in nearly any song, which gets tiring and hurts when it's turned up."
+                                : "this is right."))
             }
         }
         for v in voices {

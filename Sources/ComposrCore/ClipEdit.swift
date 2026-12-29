@@ -131,6 +131,14 @@ extension AudioClip {
     }
 }
 
+extension AudioClip {
+    /// Takes nobody hears.
+    public var silentTakes: [ID] { takes.map(\.id).filter { heard($0) == .none } }
+    /// Throws those away. What's heard stays exactly as it is.
+    public mutating func dropSilentTakes() {
+        for t in silentTakes where takes.count > 1 { removeTake(t) }
+    }
+}
 extension Song {
     mutating func numberTakes() {
         for i in sections.indices {

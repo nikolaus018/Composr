@@ -128,10 +128,12 @@ extension AppModel {
         if noteRepeat > 0 { engine.repeating.press(raw, track: t.id, pitch: pitch, velocity: velocity, grid: noteRepeat, host: host) }
         sounding[pitch, default: 0] += 1
         liveCount += 1
+        if stepsIn { stepKey(pitch, velocity) }
     }
     private var trackMuted: Bool { track?.mute == true || (song.tracks.contains { $0.solo } && track?.solo == false) }
     func up(_ raw: Int, host: UInt64 = HostTime.now, sounded: Bool = false) {
         guard let h = held.removeValue(forKey: raw) else { return }
+        defer { stepDone() }
         let t = h.track
         if let n = sounding[h.pitch] { sounding[h.pitch] = n > 1 ? n - 1 : nil }
         let hits = engine.repeating.release(raw, host: host)
@@ -807,7 +809,10 @@ extension AppModel {
     /// The lines the length and feel controls act on: the chosen one, or all of them.
     private func eachLane(_ key: String? = nil, _ f: @escaping (inout Lane) -> Void) {
         let only = laneID
-        editPart(nil, key) { p, _ in for i in p.lanes.indices where only == nil || p.lanes[i].id == only { f(&p.lanes[i]) } }
+        guard only == nil else {
+            return editPart(nil, key) { p, _ in for i in p.lanes.indices where p.lanes[i].id == only { f(&p.lanes[i]) } }
+        }
+        editParts(key) { p, _ in for i in p.lanes.indices { f(&p.lanes[i]) } }
     }
     func setLength(_ s: Articulation.Style) {
         eachLane { l in

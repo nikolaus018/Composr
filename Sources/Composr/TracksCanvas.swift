@@ -347,10 +347,10 @@ final class TracksCanvas: TimeCanvas {
                 app.edit("grid-regions-\(serial)", label: copy ? "Copy" : "Move") { q in
                     q = was
                     if copy {
-                        going = q.copy(originals, by: by, tracks: down, linked: linked)
-                        if going.isEmpty { going = q.copy(originals, by: by, linked: linked) }
-                    } else if !q.move(originals, by: by, tracks: down) {
-                        q.move(originals, by: by)
+                        going = q.copy(originals, by: by, tracks: down, linked: linked, curves: app.curvesFollow)
+                        if going.isEmpty { going = q.copy(originals, by: by, linked: linked, curves: app.curvesFollow) }
+                    } else if !q.move(originals, by: by, tracks: down, curves: app.curvesFollow) {
+                        q.move(originals, by: by, curves: app.curvesFollow)
                     }
                 }
                 copying = copy
@@ -483,7 +483,7 @@ final class TracksCanvas: TimeCanvas {
         }
         guard !s.picked.isEmpty, dx != 0 else { return false }
         let ids = Array(s.picked)
-        app.edit("regionnudge", label: "Move") { $0.move(ids, by: Double(dx) * (fine ? 1.0 / 24 : self.grain)) }
+        app.edit("regionnudge", label: "Move") { $0.move(ids, by: Double(dx) * (fine ? 1.0 / 24 : self.grain), curves: app.curvesFollow) }
         return true
     }
     private var high: CGFloat = 0
@@ -621,6 +621,10 @@ final class TracksCanvas: TimeCanvas {
             if let l = lane(p), l.kind != .audio, l.kind != .bus { app.swap(l.id, sound) } else { app.addTrack(sound: sound) }
             return true
         }
+        if let t = d.draggingPasteboard.string(forType: .string), t.hasPrefix("composr-" + AppModel.mine) {
+            app.useMine(String(t.dropFirst(8 + AppModel.mine.count)), on: lane(p)?.id)
+            return true
+        }
         if let u = d.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL], !u.isEmpty {
             for (i, x) in u.enumerated() { Folders.isSong(x) ? app.open(x) : app.drop(x, at: at, on: i == 0 ? lane(p)?.id : nil) }
             return true
@@ -635,23 +639,72 @@ final class TracksCanvas: TimeCanvas {
 
     // MARK: Drawing
     /// What's being recorded grows on its track.
-    private let live = CALayer()
+    private final class Live {
+        let box = CALayer(), wave = CAShapeLayer()
+        /// How loud it was so far, a hundred times a second.
+        var heard: [Float] = []
+    }
+    private var live: [ID: Live] = [:]
+    /// For tests, which have no microphone: what came in on an input, from so many hundredths of a second on.
+    static var tape: ((Int, Int) -> [Float])?
+    /// Where something is being recorded, and how much of the wave is drawn there.
+    var recorded: [(track: ID, box: CGRect, wave: CGRect)] {
+        live.map { ($0, $1.box.frame, $1.wave.path?.boundingBox ?? .zero) }
+    }
     override func headMoved(_ b: Double?) {
-        guard let a = app, a.recording != nil, let b, b > a.recordingFrom,
-            let i = row(of: a.recordingTo ?? a.trackID)
-        else {
-            live.isHidden = true
+        guard let a = app, a.recording != nil, let b, b > a.recordingFrom else {
+            if !live.isEmpty {
+                for l in live.values { l.box.removeFromSuperlayer() }
+                live = [:]
+            }
             return
         }
-        if live.superlayer == nil {
-            live.zPosition = 9
-            live.cornerRadius = 5
-            live.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
-            layer?.addSublayer(live)
+        let sings = a.recording == .audio
+        // Where it began, also when somebody looks at another track meanwhile.
+        let main = a.recordingTo ?? a.trackID
+        let on =
+            sings ? a.song.parts.filter { $0.kind == .audio && ($0.id == main || a.armed.contains($0.id)) }.map { ($0.id, $0.input) } : []
+        for (t, input) in on.isEmpty ? [(a.recordingTo ?? a.trackID ?? "", 0)] : on {
+            guard let i = row(of: t) else { continue }
+            let l = live[t] ?? Live()
+            if live[t] == nil {
+                live[t] = l
+                let still: [String: any CAAction] = [
+                    "position": NSNull(), "bounds": NSNull(), "path": NSNull(), "backgroundColor": NSNull(), "fillColor": NSNull(),
+                ]
+                l.box.zPosition = 9
+                l.box.cornerRadius = 5
+                l.box.masksToBounds = true
+                l.box.actions = still
+                l.wave.actions = still
+                l.box.addSublayer(l.wave)
+                layer?.addSublayer(l.box)
+            }
+            let size = CGSize(width: max(2, (b - a.recordingFrom) * beatW), height: s.tall - 4)
+            if sings {
+                l.heard += Self.tape?(input, l.heard.count) ?? a.engine.tapePeaks(channel: input, from: l.heard.count)
+                // The newest is under the playhead, and a hundred of them are a second. What was sung in earlier rounds or during the count-in lies before the beginning.
+                let speed = a.song.bpm(at: a.recordingFrom) / 60 * a.pace
+                let p = CGMutablePath()
+                let mid = size.height / 2
+                let from = max(0, visibleRect.minX - a.recordingFrom * beatW)
+                let wide: CGFloat = 1.5
+                func at(_ x: CGFloat) -> Int { l.heard.count - 1 - Int((size.width - x) / beatW / speed * 100) }
+                for x in stride(from: (from / wide).rounded(.down) * wide, to: size.width, by: wide) {
+                    let i = max(0, at(x))
+                    let j = min(l.heard.count, max(i + 1, at(x + wide)))
+                    guard at(x) >= 0, i < j else { continue }
+                    let h = max(0.5, CGFloat(min(1, l.heard[i..<j].max() ?? 0)) * (mid - 2))
+                    p.addRect(CGRect(x: x, y: mid - h, width: wide, height: h * 2))
+                }
+                l.wave.path = p
+            }
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                l.box.backgroundColor = NSColor.systemRed.withAlphaComponent(0.45).cgColor
+                l.wave.fillColor = NSColor.labelColor.withAlphaComponent(0.85).cgColor
+            }
+            l.box.frame = CGRect(origin: CGPoint(x: a.recordingFrom * beatW, y: y(i) + 2), size: size)
         }
-        effectiveAppearance.performAsCurrentDrawingAppearance { live.backgroundColor = NSColor.systemRed.withAlphaComponent(0.45).cgColor }
-        live.isHidden = false
-        live.frame = CGRect(x: a.recordingFrom * beatW, y: y(i) + 2, width: max(2, (b - a.recordingFrom) * beatW), height: s.tall - 4)
     }
     override func draw(_ dirty: NSRect) {
         let ink = NSColor.labelColor

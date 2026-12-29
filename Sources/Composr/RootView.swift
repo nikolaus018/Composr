@@ -1,3 +1,4 @@
+import ComposrAssist
 import ComposrCore
 import ComposrEngine
 import SwiftUI
@@ -79,7 +80,9 @@ struct RootView: View {
             TextField("Name", text: $app.named)
             Button("Save") {
                 let t = app.named.trimmingCharacters(in: .whitespaces)
-                if !t.isEmpty { n.keep(t) }
+                if !t.isEmpty {
+                    if n.taken?(t) == true { DispatchQueue.main.async { app.replacing = (t, { n.keep(t) }) } } else { n.keep(t) }
+                }
                 app.named = ""
             }
             Button("Cancel", role: .cancel) {
@@ -88,6 +91,15 @@ struct RootView: View {
             }
         } message: { n in
             Text(n.ask)
+        }
+        .alert(
+            "\u{201C}\(app.replacing?.name ?? "")\u{201D} already exists. Replace it?",
+            isPresented: Binding(get: { app.replacing != nil }, set: { if !$0 { app.replacing = nil } }), presenting: app.replacing
+        ) { r in
+            Button("Replace", role: .destructive) { r.go() }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("What was saved under this name is lost.")
         }
         .alert("Rename Song", isPresented: $app.renaming) {
             TextField("Name", text: $name)
@@ -115,6 +127,7 @@ struct RootView: View {
         .onChange(of: app.watching) { if app.watching { openWindow(id: "movie") } else { dismissWindow(id: "movie") } }
         .onChange(of: app.scoring) { if app.scoring { openWindow(id: "score") } else { dismissWindow(id: "score") } }
         .sheet(isPresented: $app.listingAudio) { SongAudioView().environment(app) }
+        .sheet(isPresented: $app.jotting) { SongNotes().environment(app) }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
         .sheet(isPresented: $app.referencing) { ReferenceView().environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }
@@ -338,9 +351,9 @@ struct MainToolbar: ToolbarContent {
             } label: {
                 HStack(spacing: 10) {
                     Position()
-                    Text("\(String(format: "%g", app.head.tempo)) bpm").foregroundStyle(.secondary).monospacedDigit()
+                    TempoNow()
                     if app.pace != 1 { Text("\(Int((app.pace * 100).rounded()))%").foregroundStyle(.tint).monospacedDigit() }
-                    if !app.compact { Text(printed(app.head.key.name)).foregroundStyle(.secondary) }
+                    if !app.compact { KeyNow() }
                 }.padding(.horizontal, 6)
             }.help("Tempo, metronome, key and time signature").popover(isPresented: $settings, arrowEdge: .bottom) {
                 SongSettings { settings = false }.frame(width: 320).presentationBackground(Look.over)
@@ -395,6 +408,28 @@ struct MainToolbar: ToolbarContent {
         }
     }
 }
+/// The tempo under the playhead. Without tempo changes there's nothing to follow.
+struct TempoNow: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let _ = app.moves
+        TimelineView(.animation(minimumInterval: 0.1, paused: !app.playing || app.head.tempos.isEmpty)) { _ in
+            let v = app.head.tempos.isEmpty ? app.head.tempo : app.song.bpm(at: max(0, app.engine.beat()))
+            Text("\(Notation.short(v, 1)) bpm").foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+}
+/// The key under the playhead, in the same way.
+struct KeyNow: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let _ = app.moves
+        TimelineView(.animation(minimumInterval: 0.2, paused: !app.playing || app.head.keys.isEmpty)) { _ in
+            Text(printed((app.head.keys.isEmpty ? app.head.key : app.song.key(at: max(0, app.engine.beat()))).name)).foregroundStyle(
+                .secondary)
+        }
+    }
+}
 struct Position: View {
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -407,9 +442,13 @@ struct Position: View {
             let k = Int(app.head.lines.number(x))
             let unit = m.unit
             let q = Int(max(0, x - app.head.lines.beat(Double(k))) / unit)
-            Text(neg ? "\(Int((-b / unit).rounded(.up)))…" : "\(k + 1).\(q + 1)").font(.headline.monospacedDigit()).foregroundStyle(
+            let time = app.showsTime && !neg
+            Text(neg ? "\(Int((-b / unit).rounded(.up)))…" : time ? app.clock(at: x) : "\(k + 1).\(q + 1)").font(
+                .headline.monospacedDigit()
+            ).foregroundStyle(
                 app.recording != nil || neg ? Color.red : .primary
-            ).frame(width: 44).accessibilityLabel(neg ? "Counting in" : "Bar \(k + 1), beat \(q + 1)")
+            ).frame(width: app.showsTime ? 58 : 44).accessibilityLabel(
+                neg ? "Counting in" : time ? app.clock(at: x) : "Bar \(k + 1), beat \(q + 1)")
         }
     }
 }
@@ -468,6 +507,10 @@ struct SongSettings: View {
                 }.help(
                     "Play slower or faster, at the same pitch. What you record fits at full speed"
                 )
+                Picker("Position", selection: Bindable(app).showsTime) {
+                    Text("Bars and Beats").tag(false)
+                    Text("Minutes and Seconds").tag(true)
+                }.help("What the toolbar shows for where the song is")
             }
             SwiftUI.Section {
                 Toggle("Metronome", isOn: Bindable(app).metronome)
@@ -524,7 +567,9 @@ struct SongSettings: View {
                             ForEach([440.0, 432, 441, 442, 443, 415], id: \.self) { v in
                                 Button(String(format: "%g Hz", v)) { app.tune { $0.a4 = v } }
                             }
-                        }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).font(.system(size: 9, weight: .bold)).fixedSize()
+                        }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).font(
+                            .system(size: 9, weight: .bold)
+                        ).fixedSize()
                     }
                 }.help("How high the A above middle C is. 440 Hz is usual")
                 Picker(
@@ -603,20 +648,21 @@ struct KeyStrip: View {
                     Text(s.1 == "Tambourine" ? "Tamb." : s.1).font(.caption2.weight(.regular)).lineLimit(2).multilineTextAlignment(.center)
                         .allowsTightening(true).frame(height: 26, alignment: .top)
                 }.padding(.horizontal, 1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(on ? Color.white : .primary).background(
-                    on ? AnyShapeStyle(Look.hue(app.track?.color ?? 0)) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 8)
-                ).contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0).onChanged { _ in
-                        if pressed == nil {
-                            pressed = s.0
-                            app.down(s.0, 0.85)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(on ? Color.white : .primary).background(
+                        on ? AnyShapeStyle(Look.hue(app.track?.color ?? 0)) : AnyShapeStyle(.quaternary),
+                        in: RoundedRectangle(cornerRadius: 8)
+                    ).contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0).onChanged { _ in
+                            if pressed == nil {
+                                pressed = s.0
+                                app.down(s.0, 0.85)
+                            }
+                        }.onEnded { _ in
+                            if let p = pressed { app.up(p) }
+                            pressed = nil
                         }
-                    }.onEnded { _ in
-                        if let p = pressed { app.up(p) }
-                        pressed = nil
-                    }
-                ).accessibilityLabel(s.1).accessibilityAddTraits(.isButton)
+                    ).accessibilityLabel(s.1).accessibilityAddTraits(.isButton)
             }
         }
     }

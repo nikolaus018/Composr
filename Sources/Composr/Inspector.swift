@@ -103,7 +103,8 @@ struct Inspector: View {
             ScrollViewReader { sv in
                 Form {
                     TrackSettings(track: t)
-                    if t.kind == .audio { VocalPresets(track: t) }
+                    // An instrument keeps its effects together with its sound, under My Sounds.
+                    if !app.isPlayable { SwiftUI.Section { ChannelPresets(track: t) } }
                     // In the mixer it's the effects you came for, beside a pattern it's the sound.
                     if app.screen == .mix { EffectSettings(track: t) }
                     if t.kind == .instrument { NoteEffectSettings(track: t) }
@@ -242,7 +243,7 @@ struct PartRows: View {
                 selection: Binding(
                     get: { f.id },
                     set: { v in
-                        app.editPart { p, _ in
+                        app.editParts { p, _ in
                             p.feel = v
                             p.push = 0
                         }
@@ -261,7 +262,7 @@ struct PartRows: View {
                 name: "Delay", value: push + f.push, range: -40...40, reset: 0,
                 text: abs(push + f.push) < 0.5 ? "0 ms" : String(format: "%+.0f ms", push + f.push), neutral: 0,
                 help: "Play the whole track a little early or late"
-            ) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
+            ) { v in app.editParts("push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
             Slide(
                 name: "Humanize", value: f.human, range: 0...25, reset: 0,
                 text: f.human < 0.5 ? "Off" : String(format: "±%.0f ms", f.human),
@@ -559,29 +560,6 @@ struct EffectSettings: View {
         ForEach(Array(track.effects.enumerated()), id: \.1.id) { i, e in EffectSection(track: track, slot: e, index: i) }
     }
 }
-/// A finished chain for singing or rapping, up where a singer looks first.
-struct VocalPresets: View {
-    @Environment(AppModel.self) private var app
-    var track: Track
-    var body: some View {
-        SwiftUI.Section {
-            LabeledContent("Vocal Preset") {
-                Menu("Choose") {
-                    ForEach(VocalPreset.all) { p in
-                        Button {
-                            let tone = VoiceTone.sung(track.id, in: app.song, store: app.engine.store)
-                            app.edit(label: "Vocal Preset \(p.name)") { $0.apply(p, to: track.id, tone: tone) }
-                            app.effectOpen = nil
-                        } label: {
-                            Text(p.name)
-                            Text(p.about)
-                        }
-                    }
-                }.fixedSize()
-            }.help("A chain of effects to start from. Replaces the effects on this track")
-        }
-    }
-}
 struct EffectSection: View {
     @Environment(AppModel.self) private var app
     var track: Track, slot: EffectSlot, index: Int
@@ -737,10 +715,21 @@ extension AppModel {
     var lanePad: Int? { isDrums && laneID != nil ? lane?.steps.first?.notes.first?.pitch : nil }
     /// Library feels stay as they are; changing one gives this part its own copy.
     func changeFeel(_ k: String, _ f: @escaping (inout Feel) -> Void) {
-        editPart(nil, "feel" + k) { p, s in
+        // Chosen together they get one groove, and dragging the slider on changes that one.
+        let mine = Set([sectionID].compactMap { $0 } + alongside.compactMap { song.region($0)?.use.section })
+        var made: ID?
+        editParts("feel" + k) { p, s in
+            if let made {
+                p.feel = made
+                return
+            }
             guard var x = s.feel(p.feel) ?? s.feels.first else { return }
+            defer { made = x.id }
             let uses =
-                s.sections.reduce(0) { $0 + $1.parts.values.filter { $0.feel == x.id }.count }
+                s.sections.reduce(0) { n, q in
+                    n + q.parts.values.filter { $0.feel == x.id }.count
+                        - (q.id != sectionID && mine.contains(q.id) ? q.parts.values.filter { $0.feel == x.id }.count : 0)
+                }
                 + s.arrangement.reduce(0) { $0 + $1.variation.parts.values.filter { $0.feel == x.id }.count }
             if let i = s.feels.firstIndex(where: { $0.id == x.id }), !FeelLibrary.all.contains(where: { $0.id == x.id }), uses <= 1 {
                 f(&s.feels[i])
@@ -789,7 +778,8 @@ struct Reduction: View {
             LabeledContent("Gain Reduction") {
                 HStack(spacing: 8) {
                     ProgressView(value: min(1, -db / 20)).progressViewStyle(.linear).tint(.orange).frame(width: 90)
-                    Text(signed(String(format: "%.1f dB", db))).monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
+                    Text(signed(String(format: "%.1f dB", db))).monospacedDigit().foregroundStyle(.secondary).frame(
+                        width: 56, alignment: .trailing)
                 }
             }
         }.help("How much quieter the loud parts are made at this moment")
@@ -808,7 +798,9 @@ struct SettingsMenu: View {
             ForEach(names, id: \.self) { n in Button(n) { use(Shelf.now.settings[kind.id]?[n] ?? [:]) } }
             if !names.isEmpty { Divider() }
             Button("Save These Settings\u{2026}") {
-                app.naming = AppModel.Naming(title: "Save Settings", ask: "A name for these \(kind.name) settings") { n in
+                app.naming = AppModel.Naming(
+                    title: "Save Settings", ask: "A name for these \(kind.name) settings", taken: { names.contains($0) }
+                ) { n in
                     Shelf.change { $0.settings[kind.id, default: [:]][n] = now }
                 }
             }
@@ -835,7 +827,7 @@ struct ChainMenu: View {
             }
             if !names.isEmpty { Divider() }
             Button("Save Chain\u{2026}") {
-                app.naming = AppModel.Naming(title: "Save Chain", ask: "A name for these effects") { n in
+                app.naming = AppModel.Naming(title: "Save Chain", ask: "A name for these effects", taken: { names.contains($0) }) { n in
                     Shelf.change { $0.chains[n] = track.effects }
                 }
             }.disabled(track.effects.isEmpty)

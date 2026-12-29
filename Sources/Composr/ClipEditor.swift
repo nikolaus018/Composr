@@ -503,6 +503,8 @@ final class ClipCanvas: TimeCanvas {
             }
             m.add("Move \(t.name) to a Track of Its Own") { [weak self] in self?.app?.separate(t.id, of: c.id) }
             edit("Delete \(t.name)") { $0.removeTake(t.id) }
+            let silent = c.silentTakes.count
+            if silent > 0 { edit(silent == 1 ? "Delete the Silent Take" : "Delete All \(silent) Silent Takes") { $0.dropSilentTakes() } }
             m.line()
         }
         for w in app?.joinTargets(c.id) ?? [] {

@@ -385,6 +385,7 @@ extension Assistant {
         case "scenes": app.scenes = true
         case "score": app.scoring = true
         case "recordings": app.listingAudio = true
+        case "song notes": app.jotting = true
         case "lyrics":
             app.writing = true
             app.singing = false
@@ -500,9 +501,11 @@ extension Assistant {
             case "hide_silent_takes": app.hidesSilentTakes = try on()
             case "shortcuts": try shortcuts(v)
             case "automation_on_tracks": app.showsCurves = try on()
+            case "automation_follows_regions": app.curvesFollow = try on()
+            case "position_in_minutes": app.showsTime = try on()
             case "keyboard": app.keysOpen = try on()
             case "claude_in_app": app.usesClaude = try on()
-            case "browser": app.browsing = try on()
+            case "browser": if try on() != app.browsing { app.toggleBrowser() }
             case "snap":
                 guard let s = Self.snaps.first(where: { $0.0 == v.text?.lowercased() }) else {
                     throw AssistError("snap is \(Self.snaps.map(\.0).joined(separator: ", ")).")
@@ -545,6 +548,7 @@ extension Assistant {
             "playback_speed: \(Int((app.pace * 100).rounded()))",
             "count_in: \(app.countIn ? "\(app.countInBars) bar\(app.countInBars == 1 ? "" : "s")" : "off")",
             "record_automation: \(app.autoWrite.rawValue)", "automation_on_tracks: \(app.showsCurves ? "on" : "off")",
+            "automation_follows_regions: \(app.curvesFollow ? "on" : "off")",
             "shortcuts of their own: "
                 + (Shortcuts.shared.own.isEmpty
                     ? "none"
@@ -556,6 +560,7 @@ extension Assistant {
             "note_repeat: \(AppModel.repeats.first { $0.beats == app.noteRepeat }?.name ?? "off")",
             "snap: \(Self.snaps.first { abs($0.1 - app.snap) < 0.001 }?.0 ?? "off")", "fold_to_scale: \(app.onlyKeyNotes ? "on" : "off")",
             "ghost_notes: \(app.ghosts ? "on" : "off")", "hide_silent_takes: \(app.hidesSilentTakes ? "on" : "off")",
+            "position_in_minutes: \(app.showsTime ? "on" : "off")",
             "keyboard: \(app.keysOpen ? "on" : "off")",
             "browser: \(app.browsing ? "on" : "off")", "claude_in_app: \(app.usesClaude ? "on" : "off")", "octave: \(app.octave / 12 - 1)",
             "output: \(name(app.audio.output)) (of \(all.filter { $0.outputs > 0 }.map(\.name).joined(separator: ", ")))",

@@ -129,8 +129,9 @@ extension Song {
     public func isLinked(_ s: ID) -> Bool { arrangement.reduce(0) { $0 + ($1.section == s ? 1 : 0) } > 1 }
 
     /// How long the song lasts in seconds, with all of its tempo changes.
-    public var duration: Double {
-        let end = totalBeats
+    public var duration: Double { seconds(until: totalBeats) }
+    /// How long it takes from the beginning to a beat, over all tempo changes.
+    public func seconds(until end: Double) -> Double {
         guard isTracked, let t = tempoTrack, !t.isEmpty else { return end * 60 / max(1, tempo) }
         var s = min(end, t[0].beat) * 60 / max(1, tempo)
         for (i, c) in t.enumerated() where c.beat < end {

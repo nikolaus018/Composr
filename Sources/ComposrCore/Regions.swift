@@ -169,9 +169,12 @@ extension Song {
     }
     /// Moves regions in time and across tracks. Nothing goes before the start of the song, and all keep their distance.
     /// - Returns: false when a track further down can't hold one of them, and nothing was moved.
-    @discardableResult public mutating func move(_ ids: [ID], by d: Double, tracks n: Int = 0) -> Bool { move(ids, by: d, tracks: n, words: true) }
+    /// - Parameter curves: whether the automation drawn over them goes along.
+    @discardableResult public mutating func move(_ ids: [ID], by d: Double, tracks n: Int = 0, curves: Bool = true) -> Bool {
+        move(ids, by: d, tracks: n, words: true, curves: curves)
+    }
     /// - Parameter words: whether lines of the lyrics go along. They do when what they're sung in moves, but a copy leaves them with the original.
-    private mutating func move(_ ids: [ID], by d: Double, tracks n: Int, words: Bool) -> Bool {
+    private mutating func move(_ ids: [ID], by d: Double, tracks n: Int, words: Bool, curves: Bool) -> Bool {
         let all = placed.filter { ids.contains($0.use.id) }
         guard let first = all.map(\.start).min() else { return false }
         let d = max(-first, d)
@@ -180,6 +183,7 @@ extension Song {
             guard let t = track(of: p.use), let to = track(t, down: n) else { return false }
             goes[p.use.id] = to
         }
+        if curves { carry(all, goes, by: d, copy: !words) }
         for p in all {
             guard let i = useIndex(p.use.id) else { continue }
             arrangement[i].at = p.start + d
@@ -200,6 +204,33 @@ extension Song {
         guard !mine.isEmpty else { return }
         lyrics = Lyrics.setting(Dictionary(mine.map { ($0.line, Optional(max(0, $0.beat + d))) }) { a, _ in a }, in: l, barLines)
     }
+    /// Takes the automation that was drawn over regions along with them, or a copy of it. Curves without a point under a region belong to the song and stay.
+    /// On another track only level, pan and sends mean the same thing.
+    private mutating func carry(_ from: [Placed], _ goes: [ID: ID], by d: Double, copy: Bool) {
+        var pieces: [(to: ID, at: Double, end: Double, lane: AutomationLane)] = []
+        for (t, l) in Dictionary(grouping: from, by: { track(of: $0.use) ?? "" }) {
+            guard let i = trackIndex(t), let lanes = tracks[i].automation, let to = goes[l[0].use.id], abs(d) > 1e-6 || to != t else {
+                continue
+            }
+            // Regions that touch are one stretch, or each would cut the curve anew.
+            var spans: [(a: Double, b: Double)] = []
+            for p in l.sorted(by: { $0.start < $1.start }) {
+                if let z = spans.last, p.start <= z.b + 1e-3 {
+                    spans[spans.count - 1].b = max(z.b, p.end)
+                } else {
+                    spans.append((p.start, p.end))
+                }
+            }
+            for k in lanes.indices where to == t || ["volume", "pan"].contains(lanes[k].target) || lanes[k].target.hasPrefix("send.") {
+                for s in spans where lanes[k].points.contains(where: { $0.beat >= s.a - 1e-3 && $0.beat < s.b - 1e-3 }) {
+                    guard let c = lanes[k].slice(s.a, s.b) else { continue }
+                    pieces.append((to, s.a + d, s.b + d, c))
+                    if !copy { tracks[i].automation![k].replace(s.a, s.b, with: nil) }
+                }
+            }
+        }
+        for p in pieces { lay(p.lane, on: p.to, p.at, p.end) }
+    }
     private mutating func put(_ u: ID, on to: ID) {
         unlink(u)
         guard let i = useIndex(u), let k = sectionIndex(arrangement[i].section), let from = sections[k].track, from != to else { return }
@@ -209,9 +240,11 @@ extension Song {
     }
     /// Copies regions to another place. Linked copies share what's in them; others are free.
     /// - Returns: the new ones.
-    @discardableResult public mutating func copy(_ ids: [ID], by d: Double, tracks n: Int = 0, linked: Bool = false) -> [ID] {
+    @discardableResult public mutating func copy(
+        _ ids: [ID], by d: Double, tracks n: Int = 0, linked: Bool = false, curves: Bool = true
+    ) -> [ID] {
         let new = duplicate(ids, linked: linked)
-        guard move(new, by: d, tracks: n, words: false) else {
+        guard move(new, by: d, tracks: n, words: false, curves: curves) else {
             arrangement.removeAll { new.contains($0.id) }
             return []
         }
@@ -243,11 +276,11 @@ extension Song {
         return out
     }
     /// So many more of these regions, one after the other. They follow each other in bars where the music does.
-    @discardableResult public mutating func repeated(_ ids: [ID], times n: Int, linked: Bool = false) -> [ID] {
+    @discardableResult public mutating func repeated(_ ids: [ID], times n: Int, linked: Bool = false, curves: Bool = true) -> [ID] {
         let all = placed.filter { ids.contains($0.use.id) }
         guard let a = all.map(\.start).min(), let b = all.map(\.end).max(), n > 0 else { return [] }
         let step = roundedLength(b - a, from: a)
-        return (1...n).flatMap { copy(ids, by: step * Double($0), linked: linked) }
+        return (1...n).flatMap { copy(ids, by: step * Double($0), linked: linked, curves: curves) }
     }
     /// How far apart repeats lie: as long as the music, up to the next beat, or bar when it's longer than one.
     public func roundedLength(_ l: Double, from a: Double) -> Double {
@@ -473,10 +506,30 @@ extension Song {
 
     // MARK: Cutting and joining
 
+    /// Every round of a region that goes round becomes a region of its own, to be changed alone.
+    /// - Returns: all of them, or just the one when it plays only once.
+    @discardableResult public mutating func unloop(_ u: ID) -> [ID] {
+        guard let p = region(u), p.natural > 0.01 else { return [u] }
+        var all = [u]
+        var x = p.start - p.skip + p.natural
+        while x < p.end - 0.01 {
+            if let n = split(all.last!, at: x) { all.append(n) }
+            x += p.natural
+        }
+        guard all.count > 1 else { return all }
+        for i in all {
+            unlink(i)
+            crop(i)
+        }
+        return all
+    }
     /// Cuts a region in two. Together they sound like the one before. Returns the second.
     @discardableResult public mutating func split(_ u: ID, at b: Double) -> ID? {
-        guard let p = region(u), b > p.start + 0.01, b < p.end - 0.01 else { return nil }
+        guard let p = region(u) else { return nil }
         let sound = clip(in: u) != nil && p.length <= p.natural - p.skip + 0.001
+        // No recording is shorter than a twentieth of a beat.
+        let least = sound ? 0.05 : 0.01
+        guard b > p.start + least, b < p.end - least else { return nil }
         if sound { bake(u) }
         guard let n = split(block: u, at: b) else { return nil }
         if sound {

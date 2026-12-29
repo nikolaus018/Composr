@@ -146,6 +146,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     if let u, list { a.duplicate(file: u) } else { a.duplicateSong() }
                 },
                 Action("Save as Template…", ai: "songs save_template", on: !list && a.isOpen) { a.saveTemplate() },
+                Action("Notes About the Song…", ai: "change song", on: !list && a.isOpen) { a.jotting = true },
                 Action("Recordings and Samples…", ai: "songs audio", on: !list && a.isOpen) { a.listingAudio = true },
                 Action("Clean Up Unused Recordings…", ai: "songs clean_up", on: !list && a.isOpen && a.recording == nil) { a.askCleanUp() },
                 Action("Show in Finder", ai: "songs list", on: u != nil || many) {
@@ -279,6 +280,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 },
                 Action("Repeat", ai: "change region", on: some) { a.repeatSelection(1) },
                 Action("Repeat\u{2026}", id: "RepeatTimes", "d", [.command, .shift], ai: "change time", on: some) { a.repeating = true },
+                Action(
+                    "Turn Repeats into Regions", ai: "change region",
+                    on: a.chosenRegions.contains { u in a.song.region(u).map { $0.skip + $0.length > $0.natural + 0.01 } == true }
+                ) { a.unloopPicked() },
                 Action("Linked Copy After", ai: "change region", on: !a.regionsPicked.isEmpty) { a.repeatSelection(1, linked: true) },
                 Action("Unlink from Its Copies", ai: "change region", on: one) {
                     let ids = a.chosenRegions
@@ -298,14 +303,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                         for i in s.arrangement.indices where ids.contains(s.arrangement[i].id) { s.arrangement[i].muted = v ? true : nil }
                     }
                 },
-                Action("Bounce in Place", ai: "samples bounce", on: one) {
-                    let ids = a.chosenRegions
-                    let p = a.song.placed.filter { ids.contains($0.use.id) }
-                    guard let x = p.map(\.start).min(), let y = p.map(\.end).max(), let t = p.first.flatMap({ a.song.track(of: $0.use) })
-                    else { return }
-                    let mine = p.filter { a.song.track(of: $0.use) == t }.map(\.use.id)
-                    a.bounce(x, y, track: t, only: Set(mine), effects: true, name: a.song.track(t)?.name ?? "Bounce", replace: false)
-                },
+                Action("Bounce in Place", ai: "samples bounce", on: one) { a.bouncePicked() },
                 Action(
                     "Split into Instruments", ai: "samples split",
                     on: a.finishing == nil && a.chosenRegions.count == 1 && a.chosenRegions.first.flatMap { a.song.clip(in: $0) } != nil
@@ -323,7 +321,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     let to = max(0, a.engine.beat())
                     a.edit(label: "Move to Playhead") { s in
                         let first = s.placed.filter { ids.contains($0.use.id) }.map(\.start).min() ?? 0
-                        s.move(ids, by: to - first)
+                        s.move(ids, by: to - first, curves: a.curvesFollow)
+                    }
+                },
+                // For what leads up to something: a riser, a swoosh, a pickup.
+                Action("Move End to Playhead", ai: "change region", on: !a.regionsPicked.isEmpty) {
+                    let ids = Array(a.regionsPicked)
+                    let to = max(0, a.engine.beat())
+                    a.edit(label: "Move End to Playhead") { s in
+                        let last = s.placed.filter { ids.contains($0.use.id) }.map(\.end).max() ?? to
+                        s.move(ids, by: to - last, curves: a.curvesFollow)
                     }
                 },
             ],
@@ -336,7 +343,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     if let t = a.span {
                         let m = Marker(name: a.freePartName, at: t.a, length: t.length, color: a.song.markers?.count ?? 0)
                         a.edit(label: "Add Part") { $0.place([m]) }
-                        a.rename(marker: m.id)
+                        a.rename(marker: m.id, new: true)
                     } else {
                         a.addPart(at: a.barAtHead)
                     }
@@ -355,6 +362,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Next Sound", "]", ai: "change edit_track", on: a.isPlayable) { a.stepSound(1) },
             ],
             [
+                Action("Add Drums", ai: "change add_track", on: a.isOpen) { a.addPlain(.drums) },
+                Action("Add Instrument", ai: "change add_track", on: a.isOpen) { a.addPlain(.instrument) },
+                Action("Add Effects Bus", ai: "change add_track", on: a.isOpen) {
+                    a.addTrack(.bus)
+                    a.screen = .mix
+                },
                 Action("Add Samples…", ai: "samples use") { a.samplePanel() },
                 Action("Add Voice", ai: "change add_track") {
                     a.addVoice()
@@ -366,6 +379,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action("Put Lyrics on Notes", ai: "change guide", on: a.song.guide != nil && a.lyrics?.isEmpty == false) { a.putWords() },
                 Action("Add Tracks from Another Song…", ai: "songs bring_tracks") { a.bringing = true },
                 Action("Match Takes", ai: "change match_takes", on: t?.kind == .audio && a.finishing == nil) { a.matchTakes() },
+                Action(
+                    a.stepInput.on ? "Turn Step Input Off" : "Turn Step Input On", id: "Step Input", ai: "change notes",
+                    on: a.track?.kind == .instrument
+                ) { a.toggleStepInput() },
                 Action("Tuner…", ai: "show tuner") { a.tuner() },
             ],
             [
@@ -375,12 +392,19 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Action(t?.solo == true ? "Unsolo" : "Solo", id: "Solo", "s", [.control, .shift], ai: "change edit_track", on: plays) {
                     if let t = a.trackID { a.solo(t) }
                 },
+                Action("Turn Off All Solos", ai: "change edit_track", on: a.song.tracks.contains { $0.solo }) { a.clearSolos() },
+                Action("Turn Off All Mutes", ai: "change edit_track", on: a.song.tracks.contains { $0.mute }) { a.clearMutes() },
                 Action(
                     t?.monitor == true ? "Turn Input Monitoring Off" : "Turn Input Monitoring On", id: "Input Monitoring", "i", .control,
                     ai: "change edit_track", on: t?.kind == .audio
                 ) { a.toggleMonitor() },
             ],
             [
+                Action(
+                    "Save Channel Preset…", ai: "change channel_preset", on: t.map { $0.kind != .instrument && $0.kind != .drums } == true
+                ) {
+                    if let t { a.saveChannel(t.id) }
+                },
                 Action(
                     "Duplicate Track", ai: "change duplicate_track", on: plays
                 ) { if let t = a.trackID { a.duplicateTrack(t) } },
@@ -798,6 +822,10 @@ struct MenuItems: View {
             a.rewind()
             return true
         }
+        if a.stepsIn, a.picked.isEmpty, k == 51 || k == 123 || k == 124 {
+            if k == 51 { a.stepBack() } else { a.step(rest: k == 124 ? 1 : -1) }
+            return true
+        }
         if k == 51 || k == 117 {
             remove(a, again: e.isARepeat)
             return true
@@ -829,6 +857,8 @@ struct MenuItems: View {
             a.assistant.dismiss()
         } else if a.compare != nil {
             a.endCompare()
+        } else if a.stepInput.on {
+            a.stepInput.on = false
         } else if a.keysOpen {
             a.keysOpen = false
         }

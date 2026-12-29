@@ -207,7 +207,9 @@ struct ChannelStrip: View, @MainActor Equatable {
                     LetterToggle(letter: "M", name: "Mute", on: track.mute, tint: .cyan) {
                         app.editTrack(track.id, label: "Mute") { $0.mute.toggle() }
                     }
-                    LetterToggle(letter: "S", name: "Solo", on: track.solo, tint: .yellow) { app.solo(track.id) }
+                    LetterToggle(letter: "S", name: "Solo", on: track.solo, tint: .yellow, about: "Solo. ⌥-click to hear only this track") {
+                        NSEvent.modifierFlags.contains(.option) ? app.soloAlone(track.id) : app.solo(track.id)
+                    }
                 }.frame(height: 22)
             } else {
                 MasterMenu().frame(height: 22)
@@ -278,6 +280,9 @@ struct ChannelStrip: View, @MainActor Equatable {
                 Divider()
                 Button("Copy All Effects") { app.effectsCopied = track.effects }.disabled(track.effects.isEmpty)
                 Button("Paste Effects") { app.pasteEffects(on: track.id) }.disabled(!copied)
+                if track.kind != .instrument, track.kind != .drums {
+                    Button("Save Channel Preset\u{2026}") { app.saveChannel(track.id) }
+                }
                 Divider()
                 Button("Add Effects Bus") { app.addTrack(.bus) }
                 Button("Balance Levels") { app.balance() }.disabled(balancing)
@@ -414,9 +419,10 @@ struct VersionsView: View {
                                 Text(
                                     c.kind == .added
                                         ? "Only in this version"
-                                        : c.kind == .removed ? "Not in this version" : c.detail.prefix(1).uppercased() + c.detail.dropFirst()
+                                        : c.kind == .removed
+                                            ? "Not in this version" : c.detail.prefix(1).uppercased() + c.detail.dropFirst()
                                 )
-                                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
                             Button("Bring Over") { app.bring(c) }.help("Take just this into your song")
@@ -619,7 +625,10 @@ struct ExportView: View {
                         if busy { ProgressView(value: progress) }
                         if let d = done {
                             LabeledContent {
-                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) }
+                                HStack {
+                                    ShareLink(item: d.1) { Text("Share…") }.help("Send it with AirDrop, Messages or Mail")
+                                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.1]) }
+                                }
                             } label: {
                                 Label(d.0, systemImage: "checkmark.circle.fill").foregroundStyle(.green, .primary)
                             }
@@ -641,7 +650,7 @@ struct ExportView: View {
     /// The bars that are selected, or that loop.
     private var chosen: (from: Double, to: Double, name: String)? {
         guard
-            let r = app.span.map({ ($0.a, $0.b) }) ?? (app.cycling ? app.cycle.map { ($0.lowerBound, $0.upperBound) } : nil)
+            let r = app.selectedTime.map({ ($0.a, $0.b) }) ?? (app.cycling ? app.cycle.map { ($0.lowerBound, $0.upperBound) } : nil)
         else { return nil }
         let s = app.song
         return (r.0, r.1, "Bars \(Int(s.bar(r.0) + 0.001))–\(max(Int(s.bar(r.0) + 0.001), Int((s.bar(r.1) - 1.01).rounded(.up))))")

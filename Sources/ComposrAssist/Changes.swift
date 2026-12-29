@@ -66,7 +66,7 @@ public enum Changes {
                 wrong.append((i, op, e.message))
                 // What comes after a track or pattern that wasn't made would fail for no reason of its own.
                 if op.hasPrefix("add_") || op.hasPrefix("duplicate")
-                    || ["song", "time", "region", "parts", "playlist", "alternative", "chain"].contains(op)
+                    || ["song", "time", "region", "parts", "playlist", "alternative", "chain", "channel_preset"].contains(op)
                 {
                     break
                 }
@@ -145,7 +145,7 @@ public enum Changes {
     public static var names: [String] { all.keys.sorted() }
     static let all = basic.merging(more) { a, _ in a }.merging(onTracks) { a, _ in a }.merging(forGuides) { a, _ in a }
     private static let basic: [String: Op] = [
-        "song": Op(keys: ["tempo", "key", "meter", "transpose", "a4", "temperament"]) { c in
+        "song": Op(keys: ["tempo", "key", "meter", "transpose", "a4", "temperament", "notes"]) { c in
             var did: [String] = []
             if let t = try c.number("tempo", 20...300) {
                 c.song.tempo = t
@@ -174,6 +174,10 @@ public enum Changes {
                 c.song.transpose(Int(n))
                 did.append("everything moved \(Int(n)) semitones, now in \(c.song.key.name)")
             }
+            if case .string(let n) = c.o["notes"] {
+                c.song.notes = n.trimmingCharacters(in: .whitespacesAndNewlines)
+                did.append(c.song.notes.isEmpty ? "notes about the song cleared" : "notes about the song written down")
+            }
             if let v = try c.number("a4", 380...480) {
                 var t = c.song.tuning ?? SongTuning()
                 t.a4 = v
@@ -189,7 +193,7 @@ public enum Changes {
                 c.song.tuning = t.isStandard ? nil : t
                 did.append("\(v.title.lowercased()) temperament")
             }
-            guard !did.isEmpty else { throw AssistError("Give it a tempo, key, meter, transpose, a4 or temperament.") }
+            guard !did.isEmpty else { throw AssistError("Give it a tempo, key, meter, transpose, a4, temperament or notes.") }
             c.said = "Song: " + did.joined(separator: ", ")
         },
         "chords": Op(keys: ["pattern", "chords", "repeat", "read_from"]) { c in
@@ -421,6 +425,7 @@ public enum Changes {
                 return
             }
             var t: Track
+            var fresh: SavedChannel?
             if let l = c.text("like") {
                 let o = try c.song.find(track: l, c.focus, any: true)
                 guard o.kind == .audio else { throw AssistError("\"like\" is for another voice. \(o.name) isn't a recording.") }
@@ -431,7 +436,10 @@ public enum Changes {
                 t.effects = []
                 t.sends = [:]
             } else if kind == "voice" {
-                t = c.song.voice(like: c.song.tracks.first(where: c.song.isVoice), named: c.text("name"))
+                let o = c.song.tracks.first(where: c.song.isVoice)
+                t = c.song.voice(like: o, named: c.text("name"))
+                // The first one starts with what the musician set up for their microphone.
+                if o == nil { fresh = Shelf.now.firstVoice }
             } else if kind == "sound" {
                 let p = try sound(c.need("sound"))
                 t = Track(
@@ -465,6 +473,7 @@ public enum Changes {
                 c.notes.append("\(b) was taken, so it's called \(t.name)")
             }
             c.song.tracks.insert(t, at: c.song.insertion)
+            if let fresh { c.song.use(fresh, on: t.id) }
             _ = try mix(&c, t.id)
             let n = c.song.track(t.id)!
             c.said = "New track \(n.name)" + (n.sound.map { " with \($0.preset)" } ?? "") + ", \(Notation.short(n.volume, 1)) dB"
@@ -918,8 +927,28 @@ public enum Changes {
             c.song.editPart(t.id, at) { p, _ in p.muted = m }
             c.said = "\(t.name) \(m ? "sits out" : "plays in") \(c.song.title(at))"
         },
-        "sound": Op(keys: ["track", "set", "reset", "save", "use"]) { c in
+        "sound": Op(keys: ["track", "set", "reset", "save", "use", "forget", "new_tracks"]) { c in
+            if let q = c.text("forget") {
+                guard let n = Shelf.now.soundNames.first(where: { $0.lowercased() == q.lowercased() }) else {
+                    throw AssistError("There's no saved sound called \"\(q)\".")
+                }
+                Shelf.change { $0.forget(sound: n) }
+                c.said = "The saved sound \(n) is gone"
+                return
+            }
             let t = try c.track()
+            if let q = c.text("new_tracks") {
+                guard t.kind != .audio else { throw AssistError("What new voices start with is set with channel_preset.") }
+                let n = Shelf.now.soundNames.first { $0.lowercased() == q.lowercased() }
+                guard n != nil || q.lowercased() == "none" else { throw AssistError("There's no saved sound called \"\(q)\".") }
+                let k =
+                    n.flatMap { Shelf.now.sounds?[$0] }.map { Library.preset($0.sound.preset).isDrums ? TrackKind.drums : .instrument }
+                    ?? t.kind
+                Shelf.change { $0.starts = ($0.starts ?? [:]).merging([k.rawValue: n ?? ""]) { $1 }.filter { !$0.value.isEmpty } }
+                c.said =
+                    "New \(k == .drums ? "drum" : "instrument") tracks start with \(n ?? (k == .drums ? "808 Kit" : "Grand Piano")) from now on"
+                return
+            }
             if let n = c.text("save") {
                 guard SavedSound.can(t) else {
                     throw AssistError("\(t.name) is made of recordings in this song, so only this song can play it.")
@@ -968,7 +997,65 @@ public enum Changes {
             guard !did.isEmpty else { throw AssistError("\"set\" maps controls to values, like {\"Brightness\": 60}.") }
             c.said = "\(t.name) sound: " + did.joined(separator: ", ")
         },
-        "chain": Op(keys: ["track", "from", "use", "save", "add"]) { c in
+        "channel_preset": Op(keys: ["track", "save", "use", "forget", "new_voices"]) { c in
+            func kept(_ q: String) throws -> String {
+                let all = (Shelf.now.channels ?? [:]).keys.sorted()
+                guard let n = all.first(where: { $0.lowercased() == q.lowercased() }) else {
+                    throw AssistError(
+                        "There's no channel preset called \"\(q)\". "
+                            + (all.isEmpty ? "None are saved yet." : "Saved: \(all.joined(separator: ", ")).")
+                            + " Ready-made ones for voices are set with vocal_preset.")
+                }
+                return n
+            }
+            if let q = c.text("forget") {
+                let n = try kept(q)
+                Shelf.change { $0.forget(channel: n) }
+                c.said = "The channel preset \(n) is gone"
+                return
+            }
+            if let q = c.text("new_voices") {
+                let n = q.lowercased() == "none" ? nil : try kept(q)
+                if let n, Shelf.now.channels?[n]?.kind != .audio { throw AssistError("\(n) isn't for recordings.") }
+                Shelf.change {
+                    $0.starts = ($0.starts ?? [:]).merging([TrackKind.audio.rawValue: n ?? ""]) { $1 }.filter { !$0.value.isEmpty }
+                }
+                c.said =
+                    n.map { "The first voice of a song starts with \($0) from now on" }
+                    ?? "New voices start with the basic vocal chain again"
+                return
+            }
+            let t = try c.track(any: true)
+            if let n = c.text("save") {
+                guard let x = c.song.saved(channel: t.id) else {
+                    throw AssistError("\(t.name) plays a sound: the sound op with save keeps it together with its effects.")
+                }
+                Shelf.change { $0.channels = ($0.channels ?? [:]).merging([n: x]) { $1 } }
+                c.said =
+                    "The whole channel \(t.name) is kept for every song as \(n): effects, sends, level"
+                    + (t.kind == .audio ? ", pitch correction and repairs" : "")
+                return
+            }
+            let n = try kept(c.need("use"))
+            guard let x = Shelf.now.channels?[n] else { return }
+            guard x.fits(t.kind) else {
+                let w: [TrackKind: String] = [.audio: "recordings", .bus: "a bus", .master: "the master"]
+                throw AssistError("\(n) was made for \(w[x.kind] ?? "something else"), and \(t.name) is something else.")
+            }
+            c.song.use(x, on: t.id)
+            c.said =
+                "\(t.name) is set up like \(n): "
+                + (c.song.track(t.id)?.effects.compactMap { EffectKind.find($0.type)?.name }.joined(separator: " → ") ?? "")
+        },
+        "chain": Op(keys: ["track", "from", "use", "save", "add", "forget"]) { c in
+            if let q = c.text("forget") {
+                guard let n = Shelf.now.chainNames.first(where: { $0.lowercased() == q.lowercased() }) else {
+                    throw AssistError("There's no saved chain called \"\(q)\".")
+                }
+                Shelf.change { $0.chains[n] = nil }
+                c.said = "The saved chain \(n) is gone"
+                return
+            }
             let t = try c.track(any: true)
             if let n = c.text("save") {
                 guard !t.effects.isEmpty else { throw AssistError("\(t.name) has no effects to save.") }

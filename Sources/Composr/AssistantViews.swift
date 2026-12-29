@@ -691,6 +691,7 @@ struct HelpView: View {
                     ("⌃M", "Mute the selected notes. Edit › Change Notes has legato, strum, reverse and more"),
                     ("Arrow keys", "Move selected notes. ⇧ moves by an octave or a bar"),
                     ("Delete", "Remove what’s selected, or what’s under the pointer"),
+                    ("Step Input", "In the Track menu: each key you press is the next note. → is a rest, ⌫ goes back, Esc ends it"),
                     ("⌘C and ⌘V", "Copy notes. They land where you last clicked"),
                     ("Pinch, or ⌘+ and ⌘−", "Zoom, in every editor. ⌘0 or a double tap with two fingers shows everything"),
                 ]
@@ -707,6 +708,8 @@ struct HelpView: View {
                     ("A part’s name", "Click to choose everything in it, drag to move it, ⌥ to copy it"),
                     ("Bar numbers", "Click to move the playhead, drag to loop"),
                     ("Two recordings that overlap", "They crossfade by themselves"),
+                    ("⌥-click S", "Hear only that track. Once more, and everything is back"),
+                    ("⇧-click regions", "Choose several. What you set in the inspector is set for all of them"),
                 ]
             ),
             (
@@ -722,6 +725,11 @@ struct HelpView: View {
                         "Notes with your words on them, to sing along to.\(ai ? " Write them yourself, or ask Claude." : "") They’re never in the finished song"
                     ),
                     ("Level and tuning", "Set once for a voice. Every later take has them"),
+                    (
+                        "Channel Preset",
+                        "In the inspector: keep your microphone’s effects and tuning for every song, and let new voices start with them"
+                    ),
+                    ("Control-click a line of lyrics", "In Sing: say that it starts at the playhead, or move it by half a beat"),
                     ("Microphone", "Choose it and check its level under the voices"),
                     ("Click a take", "Use that take there. Drag across it to use only a part"),
                     ("The speaker on a take", "Play all of it together with the others, or silence it"),

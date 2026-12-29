@@ -103,6 +103,8 @@ import Testing
                 // Often enough it at least means a real track and place.
                 if Changes.all[name]!.keys.contains("track"), d.next() < 0.7 { o["track"] = .string(s.tracks[Int(d.next() * Double(s.tracks.count))].name) }
                 if Changes.all[name]!.keys.contains("bar"), d.next() < 0.6 { o["bar"] = .number(Double(1 + Int(d.next() * 8))) }
+                // What new tracks start with is there for the other tests as well.
+                for own in ["new_voices", "new_tracks"] { o[own] = nil }
                 if let last { try? "seed \(k): \(JSON.object(o))".write(to: last, atomically: false, encoding: .utf8) }
                 var t = s
                 do {
@@ -142,11 +144,12 @@ import Testing
         "note_length": [["kind": "instrument", "length": "staccato"], ["kind": "instrument", "length": "legato"]],
         "notes": [["kind": "instrument", "notes": "1:1 C3 1, 2:1 G3 2"], ["kind": "instrument", "notes": "3:1 C3 1", "mode": "add"], ["kind": "instrument", "notes": "1:1 A3 1", "from": "1:1", "to": "2:1"]],
         "quantize": [["kind": "any", "grid": "1/8"], ["kind": "any", "grid": "1/16", "strength": 50]],
-        "recording": [["kind": "audio", "level": -3], ["kind": "audio", "reverse": true], ["kind": "audio", "tune": "hard"], ["kind": "audio", "normalize": true], ["kind": "audio", "harmonies": "third up"], ["kind": "audio", "stretch": "tape"], ["kind": "audio", "phrases": true], ["kind": "audio", "noise_reduction": 40], ["kind": "audio", "level_at": [["from": "1:1", "to": "1:2", "level": -6]]], ["kind": "audio", "fade_in": 0.2]],
+        "recording": [["kind": "audio", "drop_silent_takes": true, "level": -2], ["kind": "audio", "level": -3], ["kind": "audio", "reverse": true], ["kind": "audio", "tune": "hard"], ["kind": "audio", "normalize": true], ["kind": "audio", "harmonies": "third up"], ["kind": "audio", "stretch": "tape"], ["kind": "audio", "phrases": true], ["kind": "audio", "noise_reduction": 40], ["kind": "audio", "level_at": [["from": "1:1", "to": "1:2", "level": -6]]], ["kind": "audio", "fade_in": 0.2]],
         "velocity": [["kind": "any", "amount": 60], ["kind": "drums", "amount": 130, "drum": "Kick"]],
         "vocal_preset": [["kind": "audio", "preset": "Clean"], ["kind": "audio", "preset": "Dark Trap"]],
         "sound": [["kind": "instrument", "sound": "808 Sub"], ["kind": "drums", "sound": "808 Kit"]],
-        "region": [["kind": "any", "bar": 9, "mute": true], ["kind": "any", "bar": 1, "transpose": 5], ["kind": "any", "bar": 9, "to_bar": 20], ["kind": "any", "bar": 1, "to_bar": 30, "copy": true], ["kind": "any", "bar": 9, "split_at": 11]],
+        "channel_preset": [["kind": "audio", "save": "Mine"], ["kind": "audio", "use": "Mine"]],
+        "region": [["kind": "any", "bar": 9, "land_on": 25], ["kind": "any", "bar": 1, "loop_to": 8.5, "unloop": true], ["kind": "any", "bar": 9, "to_bar": 20, "automation": false], ["kind": "any", "bar": 9, "mute": true], ["kind": "any", "bar": 1, "transpose": 5], ["kind": "any", "bar": 9, "to_bar": 20], ["kind": "any", "bar": 1, "to_bar": 30, "copy": true], ["kind": "any", "bar": 9, "split_at": 11]],
     ]
     /// What's asked for on one track is done there and nowhere else.
     @Test func aChangeToOneTrackLeavesTheOthersAlone() throws {
@@ -182,7 +185,7 @@ import Testing
                 if Changes.all[op]!.keys.contains("pattern"), d.next() < 0.9 { o["bar"] = .number(d.next() < 0.5 || t.kind == .audio ? 1 : 9) }
             }
             // Asked to reach another track, it may.
-            for far in ["to_track", "sidechain", "output", "tracks", "like", "group", "align", "lead"] { o[far] = nil }
+            for far in ["to_track", "sidechain", "output", "tracks", "like", "group", "align", "lead", "new_voices", "new_tracks"] { o[far] = nil }
             if Changes.all[op]!.keys.contains("bar"), o["bar"] == nil, d.next() < 0.7 { o["bar"] = .number(Double(1 + Int(d.next() * 8))) }
             var f = Focus()
             f.track = s.tracks[0].id

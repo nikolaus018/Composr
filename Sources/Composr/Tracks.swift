@@ -169,6 +169,7 @@ struct TracksCorner: View {
                 }.pickerStyle(.inline)
                 Divider()
                 Toggle("Show Automation", isOn: $app.showsCurves)
+                Toggle("Move Automation with Regions", isOn: $app.curvesFollow)
                 let away = app.song.parts.filter { $0.hidden == true }.count
                 if away > 0 {
                     Divider()
@@ -185,8 +186,8 @@ struct AddTrackItems: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         Button("Voice", systemImage: "music.mic") { app.addVoice() }
-        Button("Drums", systemImage: "circle.grid.2x2") { app.addTrack(sound: Library.preset("808 Kit")) }
-        Button("Instrument", systemImage: "pianokeys") { app.addTrack(sound: Library.preset("Grand Piano")) }
+        Button("Drums", systemImage: "circle.grid.2x2") { app.addPlain(.drums) }
+        Button("Instrument", systemImage: "pianokeys") { app.addPlain(.instrument) }
         Button("Guide Melody", systemImage: "music.quarternote.3") { app.openGuide() }.disabled(app.song.guide != nil)
         Divider()
         Button("Choose Sound…", systemImage: "waveform") {
@@ -307,7 +308,8 @@ struct TrackHeader: View, @MainActor Equatable {
                         let v = !t.mute
                         app.editTracks(t.id, label: "Mute") { $0.mute = v }
                     }
-                    LetterToggle(letter: "S", name: "Solo", on: t.solo, tint: .yellow) {
+                    LetterToggle(letter: "S", name: "Solo", on: t.solo, tint: .yellow, about: "Solo. ⌥-click to hear only this track") {
+                        if NSEvent.modifierFlags.contains(.option) { return app.soloAlone(t.id) }
                         let all = app.together(t.id)
                         let v = !t.solo
                         app.asOne("Solo") { for x in all where app.song.track(x)?.solo != v { app.solo(x) } }
@@ -392,7 +394,12 @@ struct TrackHeader: View, @MainActor Equatable {
     private func take(_ items: [NSItemProvider]) -> Bool {
         guard let i = items.first else { return false }
         if i.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in app.drop(u, at: 0, on: t.id) } } }
+            // The first one goes here, the others below it.
+            for (n, x) in items.enumerated() where x.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                _ = x.loadObject(ofClass: URL.self) { u, _ in
+                    if let u { Task { @MainActor in app.drop(u, at: 0, on: n == 0 ? t.id : nil) } }
+                }
+            }
             return true
         }
         _ = i.loadObject(ofClass: NSString.self) { x, _ in
@@ -457,7 +464,11 @@ struct TrackHeader: View, @MainActor Equatable {
             app.regionsPicked = Set(app.song.regions(on: t.id).map(\.use.id))
             app.span = nil
         }
-        if t.kind != .audio { Button("Save Sound\u{2026}") { app.saveSound(t.id) }.disabled(!SavedSound.can(t)) }
+        if t.kind == .audio {
+            Button("Save Channel Preset\u{2026}") { app.saveChannel(t.id) }
+        } else {
+            Button("Save Sound\u{2026}") { app.saveSound(t.id) }.disabled(!SavedSound.can(t))
+        }
         Button("Duplicate Track") { app.duplicateTrack(t.id) }
         Button("New Track with the Same Sound") { app.duplicateTrack(t.id, regions: false) }
         Divider()
@@ -689,7 +700,7 @@ extension AppModel {
         guard !regionsPicked.isEmpty else { return false }
         let ids = Array(regionsPicked)
         var new: [ID] = []
-        edit(label: "Repeat") { new = $0.repeated(ids, times: n, linked: linked) }
+        edit(label: "Repeat") { new = $0.repeated(ids, times: n, linked: linked, curves: curvesFollow) }
         regionsPicked = Set(new)
         // The editor below goes along to the first of them, or one would go on changing the original.
         let on = trackID
@@ -723,6 +734,13 @@ extension AppModel {
             regionsPicked = Set(new)
             open(region: new[0])
         }
+    }
+    /// What a region plays again and again becomes regions that can be changed one by one.
+    func unloopPicked() {
+        let ids = chosenRegions
+        var all: [ID] = []
+        edit(label: "Turn Repeats into Regions") { s in all = ids.flatMap { s.unloop($0) } }
+        regionsPicked = Set(all)
     }
     func joinRegions() {
         let ids = chosenRegions
@@ -803,6 +821,24 @@ extension AppModel {
                 }
             }
             return true
+        }
+    }
+    /// The chosen regions as new recordings, one for each track they're on.
+    /// - Parameter only: just this track. What's chosen on others goes on playing.
+    func bouncePicked(on only: ID? = nil) {
+        let ids = Set(chosenRegions)
+        let p = song.placed.filter { ids.contains($0.use.id) }
+        let on = song.parts.map(\.id).filter { t in (only == nil || only == t) && p.contains { song.track(of: $0.use) == t } }
+        let here = sitting
+        Task {
+            for t in on {
+                guard sitting == here else { return }
+                let mine = p.filter { song.track(of: $0.use) == t }
+                guard let a = mine.map(\.start).min(), let b = mine.map(\.end).max() else { continue }
+                let name = mine.count == 1 ? song.section(mine[0].use.section)?.name : song.track(t)?.name
+                _ = await bounce(a, b, track: t, only: Set(mine.map(\.use.id)), effects: true, name: name ?? "Bounce", replace: false)?
+                    .value
+            }
         }
     }
     /// Only one stretch of one track, or some of its regions, the way it's played into a new recording.
@@ -980,8 +1016,8 @@ extension AppModel {
         }
         return "\(played.count) \(what == .drums ? "hits" : "notes") on the new track \(new.name)"
     }
-    func notesFromPicked(as kind: AudioToNotes.Kind? = nil) {
-        guard let u = chosenRegions.first else { return }
+    func notesFromPicked(as kind: AudioToNotes.Kind? = nil, _ u: ID? = nil) {
+        guard let u = u ?? chosenRegions.first else { return }
         Task {
             do { notice = try await notes(from: u, as: kind) + ". The recording is muted. Choose any sound for it." } catch let e
                 as AssistError
@@ -1118,6 +1154,16 @@ extension AppModel {
     }
 
     // MARK: Tracks and files
+    /// A new track with the sound such tracks start with: one of your own if you chose one, otherwise a plain one.
+    func addPlain(_ k: TrackKind) {
+        if let n = Shelf.now.starts?[k.rawValue], Shelf.now.firstSound(k) != nil {
+            useMine(n)
+            useID = nil
+            fitEditor()
+        } else {
+            addTrack(sound: Library.preset(k == .drums ? "808 Kit" : "Grand Piano"))
+        }
+    }
     func addTrack(sound p: Preset) {
         addTrack(p.isDrums ? .drums : .instrument, preset: p.name)
         useID = nil
@@ -1202,7 +1248,7 @@ extension AppModel {
                 guard let self else { return }
                 let k = Marker(name: self.freePartName, at: span.a, length: span.length, color: self.song.markers?.count ?? 0)
                 self.edit(label: "Add Part") { $0.place([k]) }
-                self.rename(marker: k.id)
+                self.rename(marker: k.id, new: true)
             }
             if usesClaude {
                 m.add("Ask Claude About This…") { [weak self] in
@@ -1247,19 +1293,17 @@ extension AppModel {
                     }
                 }
             }
-            m.add("Bounce in Place") { [weak self] in
-                guard let self, let t = self.song.track(of: p.use) else { return }
-                self.bounce(
-                    p.start, p.end, track: t, only: Set(ids), effects: true,
-                    name: p.use.id == region ? self.song.section(p.use.section)?.name ?? "Bounce" : "Bounce", replace: false)
+            m.add("Bounce in Place") { [weak self] in self?.bouncePicked() }
+            if ids.contains(where: { u in song.region(u).map { $0.skip + $0.length > $0.natural + 0.01 } == true }) {
+                m.add("Turn Repeats into Regions") { [weak self] in self?.unloopPicked() }
             }
             m.add("Make a Groove from This") { [weak self] in self?.takeGroove(region) }
             if song.clip(in: region) != nil {
                 m.add("Split into Instruments") { [weak self] in self?.splitPicked(region) }
                 m.add("Line Up with Song") { [weak self] in self?.lineUp(region) }
                 m.sub("Audio to Notes") { n in
-                    n.add("Melody") { [weak self] in self?.notesFromPicked(as: .melody) }
-                    n.add("Drums") { [weak self] in self?.notesFromPicked(as: .drums) }
+                    n.add("Melody") { [weak self] in self?.notesFromPicked(as: .melody, region) }
+                    n.add("Drums") { [weak self] in self?.notesFromPicked(as: .drums, region) }
                 }
             }
             m.add("Save as Sample") { [weak self] in

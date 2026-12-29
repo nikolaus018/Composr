@@ -218,8 +218,10 @@ struct MatchCurve: View {
             fill.addLine(to: CGPoint(x: 0, y: H / 2))
             c.fill(fill, with: .color(.accentColor.opacity(0.15)))
             c.stroke(p, with: .color(.accentColor), lineWidth: 2)
-        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
-            .accessibilityLabel("Match EQ curve")
+        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(
+            RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)
+        )
+        .accessibilityLabel("Match EQ curve")
     }
 }
 /// Whose tone to take on. Measuring renders the channel, so it takes a moment.
@@ -275,6 +277,14 @@ struct MatchMenu: View {
 extension AppModel {
     /// For what takes a while to work out: changes a recording wherever it is by now. Another region may be open since, or the recording gone.
     /// It once went into whatever was open at that moment, and a drum region ended up with a voice in it.
+    func spreadVoice(_ clip: ID, on t: ID) {
+        var n = 0
+        edit(label: "Apply to All Recordings") { n = $0.spread(voiceOf: clip, on: t) }
+        notice =
+            n == 0
+            ? "There’s no other recording of a voice on this track."
+            : "\(n) other recording\(n == 1 ? " sounds" : "s sound") like this one now."
+    }
     func rework(clip id: ID, label: String, _ f: (inout AudioClip) -> [AudioClip]) {
         guard recording == nil else { return }
         edit(label: label) { s in

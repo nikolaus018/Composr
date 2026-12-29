@@ -454,7 +454,8 @@ extension Changes {
         "recording": Op(keys: [
             "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "line_up", "quantize",
             "use_takes",
-            "hear", "silence", "name_takes", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops", "s_sounds", "harmonies",
+            "hear", "silence", "drop_silent_takes", "name_takes", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops",
+            "s_sounds", "harmonies",
             "harmonies_follow",
             "harmonies_bars", "align_to", "align_amount", "layer", "into", "tune", "sung_notes", "quantize_notes", "quantize_strength",
             "level_at", "fade_shape",
@@ -608,6 +609,12 @@ extension Changes {
             for k in off { x.hear(k.id, false) }
             if !on.isEmpty { did.append("all of \(on.map(\.name).joined(separator: ", ")) is heard") }
             if !off.isEmpty { did.append("\(off.map(\.name).joined(separator: ", ")) silent") }
+            if c.o["drop_silent_takes"].bool == true {
+                let n = x.silentTakes.count
+                guard n > 0 else { throw AssistError("Every take in \(x.name) is heard, so there's none to delete.") }
+                x.dropSilentTakes()
+                did.append(n == 1 ? "the silent take deleted" : "\(n) silent takes deleted")
+            }
             if let q = c.o["nudge"].object {
                 guard let n = q["take"]?.text ?? (x.takes.count == 1 ? x.takes[0].name : nil), let ms = q["ms"]?.number,
                     (-2000...2000).contains(ms), ms != 0
@@ -761,7 +768,10 @@ extension Changes {
                     }
                     for i in x.tuning.edits.indices where x.tuning.edits[i].kind == nil && !all.isEmpty {
                         let e = x.tuning.edits[i]
-                        guard let (n, _) = all.min(by: { abs($0.1 - e.time) < abs($1.1 - e.time) }).flatMap({ abs($0.1 - e.time) < 0.3 ? $0 : nil })
+                        guard
+                            let (n, _) = all.min(by: { abs($0.1 - e.time) < abs($1.1 - e.time) }).flatMap({
+                                abs($0.1 - e.time) < 0.3 ? $0 : nil
+                            })
                         else {
                             throw AssistError(
                                 "Nothing is sung at \(Notation.position(x.start + e.time * x.tempo / 60, bar: L)). Take the places from the held notes that listen lists."
@@ -772,7 +782,8 @@ extension Changes {
                     }
                 }
                 if g.on, x.stretch == .off { x.stretch = .voice }
-                did.append(g.on ? "pitch corrected \(Int((g.strength * 100).rounded()))%, retune \(Int(g.glide.rounded())) ms" : "pitch as sung")
+                did.append(
+                    g.on ? "pitch corrected \(Int((g.strength * 100).rounded()))%, retune \(Int(g.glide.rounded())) ms" : "pitch as sung")
             }
             if let f = c.text("fade_shape") {
                 let k = ["straight": nil, "slow": .slow, "fast": .fast, "smooth": .smooth] as [String: FadeCurve?]

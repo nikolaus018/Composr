@@ -167,7 +167,7 @@ struct StartView: View {
                     }.buttonStyle(.borderedProminent).keyboardShortcut(picked.isEmpty ? .defaultAction : nil)
                     Button {
                         app.newSong {
-                            app.addTrack(.instrument, preset: "Grand Piano")
+                            app.addPlain(.instrument)
                             app.pane = .roll
                         }
                     } label: {
@@ -262,7 +262,8 @@ struct StartView: View {
             TableColumn("Size", value: \.bytes) { s in Text(s.size).monospacedDigit().foregroundStyle(.secondary) }.width(
                 min: 68, ideal: 74
             ).customizationID("size")
-        }.focused($list).contextMenu(forSelectionType: URL.self) { s in
+            // Rows that fade out are still there for a while, and updating the table meanwhile trips over them.
+        }.transaction { $0.disablesAnimations = true }.focused($list).contextMenu(forSelectionType: URL.self) { s in
             if let u = s.first {
                 if s.count == 1 {
                     Button("Open") { app.open(u) }

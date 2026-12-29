@@ -42,7 +42,7 @@ Listening to reference songs needs [models that aren't in this repository](#mode
 - **A region** is a recording, notes or a beat on a track. Move it, copy it, trim it, repeat it. Double-click it to edit it below.
 - **Parts** name intro, verse and hook above the tracks. Drag one, and all its music moves along.
 
-1. **New Song** gives you four empty drum rows. Click steps. Drag a step up or down for velocity. Every drum has its own mute and solo.
+1. **New Song** gives you four empty drum rows. Click steps. Drag a step up or down for velocity. Every drum has its own mute and solo; ⌥-click S to hear only that one.
 2. **Add sounds** from the browser on the left: click to hear, double-click or drag to use. Under Samples, add your own folders. A folder
    of drum hits works as a kit, loops take the song's tempo and key, and MIDI files come in as tracks. If Logic Pro or GarageBand is on
    your Mac, its drum kits and loops are there already.
@@ -74,7 +74,9 @@ later take has them.
 - **Repair** (in the inspector): voice isolation, noise reduction, room removal, breaths, pops and clicks. All on the recording itself, and all can be turned back.
 - **Harmonies** out of your own take, in the scale or in the chords, everywhere or only in some bars. **Vocal Alignment** moves a double to the timing of the lead.
 - **Voice effects:** Resonance control for nasal and boxy tones, Vocal leveler, Exciter, Doubler, Vocal transformer, Vocoder, and a Match EQ that takes on
-  the tone of another voice or of a song you listened to. **Vocal Presets** set a whole chain at once.
+  the tone of another voice or of a song you listened to.
+- **Channel presets:** set your microphone up once, with effects, sends, level, pitch correction and repairs, and keep it under *Channel Preset* for every song.
+  New voices can start with it. Ten ready-made vocal presets are there to begin from.
 
 ![Sung notes in the pitch editor, pulled to the scale](docs/images/pitch.png)
 
@@ -93,7 +95,11 @@ later take has them.
 - **Sharp Spots:** Composr finds the single S sounds, breaths and shrill moments that hurt, and **Soften** turns down only those, so the rest of the voice stays as it was sung. **Soften Selection** does the same to a stretch you pick.
 - **Find Tempo** hears how fast a recording was played, and the song can follow it. **Line Up with Song** fits a sample from another song: it takes on the tempo here, and its bars fall on the song's. A voice that was split out is heard together with its drums, since it has no beat of its own. **Shortcuts** in Settings lets you change the keys of every command.
 - **Match Takes** makes recordings from different days, distances or microphones equally loud and alike in color. **Master** sets tone, glue and loudness for the whole song, and **Check Before Release** tells you what's still wrong: peaks, noise, distortion, muted tracks.
-- **Finishing:** export the song, selected bars or stems (with or without effects) as WAV, AIFF, FLAC or AAC, and as MP3 when the free LAME encoder is installed (`brew install lame`). Titles and artist are written into the file. *Save as Template* keeps your setup for new songs.
+- **Finishing:** export the song, selected bars or stems (with or without effects) as WAV, AIFF, FLAC or AAC, and as MP3 when the free LAME encoder is installed (`brew install lame`). Titles and artist are written into the file, and *Share…* sends it on with AirDrop, Messages or Mail. *Save as Template* keeps your setup for new songs.
+- **Several at once:** choose more than one region, and what you set in the inspector is set for all of them. *Apply to All Recordings on This Track* tunes and mends a whole voice like one of its takes.
+- **Automation goes along** when a region is moved or copied. A switch above the track names leaves it where it is.
+- **Step Input** (Track menu) writes melodies one note after the other with the keys, without playing in time: → is a rest, ⌫ goes back.
+- **Notes About the Song** (File menu) is a page for ideas and things to do. Claude can read it.
 - **Your own sounds:** *Save Sound* keeps a track's sound with its effects under My Sounds, for every song. **Layers** put several sounds on the same keys, or split the keyboard.
 - **Mixing:** turn on *Transport > Record Automation* and every control you move while the song plays is written down. Tracks can be grouped, sends can leave before the fader, the EQ shows the live spectrum, and the mixer measures loudness and true peak while it plays.
 - **Playing in:** pitch bend and the modulation wheel are recorded with the notes; click the name under the piano roll to draw them, or the sustain pedal. *Edit > Change Notes* has legato, strum, reverse and more, and **note effects** in the track settings arpeggiate or turn one key into a chord.

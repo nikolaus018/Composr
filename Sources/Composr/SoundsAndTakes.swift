@@ -17,6 +17,9 @@ extension AppModel {
             self.edit {
                 AppModel.blank(&$0)
                 $0 = $0.asNewTracks()
+                if let d = Shelf.now.firstSound(.drums), let i = $0.tracks.firstIndex(where: { $0.kind == .drums }) {
+                    d.apply(to: &$0.tracks[i])
+                }
             }
             self.trackID = self.song.parts.first?.id
             self.pane = .steps
@@ -168,6 +171,26 @@ extension AppModel {
             x.solo = !p.isEmpty
         }
     }
+    /// Only this one is heard. Once more, and everything is again.
+    func soloAlone(_ t: ID, pad: Int? = nil) {
+        edit(label: "Solo") { s in
+            guard let x = s.track(t) else { return }
+            let only = x.solo && x.soloPads == pad.map { [$0] } && !s.tracks.contains { $0.id != t && $0.solo }
+            for i in s.tracks.indices {
+                s.tracks[i].solo = !only && s.tracks[i].id == t
+                s.tracks[i].soloPads = s.tracks[i].solo ? pad.map { [$0] } : nil
+            }
+        }
+    }
+    func clearSolos() {
+        edit(label: "Turn Off All Solos") { s in
+            for i in s.tracks.indices {
+                s.tracks[i].solo = false
+                s.tracks[i].soloPads = nil
+            }
+        }
+    }
+    func clearMutes() { edit(label: "Turn Off All Mutes") { s in for i in s.tracks.indices { s.tracks[i].mute = false } } }
     func isSoloed(_ t: Track, pad: Int? = nil) -> Bool { t.solo && (pad == nil || t.soloPads == nil || t.soloPads!.contains(pad!)) }
     func addDrumRow(_ pitch: Int, _ name: String) {
         asOne("Add \(name)") {
