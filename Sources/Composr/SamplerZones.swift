@@ -149,7 +149,7 @@ struct ZoneMap: View {
                 let i = hit.firstIndex { $0.id == chosen }.map { ($0 + 1) % hit.count } ?? 0
                 if hit.indices.contains(i) { pick(hit[i].id) }
             }
-        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
+        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
             .help("Keys from left to right, soft to hard from bottom to top").accessibilityLabel(
                 "\(zones.count) recordings over the keys")
     }

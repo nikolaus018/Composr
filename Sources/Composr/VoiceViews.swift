@@ -218,7 +218,7 @@ struct MatchCurve: View {
             fill.addLine(to: CGPoint(x: 0, y: H / 2))
             c.fill(fill, with: .color(.accentColor.opacity(0.15)))
             c.stroke(p, with: .color(.accentColor), lineWidth: 2)
-        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
+        }.background(Look.well, in: RoundedRectangle(cornerRadius: 6)).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line))
             .accessibilityLabel("Match EQ curve")
     }
 }

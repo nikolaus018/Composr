@@ -1384,7 +1384,7 @@ final class TuneCanvas: TimeCanvas {
                     : held && grip == .time
                         ? (d == 0 ? "As sung" : "\(abs(d)) ms \(d < 0 ? "earlier" : "later")")
                         : noteName(Int(g.rounded()), flats: s.key.prefersFlats) + (c == 0 ? "" : String(format: " %+d cents", c))
-                            + (db == 0 ? "" : db <= LevelEdit.silent ? ", silent" : String(format: ", %+.0f dB", db)),
+                            + (db == 0 ? "" : db <= LevelEdit.silent ? ", silent" : signed(String(format: ", %+.0f dB", db))),
                 at: CGPoint(x: rect(i).midX, y: rect(i).minY + 8))
         }
         if !s.ready {

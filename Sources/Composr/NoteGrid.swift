@@ -322,10 +322,12 @@ final class VelocityLane: NSView {
         NSRect(x: KeyNames.width, y: 0, width: bounds.width, height: bounds.height).clip()
         if let k = s.under { drawLane(k) }
         for n in s.under == nil ? s.notes : [] {
-            let p = x(n)
+            var p = x(n)
             let on = s.picked.contains(NoteKey(n))
             let t = h * n.velocity
             guard p > KeyNames.width - 8, p < bounds.width + 8 else { continue }
+            // The first one would lose half its head to the edge.
+            if abs(p - KeyNames.width) < 2 { p = KeyNames.width + 2 }
             (on ? NSColor.controlAccentColor : tint).withAlphaComponent(on || s.picked.isEmpty ? 0.95 : 0.4).setFill()
             NSRect(x: p, y: bounds.height - t - 2, width: 3, height: t).fill(using: .sourceOver)
             NSBezierPath(ovalIn: NSRect(x: p - 2, y: bounds.height - t - 5, width: 7, height: 7)).fill()

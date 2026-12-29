@@ -148,7 +148,7 @@ struct GuideBar: View {
                     }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help(
                         "Edit the melody, or ask for another")
                 }
-            }.controlSize(.small).disabled(app.recording != nil && app.song.guide == nil)
+            }.controlSize(app.song.guide == nil ? .regular : .small).disabled(app.recording != nil && app.song.guide == nil)
         }.padding(.horizontal, 14).padding(.bottom, 8)
     }
 }

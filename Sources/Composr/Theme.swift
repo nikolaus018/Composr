@@ -11,6 +11,8 @@ enum Look {
     static let now = Color.accentColor, head = Color.primary
     /// A toolbar button whose panel is open: grey, as in Logic, so the toolbar keeps to one color.
     static let lit = Color.gray
+    /// The margin of every sheet, the same as a grouped form’s, so titles, rows and buttons share one edge.
+    static let edge: CGFloat = 20
     /// Behind popovers. They hang over the tracks, and a thinner material lets their colors shine through what's written on it.
     static let over = Material.ultraThick
     /// How the inspector slides, measured. Everything that opens and closes beside the song moves like it, so nothing arrives before the rest.
@@ -52,7 +54,7 @@ struct Slide: View {
     @ViewBuilder private func row(_ n: Double?) -> some View {
         let now = n.map(place)
         let value = now?.0 ?? value
-        let text = now?.1 ?? text
+        let text = signed(now?.1 ?? text)
         let auto = over.map { o in app.automation(o.track).contains { $0.target == o.target } } ?? false
         VStack(alignment: .leading, spacing: 2) {
             LabeledContent {
@@ -361,6 +363,10 @@ func printed(_ s: String) -> String {
     s.replacingOccurrences(of: "([A-G])b(?![a-z])", with: "$1\u{266D}", options: .regularExpression).replacingOccurrences(
         of: "([A-G])#", with: "$1\u{266F}", options: .regularExpression)
 }
+/// Numbers with a real minus sign, as wide as the plus: "\u{2212}2.0 dB". A hyphen inside a word stays one.
+func signed(_ s: String) -> String { s.replacingOccurrences(of: "(^|[ (,])-(?=[0-9])", with: "$1\u{2212}", options: .regularExpression) }
+/// Sentences from the engine are written for the AI too, with plain apostrophes. On screen they’re printed ones.
+func curled(_ s: String) -> String { s.replacingOccurrences(of: "'", with: "\u{2019}") }
 /// Labels of controls in capitals, as on every other Mac: "Low cut" is Low Cut.
 func titled(_ s: String) -> String {
     let small: Set<String> = ["to", "of", "the", "and", "in", "on", "by"]
@@ -391,5 +397,15 @@ struct Hint: View {
             shows = n < 5
             if shows { UserDefaults.standard.set(n + 1, forKey: key) }
         }
+    }
+}
+
+/// Only the picture, but as high as a button with words, so the two can stand side by side.
+struct EvenIcon: LabelStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        ZStack {
+            Text(" ").accessibilityHidden(true)
+            c.icon
+        }.accessibilityLabel { _ in c.title }
     }
 }

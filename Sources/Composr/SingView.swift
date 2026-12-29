@@ -104,7 +104,7 @@ struct SingTools: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         if app.timingLines != nil {
-            Button("Cancel") { app.cancelTiming() }.controlSize(.small)
+            Button("Cancel") { app.cancelTiming() }
         } else {
             Menu("Timing", systemImage: "metronome") {
                 Button("Tap the Lines In…") { app.startTiming() }
@@ -121,7 +121,7 @@ struct SingTools: View {
                     app.setCues(Dictionary(uniqueKeysWithValues: app.cues.map { ($0.line, Double?.none) }), label: "Remove Lyric Times")
                 }.disabled(app.cues.isEmpty)
             }
-            .labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help(
+            .labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).fixedSize().help(
                 "When each line is sung")
         }
     }

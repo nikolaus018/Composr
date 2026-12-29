@@ -1327,7 +1327,7 @@ struct RepeatSheet: View {
                     app.repeating = false
                     app.repeatSelection(times, linked: linked, moving: app.span == nil ? false : moving)
                 }.keyboardShortcut(.defaultAction)
-            }.padding()
+            }.padding([.horizontal, .bottom], Look.edge).padding(.top, 8)
         }
     }
 }

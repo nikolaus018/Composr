@@ -907,9 +907,16 @@ final class TracksCanvas: TimeCanvas {
             p.fill()
             NSGraphicsContext.saveGraphicsState()
             p.addClip()
+            // A name that doesn't fit ends in "…", as on the regions below.
+            let cut = NSMutableParagraphStyle()
+            cut.lineBreakMode = .byTruncatingTail
+            let x = max(r.minX, v.minX) + (r.width < 40 ? 4 : 6)
             NSAttributedString(
-                string: m.name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.labelColor]
-            ).draw(at: NSPoint(x: max(r.minX, v.minX) + 6, y: r.minY + 1))
+                string: m.name,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.labelColor, .paragraphStyle: cut,
+                ]
+            ).draw(in: NSRect(x: x, y: r.minY + 1, width: max(0, r.maxX - x - 1), height: r.height - 1))
             NSGraphicsContext.restoreGraphicsState()
         }
         if s.markers.isEmpty, part == nil {

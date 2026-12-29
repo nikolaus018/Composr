@@ -28,10 +28,11 @@ struct LyricsPanel: View {
                 if sings {
                     SingTools()
                 } else {
-                    Menu("Add Heading", systemImage: "text.badge.plus") {
-                        ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } }
-                    }.labelStyle(.titleAndIcon).menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().help(
-                        "Add a heading like Verse or Hook")
+                    // Without the picture where the column is narrow: too wide, it pushed everything here out of line.
+                    ViewThatFits(in: .horizontal) {
+                        headings.labelStyle(.titleAndIcon)
+                        headings.labelStyle(.titleOnly)
+                    }.help("Add a heading like Verse or Hook")
                 }
             }.padding(.horizontal, 14).padding(.bottom, 8)
             if sings {
@@ -171,6 +172,11 @@ struct LyricsPanel: View {
             if o.kind != "next", w.line == at { w.about = x[at] }
             return w
         }
+    }
+    private var headings: some View {
+        Menu("Add Heading", systemImage: "text.badge.plus") {
+            ForEach(["Intro", "Verse", "Hook", "Bridge", "Outro"], id: \.self) { h in Button(h) { heading(h) } }
+        }.menuStyle(.button).buttonStyle(.bordered).fixedSize()
     }
     private func heading(_ h: String) {
         let t = app.song.lyrics ?? ""

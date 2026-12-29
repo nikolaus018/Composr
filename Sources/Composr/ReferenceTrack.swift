@@ -114,7 +114,7 @@ struct ReferenceSwitch: View {
                     Divider()
                     Button("Choose Another\u{2026}") { MixReference.panel(app) }
                     Button("Remove") { r.clear(app) }
-                }.menuStyle(.borderlessButton).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+                }.menuStyle(.borderlessButton).labelStyle(.iconOnly).menuIndicator(.hidden).font(.system(size: 9, weight: .bold)).fixedSize()
             }
         } else {
             Button("Reference\u{2026}") { MixReference.panel(app) }.help("Choose a finished song to hold your mix against, equally loud")

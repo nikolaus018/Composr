@@ -26,7 +26,7 @@ struct EQCurve: View {
                         }
                     })
         }.help("Drag a point to shape the sound. Double-click it for 0 dB").background(Look.well, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("EQ curve")
+            .clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("EQ curve")
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
         let W = s.width
@@ -95,7 +95,7 @@ struct BandDisplay: View {
                 DragGesture(minimumDistance: 0).onChanged { drag($0, g.size) }.onEnded { _ in grab = nil })
         }.help("Drag a line to move where bands meet, or a band up and down for its gain").background(
             Look.well, in: RoundedRectangle(cornerRadius: 6)
-        ).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("Bands")
+        ).clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.line)).accessibilityLabel("Bands")
     }
     private func draw(_ c: inout GraphicsContext, _ s: CGSize, _ down: [Double]) {
         let e = [0] + splits.map { x($0, s.width) } + [s.width]

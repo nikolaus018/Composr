@@ -143,7 +143,7 @@ extension AppModel {
             ($0, (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
     }
-    static func size(_ b: Int) -> String {
+    nonisolated static func size(_ b: Int) -> String {
         // With a point, like every other number here.
         ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file).replacingOccurrences(of: ",", with: ".")
     }
@@ -182,9 +182,14 @@ struct BringTracksView: View {
             $0.standardizedFileURL != open && (query.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(query))
         }
         VStack(spacing: 0) {
+            Text("Add Tracks from Another Song").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(
+                .horizontal, Look.edge
+            ).padding(.vertical, 12)
+            Divider()
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    SearchBox(text: $query, prompt: "Search Songs").padding(10)
+                    SearchBox(text: $query, prompt: "Search Songs").padding(.leading, Look.edge).padding(.trailing, 12).padding(
+                        .vertical, 10)
                     List(songs, id: \.self, selection: $from) { Text($0.deletingPathExtension().lastPathComponent).lineLimit(1) }
                 }.frame(width: 240)
                 Divider()
@@ -218,8 +223,8 @@ struct BringTracksView: View {
                     }
                     app.bringing = false
                 }.keyboardShortcut(.defaultAction).disabled(picked.isEmpty)
-            }.padding(14)
-        }.frame(width: 640, height: 440).onAppear { app.findRecents() }.onChange(of: from) {
+            }.padding(.horizontal, Look.edge).padding(.vertical, 14)
+        }.frame(width: 640, height: 480).onAppear { app.findRecents() }.onChange(of: from) {
             picked = []
             other = from.flatMap { try? ProjectStore(opening: $0) }.flatMap { try? $0.load().0 }
         }

@@ -110,7 +110,9 @@ struct ShortcutSettings: View {
             List {
                 ForEach(Action.menus(app), id: \.0) { m in
                     let l = m.1.flatMap { $0 }.filter { find.isEmpty || $0.title.localizedCaseInsensitiveContains(find) }
-                    if !l.isEmpty { SwiftUI.Section(m.0) { ForEach(l) { row($0, keys) } } }
+                    if !l.isEmpty { SwiftUI.Section(m.0) {
+                            ForEach(l) { row($0, keys).listRowSeparator($0.id == l[0].id ? .hidden : .automatic, edges: .top) }
+                        } }
                 }
             }
             Divider()

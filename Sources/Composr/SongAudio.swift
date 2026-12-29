@@ -70,7 +70,7 @@ struct SongAudioView: View {
         let one = rows.first { $0.id == picked }
         let p = Preview.shared
         VStack(spacing: 0) {
-            Text("Recordings and Samples").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(
+            Text("Recordings and Samples").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Look.edge).padding(
                 .vertical, 12)
             Table(rows, selection: $picked, sortOrder: $order) {
                 TableColumn("Name", value: \.name) { r in
@@ -114,7 +114,7 @@ struct SongAudioView: View {
                 Text("\(rows.count) file\(rows.count == 1 ? "" : "s"), \(AppModel.size(rows.reduce(0) { $0 + $1.bytes }))").foregroundStyle(
                     .secondary)
                 Button("Done") { app.listingAudio = false }.keyboardShortcut(.defaultAction)
-            }.padding(16)
+            }.padding(.horizontal, Look.edge).padding(.vertical, 14)
         }.frame(width: 760, height: 460).onAppear { rows = app.songSounds() }.onDisappear { p.close() }
     }
     private func play(_ r: SongSound) { if let u = app.soundURL(r.id), !r.missing { Preview.shared.play(u.path) } }

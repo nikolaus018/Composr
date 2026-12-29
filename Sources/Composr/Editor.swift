@@ -264,14 +264,14 @@ struct RollBar: View {
                     Button {
                         app.choosing.toggle()
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3) {
                             // A track that's called like its sound doesn't say it twice.
                             Text(
                                 less < 1 && t.sound?.preset != t.name
                                     ? "Sound: \(t.sound?.sampler != nil ? "Your Sample" : t.sound?.preset ?? "")" : "Sound"
                             )
                             .foregroundStyle(Color.primary).fixedSize()
-                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.primary)
                         }
                     }.help(Shortcuts.help("Change the sound", "Choose Sound…", "⌘B")).popover(
                         isPresented: $app.choosing, arrowEdge: .bottom

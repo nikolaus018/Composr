@@ -46,7 +46,7 @@ struct ReferenceView: View {
                     Button("Listen") { go() }.keyboardShortcut(.defaultAction).disabled(
                         pick == nil && query.trimmingCharacters(in: .whitespaces).isEmpty || doing != nil || !Models.ready)
                 }
-            }.padding(16)
+            }.padding(.horizontal, Look.edge).padding(.vertical, 14)
         }.frame(width: 580, height: 500).onAppear {
             before = References.recent()
             typing = true
@@ -64,7 +64,7 @@ struct ReferenceView: View {
                     pick = nil
                     problem = nil
                 }.disabled(doing != nil).padding(.top, 4)
-            }.padding(16)
+            }.padding(.horizontal, Look.edge).padding(.vertical, 16)
             if let d = doing {
                 VStack(spacing: 10) {
                     if d.share > 0 { ProgressView(value: d.share).frame(width: 260) } else { ProgressView().controlSize(.small) }
@@ -74,7 +74,7 @@ struct ReferenceView: View {
                 ContentUnavailableView {
                     Label("Couldn’t Listen", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(p).textSelection(.enabled)
+                    Text(curled(p)).textSelection(.enabled)
                 } actions: {
                     if login {
                         Button("Sign In to YouTube…") {

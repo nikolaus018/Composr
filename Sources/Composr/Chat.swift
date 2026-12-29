@@ -495,7 +495,7 @@ import Observation
             return true
         } catch {
             busy = false
-            say("Couldn't start Claude: \(error.localizedDescription)", failed: true)
+            say("Couldn\u{2019}t start Claude: \(error.localizedDescription)", failed: true)
             return false
         }
     }

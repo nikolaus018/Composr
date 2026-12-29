@@ -476,7 +476,8 @@ struct NoteEffectSettings: View {
                 }
             }
         } header: {
-            Text("Note Effects")
+            // A folded effect right above has no rows that keep the two apart.
+            Text("Note Effects").padding(.top, app.screen == .mix && !track.effects.isEmpty ? 10 : 0)
         }
         ForEach(NoteEffect.Kind.allCases.compactMap { k in on.first { $0.kind == k } }) { e in
             SwiftUI.Section {
@@ -788,7 +789,7 @@ struct Reduction: View {
             LabeledContent("Gain Reduction") {
                 HStack(spacing: 8) {
                     ProgressView(value: min(1, -db / 20)).progressViewStyle(.linear).tint(.orange).frame(width: 90)
-                    Text(String(format: "%.1f dB", db)).monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
+                    Text(signed(String(format: "%.1f dB", db))).monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
                 }
             }
         }.help("How much quieter the loud parts are made at this moment")

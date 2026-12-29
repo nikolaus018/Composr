@@ -187,7 +187,7 @@ struct Notice: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "info.circle").foregroundStyle(.secondary)
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(curled(text)).font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if !app.trashed.isEmpty, text.hasSuffix("in the Trash.") {
                 Button("Undo") { app.putBack() }
@@ -365,9 +365,9 @@ struct MainToolbar: ToolbarContent {
         }
         // Everything that opens and closes a part of the window lights up while it's open, all in the same grey, as in Logic.
         // Blue is for what changes what you hear: loop, metronome and count-in.
-        // One item for all of them: beside an inspector macOS puts single ones into one capsule with Export, whatever space is between.
-        ToolbarItem(placement: .primaryAction) {
-            ControlGroup {
+        // A group of the toolbar's own, not a ControlGroup: that one draws lit buttons as high as the capsule around them.
+        ToolbarItemGroup(placement: .primaryAction) {
+            Group {
                 Toggle(
                     "Mixer", systemImage: "slider.vertical.3",
                     isOn: Binding(get: { app.screen == .mix }, set: { app.screen = $0 ? .mix : .song })
@@ -387,8 +387,11 @@ struct MainToolbar: ToolbarContent {
         // What takes the song out of Composr stands apart from what's opened and closed beside it.
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help(
-                Shortcuts.help("Export your song", "Export…", "⌘E"))
+            // Beside an inspector macOS puts single items into the capsule before them, whatever space is between. A ControlGroup keeps its own.
+            ControlGroup {
+                Button("Export", systemImage: "square.and.arrow.up") { app.exporting = true }.help(
+                    Shortcuts.help("Export your song", "Export…", "⌘E"))
+            }
         }
     }
 }
@@ -503,16 +506,10 @@ struct SongSettings: View {
                     ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) }
                 }
                 LabeledContent("Key from Your Notes") { Button("Detect") { app.findKey() } }
-                LabeledContent("Transpose Song") {
-                    HStack {
-                        ForEach([("Down", "minus", -1), ("Up", "plus", 1)], id: \.0) { n, i, d in
-                            Button {
-                                app.transposeSong(d)
-                            } label: {
-                                Image(systemName: i).frame(width: 12, height: 12)
-                            }.accessibilityLabel("Transpose \(n)")
-                        }
-                    }
+                Stepper("Transpose Song") {
+                    app.transposeSong(1)
+                } onDecrement: {
+                    app.transposeSong(-1)
                 }
             }
             SwiftUI.Section {
@@ -527,7 +524,7 @@ struct SongSettings: View {
                             ForEach([440.0, 432, 441, 442, 443, 415], id: \.self) { v in
                                 Button(String(format: "%g Hz", v)) { app.tune { $0.a4 = v } }
                             }
-                        }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
+                        }.labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).font(.system(size: 9, weight: .bold)).fixedSize()
                     }
                 }.help("How high the A above middle C is. 440 Hz is usual")
                 Picker(
@@ -600,10 +597,12 @@ struct KeyStrip: View {
         HStack(spacing: 5) {
             ForEach(DrumKit.slots.prefix(18), id: \.0) { s in
                 let on = app.sounding[s.0] != nil
+                // Every name in the same size, on two lines where it has two words.
                 VStack(spacing: 3) {
                     Text(Keys.padLabel(s.0)).font(.headline)
-                    Text(s.1).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
-                }
+                    Text(s.1 == "Tambourine" ? "Tamb." : s.1).font(.caption2.weight(.regular)).lineLimit(2).multilineTextAlignment(.center)
+                        .allowsTightening(true).frame(height: 26, alignment: .top)
+                }.padding(.horizontal, 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(on ? Color.white : .primary).background(
                     on ? AnyShapeStyle(Look.hue(app.track?.color ?? 0)) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 8)
                 ).contentShape(Rectangle())

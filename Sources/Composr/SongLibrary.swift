@@ -11,7 +11,7 @@ struct SongInfo: Identifiable, Hashable, Sendable {
     // For sorting: every column needs something to compare.
     var bpm: Double { tempo ?? 0 }
     var length: String { seconds < 1 ? "–" : String(format: "%d:%02d", Int(seconds.rounded()) / 60, Int(seconds.rounded()) % 60) }
-    var size: String { Int64(bytes).formatted(.byteCount(style: .file)) }
+    var size: String { AppModel.size(Int(bytes)) }
     static func date(_ u: URL) -> Date {
         ((try? FileManager.default.attributesOfItem(atPath: u.appendingPathComponent("song.json").path))?[.modificationDate] as? Date)
             ?? .distantPast
@@ -293,7 +293,7 @@ struct StartView: View {
     private func footer(_ songs: [SongInfo]) -> some View {
         let sel = songs.filter { picked.contains($0.url) }
         let on = sel.isEmpty ? songs : sel
-        let bytes = Int64(on.reduce(0) { $0 + $1.bytes }).formatted(.byteCount(style: .file))
+        let bytes = AppModel.size(on.reduce(0) { $0 + Int($1.bytes) })
         return Text(
             (sel.isEmpty ? "\(songs.count) song\(songs.count == 1 ? "" : "s")" : "\(sel.count) of \(songs.count) selected") + ", \(bytes)"
         ).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity).frame(height: 28)

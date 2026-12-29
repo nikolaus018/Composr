@@ -4,6 +4,11 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 5.22, 2026-12-29: the interface looked at again, this time at real size.
+Toolbar: the lit panel buttons filled the whole height of their bar, and two were circles while the third was a box. They lie inside it with the same space all around now. It was missed in 5.21 because the photos were looked at at half their size; every screen, sheet and popover has been looked at pixel for pixel since.
+Found that way: names of short parts were cut in the middle of a letter. Every sheet had margins of its own, and Export's buttons stood further right than its form. In the mixer, the first time it opened, some volume fields came out higher than others and their faders ended elsewhere. The lyrics header moved by two points between Write and Sing. The curve of the EQ reached past its rounded corner, and the first velocity in the piano roll lost half its head.
+Words and numbers: a real minus sign in every effect, sizes with a point everywhere, printed apostrophes in what the engine says, "Arrangement" instead of "Playlist" among the differences between versions, and drum names in one size on the pads.
+
 Version 5.21, 2026-12-29: the whole interface held against Apple's guidelines and against Logic Pro.
 Toolbar: every button that opens a panel lights up in the same grey, the inspector's too, as in Logic. Blue is left for loop, metronome and count-in. Export stands apart from them.
 Inspector: the groove and note settings had lost their lines and headings in 5.20 and are ordinary rows again. Menus stand in line with everything else.

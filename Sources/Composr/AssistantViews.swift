@@ -94,14 +94,14 @@ struct AssistantPanel: View {
                     }
                     Divider()
                     SettingsLink { Text("Claude Account…") }
-                }.menuStyle(.button).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help(
+                }.menuStyle(.button).buttonStyle(.borderless).labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help(
                     "Earlier chats about this song, and your Claude account")
                 Spacer()
                 Button("New Chat", systemImage: "square.and.pencil") { chat.startOver() }.labelStyle(.titleAndIcon).disabled(
                     chat.lines.isEmpty && !chat.busy
                 ).help(
                     Shortcuts.help("Start a new chat", "New Chat with Claude", "⇧⌘J") + ". This one is kept, and the song stays as it is")
-            }.buttonStyle(.bordered).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 8)
+            }.buttonStyle(.bordered).padding(.horizontal, 14).padding(.bottom, 8)
             // Ideas can come from another assistant while nothing was said here yet.
             if items.isEmpty, !chat.busy, a.offer == nil, !YouTube.shared.wanted {
                 Spacer(minLength: 0)

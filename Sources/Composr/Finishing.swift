@@ -7,9 +7,10 @@ import SwiftUI
 /// The last steps of a song: takes that match, the master, and a look at everything before it goes out.
 extension AppModel {
     static func mastered(_ r: Mastering.Result) -> String {
-        String(
-            format: "%.1f LUFS before, %.1f now, true peak %.1f dB", r.before.integrated, r.after.integrated,
-            r.after.truePeak ?? r.after.peak)
+        signed(
+            String(
+                format: "%.1f LUFS before, %.1f now, true peak %.1f dB", r.before.integrated, r.after.integrated,
+                r.after.truePeak ?? r.after.peak))
     }
     func master(to loudness: Double) {
         guard isOpen, finishing == nil, let id = song.master?.id else { return }
@@ -140,7 +141,7 @@ struct CheckView: View {
     @State private var items: [ReleaseCheck.Item]?
     var body: some View {
         VStack(spacing: 0) {
-            Text("Check Before Release").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(
+            Text("Check Before Release").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Look.edge).padding(
                 .vertical, 12)
             Divider()
             if let items {
@@ -150,12 +151,13 @@ struct CheckView: View {
                             systemName: i.mark == .good
                                 ? "checkmark.circle.fill" : i.mark == .look ? "exclamationmark.circle.fill" : "xmark.octagon.fill"
                         ).foregroundStyle(i.mark == .good ? .green : i.mark == .look ? .orange : .red).accessibilityLabel(
-                            i.mark == .good ? "Fine" : i.mark == .look ? "Worth a look" : "Problem")
+                            i.mark == .good ? "Fine" : i.mark == .look ? "Worth a look" : "Problem"
+                        ).frame(width: 16)  // the octagon is wider than the circles
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(i.title)
-                            Text(i.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(curled(i.title))
+                            Text(curled(i.detail)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
-                    }.padding(.vertical, 3)
+                    }.padding(.vertical, 3).padding(.horizontal, 4)
                 }
             } else {
                 VStack(spacing: 12) {
@@ -171,7 +173,7 @@ struct CheckView: View {
                 }
                 Spacer()
                 Button("Done") { app.checking = false }.keyboardShortcut(.defaultAction)
-            }.padding(14)
+            }.padding(.horizontal, Look.edge).padding(.vertical, 14)
         }.frame(width: 480, height: 430).onExitCommand { app.checking = false }.task {
             let s = app.song
             let st = app.engine.store

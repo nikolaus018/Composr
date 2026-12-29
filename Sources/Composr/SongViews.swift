@@ -200,7 +200,7 @@ struct ChannelStrip: View, @MainActor Equatable {
                     return true
                 }.help("Volume in dB. Type a number, or double-click the fader for 0")
                 PeakLabel(strip: strip).frame(width: 40)
-            }
+            }.frame(height: 20)  // a field left to itself can come out higher the first time, and then its fader ends elsewhere than the others
             if track.kind != .master {
                 HStack(spacing: 6) {
                     if track.kind == .audio { MonitorToggle(track: track) }
@@ -405,12 +405,17 @@ struct VersionsView: View {
                             ch.isEmpty
                                 ? "The same as your song now." : "\(ch.count) difference\(ch.count == 1 ? "" : "s") from your song now"
                         ).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 12)
                     List(ch) { c in
                         HStack {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(c.what)
-                                Text(c.kind == .added ? "Only in this version" : c.kind == .removed ? "Not in this version" : c.detail)
+                                // "Playlist" is what the arrangement is called for the AI.
+                                Text(c.what == "Playlist" ? "Arrangement" : c.what)
+                                Text(
+                                    c.kind == .added
+                                        ? "Only in this version"
+                                        : c.kind == .removed ? "Not in this version" : c.detail.prefix(1).uppercased() + c.detail.dropFirst()
+                                )
                                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
@@ -426,13 +431,13 @@ struct VersionsView: View {
                             Text("This Version").tag(true)
                         }.pickerStyle(.segmented).fixedSize()
                         Button(app.playing ? "Stop" : "Play", systemImage: app.playing ? "stop.fill" : "play.fill") { app.togglePlay() }
-                            .labelStyle(.iconOnly)
+                            .labelStyle(EvenIcon())
                         Spacer()
                         Button("Go Back to This Version") {
                             app.adoptCompared()
                             dismiss()
                         }.disabled(ch.isEmpty)
-                    }.padding(14)
+                    }.padding(.horizontal, 16).padding(.vertical, 14)
                 } else {
                     ContentUnavailableView(
                         "Select a Version", systemImage: "clock.arrow.circlepath",
@@ -475,7 +480,7 @@ struct VersionsView: View {
                     }.fixedSize().help("Alternatives: separate versions of the same song you can switch between")
                     Spacer()
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-                }.padding(14)
+                }.padding(.horizontal, 16).padding(.vertical, 14)
             }.background(.bar)
         }
         .onChange(of: picked) {
@@ -555,7 +560,7 @@ struct ExportView: View {
     final class Flag: @unchecked Sendable { var on = false }
     var body: some View {
         VStack(spacing: 0) {
-            Text("Export").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 16)
+            Text("Export").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Look.edge).padding(.top, 16)
             Form {
                 SwiftUI.Section {
                     Picker("What", selection: $what) {
@@ -628,7 +633,7 @@ struct ExportView: View {
                 Button(done == nil ? "Cancel" : "Done") { if busy { cancel.on = true } else { app.exporting = false } }.keyboardShortcut(
                     .cancelAction)
                 Button("Export…") { go() }.disabled(busy || silent).keyboardShortcut(.defaultAction)
-            }.padding(16)
+            }.padding([.horizontal, .bottom], Look.edge).padding(.top, 8)
         }.frame(width: 440).fixedSize(horizontal: false, vertical: true)
     }
     /// There'd be nothing to hear in the file.
@@ -713,7 +718,7 @@ struct ExportView: View {
                         } else {
                             try FileManager.default.moveItem(at: t, to: u)
                         }
-                        return (String(format: "Saved. %.1f LUFS, true peak %.1f dB.", m.integrated, m.truePeak ?? m.peak), u)
+                        return (signed(String(format: "Saved. %.1f LUFS, true peak %.1f dB.", m.integrated, m.truePeak ?? m.peak)), u)
                     }
                 }
             }.value
@@ -766,7 +771,7 @@ struct AudioSettingsView: View {
                     }
                 }
             } header: {
-                Text("Audio")
+                Text("Devices")
             } footer: {
                 Text("A smaller buffer means less delay when you play. Choose a larger one if you hear crackles.")
             }
