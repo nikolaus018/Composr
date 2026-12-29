@@ -84,6 +84,8 @@ import Testing
         let only = env["COMPOSR_OP"]
         let ops = Changes.all.keys.sorted().filter { only == nil || $0 == only }
         var (voice, st) = SungNoteTests.song()
+        voice.arrangement = [SectionUse(section: "p", at: 0)]
+        voice.files = [AudioFile(id: "f", name: "f", seconds: 3, channels: 1)]
         voice = voice.toTracks()
         let songs = [TrackAssistTests.song(), voice]
         var done = 0
@@ -124,5 +126,96 @@ import Testing
         }
         #expect(done > n / 20, "\(done) of \(2 * n) did something")
         print("careless: \(done) of \(2 * n) did something")
+    }
+    static let right: [String: [JSON]] = [
+        "clear": [["kind": "instrument"], ["kind": "drums"]],
+        "controllers": [["kind": "instrument", "pitch_bend": "1:1 0, 1:3 1, 2:1 0"], ["kind": "instrument", "sustain": "1:1 on, 2:1 off"]],
+        "copy_part": [["kind": "instrument", "from": 1, "to": 9], ["kind": "drums", "from": 1, "to": 9]],
+        "drum_row": [["kind": "drums", "drum": "Kick", "muted": true], ["kind": "drums", "drum": "Snare", "change_to": "Clap"], ["kind": "drums", "drum": "Snare", "remove": true]],
+        "drum_track": [["kind": "drums", "drum": "Snare"]],
+        "drums": [["kind": "drums", "lines": ["Kick": "x...x..."]], ["kind": "drums", "lines": ["Snare": "....X.x."], "bars": [2]], ["kind": "drums", "lines": ["Clap": "....x..."], "replace": true]],
+        "edit_notes": [["kind": "instrument", "do": "legato"], ["kind": "instrument", "do": "reverse"], ["kind": "instrument", "do": "humanize"], ["kind": "instrument", "do": "half_speed"]],
+        "groove": [["kind": "any", "swing": 60], ["kind": "any", "humanize": 40], ["kind": "any", "delay": 12]],
+        "hits": [["kind": "drums", "drum": "Kick", "hits": "1:1 X, 1:3 x"], ["kind": "drums", "drum": "Snare", "hits": "2:2 r4", "mode": "add"]],
+        "move_notes": [["kind": "instrument", "semitones": 12], ["kind": "instrument", "beats": 0.5], ["kind": "drums", "beats": 0.25]],
+        "note_effect": [["kind": "instrument", "effect": "arpeggiator"], ["kind": "instrument", "effect": "transpose", "write_notes": true]],
+        "note_length": [["kind": "instrument", "length": "staccato"], ["kind": "instrument", "length": "legato"]],
+        "notes": [["kind": "instrument", "notes": "1:1 C3 1, 2:1 G3 2"], ["kind": "instrument", "notes": "3:1 C3 1", "mode": "add"], ["kind": "instrument", "notes": "1:1 A3 1", "from": "1:1", "to": "2:1"]],
+        "quantize": [["kind": "any", "grid": "1/8"], ["kind": "any", "grid": "1/16", "strength": 50]],
+        "recording": [["kind": "audio", "level": -3], ["kind": "audio", "reverse": true], ["kind": "audio", "tune": "hard"], ["kind": "audio", "normalize": true], ["kind": "audio", "harmonies": "third up"], ["kind": "audio", "stretch": "tape"], ["kind": "audio", "phrases": true], ["kind": "audio", "noise_reduction": 40], ["kind": "audio", "level_at": [["from": "1:1", "to": "1:2", "level": -6]]], ["kind": "audio", "fade_in": 0.2]],
+        "velocity": [["kind": "any", "amount": 60], ["kind": "drums", "amount": 130, "drum": "Kick"]],
+        "vocal_preset": [["kind": "audio", "preset": "Clean"], ["kind": "audio", "preset": "Dark Trap"]],
+        "sound": [["kind": "instrument", "sound": "808 Sub"], ["kind": "drums", "sound": "808 Kit"]],
+        "region": [["kind": "any", "bar": 9, "mute": true], ["kind": "any", "bar": 1, "transpose": 5], ["kind": "any", "bar": 9, "to_bar": 20], ["kind": "any", "bar": 1, "to_bar": 30, "copy": true], ["kind": "any", "bar": 9, "split_at": 11]],
+    ]
+    /// What's asked for on one track is done there and nowhere else.
+    @Test func aChangeToOneTrackLeavesTheOthersAlone() throws {
+        let n = ProcessInfo.processInfo.environment["COMPOSR_CARELESS"].flatMap(Int.init) ?? 3000
+        // These are meant to reach further.
+        let wide: Set<String> = ["delete_track", "copy_to", "time", "song", "parts", "tempo_track", "chords", "key_track", "meter_track", "playlist", "balance"]
+        let ops = Changes.all.filter { $0.value.keys.contains("track") && !wide.contains($0.key) }.keys.sorted()
+        var (voice, st) = SungNoteTests.song()
+        voice.arrangement = [SectionUse(section: "p", at: 0)]
+        voice.files = [AudioFile(id: "f", name: "f", seconds: 3, channels: 1)]
+        voice = voice.toTracks()
+        let songs = [TrackAssistTests.song(), voice]
+        var odd: [String: String] = [:]
+        var did: [String: Int] = [:]
+        var why: [String: [String: Int]] = [:]
+        for k in 0..<n {
+            var d = Dice(k + 77_000)
+            for _ in 0..<5 { _ = d.next() }
+            let s = songs[k % 2]
+            let op = ops[Int(d.next() * Double(ops.count))]
+            var t = s.tracks[Int(d.next() * Double(s.tracks.count))]
+            var o: [String: JSON] = ["op": .string(op), "track": .string(t.name)]
+            for key in Changes.all[op]!.keys where key != "track" && d.next() < 0.35 { o[key] = d.next() < 0.85 ? Self.likely(&d, s, key) : Self.value(&d, s, key) }
+            // Half of the time it's something that works, on a track it works on.
+            if let l = Self.right[op], d.next() < 0.8, let v = l[Int(d.next() * Double(l.count))].object, let kind = v["kind"]?.text {
+                let fit = s.tracks.filter { kind == "any" ? $0.kind != .master && $0.kind != .bus : "\($0.kind)" == kind }
+                guard !fit.isEmpty else { continue }
+                t = fit[Int(d.next() * Double(fit.count))]
+                o = v
+                o["kind"] = nil
+                o["op"] = .string(op)
+                o["track"] = .string(t.name)
+                if Changes.all[op]!.keys.contains("pattern"), d.next() < 0.9 { o["bar"] = .number(d.next() < 0.5 || t.kind == .audio ? 1 : 9) }
+            }
+            // Asked to reach another track, it may.
+            for far in ["to_track", "sidechain", "output", "tracks", "like", "group", "align", "lead"] { o[far] = nil }
+            if Changes.all[op]!.keys.contains("bar"), o["bar"] == nil, d.next() < 0.7 { o["bar"] = .number(Double(1 + Int(d.next() * 8))) }
+            var f = Focus()
+            f.track = s.tracks[0].id
+            var u = s
+            do { _ = try Changes.apply([.object(o)], to: &u, f, store: st) } catch {
+                if let e = error as? AssistError { why[op, default: [:]][String(e.message.dropFirst(e.message.hasPrefix("One change") ? 0 : 0).suffix(150)), default: 0] += 1 }
+                continue
+            }
+            u.absorb()
+            u.prune()
+            guard u != s else { continue }
+            did[op, default: 0] += 1
+            func music(_ s: Song, _ t: ID) -> [String] {
+                s.regions(on: t).map { p in
+                    let x = s.effective(p.use)!.parts[t]!
+                    let notes = Resolver.resolve(x, in: s.regionContext(p.use.id)!, rhythms: s.rhythms, feels: s.feels)
+                    return "\(p.start) \(p.length) \(p.use.muted == true) \(x.clips) " + notes.map { "\($0.pitch) \($0.start) \($0.length) \($0.velocity)" }.joined(separator: ",")
+                }
+            }
+            for other in s.tracks where other.id != t.id {
+                guard let now = u.track(other.id) else {
+                    odd[op + " removes a track"] = "seed \(k): \(JSON.object(o))"
+                    continue
+                }
+                if now != other { odd[op + " changes another track's settings"] = "\(other.name) for \(t.name), seed \(k): \(JSON.object(o))" }
+                if music(u, other.id) != music(s, other.id) { odd[op + " changes another track's music"] = "\(other.name) for \(t.name), seed \(k): \(JSON.object(o))" }
+            }
+            if u.tempo != s.tempo || u.key != s.key || (u.markers ?? []) != (s.markers ?? []) || u.barLines != s.barLines { odd[op + " changes the song"] = "seed \(k): \(JSON.object(o))" }
+        }
+        print("careless: did \(did.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
+        if ProcessInfo.processInfo.environment["COMPOSR_WHY"] != nil {
+            for op in ops where did[op] == nil { print("careless: \(op) \(Changes.all[op]!.keys) never, because: \(why[op]?.max { $0.value < $1.value }?.key.replacingOccurrences(of: "\n", with: " ") ?? "")") }
+        }
+        for (k, v) in odd.sorted(by: { $0.key < $1.key }) { Issue.record("\(k): \(v.replacingOccurrences(of: "ComposrAssist.JSON.", with: ""))") }
     }
 }
