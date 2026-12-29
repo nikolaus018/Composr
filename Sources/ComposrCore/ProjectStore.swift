@@ -161,6 +161,7 @@ extension Song {
             arrangement[i].skip = arrangement[i].skip.flatMap { (0...long).contains($0) ? $0 : nil }
             arrangement[i].variation.tempo = arrangement[i].variation.tempo.map { ok($0, pace, tempo) }
         }
+        mendNumbers()
     }
     /// Where the tempo changes along the playlist. When blocks overlap, the one that started first decides, the same as in playback.
     var tempos: [(Double, Double)] {
