@@ -584,7 +584,7 @@ extension AppModel {
 
     /// What changes over time on a track.
     func automation(_ t: ID) -> [AutomationLane] {
-        song.track(t)?.automation ?? []
+        t == trackID ? track?.automation ?? [] : song.track(t)?.automation ?? []
     }
     var automationLength: Double {
         max(song.beat(bar: 17), song.barLines.moved(song.barLines.up(song.totalBeats), by: 4))

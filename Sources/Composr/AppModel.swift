@@ -22,7 +22,29 @@ enum PartTab: String, CaseIterable {
             let h = Head(song)
             if h != head { head = h }
             if song.lyrics != lyrics { lyrics = song.lyrics }
+            keepChosen()
         }
+    }
+    /// The chosen track on its own. Whoever shows its settings asks for this, and rests while notes are moved or other tracks are mixed.
+    /// Asking the song meant that dragging one note built the whole inspector anew at every step.
+    private(set) var track: Track?
+    /// Where the chosen track can go, and whether it's a voice.
+    struct Reach: Equatable {
+        struct Bus: Equatable, Identifiable { var id: ID, name: String, open: Bool }
+        var buses: [Bus] = [], voice = false
+    }
+    private(set) var reach = Reach()
+    private func keepChosen() {
+        let t = trackID.flatMap { song.track($0) }
+        if t != track { track = t }
+        let a =
+            t.map { t in
+                Reach(
+                    buses: t.kind == .master
+                        ? [] : song.buses.filter { $0.id != t.id }.map { .init(id: $0.id, name: $0.name, open: song.canSend(t.id, to: $0.id)) },
+                    voice: song.isVoice(t))
+            } ?? Reach()
+        if a != reach { reach = a }
     }
     /// The words on their own, so the lyrics page rests while notes change.
     private(set) var lyrics: String?
@@ -484,6 +506,8 @@ enum PartTab: String, CaseIterable {
                     trackID = oldValue.flatMap { song.track($0) == nil ? nil : $0 } ?? song.parts.first?.id
                     if trackID == oldValue { return }
                 }
+                // Before anything below asks what kind of track it is.
+                keepChosen()
                 laneID = nil
                 clipID = nil
                 picked = []
@@ -1259,7 +1283,6 @@ enum PartTab: String, CaseIterable {
     var sectionID: ID? { use?.section }
     /// What the open region plays.
     var section: SongSection? { use.flatMap { song.effective($0) } }
-    var track: Track? { trackID.flatMap { song.track($0) } }
     var part: Part? { trackID.flatMap { section?.parts[$0] } }
     var lane: Lane? { part?.lanes.first { $0.id == laneID } ?? part?.lanes.first }
     var rhythm: Rhythm? { lane.flatMap { song.rhythm($0.rhythm) } }
@@ -1519,8 +1542,9 @@ enum PartTab: String, CaseIterable {
         // Nothing is there yet to go round, so the first notes can take as long as they like.
         if recording == .notes, isBlank { return nil }
         // While a song is only a few bars long it goes round by itself: that's how a beat gets made.
+        // Asked of the head, not of the song: the toolbar shows this, and was put together anew with every note that moved.
         let end = head.end
-        return end > 0.1 && song.bar(end) <= 9.003 ? 0...max(song.barLength, song.barLines.up(end - 0.04)) : nil
+        return end > 0.1 && head.lines.number(end) + 1 <= 9.003 ? 0...max(head.bar, head.lines.up(end - 0.04)) : nil
     }
     /// Turned off by hand, a short song plays to its end like any other.
     private var around = true

@@ -1061,8 +1061,11 @@ import Synchronization
     /// How quickly the busiest songs answer while you drag, playing at the same time.
     static func speed(_ a: AppModel) async {
         var worst = 0.0
-        a.claudeOpen = true
-        a.panelOpen = true
+        // COMPOSR_BESIDE says which panels are open, to find out what costs time.
+        let beside = ProcessInfo.processInfo.environment["COMPOSR_BESIDE"] ?? "claude track"
+        a.claudeOpen = beside.contains("claude")
+        a.panelOpen = beside.contains("track")
+        a.browsing = !beside.contains("nobrowser")
         for st in Starter.all where ["Drum & bass", "Trap", "Cinematic", "Rock"].contains(st.name) {
             a.create(st)
             guard
@@ -1099,8 +1102,10 @@ import Synchronization
             for k in 1...40 {
                 let t0 = cpu()
                 let w0 = CACurrentMediaTime()
-                g.mouseDragged(
-                    with: ev(.leftMouseDragged, CGPoint(x: p.x + CGFloat(k % 8) * 0.25 * g.beatW + 6, y: p.y + CGFloat(k % 5) * g.rowH)))
+                if ProcessInfo.processInfo.environment["COMPOSR_STILL"] == nil {
+                    g.mouseDragged(
+                        with: ev(.leftMouseDragged, CGPoint(x: p.x + CGFloat(k % 8) * 0.25 * g.beatW + 6, y: p.y + CGFloat(k % 5) * g.rowH)))
+                }
                 w.displayIfNeeded()
                 await Task.yield()
                 RunLoop.main.run(mode: .default, before: Date())

@@ -434,7 +434,7 @@ extension SelfTest {
             var now: [(String, Double)] = []
             now.append(("select a region", await often { k in a.open(region: regions[k % 6]); a.regionsPicked = [regions[k % 6]] }))
             now.append(("move a region", await often { k in
-                a.edit("grow\(k)") { s in if let i = s.arrangement.firstIndex(where: { $0.id == regions[1] }) { s.arrangement[i].at = Double(16 + k % 2 * 4) } }
+                a.edit("grow\(k)") { s in if let i = s.arrangement.firstIndex(where: { $0.id == regions[1] }) { s.arrangement[i].at = Double(20 + k % 2 * 4) } }
             }))
             now.append(("undo", await often { _ in a.undo() }))
             now.append(("write a note", await often { k in a.addNote(at: Double(k) * 0.25 + 0.125, 70 + k % 5) }))

@@ -6,7 +6,16 @@ import SwiftUI
 /// Templates, tracks from other songs, and what a song's folder holds.
 extension AppModel {
     static var templates: URL { home.appendingPathComponent("Templates") }
-    static func templateList() -> [URL] {
+    @MainActor private static var listed: (at: Date, setups: Int, urls: [URL])?
+    /// The menu asks for them with every change to the song. The folder is only looked at when one was saved, or after a few seconds.
+    @MainActor static func templateList() -> [URL] {
+        let n = shared?.setups ?? 0
+        if let l = listed, l.setups == n, -l.at.timeIntervalSinceNow < 5 { return l.urls }
+        let u = readTemplates()
+        listed = (Date(), n, u)
+        return u
+    }
+    private static func readTemplates() -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: templates, includingPropertiesForKeys: nil)) ?? []).filter(Folders.isSong).sorted
         {
             $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending

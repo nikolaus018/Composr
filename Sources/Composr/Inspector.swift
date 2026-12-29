@@ -188,75 +188,98 @@ struct ParamRow: View {
 struct PartSettings: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        if let p = app.part, let l = app.lane {
-            if !app.isDrums {
-                SwiftUI.Section("Notes") {
-                    Picker("Length", selection: Binding(get: { app.lengthStyle }, set: { app.setLength($0) })) {
-                        ForEach(AppModel.lengths, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    if l.articulation.style == .short {
-                        Slide(
-                            name: "Gate", value: l.articulation.amount, range: 0.05...0.95, reset: 0.4,
-                            text: "\(Int((l.articulation.amount * 100).rounded()))%"
-                        ) { app.setShort($0) }
-                    }
+        if let p = app.part, let l = app.lane, let f = app.song.feel(p.feel) ?? app.song.feels.first {
+            PartRows(
+                feel: f, feels: app.song.feels.filter { $0.id != "straight12" || $0.id == f.id }.map { .init(id: $0.id, name: $0.name) },
+                push: p.push, notes: !app.isDrums, length: app.lengthStyle,
+                gate: l.articulation.style == .short ? l.articulation.amount : nil
+            ).equatable()
+        }
+    }
+}
+/// Drawn again only when one of these changed, not with every note that's moved.
+private struct PartRows: View, @MainActor Equatable {
+    struct Preset: Equatable, Identifiable { var id: ID, name: String }
+    @Environment(AppModel.self) private var app
+    var feel: Feel, feels: [Preset], push: Double, notes: Bool, length: Articulation.Style, gate: Double?
+    static func == (a: Self, b: Self) -> Bool {
+        a.feel == b.feel && a.feels == b.feels && a.push == b.push && a.notes == b.notes && a.length == b.length && a.gate == b.gate
+    }
+    var body: some View {
+        let f = feel
+        if notes {
+            SwiftUI.Section("Notes") {
+                Picker("Length", selection: Binding(get: { length }, set: { app.setLength($0) })) {
+                    ForEach(AppModel.lengths, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                if let gate {
+                    Slide(
+                        name: "Gate", value: gate, range: 0.05...0.95, reset: 0.4,
+                        text: "\(Int((gate * 100).rounded()))%"
+                    ) { app.setShort($0) }
                 }
             }
-            if let f = app.song.feel(p.feel) ?? app.song.feels.first {
-                SwiftUI.Section("Groove") {
-                    Picker(
-                        "Preset",
-                        selection: Binding(
-                            get: { f.id },
-                            set: { v in
-                                app.editPart { p, _ in
-                                    p.feel = v
-                                    p.push = 0
-                                }
-                            })
-                    ) { ForEach(app.song.feels.filter { $0.id != "straight12" || $0.id == f.id }) { Text($0.name).tag($0.id) } }
-                    Slide(
-                        name: "Quantize", value: f.tighten, range: 0...1, reset: 1,
-                        text: f.tighten == 0 ? "Off" : "\(Int((f.tighten * 100).rounded()))%",
-                        help: "How far your playing is pulled to the grid. What you played is kept, so you can change your mind."
-                    ) { v in app.changeFeel("tight") { $0.tighten = v } }
-                    Slide(
-                        name: "Swing", value: f.swing, range: 50...75, reset: 50,
-                        text: f.swing <= 50.2 ? "Off" : String(format: "%.0f%%", f.swing)
-                    ) { v in app.changeFeel("swing") { $0.swing = v < 50.4 ? 50 : v } }
-                    Slide(
-                        name: "Delay", value: p.push + f.push, range: -40...40, reset: 0,
-                        text: abs(p.push + f.push) < 0.5 ? "0 ms" : String(format: "%+.0f ms", p.push + f.push),
-                        help: "Plays the whole track a little early or late."
-                    ) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
-                    Slide(
-                        name: "Humanize", value: f.human, range: 0...25, reset: 0,
-                        text: f.human < 0.5 ? "Off" : String(format: "±%.0f ms", f.human),
-                        help: "Small differences in timing and velocity, like a person playing."
-                    ) { v in
-                        app.changeFeel("human") {
-                            $0.human = v
-                            $0.humanVelocity = v / 120
-                        }
-                    }
-                    Button("Apply to All Tracks") { app.shareFeel() }
-                }.id(Side.part)
-            }
         }
+        SwiftUI.Section("Groove") {
+            Picker(
+                "Preset",
+                selection: Binding(
+                    get: { f.id },
+                    set: { v in
+                        app.editPart { p, _ in
+                            p.feel = v
+                            p.push = 0
+                        }
+                    })
+            ) { ForEach(feels) { Text($0.name).tag($0.id) } }
+            Slide(
+                name: "Quantize", value: f.tighten, range: 0...1, reset: 1,
+                text: f.tighten == 0 ? "Off" : "\(Int((f.tighten * 100).rounded()))%",
+                help: "How far your playing is pulled to the grid. What you played is kept, so you can change your mind."
+            ) { v in app.changeFeel("tight") { $0.tighten = v } }
+            Slide(
+                name: "Swing", value: f.swing, range: 50...75, reset: 50,
+                text: f.swing <= 50.2 ? "Off" : String(format: "%.0f%%", f.swing)
+            ) { v in app.changeFeel("swing") { $0.swing = v < 50.4 ? 50 : v } }
+            Slide(
+                name: "Delay", value: push + f.push, range: -40...40, reset: 0,
+                text: abs(push + f.push) < 0.5 ? "0 ms" : String(format: "%+.0f ms", push + f.push),
+                help: "Plays the whole track a little early or late."
+            ) { v in app.editPart(nil, "push") { p, _ in p.push = abs(v) < 1 ? -f.push : v - f.push } }
+            Slide(
+                name: "Humanize", value: f.human, range: 0...25, reset: 0,
+                text: f.human < 0.5 ? "Off" : String(format: "±%.0f ms", f.human),
+                help: "Small differences in timing and velocity, like a person playing."
+            ) { v in
+                app.changeFeel("human") {
+                    $0.human = v
+                    $0.humanVelocity = v / 120
+                }
+            }
+            Button("Apply to All Tracks") { app.shareFeel() }
+        }.id(Side.part)
     }
 }
 struct SelectedNotes: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let n = app.pickedNotes
-        let v = n.map(\.velocity).max() ?? 0.8
+        SelectedRows(
+            title: n.isEmpty
+                ? "No Notes Selected" : n.count == 1 ? "Note \(noteName(n[0].pitch, flats: app.keyHere.prefersFlats))" : "\(n.count) Notes",
+            velocity: n.map(\.velocity).max() ?? 0.8, long: n.contains { $0.length != nil }, off: n.isEmpty || app.recording != nil
+        ).equatable()
+    }
+}
+private struct SelectedRows: View, @MainActor Equatable {
+    @Environment(AppModel.self) private var app
+    var title: String, velocity: Double, long: Bool, off: Bool
+    static func == (a: Self, b: Self) -> Bool { a.title == b.title && a.velocity == b.velocity && a.long == b.long && a.off == b.off }
+    var body: some View {
+        let v = velocity
         // Always here, so selecting a note doesn't rearrange the page.
         Group {
-            SwiftUI.Section(
-                n.isEmpty
-                    ? "No Notes Selected"
-                    : n.count == 1 ? "Note \(noteName(n[0].pitch, flats: app.keyHere.prefersFlats))" : "\(n.count) Notes"
-            ) {
+            SwiftUI.Section(title) {
                 Slide(name: "Velocity", value: v, range: 0.05...1, reset: 0.8, text: "\(Int((v * 127).rounded()))") { x in
                     let k = x / max(0.02, v)
                     app.changePicked("velocity", solid: false) { $0.velocity = min(1, max(0.05, $0.velocity * k)) }
@@ -267,7 +290,7 @@ struct SelectedNotes: View {
                         Button("Longer") { app.stretchPicked(2) }
                     }.fixedSize()
                 }
-                Button("Reset Length") { app.changePicked { $0.length = nil } }.disabled(!n.contains { $0.length != nil })
+                Button("Reset Length") { app.changePicked { $0.length = nil } }.disabled(!long)
                 LabeledContent("Octave") {
                     ControlGroup {
                         Button("Down", systemImage: "minus") { app.changePicked { $0.pitch -= 12 } }
@@ -280,7 +303,7 @@ struct SelectedNotes: View {
                     Button("Delete", role: .destructive) { app.deletePicked() }
                 }
             }
-        }.disabled(n.isEmpty || app.recording != nil)
+        }.disabled(off)
     }
 }
 struct TrackSettings: View {
@@ -493,7 +516,7 @@ struct EffectSettings: View {
     @Environment(AppModel.self) private var app
     var track: Track
     var body: some View {
-        let sends = track.kind == .master ? [] : app.song.buses.filter { $0.id != track.id }
+        let sends = app.reach.buses
         if !sends.isEmpty {
             SwiftUI.Section("Sends") {
                 ForEach(sends) { b in
@@ -506,16 +529,16 @@ struct EffectSettings: View {
                             "Before the Fader",
                             isOn: Binding(get: { track.preSends?.contains(b.id) == true }, set: { app.preFader(track.id, b.id, $0) }))
                     }.disabled(
-                        track.sends[b.id] == nil && !app.song.canSend(track.id, to: b.id)
+                        track.sends[b.id] == nil && !b.open
                     ).help(
-                        track.sends[b.id] != nil || app.song.canSend(track.id, to: b.id) ? "" : "\(b.name) already goes into \(track.name)")
+                        track.sends[b.id] != nil || b.open ? "" : "\(b.name) already goes into \(track.name)")
                 }
             }
         }
         SwiftUI.Section("Effects") {
             if track.effects.isEmpty { Text("None yet").foregroundStyle(.secondary) }
             HStack {
-                AddEffect(track: track, voice: app.song.isVoice(track)) { app.effectOpen = $0 }
+                AddEffect(track: track, voice: app.reach.voice) { app.effectOpen = $0 }
                 Spacer()
                 ChainMenu(track: track)
             }
