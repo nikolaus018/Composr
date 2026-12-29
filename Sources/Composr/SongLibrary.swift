@@ -201,30 +201,30 @@ struct StartView: View {
         }.background(Look.desk).navigationTitle("Songs").toolbar { tools(one) }.searchable(
             text: $query, placement: .toolbar, prompt: "Search Songs"
         ).searchFocused($searching).onChange(of: app.songSearch) { searching = true }
-        .alert("Rename Song", isPresented: Binding(get: { app.songRenaming != nil }, set: { if !$0 { app.songRenaming = nil } })) {
-            TextField("Name", text: $name)
-            Button("Rename") { rename() }
-            Button("Cancel", role: .cancel) {}
-        }.onChange(of: app.songRenaming) { if let u = app.songRenaming { name = u.deletingPathExtension().lastPathComponent } }
-        .task(id: app.recents) {
-            let l = app.recents
-            let r = await Task.detached { () -> [URL: SongInfo] in
-                var o = [SongInfo?](repeating: nil, count: l.count)
-                o.withUnsafeMutableBufferPointer { b in
-                    nonisolated(unsafe) let b = b
-                    DispatchQueue.concurrentPerform(iterations: l.count) { b[$0] = SongInfo.read(l[$0]) }
+            .alert("Rename Song", isPresented: Binding(get: { app.songRenaming != nil }, set: { if !$0 { app.songRenaming = nil } })) {
+                TextField("Name", text: $name)
+                Button("Rename") { rename() }
+                Button("Cancel", role: .cancel) {}
+            }.onChange(of: app.songRenaming) { if let u = app.songRenaming { name = u.deletingPathExtension().lastPathComponent } }
+            .task(id: app.recents) {
+                let l = app.recents
+                let r = await Task.detached { () -> [URL: SongInfo] in
+                    var o = [SongInfo?](repeating: nil, count: l.count)
+                    o.withUnsafeMutableBufferPointer { b in
+                        nonisolated(unsafe) let b = b
+                        DispatchQueue.concurrentPerform(iterations: l.count) { b[$0] = SongInfo.read(l[$0]) }
+                    }
+                    return Dictionary(o.compactMap { $0 }.map { ($0.url, $0) }) { a, _ in a }
+                }.value
+                if !Task.isCancelled {
+                    info = r
+                    picked.formIntersection(l)
                 }
-                return Dictionary(o.compactMap { $0 }.map { ($0.url, $0) }) { a, _ in a }
-            }.value
-            if !Task.isCancelled {
-                info = r
-                picked.formIntersection(l)
             }
-        }
-        .onAppear { app.findRecents() }.onDisappear {
-            Preview.shared.close()
-            app.songsPicked = []
-        }
+            .onAppear { app.findRecents() }.onDisappear {
+                Preview.shared.close()
+                app.songsPicked = []
+            }
     }
     private func table(_ songs: [SongInfo]) -> some View {
         Table(songs, selection: Bindable(app).songsPicked, sortOrder: $order, columnCustomization: $columns) {

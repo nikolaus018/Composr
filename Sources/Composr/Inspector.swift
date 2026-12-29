@@ -690,7 +690,9 @@ struct AddEffect: View {
     var track: Track, voice: Bool, compact = false, added: (ID) -> Void = { _ in }
     var body: some View {
         if compact {
-            menu("Add Effect").labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(.secondary).frame(
+            menu("Add Effect").labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).font(.caption).foregroundStyle(
+                .secondary
+            ).frame(
                 maxWidth: .infinity, minHeight: 18
             ).help("Add an effect")
         } else {

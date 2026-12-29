@@ -352,7 +352,8 @@ extension SelfTest {
             let on = p.last != "off"
             let yes: @convention(block) (AnyObject) -> Bool = { _ in on }
             for n in [
-                "_hasActiveAppearance", "_hasActiveAppearanceIgnoringKeyFocus", "_hasKeyAppearance", "_hasMainAppearance", "hasKeyAppearance",
+                "_hasActiveAppearance", "_hasActiveAppearanceIgnoringKeyFocus", "_hasKeyAppearance", "_hasMainAppearance",
+                "hasKeyAppearance",
                 "hasMainAppearance",
             ] {
                 let s = NSSelectorFromString(n)

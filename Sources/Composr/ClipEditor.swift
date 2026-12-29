@@ -60,12 +60,12 @@ struct AudioEditor: View {
     private func silent(_ c: AudioClip) -> Int { c.takes.filter { c.heard($0.id) == .none }.count }
     private func hint(_ c: AudioClip) -> String {
         app.tuning
-            ? "Drag a note up or down to change its pitch, sideways to move it, its ends to hold it longer. Double-click to reset it."
+            ? "Drag a note up, down or sideways, or pull its ends. Double-click resets it."
             : c.takes.count > 1 && silent(c) > 0 && app.hidesSilentTakes
                 ? "\(silent(c)) silent take\(silent(c) == 1 ? " is" : "s are") hidden. The menu \u{22EF} above shows \(silent(c) == 1 ? "it" : "them") again."
                 : c.takes.count > 1
-                    ? "Drag across a take to use it there, or across the bar on top to choose a piece: Delete cuts it out."
-                    : "Drag across the waveform to choose a piece: Delete cuts it out, a Control-click offers more."
+                    ? "Drag across a take to use it there, or across the bar on top to cut a piece out."
+                    : "Drag across the waveform to choose a piece. Delete cuts it out."
     }
 }
 /// The last few seconds of what the microphone hears, while it records.

@@ -27,16 +27,20 @@ struct RepairSection: View {
             if clip.stretch == .voice { row("Breath Control", "br", r.breaths, \.breaths, "Turns down breaths between the words.") }
             row("Pops and Clicks", "pop", r.pops, \.pops, "Softens thumps on P and B, and clicks of the mouth.")
             if clip.stretch == .voice {
-                row("Sibilance", "ess", r.sibilance, \.sibilance, "Evens out S sounds that stand out, all through the recording. Those that are fine stay as you sang them.")
+                row(
+                    "Sibilance", "ess", r.sibilance, \.sibilance,
+                    "Evens out S sounds that stand out, all through the recording. Those that are fine stay as you sang them.")
             }
             let soft = clip.levels?.contains { $0.soften != nil } == true
             LabeledContent("Sharp Spots") {
                 HStack {
                     if soft {
-                        Button("Reset") { change(nil) { c in
-                            let left = c.levels?.filter { $0.soften == nil } ?? []
-                            c.levels = left.isEmpty ? nil : left
-                        } }
+                        Button("Reset") {
+                            change(nil) { c in
+                                let left = c.levels?.filter { $0.soften == nil } ?? []
+                                c.levels = left.isEmpty ? nil : left
+                            }
+                        }
                     }
                     Button("Soften") {
                         app.sharpSpots(of: clip.id) { found in

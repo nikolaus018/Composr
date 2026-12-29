@@ -497,7 +497,7 @@ struct SongSettings: View {
             }
             SwiftUI.Section {
                 Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) {
-                    ForEach(0..<12, id: \.self) { Text(Pitch.className($0, flats: [1, 3, 8, 10].contains($0))).tag($0) }
+                    ForEach(0..<12, id: \.self) { Text(printed(Pitch.className($0, flats: [1, 3, 8, 10].contains($0)))).tag($0) }
                 }
                 Picker("Scale", selection: Binding(get: { app.song.key.scale }, set: { s in app.edit { $0.key = Key($0.key.tonic, s) } })) {
                     ForEach(Scale.allCases, id: \.self) { Text($0.title.capitalized).tag($0) }

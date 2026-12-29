@@ -54,11 +54,13 @@ struct MySoundsMenu: View {
         let _ = app.browser.saved
         let drums = track.kind == .drums
         let names = Shelf.now.soundNames.filter { Library.preset(Shelf.now.sounds?[$0]?.sound.preset ?? "").isDrums == drums }
-        LabeledContent("My Sounds") { Menu("Choose") {
-            ForEach(names, id: \.self) { n in Button(n) { app.useMine(n, on: track.id) } }
-            if !names.isEmpty { Divider() }
-            Button("Save This Sound\u{2026}") { app.saveSound(track.id) }.disabled(!SavedSound.can(track))
-        }.fixedSize() }.help("Keep this sound with its effects for every song, or use one you kept")
+        LabeledContent("My Sounds") {
+            Menu("Choose") {
+                ForEach(names, id: \.self) { n in Button(n) { app.useMine(n, on: track.id) } }
+                if !names.isEmpty { Divider() }
+                Button("Save This Sound\u{2026}") { app.saveSound(track.id) }.disabled(!SavedSound.can(track))
+            }.fixedSize()
+        }.help("Keep this sound with its effects for every song, or use one you kept")
     }
 }
 /// More sounds on the same keys, or on some of them.

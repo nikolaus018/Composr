@@ -41,7 +41,8 @@ enum PartTab: String, CaseIterable {
             t.map { t in
                 Reach(
                     buses: t.kind == .master
-                        ? [] : song.buses.filter { $0.id != t.id }.map { .init(id: $0.id, name: $0.name, open: song.canSend(t.id, to: $0.id)) },
+                        ? []
+                        : song.buses.filter { $0.id != t.id }.map { .init(id: $0.id, name: $0.name, open: song.canSend(t.id, to: $0.id)) },
                     voice: song.isVoice(t))
             } ?? Reach()
         if a != reach { reach = a }

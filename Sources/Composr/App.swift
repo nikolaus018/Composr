@@ -101,7 +101,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 }, Action("Split at Playhead", "t", ai: "change region") { a.splitAtPlayhead() },
                 Action("Quantize Notes", "u", ai: "change edit_notes") { a.quantize() },
                 Action("Words on Notes…", ai: "change notes", on: a.track?.kind == .instrument && !a.picked.isEmpty) { a.typeWords() },
-            ]
+            ],
         ]
     }
     /// Puts the cursor into the search field that's on screen, or the one of the browser.
@@ -743,7 +743,9 @@ struct MenuItems: View {
         }
         let typing = e.window?.firstResponder is NSTextView
         // From the search field on into what was found.
-        if typing, k == 125, a.browsing, e.window === window, ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField {
+        if typing, k == 125, a.browsing, e.window === window,
+            ((e.window?.firstResponder as? NSTextView)?.delegate as? NSView) is NSSearchField
+        {
             a.browser.cursor = .list
             return true
         }

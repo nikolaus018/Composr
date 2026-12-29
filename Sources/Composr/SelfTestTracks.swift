@@ -720,7 +720,9 @@ extension SelfTest {
                     return [x]
                 }
                 let now = a.song.sections.flatMap { $0.parts.values.flatMap(\.clips) }.filter { $0.id == sound.id }
-                check(a.part == was && now.map(\.gain) == [3], "a slow command changes its own recording, not the region that's open", "\(now.map(\.gain))")
+                check(
+                    a.part == was && now.map(\.gain) == [3], "a slow command changes its own recording, not the region that's open",
+                    "\(now.map(\.gain))")
             } else {
                 check(false, "a recording and another region to test with")
             }

@@ -137,7 +137,8 @@ struct EditorBar: View {
                     Label("Stop", systemImage: "stop.fill")
                 }.buttonStyle(.borderedProminent).tint(.red).help("Finish recording (Space)")
             } else if app.tab == .automation {
-                TrackChoice(app.song.tracks.filter { $0.kind != .master || $0.id == app.trackID }, on: app.trackID).equatable().help("Which track you’re automating")
+                TrackChoice(app.song.tracks.filter { $0.kind != .master || $0.id == app.trackID }, on: app.trackID).equatable().help(
+                    "Which track you’re automating")
                 Spacer()
             } else if app.pane == .steps, app.track?.kind != .audio, app.track?.kind != .instrument {
                 ViewThatFits(in: .horizontal) {
@@ -448,7 +449,9 @@ struct MoreMenu: View {
             }
             Divider()
             Button("Delete All Notes", role: .destructive) { app.setNotes([]) }.disabled(!has)
-        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().popover(isPresented: $chords, arrowEdge: .bottom) { ChordField().presentationBackground(Look.over) }
+        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().popover(isPresented: $chords, arrowEdge: .bottom) {
+            ChordField().presentationBackground(Look.over)
+        }
     }
 }
 /// The chords under the region, typed. They light up the matching rows in the piano roll.

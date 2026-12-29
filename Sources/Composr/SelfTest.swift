@@ -1104,7 +1104,8 @@ import Synchronization
                 let w0 = CACurrentMediaTime()
                 if ProcessInfo.processInfo.environment["COMPOSR_STILL"] == nil {
                     g.mouseDragged(
-                        with: ev(.leftMouseDragged, CGPoint(x: p.x + CGFloat(k % 8) * 0.25 * g.beatW + 6, y: p.y + CGFloat(k % 5) * g.rowH)))
+                        with: ev(.leftMouseDragged, CGPoint(x: p.x + CGFloat(k % 8) * 0.25 * g.beatW + 6, y: p.y + CGFloat(k % 5) * g.rowH))
+                    )
                 }
                 w.displayIfNeeded()
                 await Task.yield()
@@ -1180,14 +1181,14 @@ import Synchronization
             await shot("1-start")
             a.newSong()
             await shot("2-new-beat")
-            _ = await a.assistant.handle(
+            let made = await a.assistant.handle(
                 "change",
                 [
                     "why": "Test", "sure": true,
                     "do": [
-                        ["op": "song", "tempo": 144, "key": "E minor"], ["op": "add_pattern", "bars": 2, "name": "Drums"],
+                        ["op": "song", "tempo": 144, "key": "E minor"], ["op": "add_pattern", "bars": 2, "name": "Beat"],
                         [
-                            "op": "drums", "track": "Drums", "pattern": "Drums",
+                            "op": "drums", "track": "Drums", "pattern": "Beat",
                             "lines": [
                                 "Kick": "X.........x.....|X..x......x.....", "Clap": "........X.......",
                                 "Closed hat": "x.o.x.o.x.o.x.o.|x.o.x.3.x.o.x...",
@@ -1208,11 +1209,12 @@ import Synchronization
                         [
                             "op": "playlist",
                             "blocks": [
-                                ["pattern": "Melody", "bar": 1, "bars": 16], ["pattern": "Drums", "bar": 5, "bars": 8],
+                                ["pattern": "Melody", "bar": 1, "bars": 16], ["pattern": "Beat", "bar": 5, "bars": 8],
                             ],
                         ],
                     ],
                 ], "Claude")
+            if made.failed { print("FAIL  the song for the pictures was sent back: \(made.text)") }
             await wait(5.2)
             await shot("3-steps")
             do {

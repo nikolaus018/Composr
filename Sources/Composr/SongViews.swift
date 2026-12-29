@@ -32,7 +32,9 @@ struct MixView: View {
                         }
                         // The chosen track is in view, wherever it was chosen.
                         .onAppear { if let t = app.trackID { sv.scrollTo(t) } }
-                        .onChange(of: app.trackID) { if let t = app.trackID { withAnimation(Look.still ? nil : .default) { sv.scrollTo(t) } } }
+                        .onChange(of: app.trackID) {
+                            if let t = app.trackID { withAnimation(Look.still ? nil : .default) { sv.scrollTo(t) } }
+                        }
                     }
                     if let m = app.song.master {
                         Divider()
@@ -65,7 +67,8 @@ struct ChannelStrip: View, @MainActor Equatable {
     var room: Int
     var groups: [String], voice: Bool, strip: Strip?, claude: Bool, copied: Bool, balancing: Bool
     static func == (a: ChannelStrip, b: ChannelStrip) -> Bool {
-        a.on == b.on && a.strip === b.strip && a.buses == b.buses && a.room == b.room && a.groups == b.groups && a.voice == b.voice && a.claude == b.claude
+        a.on == b.on && a.strip === b.strip && a.buses == b.buses && a.room == b.room && a.groups == b.groups && a.voice == b.voice
+            && a.claude == b.claude
             && a.copied == b.copied && a.balancing == b.balancing && a.track == b.track
     }
     private var outputs: [Bus] { buses.filter { $0.open || $0.id == track.output } }
@@ -121,7 +124,8 @@ struct ChannelStrip: View, @MainActor Equatable {
                         ForEach(buses) { b in
                             let db = track.sends[b.id] ?? -60
                             HStack(spacing: 5) {
-                                Text(b.name).font(.caption2.weight(.regular)).foregroundStyle(.secondary).lineLimit(1).frame(width: 36, alignment: .leading)
+                                Text(b.name).font(.caption2.weight(.regular)).foregroundStyle(.secondary).lineLimit(1).frame(
+                                    width: 36, alignment: .leading)
                                 Slider(
                                     value: Binding(
                                         get: { Send.percent(db) / 100 },
@@ -347,7 +351,8 @@ struct Fader: View {
             let y = (1 - Fader.pos(db)) * H
             ZStack(alignment: .top) {
                 Capsule().fill(.quaternary).frame(width: 4).padding(.vertical, 12)
-                Capsule().fill(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)).frame(width: 4, height: max(0, H - y)).offset(y: y + 12)
+                Capsule().fill(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)).frame(width: 4, height: max(0, H - y)).offset(
+                    y: y + 12)
                 Rectangle().fill(.tertiary).frame(width: 22, height: 1).offset(y: (1 - Fader.pos(0)) * H + 12)
                 RoundedRectangle(cornerRadius: 6).fill(.white).shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5).overlay {
                     Rectangle().fill(.black.opacity(0.35)).frame(width: 16, height: 1.5)
