@@ -178,6 +178,13 @@ public enum TakeMatch {
 }
 extension Song {
     public func clips(of t: ID) -> [AudioClip] { sections.flatMap { $0.parts[t]?.clips ?? [] } }
+    /// What lies somewhere in the song and isn't muted. A pattern can be left over from a region that was deleted.
+    public var heardSections: Set<ID> { Set(placed.filter { $0.use.muted != true }.map(\.use.section)) }
+    /// The recordings of a track that are heard in the song. A deleted take was once called noisy for ever, whatever was done to the others.
+    public func heardClips(of t: ID) -> [AudioClip] {
+        let on = heardSections
+        return sections.filter { on.contains($0.id) }.flatMap { $0.parts[t]?.clips ?? [] }
+    }
     public mutating func set(takes: [ID: TakeMatch.Setting], on t: ID) {
         for i in sections.indices {
             guard var p = sections[i].parts[t], !p.clips.isEmpty else { continue }

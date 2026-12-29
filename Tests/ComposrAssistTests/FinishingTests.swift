@@ -115,4 +115,41 @@ import Testing
         solo.arrangement = []
         #expect(ReleaseCheck.run(solo, store: clean.1).first?.title == "The song is silent")
     }
+    /// A take nobody hears any more was called noisy for ever, whatever was done to the others.
+    @Test func theReleaseCheckLeavesOutWhatIsntHeard() throws {
+        var (s, st) = Self.song([("a", Self.voice(6, 1, hiss: 0.05)), ("b", Self.voice(6, 2, hiss: 0.05))])
+        func hiss() -> String { ReleaseCheck.run(s, store: st).first { $0.title.contains("noise between") }?.detail ?? "" }
+        #expect(hiss().components(separatedBy: "Take").count == 3, "\(hiss())")
+        // One region goes and leaves its pattern behind, the other gets noise reduction.
+        let gone = s.regions(on: "v")[0]
+        s.arrangement.removeAll { $0.id == gone.use.id }
+        #expect(s.section(gone.use.section) != nil && s.clips(of: "v").count == 2 && s.heardClips(of: "v").count == 1)
+        let k = s.sectionIndex(s.regions(on: "v")[0].use.section)!
+        s.sections[k].parts["v"]!.clips[0].denoise = 0.5
+        #expect(hiss().isEmpty, "\(hiss())")
+        // Muted regions aren't heard either.
+        s.sections[k].parts["v"]!.clips[0].denoise = nil
+        #expect(!hiss().isEmpty)
+        s.arrangement[0].muted = true
+        #expect(s.heardClips(of: "v").isEmpty)
+    }
+    /// With one recording, "all" is that one, also for what has a place in it.
+    @Test func allMeansTheOnlyRecording() throws {
+        var (s, st) = Self.song([("a", Self.voice(8, 1))])
+        let op = JSON.object(["op": "recording", "track": "Voice", "bar": "all", "level_at": [["from": "2:1", "to": "2:2", "level": -6]]])
+        try Changes.apply([op], to: &s, Focus(track: "v"), store: st)
+        #expect(s.clips(of: "v")[0].levels?.count == 1)
+        var (two, st2) = Self.song([("a", Self.voice(6, 1)), ("b", Self.voice(6, 2))])
+        #expect(throws: AssistError.self) { try Changes.apply([op], to: &two, Focus(track: "v"), store: st2) }
+    }
+    /// Copies of a voice don't listen to the microphone as well, but a new voice like it does.
+    @Test func onlyOneOfThemListens() throws {
+        var (s, st) = Self.song([("a", Self.voice(6, 1))])
+        s.tracks[0].monitor = true
+        try Changes.apply(
+            [.object(["op": "duplicate_track", "track": "Voice", "name": "Double"]), .object(["op": "add_track", "name": "New", "like": "Voice"])],
+            to: &s, Focus(track: "v"), store: st)
+        #expect(s.tracks.first { $0.name == "Double" }?.monitor == false)
+        #expect(s.tracks.first { $0.name == "New" }?.monitor == true && s.tracks[0].monitor)
+    }
 }

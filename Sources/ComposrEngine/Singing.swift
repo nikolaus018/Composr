@@ -25,6 +25,8 @@ public struct Singing: Sendable {
     public var guide: Against?
     /// Against the beat itself: how far the attacks sit behind it (above zero) or ahead, in milliseconds, and how closely they agree, from 0 to 1. Nil when there are too few to tell.
     public var timing: (late: Double, tight: Double)?
+    /// Whether the attacks agree more than chance would make them. A verse was once moved by 45 ms because of a number that meant nothing.
+    public var timed = false
     /// Notes that swing around their pitch, their usual speed (per second) and depth (cents).
     public var vibrato: (share: Double, rate: Double, depth: Double)?
     /// How many held notes begin more than half a semitone below and slide up.
@@ -228,6 +230,8 @@ public struct Singing: Sendable {
             let c = hits.reduce(0) { $0 + cos($1) } / Double(hits.count)
             let s = hits.reduce(0) { $0 + sin($1) } / Double(hits.count)
             timing = (atan2(s, c) / (2 * .pi) * grid * 60 / tempo * 1000, (c * c + s * s).squareRoot())
+            // Rayleigh's test for a direction in angles, at one in a hundred.
+            timed = timing!.tight >= 0.12 && Double(hits.count) * (c * c + s * s) > 4.6
         }
     }
     /// The speed and depth of a vibrato, if a held note has one.
@@ -300,7 +304,7 @@ public struct Singing: Sendable {
         if let t = timing {
             let ms = Int(abs(t.late).rounded())
             o.append(
-                t.tight < 0.12
+                !timed
                     ? "Your timing is free: the words don't lean on the beat."
                     : ms <= 30
                         ? "You're on the beat."
@@ -355,8 +359,9 @@ public struct Singing: Sendable {
         }
         if let t = timing {
             o.append(
-                "- Timing, measured from \(String(format: "%+.0f", t.late)) ms against the beat's grid (+ is behind), agreement \(String(format: "%.2f", t.tight)) of 1. Under 30 ms is on the beat. This, not the cues, says whether they were in time."
-            )
+                timed
+                    ? "- Timing, measured from \(String(format: "%+.0f", t.late)) ms against the beat's grid (+ is behind), agreement \(String(format: "%.2f", t.tight)) of 1. Under 30 ms is on the beat. This, not the cues, says whether they were in time. A little early or late is how many sing and rap on purpose, so tell them, but move a take only when they say its timing is off."
+                    : "- Timing: the words agree too little with the beat's grid to say whether they're early or late, so there's no reason here to move the take.")
         }
         var voice: [String] = []
         if let v = vibrato {

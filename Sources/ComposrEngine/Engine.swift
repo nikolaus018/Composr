@@ -252,6 +252,11 @@ public final class AudioEngine: @unchecked Sendable {
     public var inputReady: Bool { inp != nil }
     /// The note that's coming in right now, as a MIDI number with cents after the point.
     public func inputPitch(_ c: Int) -> Double? { inp.flatMap { PitchMeter.read($0.latest(c, 8192), rate: $0.rate) } }
+    /// What came in on one input since `at`, which moves on, and how fast it was sampled.
+    public func inputSince(_ at: inout Int, _ c: Int) -> (sound: [Float], rate: Double) {
+        guard let i = inp else { return ([], engineRate) }
+        return (i.since(&at, c), i.rate)
+    }
     /// How loud one input is right now. Other inputs of the same interface may carry something else, even the song itself.
     public func inputLevel(_ c: Int) -> Float {
         guard let l = inp?.levels, !l.isEmpty else { return 0 }

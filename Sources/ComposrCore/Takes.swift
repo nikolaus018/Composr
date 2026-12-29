@@ -83,6 +83,7 @@ extension Song {
     /// A channel for another voice that sounds like this one: same effects, level and input, nothing sung on it yet.
     public func voice(like t: Track?, named n: String? = nil) -> Track {
         var v = (t ?? Track(name: "Voice", kind: .audio, effects: Song.vocalChain, volume: 0)).copied()
+        v.monitor = t?.monitor ?? false
         // Its curves were drawn for what was sung there, and it's meant to be seen.
         v.automation = nil
         v.hidden = nil

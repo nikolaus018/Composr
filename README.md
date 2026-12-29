@@ -103,7 +103,8 @@ later take has them.
 - **Your own sounds:** *Save Sound* keeps a track's sound with its effects under My Sounds, for every song. **Layers** put several sounds on the same keys, or split the keyboard.
 - **Mixing:** turn on *Transport > Record Automation* and every control you move while the song plays is written down. Tracks can be grouped, sends can leave before the fader, the EQ shows the live spectrum, and the mixer measures loudness and true peak while it plays.
 - **Playing in:** pitch bend and the modulation wheel are recorded with the notes; click the name under the piano roll to draw them, or the sustain pedal. *Edit > Change Notes* has legato, strum, reverse and more, and **note effects** in the track settings arpeggiate or turn one key into a chord.
-- **Several microphones at once:** ⌥-click the record button of each track that should record along. The **tuner** is in the Track menu.
+- **Several microphones at once:** ⌥-click the record button of each track that should record along. The **tuner** is in the Track menu, and so is **Microphone Check**, which helps you find the right distance while you sing.
+- **Beat While Recording** (click the tempo) turns the song down while you sing, so you hear yourself. The mix stays as it is.
 - Takes are written to disk while you sing. If the app or the Mac goes down, the take is back when you open the song again.
 - If the microphone or the Mac stumbles, that moment is silent and the rest stays in time.
 - **Vocal Feedback** says how close to pitch and how in time you were, measured against the beat itself and against the guide melody if there is one, and whether the recording sounds nasal, boxy, dull or echoey.

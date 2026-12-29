@@ -296,4 +296,17 @@ import Testing
                 && Lyrics.words("21 questions") == "21 questions")
         #expect(Lyrics.rhymes(["▸1.1 at night", "▸ bar 3", "feeling light"]).map { $0 != nil } == [true, false, true])
     }
+    /// A softened S named no take, and stayed behind when its take was moved.
+    @Test func editsWithoutATakeGoAlong() {
+        var c = AudioClip(
+            name: "v", start: 0, length: 16,
+            takes: [Take(id: "a", name: "Take 1", file: "f", offset: 1), Take(id: "b", name: "Take 2", file: "g", offset: 1)], tempo: 120, stretch: .voice)
+        c.comp = [CompSpan(start: 0, take: "a"), CompSpan(start: 8, take: "b")]
+        c.soften(-6, above: 4200, from: 2, to: 2.1, take: nil)
+        c.level(-3, from: 5, to: 5.5, take: nil)
+        c.nudge("a", by: -0.045)
+        let l = c.levels ?? []
+        #expect(abs(l.first { $0.soften != nil }!.from - 1.955) < 1e-9)
+        #expect(l.first { $0.soften == nil }!.from == 5)
+    }
 }

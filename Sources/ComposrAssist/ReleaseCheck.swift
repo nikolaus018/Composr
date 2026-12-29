@@ -60,7 +60,8 @@ public enum ReleaseCheck {
                 .bad, "\(solo.joined(separator: ", ")) \(solo.count == 1 ? "is" : "are") soloed",
                 "Everything else is missing from the song.")
         }
-        let quiet = s.parts.filter { t in t.mute && s.sections.contains { $0.parts[t.id]?.isEmpty == false } }.map(\.name)
+        let heard = s.heardSections
+        let quiet = s.parts.filter { t in t.mute && s.sections.contains { heard.contains($0.id) && $0.parts[t.id]?.isEmpty == false } }.map(\.name)
         if !quiet.isEmpty {
             add(.look, "\(quiet.joined(separator: ", ")) \(quiet.count == 1 ? "is" : "are") muted", "Is that how it should be?")
         }
@@ -85,7 +86,7 @@ public enum ReleaseCheck {
         var seen = Set<ID>()
         var broken: [String] = []
         var hiss: [String] = []
-        for c in s.clips(of: t.id) {
+        for c in s.heardClips(of: t.id) {
             for r in c.heard where seen.insert(r.take.id).inserted {
                 guard let x = store.channels(r.take.file)?.first else { continue }
                 let a = max(0, Int((r.take.offset + r.start * 60 / c.tempo) * engineRate))
@@ -122,7 +123,7 @@ public enum ReleaseCheck {
             add(.good, "\(t.name) is recorded cleanly", "No distortion, quiet between the words.")
         }
         // Pitch, as it's heard after tuning.
-        let r = s.clips(of: t.id).filter { !$0.tuning.on && !$0.takes.isEmpty }
+        let r = s.heardClips(of: t.id).filter { !$0.tuning.on && !$0.takes.isEmpty }
         let off = r.reduce(into: (0, 0)) { n, c in
             for k in store.sung(c).notes {
                 n.1 += 1

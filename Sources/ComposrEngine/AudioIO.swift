@@ -204,6 +204,14 @@ final class InputUnit: @unchecked Sendable {
         guard at >= n else { return [] }
         return (0..<n).map { b[(at - n + $0) & (Self.kept - 1)] }
     }
+    /// What came in since the last time somebody asked, for as long as it's kept.
+    func since(_ at: inout Int, _ c: Int) -> [Float] {
+        let now = latelyAt.load(ordering: .acquiring)
+        let n = min(max(0, now - at), Self.kept - 2048)
+        at = now
+        let b = lately[min(max(0, c), channels - 1)]
+        return (0..<n).map { b[(now - n + $0) & (Self.kept - 1)] }
+    }
     private let extra: UInt64, bufs: [Buf], list: UnsafeMutableAudioBufferListPointer
     init(_ dev: AudioDeviceID, buffer: Int) throws {
         device = dev

@@ -457,8 +457,11 @@ import SwiftUI
             let blank = app.isBlank
             let why = String((a["why"].text ?? "Changed the song").prefix(90))
             if !sure, let no = unprepared(ops) {
+                // Kept, so a whole song doesn't have to be written down a second time once the listening is done.
+                waiting = (ops, ops.count, [])
                 throw AssistError(
-                    "Nothing was changed yet: this beat isn't built on anything real. \(no) Then write it fresh from what you learned.")
+                    "Nothing was changed yet: this beat isn't built on anything real. \(no) Your request is waiting meanwhile. After that, send fix true with the ops you'd write differently now, or an empty do if it came from that song already."
+                )
             }
             var s = app.song
             var said: [String] = []
@@ -572,6 +575,7 @@ import SwiftUI
         case "listen":
             try need()
             var s = app.song
+            if let n = a["microphone"].number { return try await hearMic(max(3, min(20, n))) }
             if a["check"].bool == true {
                 let song = s
                 return await Task.detached { ReleaseCheck.text(ReleaseCheck.run(song, store: store)) }.value

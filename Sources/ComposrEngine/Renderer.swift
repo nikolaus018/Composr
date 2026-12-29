@@ -486,7 +486,7 @@ public final class Renderer: @unchecked Sendable {
             }
             if t.key == watching { for i in 0..<n { watched.push((l[i] + r[i]) * 0.5) } }
             // Fader, pan and mute, ramped across the block.
-            let g = dbToGain(st.params[0])
+            let g = dbToGain(st.params[0]) * t.lower
             let pan = st.params[1]
             st.open += ((t.audible ? 1 : 0) - st.open) * (st.fresh ? 1 : 0.12)
             if st.open < 0.0001 { st.open = 0 }

@@ -384,6 +384,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     on: a.track?.kind == .instrument
                 ) { a.toggleStepInput() },
                 Action("Tuner…", ai: "show tuner") { a.tuner() },
+                Action("Microphone Check…", ai: "show microphone check") { a.tuner(mic: true) },
             ],
             [
                 Action(t?.mute == true ? "Unmute" : "Mute", id: "Mute", "m", [.control, .shift], ai: "change edit_track", on: plays) {

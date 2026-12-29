@@ -472,7 +472,7 @@ import Observation
                 "--strict-mcp-config", "--mcp-config",
                 String(decoding: JSON.object(["mcpServers": ["composr": .object(server)]]).data, as: UTF8.self), "--tools",
                 "WebSearch,WebFetch", "--allowedTools", "mcp__composr,WebSearch,WebFetch", "--model", "opus", "--effort", "high",
-                "--autocompact", "160000", "--setting-sources", "", "--system-prompt-snapshot", "off", "--system-prompt", Chat.brief,
+                "--autocompact", "200000", "--setting-sources", "", "--system-prompt-snapshot", "off", "--system-prompt", Chat.brief,
             ] + (session.map { ["--resume", $0] + (fork ? ["--fork-session"] : []) } ?? [])
         let box = LineBox { l in Task { @MainActor in AppModel.shared?.assistant.chat.got(l, p) } }
         o.fileHandleForReading.readabilityHandler = { h in
@@ -584,6 +584,8 @@ import Observation
             }
         case "assistant" where busy:
             for c in j["message"]["content"].list ?? [] where c["type"].text == "tool_use" { doing = Chat.verb(c["name"].text ?? "") }
+        // A long conversation is summed up to make room, which takes half a minute. It looked as if nothing went on.
+        case "system" where busy && j["status"].text == "compacting": doing = "Summarizing this long chat…"
         // The tool is done, and Claude reads what came back.
         case "user" where busy: doing = "Thinking…"
         case "result":

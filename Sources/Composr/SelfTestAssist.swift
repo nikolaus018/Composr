@@ -1234,6 +1234,38 @@ extension SelfTest {
         var r = await h.tool("look")
         check(r.failed && r.text.contains("No song is open"), "with no song open it says so", r.text)
         r = await h.tool("songs", ["action": "new", "name": "Robot Beat"])
+        // Somebody sings to find the right distance, first far away and then near.
+        func sung(_ v: Float) -> (Double) -> [Float] {
+            { at in
+                (0..<7200).map { i in
+                    let t = at + Double(i) / 48000
+                    let on = t > 0.3 && t.truncatingRemainder(dividingBy: 0.6) < 0.4
+                    return (on ? (1...20).reduce(Float(0)) { $0 + Float(sin(t * 140 * Double($1) * 2 * .pi)) / Float($1) } * v : 0) + Float.random(in: -0.0001...0.0001)
+                }
+            }
+        }
+        a.mic.madeUp = sung(0.03)
+        r = await h.tool("listen", ["microphone": 3])
+        check(!r.failed && r.text.contains("Voice") && !r.text.contains("Against"), "it hears somebody sing live", r.text)
+        a.mic.madeUp = sung(0.09)
+        r = await h.tool("listen", ["microphone": 3])
+        check(r.text.contains("louder"), "and says what changed since the place before", r.text)
+        a.mic.madeUp = { _ in [Float](repeating: 0, count: 7200) }
+        r = await h.tool("listen", ["microphone": 3])
+        check(r.text.contains("Nobody was heard"), "silence isn't judged", r.text)
+        a.mic.madeUp = sung(0.05)
+        r = await h.tool("show", ["view": "microphone check"])
+        // Without a window nothing asks for the sound, so it's done here as the open popover does it.
+        for _ in 0..<30 {
+            a.mic.tick(a)
+            await wait(0.03)
+        }
+        check(a.tunerOpen && a.checksMic && a.mic.now != nil, "the microphone check opens and hears", r.text)
+        a.tunerOpen = false
+        a.mic.madeUp = nil
+        r = await h.tool("settings", ["set": ["beat_while_recording": -6]])
+        check(a.beatWhileRecording == -6 && r.text.contains("beat_while_recording: -6"), "the beat can step back while recording", r.text)
+        _ = await h.tool("settings", ["set": ["beat_while_recording": 0]])
         check(!r.failed && a.isOpen && a.song.name == "Robot Beat" && !a.showStart && a.part?.lanes.count == 4, "it starts a song")
         let ops: JSON = [
             ["op": "song", "tempo": 92, "key": "D minor"],
@@ -1251,6 +1283,12 @@ extension SelfTest {
             "change",
             ["why": "x", "do": .array(ops.list! + [["op": "notes", "track": "Bass", "pattern": "Verse", "notes": "1:1 D2 3"], put])])
         check(r.failed && a.song == empty && r.text.contains("reference"), "a beat built on nothing is asked to listen first", r.text)
+        _ = await h.tool("reference", ["song": "/nowhere/at all.wav"])
+        _ = await h.tool("find", ["kind": "craft", "query": "trap"])
+        // The request waited meanwhile, so it isn't written down a second time.
+        r = await h.tool("change", ["fix": true, "do": .array([])])
+        check(!r.failed && a.song.tracks.contains { $0.name == "Bass" }, "after listening the same request goes through without being sent again", r.text)
+        a.undo()
         _ = await h.tool("reference", ["song": "/nowhere/at all.wav"])
         _ = await h.tool("find", ["kind": "craft", "query": "trap"])
         var bad = ops.list!

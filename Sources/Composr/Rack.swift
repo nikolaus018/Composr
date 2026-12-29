@@ -433,6 +433,7 @@ struct MicChoice: View {
                 }.help("Sing a little and see how loud it comes in")
             }
             Button("Tuner", systemImage: "tuningfork") { app.tuner() }.help("Shows which note comes in, and how far it’s off")
+            Button("Microphone Check", systemImage: "mic") { app.tuner(mic: true) }.help("Helps you find the right distance to the microphone")
         }.disabled(app.recording != nil).onAppear(perform: look).onChange(of: app.recording == nil, look).onChange(of: app.audio, look)
             .onReceive(NotificationCenter.default.publisher(for: AppModel.devicesChanged)) { _ in look() }
     }
@@ -459,6 +460,8 @@ struct MicChoice: View {
 /// The same level as beside the record button, lying down and with a word about it.
 struct InputBar: View {
     @Environment(AppModel.self) private var app
+    /// Only the bar, as wide as there's room, where something else says how it sounds.
+    var bare = false
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.05)) { t in
             let v = InputPeak.shared.read(app.engine, t.date)
@@ -469,9 +472,9 @@ struct InputBar: View {
                     c.fill(
                         Path(roundedRect: CGRect(x: 0, y: 0, width: s.width * q, height: s.height), cornerRadius: 3),
                         with: .color(v > 0.98 ? .red : v > 0.7 ? .orange : .green))
-                }.frame(width: 120, height: 6)
-                Text(v > 0.98 ? "Too loud" : v > 0.05 ? "Good" : v > 0.004 ? "Quiet" : "").font(.callout).foregroundStyle(.secondary).frame(
-                    width: 60, alignment: .leading)
+                }.frame(minWidth: 120, maxWidth: bare ? .infinity : 120).frame(height: 6)
+                if !bare { Text(v > 0.98 ? "Too loud" : v > 0.05 ? "Good" : v > 0.004 ? "Quiet" : "").font(.callout).foregroundStyle(.secondary).frame(
+                    width: 60, alignment: .leading) }
             }
         }.accessibilityElement(children: .ignore).accessibilityLabel("Microphone level")
     }

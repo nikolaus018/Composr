@@ -53,6 +53,7 @@ public enum Tools {
         A sample or a voice from elsewhere was made at another tempo, so fit it as a whole first: move its region near the bar where it should come in, then recording with stretch voice, tempo find and line_up bar. That sets the speed and puts its bars on the song's. Then `listen` to its track: compare its notes with the key and the chords there, transpose all of it if it's in another key, tune gently what's still off, and end the region where a phrase ends. Moving single notes comes last, for one or two that still miss; many of them off means the tempo or the place is wrong. Where they name no place, a voice comes in where a singer would, after the beat has had a few bars to itself.
         15. You do know what they sang. `listen` with the voice's track reads every held note, its distance from pitch, the range and the entries. Be a friendly coach: what was good first, then the one or two places worth singing again, with the words sung there. Never say you can't judge it. Send them back to the microphone for what was sung, never for a colour an EQ takes care of: a boomy take is mostly low notes, which lie around 200 Hz themselves, so take it out and hear what's left first.
         16. Recording: a voice has its own track over the whole song. What's sung lands at the bars where it was sung, and singing there again adds a take to it by itself, so don't make new tracks for retakes. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, also when the old take was deleted first, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
+        "I can't hear myself" while recording: settings, beat_while_recording -6, not their fader or a bus; it changes nothing in the song. "Where do I stand", "listen while I sing": `listen` with microphone hears them live. Tell them the line and the distance, call it, say in a few words what changed and where to go next, and call it again until it's good, three or four times at most.
         "Mix the new vocals" means finished in one go: `listen` to the voice; match_takes if there's more than one take or day; noise_reduction or isolate only if there is noise; one vocal_preset that fits the style; gentle tuning; then `balance`, `listen` again, and fix what it says. Don't offer versions, decide. Before a release, `listen` with check, then the master op last.
         17. "When do I sing what": give every line its place with the lyrics op, mode cues, then open it for them with `show`, view sing. When the words belong to a song you heard, take the times from THE VOICE in its reference. After they sang, move cues to where they came in. Never write times into the lyrics as text, and never judge their timing by cues, only by the beat.
         "How do I sing this", "give me a melody", "show me the flow": write a guide melody with the guide op, a note for each syllable, so they hear when it comes and how high it is and sing along while they record. Read the lyrics first, then sing each line to yourself: the stressed words fall on strong beats, long vowels are held, a line ends with a gap to breathe, and lines that belong together share a shape that comes back. Mostly small steps on notes of the scale, chord tones where a note is held, and all of it in the range `remember` knows; without one, stay within about an octave, A2 to A3 for a low voice and A3 to A4 for a high one. For rap, two or three pitches near their speaking voice are enough, and the rhythm is the point. The syllable count is a guess: where you hear it differently, put the words on the notes yourself. It's a proposal, and their own takes may leave it. Only when they ask for it, and never as an instrument of the beat. Then `show`, view sing. `listen` to a take afterwards tells which of its notes they hit.
@@ -223,6 +224,12 @@ public enum Tools {
                         "Instead: is the whole song ready for release? Loudness, true peak, mono, start and end, noise, distortion, pitch, tracks left muted or soloed"
                     )
                 ),
+                (
+                    "microphone",
+                    n(
+                        "Instead: hears the musician live through the microphone for this many seconds, 3 to 20, from when they begin to sing. Tells level, low end, noise and room, held against the time before, to find the right distance. Say first what to sing and where to stand, in the text before the call"
+                    )
+                ),
             ]),
             reads: true),
         Tool(
@@ -347,7 +354,7 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs", "recordings", "song notes", "tuner", "scenes", "score", "event list", "pitch",
+                            "versions", "export", "songs", "recordings", "song notes", "tuner", "microphone check", "scenes", "score", "event list", "pitch",
                             "waveform", "reference song",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
@@ -360,7 +367,7 @@ public enum Tools {
         Tool(
             name: "settings", title: "App Settings",
             about:
-                "Reads the app's settings, and changes the ones in set: metronome, mono (hears the mix in mono, changes nothing), playback_speed (50–150 percent, only for listening and practicing; the song keeps its tempo), count_in (on, off, or 1, 2 or 4 bars), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, mix_reference (a file's path, on, off or none: a finished song heard instead of the mix, equally loud), note_repeat (off, 1/8, 1/16 Triplet: held keys repeat), snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app (off takes Claude's button, panel and menu entries out of Composr), octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default), automation_on_tracks, automation_follows_regions, position_in_minutes. Change them only when asked.",
+                "Reads the app's settings, and changes the ones in set: metronome, mono (hears the mix in mono, changes nothing), playback_speed (50–150 percent, only for listening and practicing; the song keeps its tempo), count_in (on, off, or 1, 2 or 4 bars), beat_while_recording (0 to -24 dB: everything but the voice is that much quieter while they record, so they hear themselves; the mix and exports stay as they are), record_automation (off, touch, latch: moving a control writes automation), click_sound, click_split, click_volume, mix_reference (a file's path, on, off or none: a finished song heard instead of the mix, equally loud), note_repeat (off, 1/8, 1/16 Triplet: held keys repeat), snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app (off takes Claude's button, panel and menu entries out of Composr), octave, output, input, buffer_size, recording_delay, favorite, shortcuts ({\"Balance Levels\": \"cmd shift b\"}, or none, or default), automation_on_tracks, automation_follows_regions, position_in_minutes. Change them only when asked.",
             input: o([("set", ["type": "object", "description": "Settings to change, like {\"metronome\": true}. Leave out to read them"])]
             ), reads: false),
         Tool(
@@ -530,7 +537,8 @@ public enum Tools {
         ("Channel presets, and what new voices start with", "change channel_preset"),
         ("Saved settings of an effect", "change effect"), ("Match the tone of another voice or song", "change match_tone"),
         ("Carrier of a vocoder", "change effect"), ("Loudness of the mix", "listen"), ("Open any screen", "show mixer"),
-        ("Tuner", "show tuner"),
+        ("Tuner", "show tuner"), ("Microphone Check, the right distance to the microphone (or listen, microphone)", "show microphone check"),
+        ("Beat While Recording, hearing yourself over the beat", "settings beat_while_recording"),
     ]
     /// Whether "tool" or "tool something" really exists.
     public static func exists(_ ai: String) -> Bool {
@@ -583,7 +591,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.24"
+    static let version = "5.25"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

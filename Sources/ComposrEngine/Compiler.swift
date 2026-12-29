@@ -15,6 +15,8 @@ public struct CompileOptions: Sendable {
     public var stem: ID?
     /// Somebody is singing or playing along: effects that need more than a few milliseconds to look ahead rest, or everything would come late.
     public var direct = false
+    /// How loud everything but these tracks is while somebody records, so they hear themselves over a finished beat.
+    public var beat: Float = 1, singing: Set<ID> = []
     public init(
         scope: PlayScope = .song, loop: ClosedRange<Double>? = nil, slot: Int = 0, jump: Double? = nil, wait: Bool = false, stem: ID? = nil
     ) {
@@ -497,6 +499,8 @@ public final class Compiler: @unchecked Sendable {
                     regions: regions, autos: autos, edges: edges,
                     audible: audible, input: t.input, stereoInput: t.stereoInput, monitor: t.monitor && t.kind == .audio,
                     whole: t.panWhole == true,
+                    // The melody to sing along to stays as loud as it is.
+                    lower: t.kind == .bus || t.kind == .master || t.guide == true || o.singing.contains(t.id) ? 1 : o.beat,
                     away: t.midiOut != nil && ins != nil,
                     rests: t.midiOut != nil && t.midiOut?.along != true && o.scope == .song && !o.wait, keep: keep))
         }

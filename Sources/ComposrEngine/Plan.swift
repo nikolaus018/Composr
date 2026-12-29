@@ -204,6 +204,8 @@ final class PlanTrack: @unchecked Sendable {
     let input: Int, stereoInput: Bool, monitor: Bool
     /// Panning moves both sides over instead of turning one of them down.
     let whole: Bool
+    /// Turned down after its fader while somebody records.
+    let lower: Float
     /// Its notes also go to an instrument outside, and then its own sound may rest.
     let away: Bool, rests: Bool
     /// How many samples its effects look ahead.
@@ -216,7 +218,7 @@ final class PlanTrack: @unchecked Sendable {
         sidePads: [Int32] = [],
         notes: [TimedNote], controls: [TimedControl] = [], keys: KeyEffects? = nil,
         regions: [Region], autos: [AutoLane],
-        edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, whole: Bool = false, away: Bool = false,
+        edges: [Edge], audible: Bool, input: Int, stereoInput: Bool, monitor: Bool, whole: Bool = false, lower: Float = 1, away: Bool = false,
         rests: Bool = false, keep: [AnyObject]
     ) {
         self.id = id
@@ -246,6 +248,7 @@ final class PlanTrack: @unchecked Sendable {
         self.stereoInput = stereoInput
         self.monitor = monitor
         self.whole = whole
+        self.lower = lower
         self.away = away
         self.rests = rests
         self.keep = keep

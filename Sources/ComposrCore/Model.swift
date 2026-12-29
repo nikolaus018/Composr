@@ -667,6 +667,9 @@ public struct AudioClip: Codable, Hashable, Identifiable, Sendable {
     /// Moves one take in time, later with a positive number of seconds. What's chosen from it stays chosen.
     public mutating func nudge(_ id: ID, by seconds: Double) {
         if let i = takes.firstIndex(where: { $0.id == id }) {
+            // What was set by hand without naming a take belongs to the one that's heard there, and goes along with it.
+            // A softened S once stayed behind when its take was moved.
+            claimEdits()
             takes[i].offset -= seconds
             for k in tuning.edits.indices where tuning.edits[k].take == id { tuning.edits[k].shift(seconds) }
             timing = timing?.map { $0.take == id ? TimeEdit(at: $0.at + seconds, to: $0.to + seconds, take: id) : $0 }

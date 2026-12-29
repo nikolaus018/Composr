@@ -341,7 +341,7 @@ struct MainToolbar: ToolbarContent {
                 systemImage: app.recording != nil ? "record.circle.fill" : "record.circle"
             ) { app.record() }.foregroundStyle(.red).help(Shortcuts.help("Record on the selected track", "Record", "⌘R")).popover(
                 isPresented: Bindable(app).tunerOpen, arrowEdge: .bottom
-            ) { TunerView().presentationBackground(Look.over) }
+            ) { MicPopover().presentationBackground(Look.over) }
             Toggle("Loop", systemImage: "repeat", isOn: Binding(get: { app.loopRange != nil }, set: { _ in app.toggleCycle() })).help(
                 Shortcuts.help("Loop part of the song. Drag across the bar numbers to choose it", "Loop", "⇧⌘L"))
         }
@@ -540,6 +540,7 @@ struct SongSettings: View {
                     Text("2 Bars").tag(2)
                     Text("4 Bars").tag(4)
                 }
+                BeatWhileRecording()
             }
             SwiftUI.Section {
                 Picker("Key", selection: Binding(get: { app.song.key.tonic }, set: { t in app.edit { $0.key = Key(t, $0.key.scale) } })) {

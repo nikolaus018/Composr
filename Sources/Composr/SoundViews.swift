@@ -170,6 +170,7 @@ struct ClipSettings: View {
                     "Hear yourself through this track’s effects while you record. Use headphones"
                 )
                 Toggle("Count-In", isOn: Bindable(app).countIn)
+                BeatWhileRecording()
             }.id(Side.part)
         }
         if let c = clip {

@@ -688,7 +688,12 @@ enum PartTab: String, CaseIterable {
     var liveCount = 0
     // Panels
     var exporting = false
-    var tunerOpen = false
+    var tunerOpen = false {
+        didSet { if !tunerOpen { mic.stop() } }
+    }
+    /// Whether the popover shows the microphone check instead of the note that comes in.
+    var checksMic = false
+    let mic = MicWatch()
     /// The note that comes in. Tests give one, without a microphone.
     @ObservationIgnored var madeUpPitch: (() -> Double?)?
     var heardPitch: Double? { madeUpPitch.map { $0() } ?? engine.inputPitch(track?.input ?? 0) }
@@ -1579,6 +1584,17 @@ enum PartTab: String, CaseIterable {
 
     /// While you record and hear yourself through the app, nothing may come late.
     @ObservationIgnored var direct = false
+    /// The beat is turned down by this much, in decibels, while a voice is recorded. Nothing of it is in the take, the mix or an export.
+    var beatWhileRecording = max(-24, min(0, UserDefaults.standard.double(forKey: "beatwhilerecording"))) {
+        didSet { UserDefaults.standard.set(beatWhileRecording, forKey: "beatwhilerecording") }
+    }
+    /// The tracks being sung on right now.
+    @ObservationIgnored private(set) var singingOn: Set<ID> = []
+    private func quieter(_ o: inout CompileOptions) {
+        guard !singingOn.isEmpty else { return }
+        o.beat = Float(pow(10, beatWhileRecording / 20))
+        o.singing = singingOn
+    }
     func reload(jump: Double? = nil) {
         guard isOpen else { return }
         if live.on {
@@ -1590,6 +1606,7 @@ enum PartTab: String, CaseIterable {
         } else {
             var o = CompileOptions(scope: .song, loop: loopRange, slot: 0, jump: jump)
             o.direct = direct
+            quieter(&o)
             engine.load(song.carryingGuide().played(at: pace), o)
         }
         updateMIDITarget()
@@ -1810,6 +1827,7 @@ enum PartTab: String, CaseIterable {
         if let p = punch { engine.seek(max(0, p.lowerBound - song.barLength(at: p.lowerBound - 0.1))) }
         again = punch == nil ? again : max(0, punch!.lowerBound - song.barLength(at: punch!.lowerBound - 0.1))
         direct = recordsOn.contains(where: \.monitor)
+        singingOn = Set(recordsOn.map(\.id))
         let from = readyVoice()
         // Over a beat of a few bars nobody wants to sing into silence: it goes on under the voice for as long as that takes.
         // A melody to sing along to isn't the beat: it may be longer, and it isn't repeated.
@@ -1822,6 +1840,7 @@ enum PartTab: String, CaseIterable {
                 0, under, tracks: s.everything.subtracting(s.guides.map(\.id)), times: Int(1600 / under), moving: false, linked: true)
             var o = CompileOptions(scope: .song, loop: nil, slot: 0, jump: from)
             o.direct = direct
+            quieter(&o)
             engine.load(s.played(at: pace), o)
             engine.flush()
         }
@@ -1837,6 +1856,7 @@ enum PartTab: String, CaseIterable {
         else {
             // Nothing was begun, so nothing of it may stay: not the beat that goes on for ever, nor the bars that were to be sung again.
             direct = false
+            singingOn = []
             under = nil
             punch = nil
             reload()
@@ -1975,7 +1995,9 @@ enum PartTab: String, CaseIterable {
         engine.metronome(metronome)
         let all = recordsOn
         let got = all.isEmpty ? [] : engine.finishRecordings(all.map { ($0.input, $0.stereoInput) })
-        if direct {
+        let lowered = !singingOn.isEmpty && beatWhileRecording < 0
+        singingOn = []
+        if direct || lowered {
             direct = false
             reload()
         }
@@ -2336,8 +2358,9 @@ enum PartTab: String, CaseIterable {
     }
     var measuring = false
     @ObservationIgnored var lastLags: [Double] = []
-    /// Opens the microphone and shows which note comes in.
-    func tuner() {
+    /// Opens the microphone and shows which note comes in, or how it sounds from there.
+    func tuner(mic: Bool = false) {
+        checksMic = mic
         if track?.kind != .audio, let t = song.parts.first(where: { $0.kind == .audio }) { trackID = t.id }
         // Tests look at it without a microphone, so macOS has nothing to ask.
         if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil {

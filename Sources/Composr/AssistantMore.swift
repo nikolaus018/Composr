@@ -411,6 +411,7 @@ extension Assistant {
             }
         case "mixer": app.screen = .mix
         case "tuner": app.tuner()
+        case "microphone check": app.tuner(mic: true)
         case "scenes": app.scenes = true
         case "score": app.scoring = true
         case "recordings": app.listingAudio = true
@@ -489,6 +490,12 @@ extension Assistant {
                 } else {
                     app.countIn = try on()
                 }
+            case "beat_while_recording":
+                guard let n = v.number, (-24...0).contains(n) else {
+                    throw AssistError("\"beat_while_recording\" goes from -24 to 0 dB. 0 is full level.")
+                }
+                guard app.recording == nil else { throw AssistError("The musician is recording right now.") }
+                app.beatWhileRecording = n
             case "record_automation":
                 guard let m = AutomationMode(rawValue: v.text?.lowercased() ?? "") else {
                     throw AssistError("record_automation is off, touch or latch.")
@@ -571,7 +578,7 @@ extension Assistant {
                 app.browser.stars.formSymmetricDifference([t])
             default:
                 throw AssistError(
-                    "There's no setting called \"\(k)\". Settings: metronome, mono, playback_speed, count_in, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
+                    "There's no setting called \"\(k)\". Settings: metronome, mono, playback_speed, count_in, beat_while_recording, record_automation, click_sound, click_split, click_volume, snap, fold_to_scale, ghost_notes, hide_silent_takes, keyboard, browser, claude_in_app, octave, output, input, buffer_size, recording_delay, favorite, shortcuts, automation_on_tracks."
                 )
             }
         }
@@ -580,6 +587,7 @@ extension Assistant {
             "metronome: \(app.metronome ? "on" : "off")", "mono: \(app.hearsMono ? "on" : "off")",
             "playback_speed: \(Int((app.pace * 100).rounded()))",
             "count_in: \(app.countIn ? "\(app.countInBars) bar\(app.countInBars == 1 ? "" : "s")" : "off")",
+            "beat_while_recording: \(Notation.short(app.beatWhileRecording, 1)) dB",
             "record_automation: \(app.autoWrite.rawValue)", "automation_on_tracks: \(app.showsCurves ? "on" : "off")",
             "automation_follows_regions: \(app.curvesFollow ? "on" : "off")",
             "shortcuts of their own: "
@@ -602,6 +610,39 @@ extension Assistant {
             "MIDI: \(app.midiDevices.isEmpty ? "nothing connected" : app.midiDevices.joined(separator: ", "))",
             "favorites: \(app.browser.stars.isEmpty ? "none" : app.browser.stars.sorted().joined(separator: ", "))",
         ].joined(separator: "\n")
+    }
+
+    /// Hears somebody sing live, to help them find where to stand.
+    func hearMic(_ seconds: Double) async throws -> String {
+        guard app.recording == nil else { throw AssistError("The musician is recording right now. `listen` to the take afterwards.") }
+        let test = app.mic.madeUp != nil
+        let open = app.engine.inputReady
+        if !test {
+            guard AudioEngine.microphoneAllowed else {
+                throw AssistError(
+                    "Composr has no microphone access yet. Tell them to turn it on in System Settings, Privacy & Security, Microphone, or to press I on the voice's track.")
+            }
+            guard app.engine.openInput() else { throw AssistError("No microphone could be opened. Settings lists the inputs.") }
+        }
+        // Closed again, unless somebody needs it by now.
+        defer {
+            if !test, !open, app.recording == nil, !app.tunerOpen, !app.song.tracks.contains(where: \.monitor) { app.engine.closeInput() }
+        }
+        chat.step("Listening to you…")
+        // Stop in the chat also stops the listening.
+        let mine = chat.busy
+        guard let r = await app.mic.once(app, seconds: seconds, over: { [chat] in mine && !chat.busy }) else {
+            return "Nobody was heard singing for twelve seconds. Ask them to sing right after your message, and call this again."
+        }
+        let m = r.now
+        func d(_ v: Double) -> String { Notation.short(v, 0) }
+        return [
+            "Heard them live. " + m.hint.rawValue, "- Voice \(d(m.voice)) dB, loudest moment \(d(m.peak)) dB.",
+            m.low.map { "- Low end \(d($0)) dB more than in released voices. A low voice brings 8 or 9 of that at any distance, and an EQ takes it out." },
+            m.noise.map { "- The noise lies \(d($0)) dB under the voice." },
+            m.ring.map { $0 > 0.38 ? "- The room can be heard." : "- The room is dry enough." },
+            r.before.map { "Against the time before: " + (m.against($0) ?? "as good as the same") + ". Singing louder changes these too." },
+        ].compactMap { $0 }.joined(separator: "\n")
     }
 
     func versions(_ a: JSON, _ who: String) async throws -> String {

@@ -103,7 +103,10 @@ extension Changes {
     static func everywhere(_ c: inout Call, _ f: Op) throws {
         let t = try c.track()
         let o = c.o.object ?? [:]
-        if let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) })
+        // With a single recording there's nothing to mix up: "all" and that one are the same.
+        let only = Set(c.song.regions(on: t.id).map(\.use.section))
+        let one = only.count == 1 && c.song.section(only.first!)?.parts[t.id]?.clips.count == 1
+        if !one, let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) })
             ?? (o["tune"]?["notes"].isNull == false ? "tune's notes" : nil)
         {
             throw AssistError("With bar \"all\" it's about every recording on \(t.name), so it can't take \(k). Say which bar for that.")

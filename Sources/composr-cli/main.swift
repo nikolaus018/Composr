@@ -602,6 +602,41 @@ case "levels":
         for (t, v) in Balancer.levels(s, store: st) { if let i = s.trackIndex(t) { s.tracks[i].volume = v } }
         say("balanced", s)
     }
+case "mic":
+    // mic <raw takes>…: what the microphone check would say every two seconds, over real singing.
+    for f in args.dropFirst() {
+        guard let x = try? AudioFiles.read(URL(fileURLWithPath: f)).channels[0] else { continue }
+        for k in stride(from: 0, to: max(0, x.count - 288_000), by: 96_000) {
+            guard let m = MicCheck(Array(x[k..<k + 288_000])) else { continue }
+            print(m.hint, String(format: "voice %.0f low %.0f noise %.0f ring %.2f", m.voice, m.low ?? -99, m.noise ?? -99, m.ring ?? 0), URL(fileURLWithPath: f).lastPathComponent)
+        }
+    }
+case "colour":
+    // colour <song.composr> <track>: how a voice is coloured as sung and as it's heard, in thirds of an octave from 100 Hz, and how evenly it adds up with its copies in mono.
+    let args = Array(args)
+    let at = URL(fileURLWithPath: args[1])
+    var s = try ProjectStore(url: at).load().0
+    let st = AudioStore(folder: at.appendingPathComponent("audio"))
+    guard let t = s.tracks.first(where: { $0.name == args[2] }) else { break }
+    func line(_ n: String, _ v: [Double]?) {
+        guard let v else { return print(n, "nothing") }
+        print(n.padding(toLength: 26, withPad: " ", startingAt: 0), v.map { String(format: "%5.1f", $0) }.joined(), "| boom", String(format: "%.1f", VoiceTone.boom(v)), VoiceTone.traits(v).map(\.name))
+    }
+    line("released songs", VoiceTone.balanced)
+    line("as sung", VoiceTone.sung(t.id, in: s, store: st))
+    for i in s.tracks.indices where s.tracks[i].kind != .master { s.tracks[i].sends = [:] }
+    let dry = Exporter.render(s, store: st, stem: t.id, tail: 0)
+    line("through its effects", VoiceTone.spectrum(dry[0]))
+    var all = dry
+    for c in s.tracks where args.dropFirst(3).contains(c.name) {
+        s.tracks[s.trackIndex(c.id)!].mute = false
+        let y = Exporter.render(s, store: st, stem: c.id, tail: 0)
+        line(c.name, VoiceTone.spectrum(zip(y[0], y[1]).map { ($0 + $1) / 2 }))
+        for k in 0..<2 { for i in 0..<min(all[k].count, y[k].count) { all[k][i] += y[k][i] } }
+    }
+    if args.count > 3 {
+        line("together, in mono", VoiceTone.spectrum(zip(all[0], all[1]).map { ($0 + $1) / 2 }))
+    }
 case "voicefx":
     // voicefx <file of a raw voice>: what the effects made for voices do to it when they should do nothing, little, or a lot.
     if let c = try? AudioFiles.read(URL(fileURLWithPath: args.dropFirst().first!)).channels[0], let up = Exporter.evening([c]) {

@@ -268,6 +268,27 @@ extension SelfTest {
             let (from, to) = (Double(f(1)), Double(f(2)))
             a.madeUpPitch = { from + (to - from) * min(1, Date().timeIntervalSince(t) / 2) }
             a.tuner()
+        case "draw":
+            // draw <file.png>: every other window of the app, drawn by itself, for when the display is asleep. Glass and materials are missing in it.
+            var n = 0
+            for x in NSApp.windows where x.isVisible && x != w {
+                guard let v = x.contentView, v.bounds.width > 100, let b = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                v.cacheDisplay(in: v.bounds, to: b)
+                try? b.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p[1].replacingOccurrences(of: ".png", with: "\(n).png")))
+                n += 1
+            }
+            return "\(n) drawn"
+        case "mic":
+            // mic <level>: somebody sings into a made-up microphone.
+            let v = Float(f(1))
+            a.mic.madeUp = { at in
+                (0..<7200).map { i in
+                    let t = at + Double(i) / 48000
+                    let on = t.truncatingRemainder(dividingBy: 0.6) < 0.4
+                    return on ? (1...20).reduce(Float(0)) { $0 + Float(sin(t * 140 * Double($1) * 2 * .pi)) / Float($1) } * v : 0.0001
+                }
+            }
+            a.tuner(mic: true)
         case "names":
             var seen = 0
             var bare: [String] = []

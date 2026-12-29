@@ -41,6 +41,8 @@ extension Track {
         t.alternatives = nil
         t.alternative = nil
         t.locked = nil
+        // A copy of a voice is there to be played back. With two of them listening to the microphone, you'd hear yourself three times.
+        t.monitor = false
         for i in t.effects.indices {
             let n = newID()
             let was = "fx.\(t.effects[i].id)."

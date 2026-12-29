@@ -2,6 +2,19 @@ import ComposrCore
 import ComposrEngine
 import SwiftUI
 
+/// What the microphone hears: which note, or how the voice sounds from there.
+struct MicPopover: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        VStack(spacing: 14) {
+            Picker("Show", selection: Bindable(app).checksMic) {
+                Text("Tuner").tag(false)
+                Text("Microphone").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            if app.checksMic { MicCheckView() } else { TunerView() }
+        }.padding(18).frame(width: 270)
+    }
+}
 /// Which note comes in through the microphone, and how far it's off.
 struct TunerView: View {
     @Environment(AppModel.self) private var app
@@ -37,7 +50,7 @@ struct TunerView: View {
                 shown == nil
                     ? "Play or sing one note" : good ? "In tune" : "\(Int(abs(off).rounded())) cents \(off < 0 ? "too low" : "too high")"
             ).foregroundStyle(.secondary).monospacedDigit()
-        }.padding(18).frame(width: 270).onReceive(clock) { t in
+        }.frame(maxWidth: .infinity).onReceive(clock) { t in
             guard let p = app.heardPitch else {
                 // A note that fades away stays to be read for a moment.
                 if t.timeIntervalSince(at) > 1.2 { shown = nil }
@@ -47,5 +60,18 @@ struct TunerView: View {
             // Steady while it's the same note, at once when it's another.
             shown = shown.map { abs($0 - p) < 0.6 ? $0 + (p - $0) * 0.35 : p } ?? p
         }.accessibilityElement(children: .combine).accessibilityLabel("Tuner")
+    }
+}
+
+/// Turns everything else down while a voice is recorded, so it's heard over a finished beat.
+struct BeatWhileRecording: View {
+    @Environment(AppModel.self) private var app
+    static let steps = [0.0, -3, -6, -9, -12]
+    var body: some View {
+        Picker("Beat While Recording", selection: Bindable(app).beatWhileRecording) {
+            ForEach((Self.steps + (Self.steps.contains(app.beatWhileRecording) ? [] : [app.beatWhileRecording])).sorted(by: >), id: \.self) {
+                Text($0 == 0 ? "Full Level" : dB($0)).tag($0)
+            }
+        }.help("Turns the rest of the song down while you record, so you hear yourself. The take and the mix stay as they are")
     }
 }
