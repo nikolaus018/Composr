@@ -129,7 +129,7 @@ struct RootView: View {
         .sheet(isPresented: $app.listingAudio) { SongAudioView().environment(app) }
         .sheet(isPresented: $app.jotting) { SongNotes().environment(app) }
         .sheet(isPresented: $app.exporting) { ExportView().environment(app) }
-        .sheet(isPresented: $app.referencing) { ReferenceView().environment(app) }
+        .sheet(isPresented: $app.referencing) { ReferenceView(app.referenced).environment(app) }
         .sheet(isPresented: $app.versions) { VersionsView().environment(app).frame(width: 900, height: 520) }
         .alert(
             "Move a knob or press a button on your controller",

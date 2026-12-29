@@ -56,11 +56,28 @@ import SwiftUI
     @ObservationIgnored private var glowing: Task<Void, Never>?
     /// A request that was sent back, so only what was wrong with it has to be written again. `at` is where the correction goes.
     @ObservationIgnored private var waiting: (ops: [JSON], at: Int, more: [Int])?
-    /// When a real song and the notes on a style were last looked at, since the last beat that was started.
-    @ObservationIgnored private var heardAt: Date?
-    @ObservationIgnored private var readAt: Date?
-    /// The song a beat is modelled on.
-    @ObservationIgnored private(set) var target: Target?
+    /// What was looked at for the beat in this song. Kept with the conversation: a song that was closed for a minute once had its finished beat turned down, because nobody remembered that it had been heard.
+    struct Studied: Codable, Equatable {
+        /// When a real song and the notes on a style were last looked at, since the last beat that was started.
+        var heard: Date?, read: Date?
+        /// The song a beat is modelled on.
+        var target: Target?
+        /// Counted half or twice as fast as it was heard, by the song's name.
+        var counts: [String: Double]?
+    }
+    @ObservationIgnored var studied = Studied()
+    private var heardAt: Date? {
+        get { studied.heard }
+        set { studied.heard = newValue }
+    }
+    private var readAt: Date? {
+        get { studied.read }
+        set { studied.read = newValue }
+    }
+    private(set) var target: Target? {
+        get { studied.target }
+        set { studied.target = newValue }
+    }
     /// The song as it was when the musician last asked for something. What's been written since is Claude's own draft.
     @ObservationIgnored var asked: Song?
     /// The song as an assistant left it. Whatever is different by the next message was done by hand.
@@ -124,11 +141,7 @@ import SwiftUI
         left = nil
         added = []
         sentBack = 0
-        if working == nil {
-            target = nil
-            heardAt = nil
-            readAt = nil
-        }
+        if working == nil { studied = Studied() }
         if chat.busy, leading { chat.carry(to: app.store?.url) } else { chat.open(app.store?.url) }
     }
 
@@ -428,7 +441,10 @@ import SwiftUI
                     t.kind == .bus || t.kind == .master ? Describe.sound(t, s) : Describe.regions(s, track: t, from: from, to: to)
                 }.joined(separator: "\n\n")
         case "find":
-            if ["craft", "how"].contains(a["kind"].text) { readAt = Date() }
+            if ["craft", "how"].contains(a["kind"].text) {
+                readAt = Date()
+                if chat.busy { chat.save() }
+            }
             let s = app.isOpen ? app.song : nil
             return try Catalog.find(
                 a["kind"].text ?? "", a["query"].text,
@@ -599,6 +615,8 @@ import SwiftUI
                 return x...(n.last ?? x)
             }
             target = await Task.detached { Score(r.heard, count: count).target }.value
+            studied.counts = (studied.counts ?? [:]).merging([r.heard.name: count ?? 1]) { $1 }
+            if chat.busy { chat.save() }
             YouTube.shared.wanted = false
             let roots = app.sampleRoots
             return await Task.detached {

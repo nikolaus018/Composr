@@ -1,6 +1,7 @@
 import AVFoundation
 import ComposrAssist
 import ComposrCore
+import ComposrEngine
 import Foundation
 
 /// A song somewhere on the web.
@@ -271,7 +272,7 @@ public enum Finder {
             official: false)
     }
     /// Fetches the sound into memory. Nothing stays on disk.
-    static func fetch(_ f: Found) throws -> (Stereo, cut: Bool) {
+    static func fetch(_ f: Found, rate: Double = listenRate) throws -> (Stereo, cut: Bool) {
         let ff = try tool("ffmpeg")
         return try away { dir in
             _ = try run(
@@ -286,11 +287,11 @@ public enum Finder {
                     $0.lastPathComponent.hasPrefix("song.") && !["part", "ytdl", "temp"].contains($0.pathExtension)
                 })
             else { throw AssistError("The song couldn't be fetched. Try another version.") }
-            return try read(u)
+            return try read(u, rate: rate)
         }
     }
     /// The first seven minutes at the rate the models know. Longer than that is a mix, and a lot of memory.
-    static func read(_ u: URL) throws -> (Stereo, cut: Bool) {
+    static func read(_ u: URL, rate: Double = listenRate) throws -> (Stereo, cut: Bool) {
         guard let f = try? AVAudioFile(forReading: u), f.length > 0 else {
             throw AssistError("\(u.lastPathComponent) can't be read as audio.")
         }
@@ -300,10 +301,10 @@ public enum Finder {
         guard let a = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: n) else { throw AssistError("\(u.lastPathComponent) is too large.") }
         try f.read(into: a, frameCount: n)
         var b = a
-        if from.sampleRate != listenRate {
-            guard let to = AVAudioFormat(standardFormatWithSampleRate: listenRate, channels: from.channelCount),
+        if from.sampleRate != rate {
+            guard let to = AVAudioFormat(standardFormatWithSampleRate: rate, channels: from.channelCount),
                 let c = AVAudioConverter(from: from, to: to),
-                let o = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(n) * listenRate / from.sampleRate) + 4096)
+                let o = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(n) * rate / from.sampleRate) + 4096)
             else { throw AssistError("\(u.lastPathComponent) can't be read as audio.") }
             nonisolated(unsafe) var fed = false
             nonisolated(unsafe) let src = a
@@ -436,6 +437,27 @@ public actor References {
         let h = try await listen(to: what, voice: true, say: say).heard
         guard let t = h.voice else { throw AssistError("There's no voice in \(h.name) to match.") }
         return (h.name, t)
+    }
+    /// The sound of a song, to put it into one of yours. It's listened to first, so its tempo and bars are known, and fetched once more, because the sound isn't kept.
+    /// - Returns: two channels at the engine's rate, at most seven minutes.
+    public func recording(of what: String, say: @escaping @Sendable (String, Double) -> Void) async throws -> (heard: Heard, sound: [[Float]]) {
+        let h = try await listen(to: what, say: say).heard
+        try Task.checkCancellation()
+        say("Fetching \(h.title)", 0)
+        let path = (what.trimmingCharacters(in: CharacterSet(charactersIn: " \n\t\"")) as NSString).expandingTildeInPath
+        let link = h.link
+        // Fetching waits for another program, so it doesn't hold up everything else here.
+        let x = try await Task.detached { () throws -> Stereo in
+            if let link {
+                let f = Found(id: link, title: h.title, artist: h.artist, seconds: h.seconds, official: false)
+                do { return try Finder.fetch(f, rate: engineRate).0 } catch let e as Unfetched { throw AssistError(e.message) }
+            }
+            guard path.hasPrefix("/") else {
+                throw AssistError("\(h.title) was a file on this Mac. Give its full path to bring it in.")
+            }
+            return try Finder.read(URL(fileURLWithPath: path), rate: engineRate).0
+        }.value
+        return (h, [x.left, x.right])
     }
     public func listen(to f: Found, say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard {
         do { return try await hearing(f, false, say) } catch let e as Unfetched { throw AssistError(e.message) }

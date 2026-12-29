@@ -83,7 +83,9 @@ Each line: the choice, then why.
 - **Matching loudness never counts as sounding like the song.** A beat was called close to its reference while its loop was a quarter as wide and half as busy.
 - **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
 - **The drums overrule the beat tracker.** Programmed drums lie on an even grid. The tracker heard 97 bpm in 3/4 where the drums say 130 in 4/4.
-- **The recording is thrown away, and its voice and main tune aren't handed over as parts to use.** A reference is there to learn from. The beat stays yours.
+- **Listening keeps no recording. Bringing the song in is a step of its own.** A reference is there to learn from, and the main tune of a new beat stays yours. Until 5.24 the recording itself couldn't be had at all: asked for a 1:1 copy, Claude guessed one instrument after the other and then asked for a file that didn't exist. Asked for the original, its riff or a sample of it, the song can now be fetched and taken apart, lined up with your bars. Claude may leave the fetching to you and opens the window where it takes one click. Copy-protected uploads stay locked.
+- **A voice keeps its setup when its last recording is deleted.** Deleting a take to sing it again is the usual way, and the new one is meant to sound the same.
+- **What was heard for a beat is remembered with the song.** Closed for a minute, a song forgot it, and a finished beat was turned down.
 - **You can sign in to YouTube yourself.** YouTube stopped handing some songs out without. Songs are asked for without the sign-in first: YouTube turned down a signed-in account for songs it gave to everybody else. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
 - **A new beat starts from a real song.** Written from memory, they all came out the same.
 - **Only what's broken is written again.** A rejected request waits, and Claude sends the correction. The critic never counts rests, builds, drops and fills as a groove, and small remarks never block.

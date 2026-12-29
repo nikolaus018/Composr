@@ -135,7 +135,7 @@ Ask in your own words: "drums that answer my piano", "three darker basslines", "
 | `reference` | Hear a real song and write down what it's made of |
 | `change`, `suggest`, `undo` | Edit, offer ideas to try, take its own changes back |
 | `lyrics` | Read your words, offer rhymes and lines beside them |
-| `samples` | Find and use samples, kits and loops; save a block as a sample |
+| `samples` | Find and use samples, kits and loops; bring in a finished song as its instruments; save a block as a sample |
 | `remember` | Facts about your voice and gear, which you can read and edit. Never your taste |
 | `show`, `settings` | Open a place in the app, change a setting |
 | `play`, `songs`, `versions`, `export` | Only when you ask |
@@ -147,8 +147,12 @@ counterpart here.
 ### Reference songs
 "Make a beat that feels like …" works from the song itself. Name one, paste a YouTube, SoundCloud or Bandcamp link, or choose a file. Composr
 separates the instruments on your Mac and writes down tempo, swing, key, chords, drums, bass and layout. It also measures how the
-melodic parts sound and ranks its own sounds and the loops on your Mac by how close they come. The recording is thrown away, and the
-main tune of a new beat is always new.
+melodic parts sound and ranks its own sounds and the loops on your Mac by how close they come. Listening keeps no recording, and
+the main tune of a new beat is new unless you ask for that very one.
+
+**Add to Song** brings in the recording itself, taken apart into voice, drums, bass and what else plays, each on a track of its own with its bars
+on yours. An empty song takes on its tempo and key. Claude can do the same when you want the real riff or drums of a song. What you may do
+with someone else's recording is up to you to check, above all before you release anything.
 
 Files on your Mac work as they are. Fetching songs from the internet needs `brew install yt-dlp ffmpeg`. Some sites don't allow it in their
 terms, so check whether you may. Copy-protected uploads are left alone. If you sign in to YouTube for this, only its cookies are kept, in your keychain.

@@ -17,6 +17,8 @@ struct ReferenceView: View {
     @State private var problem: String?
     @State private var login = false
     @State private var work: Task<Void, Never>?
+    /// The file somebody chose, for adding the recording itself afterwards.
+    @State private var chosen: String?
     @FocusState private var typing: Bool
     init(_ h: Heard? = nil) { _heard = State(initialValue: h) }
     var body: some View {
@@ -36,7 +38,12 @@ struct ReferenceView: View {
                 if let h = heard {
                     Button("Back") { heard = nil }
                     Spacer()
-                    Button("Use Tempo and Key") { use(h) }
+                    Menu("Add to Song") {
+                        Button("Tempo and Key") { use(h) }
+                        Divider()
+                        Button("Instruments on Separate Tracks") { bring(h, .every) }
+                        Button("Whole Recording") { bring(h, .whole) }
+                    }.fixedSize().disabled(app.recording != nil || app.finishing != nil)
                     if app.usesClaude { Button("Ask Claude for a Beat Like This") { ask(h) }.disabled(Chat.claude == nil) }
                     Button("Done") { app.referencing = false }.keyboardShortcut(.defaultAction)
                 } else {
@@ -57,7 +64,7 @@ struct ReferenceView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Reference Song").font(.headline)
                 Text(
-                    "Composr separates the instruments and writes down the tempo, key, chords, drums and layout. The recording isn’t kept."
+                    "Composr separates the instruments and writes down the tempo, key, chords, drums and layout. The recording isn’t kept unless you add it to your song."
                 ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 TextField("Song and artist, or a link", text: $query).textFieldStyle(.roundedBorder).focused($typing).onChange(of: query) {
                     found = []
@@ -103,6 +110,7 @@ struct ReferenceView: View {
                         ForEach(before.indices, id: \.self) { i in
                             let h = before[i]
                             Button {
+                                chosen = nil
                                 heard = h
                             } label: {
                                 LabeledContent {
@@ -160,6 +168,7 @@ struct ReferenceView: View {
         if let f = found.first(where: { $0.id == pick }) {
             run { try await References.shared.listen(to: f, say: $0) }
         } else if q.lowercased().hasPrefix("http") || q.hasPrefix("/") || q.hasPrefix("~") {
+            chosen = q
             run { try await References.shared.listen(to: q, say: $0).heard }
         } else {
             doing = ("Searching", 0)
@@ -182,6 +191,7 @@ struct ReferenceView: View {
         p.prompt = "Listen"
         guard p.runModal() == .OK, let u = p.url else { return }
         problem = nil
+        chosen = u.path
         run { try await References.shared.listen(to: u.path, say: $0).heard }
     }
     private func run(_ f: @escaping @Sendable (@escaping @Sendable (String, Double) -> Void) async throws -> Heard) {
@@ -212,6 +222,26 @@ struct ReferenceView: View {
             $0.key = s.key
         }
         app.referencing = false
+    }
+    /// The message at the bottom of the window shows how far it is, and stops it.
+    private func bring(_ h: Heard, _ p: SongParts) {
+        guard let what = h.link ?? chosen else {
+            app.referencing = false
+            app.notice = "\(h.title) was a file. Choose it again under Listen to a Reference Song to add it."
+            return
+        }
+        app.referencing = false
+        Task {
+            do {
+                let r = try await app.bring(song: what, p, at: app.isBlank ? 0 : app.barAtHead, follow: nil) { _, _ in }
+                app.notice = "\(r.title) is in the song."
+            } catch is CancellationError {
+            } catch let e as Refused {
+                YouTube.shared.refused(e)
+                YouTube.shared.wanted = false
+                app.notice = e.localizedDescription + (e.wantsLogin ? " You can sign in under Settings." : "")
+            } catch { app.notice = (error as? AssistError)?.message ?? "It couldn’t be added: \(error.localizedDescription)" }
+        }
     }
     private func ask(_ h: Heard) {
         app.referencing = false

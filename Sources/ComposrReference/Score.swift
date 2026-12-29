@@ -426,6 +426,15 @@ public struct Score {
         let t = g.tempo
         return abs(t - t.rounded()) < 0.12 ? t.rounded() : (t * 10).rounded() / 10
     }
+    /// Where bar 1 begins in the recording, in seconds. Before zero when the recording starts in the middle of it.
+    public var firstBar: Double { g.time(0) }
+    /// The tempo to a hundredth, for laying the recording itself on the bars: a tenth is a 32nd off by the end of a song.
+    public var exactTempo: Double {
+        let t = g.tempo
+        return abs(t - t.rounded()) < 0.01 ? t.rounded() : (t * 100).rounded() / 100
+    }
+    /// Whether one tempo fits all of it.
+    public var steady: Bool { h.grid.steady }
     public var chords: String {
         let r = heart
         return round(r, length: loop(in: r).length).chords

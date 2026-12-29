@@ -731,7 +731,11 @@ enum PartTab: String, CaseIterable {
     let mixReference = MixReference()
     @ObservationIgnored private var wasPlaying = false
     @ObservationIgnored var writtenTo = 0.0
-    var referencing = false
+    var referencing = false {
+        didSet { if !referencing { referenced = nil } }
+    }
+    /// The song its window opens with, instead of the search.
+    @ObservationIgnored var referenced: Heard?
     var versions = false
     var showStart = true {
         didSet {
@@ -1186,6 +1190,7 @@ enum PartTab: String, CaseIterable {
         s.absorb()
         s.prune()
         s = AppModel.asTracks(s)
+        s.keepSetups(from: song)
         // The song's own tempo is the one it begins with.
         if s.tempo != song.tempo, s.tempoTrack == song.tempoTrack, s.tempoTrack?.first?.beat ?? 1 < 0.01 { s.tempoTrack![0].bpm = s.tempo }
         guard s != song else { return }

@@ -2,6 +2,7 @@ import AppKit
 import ComposrAssist
 import ComposrCore
 import ComposrEngine
+import ComposrReference
 import SwiftUI
 
 /// A remote control for a test copy: clicks, drags, scrolls and types at real places in the real window, one line at a time from a file, and answers with a picture.
@@ -427,6 +428,17 @@ extension SelfTest {
         case "keys": return "\(Keys.labels.joined(separator: " ")) | octave \(Keys.octaveKeys)"
         case "say": break
         // Messages that otherwise need a full disk or a long wait: `message text`, `broken text`, `busy 0.4 text`.
+        case "reference":
+            // The window for reference songs, photographed without ever being opened: `reference`, or `reference heard`.
+            let v = NSHostingView(rootView: ReferenceView(p.count > 1 ? References.recent().first : nil).environment(a).background(Color(nsColor: .windowBackgroundColor)))
+            let x = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+            x.isReleasedWhenClosed = false
+            x.contentView = v
+            await wait(1)
+            guard let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "no picture" }
+            v.cacheDisplay(in: v.bounds, to: r)
+            try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("reference.png"))
+            return "photographed \(Int(v.fittingSize.width))x\(Int(v.fittingSize.height))"
         case "message": a.notice = p.dropFirst().joined(separator: " ")
         case "broken": a.saveError = p.count > 1 ? p.dropFirst().joined(separator: " ") : nil
         case "busy":

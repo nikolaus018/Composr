@@ -254,7 +254,7 @@ public enum VoiceTone {
         let air = avg(18...21)
         let body = avg(5...11)
         if low - body > 5 {
-            o.append(Trait(name: "boomy", db: low - body, hz: 200, fix: "EQ: Low cut 100 Hz and Low down a little"))
+            o.append(Trait(name: "boomy", db: low - body, hz: 200, fix: "EQ: Low cut 100 Hz, and about \(Int((low - body - 3).rounded())) dB less around 200 Hz"))
         } else if low - body < -9 {
             o.append(Trait(name: "thin", db: low - body, hz: 200, fix: "EQ: Low up at 180 Hz"))
         }

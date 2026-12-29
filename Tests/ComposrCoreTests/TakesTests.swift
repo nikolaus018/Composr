@@ -94,6 +94,27 @@ import Testing
         let e = s.voice(like: w)
         #expect(e.takes?.gain == 3 && s.takeStyle(of: "v")?.gain == 10)
     }
+    @Test func aDeletedTakeLeavesItsSetup() {
+        var (s, v) = song()
+        let k = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 16, tempo: 120, open: "voc", block: "u")
+        let i = s.sectionIndex(k.section)!
+        s.sections[i].parts["v"]!.clips[0].gain = -5.5
+        s.sections[i].parts["v"]!.clips[0].tuning = PitchCorrection()
+        s.sections[i].parts["v"]!.clips[0].tuning.on = true
+        s.sections[i].parts["v"]!.clips[0].tuning.strength = 0.9
+        s.sections[i].parts["v"]!.clips[0].tuning.edits = [PitchEdit(time: 1, pitch: 47)]
+        // Changing it while it's there writes nothing down: the recording itself is what the next one follows.
+        var same = s
+        same.keepSetups(from: s)
+        #expect(same == s)
+        let old = s
+        s.sections[i].parts["v"]!.clips = []
+        #expect(s.takeStyle(of: "v") == nil)
+        s.keepSetups(from: old)
+        let q = s.keep(take: file("b"), on: s.track("v")!, offset: 0, start: 16, beats: 16, tempo: 120, open: "voc", block: "u")
+        let c = s.section(q.section)!.parts["v"]!.clips[0]
+        #expect(c.gain == -5.5 && c.tuning.on && c.tuning.strength == 0.9 && c.tuning.edits.isEmpty)
+    }
     @Test func twoTakesCanPlayTogether() {
         var (s, v) = song()
         _ = s.keep(take: file("a"), on: v, offset: 0, start: 0, beats: 40, tempo: 120, open: "voc", block: "u")

@@ -122,6 +122,19 @@ extension Song {
         return mine.max { a, b in (a.takes.compactMap { order[$0.file] }.max() ?? -1) < (b.takes.compactMap { order[$0.file] }.max() ?? -1)
         }.map(TakeStyle.init) ?? track(t)?.takes
     }
+    /// The tracks somebody has sung on.
+    private var sungOn: Set<ID> {
+        sections.reduce(into: []) { o, x in
+            for (t, p) in x.parts where p.clips.contains(where: { $0.stretch == .voice }) { o.insert(t) }
+        }
+    }
+    /// A voice keeps its setup when its last recording goes. Whoever deletes a take to sing it again wants the same mix on the new one:
+    /// it once came in untuned and at another level, right after Claude had promised the opposite.
+    public mutating func keepSetups(from old: Song) {
+        let gone = old.sungOn.subtracting(sungOn)
+        guard !gone.isEmpty else { return }
+        for i in tracks.indices where gone.contains(tracks[i].id) { tracks[i].takes = old.takeStyle(of: tracks[i].id) }
+    }
     /// Two takes that should be heard together, like a canon or a double. The newer one moves to a voice of its own, and what it covered is heard again.
     /// - Parameter was: which takes were heard before this one came, if that's still known.
     /// - Returns: the new channel, or nil when there's nothing to separate.

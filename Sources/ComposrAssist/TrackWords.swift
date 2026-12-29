@@ -88,10 +88,21 @@ extension Describe {
         let i = l.firstIndex(of: x) ?? 0
         return i < 26 ? String(UnicodeScalar(UInt8(65 + i))) : "\(i + 1)"
     }
+    /// What the next recording on an empty voice track starts out with, so nobody has to guess or promise.
+    static func next(_ t: Track, _ s: Song) -> String {
+        guard t.kind == .audio, s.regions(on: t.id).isEmpty, let x = s.takeStyle(of: t.id) else { return "" }
+        var o = ["\(Notation.short(x.gain, 1)) dB"]
+        o.append(
+            x.tuning.on && x.tuning.strength > 0.005
+                ? "pitch corrected \(Int((x.tuning.strength * 100).rounded()))% to the \(x.tuning.target.rawValue)" : "no pitch correction")
+        if let n = x.denoise, n > 0.005 { o.append("noise reduced \(Int((n * 100).rounded()))%") }
+        if x.repair != nil { o.append("the same repairs") }
+        return " The next recording on it starts with \(o.joined(separator: ", "))."
+    }
     /// What some regions play, note for note, in bars of the song.
     public static func regions(_ s: Song, track t: Track, from a: Double, to b: Double) -> String {
         let r = s.regions(on: t.id).filter { $0.start < b - 0.01 && $0.end > a + 0.01 }
-        guard !r.isEmpty else { return "\(t.name): nothing there. " + Changes.list(t, s) }
+        guard !r.isEmpty else { return "\(t.name): nothing there. " + Changes.list(t, s) + next(t, s) }
         var told: [ID: String] = [:]
         return r.map { p in
             let head = "\(t.name), bars \(Changes.span(p, s))"

@@ -221,10 +221,10 @@ import Observation
     /// When this chat was opened. Changes from before it belong to another one.
     private(set) var since = Date.distantPast
     private struct File: Codable {
-        var session: String?, lines: [Line], fork: Bool?, past: [Old]?, before: String?, rules: Int?, added: [Added]?
+        var session: String?, lines: [Line], fork: Bool?, past: [Old]?, before: String?, rules: Int?, added: [Added]?, studied: Assistant.Studied?
     }
     /// Raised when a conversation from before would only get in the way. What was said stays, and Claude gets the end of it to go on from.
-    private static let rules = 4
+    private static let rules = 5
     /// How this song came about, when it was started from the chat of another one.
     @ObservationIgnored private var before: String?
     /// The conversation came along from another song. Once this answer is there, the song gets a Claude of its own.
@@ -265,6 +265,7 @@ import Observation
                 }
             before = f.before
             AppModel.shared?.assistant.added = f.added ?? []
+            if let x = f.studied { AppModel.shared?.assistant.studied = x }
         }
     }
     /// What the musician is being answered on: their newest message, and the one before it if this is only a word like "yes".
@@ -309,11 +310,12 @@ import Observation
         }
         return x.isEmpty ? nil : x.joined(separator: "\n")
     }
-    private func save() {
+    func save() {
         guard let u = folder, FileManager.default.fileExists(atPath: u.path) else { return }
         let f = File(
             session: session, lines: Array(lines.suffix(200)), fork: fork ? true : nil, past: past.isEmpty ? nil : past, before: before,
-            rules: Chat.rules, added: AppModel.shared.map(\.assistant.added).flatMap { $0.isEmpty ? nil : $0 })
+            rules: Chat.rules, added: AppModel.shared.map(\.assistant.added).flatMap { $0.isEmpty ? nil : $0 },
+            studied: AppModel.shared.map(\.assistant.studied).flatMap { $0 == Assistant.Studied() ? nil : $0 })
         try? JSONEncoder().encode(f).write(to: u.appendingPathComponent("chat.json"), options: .atomic)
     }
     /// Starts afresh. What was said moves to the earlier chats.

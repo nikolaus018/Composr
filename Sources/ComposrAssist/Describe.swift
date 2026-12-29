@@ -387,7 +387,7 @@ public enum Catalog {
 }
 
 /// The measurements of a real record, to hold a beat against. Loudness of the groups is against all instruments together.
-public struct Target: Sendable, Equatable {
+public struct Target: Sendable, Equatable, Codable {
     public var name: String, loud: Double, bands: [Double], width: Double, drums: Double?, bass: Double?, tunes: Double?
     /// How what carries the tune sounds, and how fast the song is.
     public var tune: Timbre?, tempo: Double?

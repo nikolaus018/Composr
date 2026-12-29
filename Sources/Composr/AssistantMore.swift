@@ -180,6 +180,35 @@ extension Assistant {
             }
             app.pane = was.2
             return said
+        case "song":
+            guard app.isOpen else { throw AssistError("No song is open.") }
+            let what = a["name"].text ?? a["path"].text ?? q
+            guard !what.trimmingCharacters(in: .whitespaces).isEmpty else { throw AssistError("Which song? Give its name and who made it, in name.") }
+            if let b = a["bar"].number { guard (1...2000).contains(b) else { throw AssistError("\"bar\" goes from 1 to 2000.") } }
+            let parts = try SongParts(a["parts"].list?.compactMap(\.text) ?? a["parts"].text.map { [$0] } ?? [])
+            if let no = extra(a, who, app.song, app.isBlank, plus: "the recording of \(what)") {
+                throw AssistError("Nothing was changed yet. " + no)
+            }
+            try await quiet()
+            let was = (app.trackID, app.laneID, app.pane, app.useID)
+            let old = app.song
+            let n = app.stepMark
+            let r: AppModel.Brought
+            do {
+                r = try await app.bring(
+                    song: what, parts, at: app.song.beat(bar: a["bar"].number ?? 1), follow: a["song_follows"].bool,
+                    counts: studied.counts ?? [:]
+                ) { [weak self] w, p in self?.chat.step(w + "…" + (p > 0 ? " \(Int(p * 100))%" : "")) }
+            } catch is CancellationError { throw AssistError("The musician stopped it, so nothing was added.") }
+            app.markSteps(from: n, by: who, label: "Added \(r.title)")
+            wrote(who, "Added \(r.title)", old, app.song)
+            app.useID = was.3
+            if let t = was.0, app.song.track(t) != nil {
+                app.trackID = t
+                app.laneID = was.1
+            }
+            app.pane = was.2
+            return r.text
         case "split", "bounce", "to_notes":
             guard app.isOpen else { throw AssistError("No song is open.") }
             let t = try app.song.find(track: a["track"].text, focus)
@@ -230,7 +259,7 @@ extension Assistant {
             wrote(who, "Split \(t.name)", old, app.song, back: true)
             return
                 "\(t.name) is split into \(names.joined(separator: ", ")), each on its own track at the same place. The original is muted."
-        default: throw AssistError("\"action\" is find, use, save, split, bounce, to_notes, folders, add_folder or remove_folder.")
+        default: throw AssistError("\"action\" is find, use, song, save, split, bounce, to_notes, folders, add_folder or remove_folder.")
         }
     }
 
@@ -385,6 +414,10 @@ extension Assistant {
         case "scenes": app.scenes = true
         case "score": app.scoring = true
         case "recordings": app.listingAudio = true
+        case "reference song":
+            // Straight to the song that was talked about, where Add to Song is one click away.
+            app.referenced = studied.target.flatMap { t in References.recent().first { $0.title == t.name } }
+            app.referencing = true
         case "song notes": app.jotting = true
         case "lyrics":
             app.writing = true

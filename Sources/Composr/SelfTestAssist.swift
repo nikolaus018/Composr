@@ -2,6 +2,7 @@ import AppKit
 import ComposrAssist
 import ComposrCore
 import ComposrEngine
+import ComposrReference
 
 /// Talks to the running app through the real helper, the way an AI assistant does. Run with COMPOSR_SELFTEST=assist and a COMPOSR_SOCKET of its own.
 extension SelfTest {
@@ -590,6 +591,33 @@ extension SelfTest {
         a.undo()
         check(
             sung(voc)[0].c.takes.count == 5 && a.undoStack.count == n0 - 1, "a take is one undo step")
+        // Deleted to sing it again: the new one has the mix of the old one.
+        do {
+            _ = await a.assistant.handle(
+                "change",
+                [
+                    "why": "Mix",
+                    "do": [["op": "recording", "track": "Vocals", "bar": "all", "level": -5.5, "tune": ["on": true, "to": "scale", "amount": 90, "retune": 20]]],
+                ], "Claude")
+            let was = sung(voc)[0].c
+            a.regionsPicked = Set(sung(voc).map(\.p.use.id))
+            a.deleteSelection()
+            check(sung(voc).isEmpty && was.tuning.on && abs(was.gain + 5.5) < 0.01, "the old recording is tuned, and gone", told(voc))
+            let r = await a.assistant.handle("look", ["track": "Vocals"], "Claude")
+            check(r.text.contains("next recording on it starts with -5.5 dB, pitch corrected 90%"), "Claude is told what the next one starts with", r.text)
+            a.trackID = voc
+            a.seek(0)
+            await wait(0.1)
+            from = a.readyVoice()
+            a.keepVoice(sing(from, 16))
+            a.stop()
+            await wait(0.3)
+            for _ in 0..<200 where a.placings > 0 { await wait(0.1) }
+            let c = sung(voc).first?.c
+            check(
+                c?.tuning.on == true && abs((c?.tuning.strength ?? 0) - 0.9) < 0.01 && abs((c?.gain ?? 0) + 5.5) < 0.01,
+                "singing it again after deleting it keeps the tuning and the level", "\(c?.tuning.strength ?? -1), \(c?.gain ?? 99) dB")
+        }
         // Part by part, the way songs are really recorded: listen to the first part, then sing the next.
         let singer = a.store!.url
         do {
@@ -1444,6 +1472,68 @@ extension SelfTest {
         check(a.undoStack.count == k0 + 5, "each is one undo step", "\(a.undoStack.count - k0)")
         r = await h.tool("undo", ["steps": 5])
         check(!r.failed && a.undoStack.count == k0, "and all can be taken back", r.text)
+        r = await h.tool("show", ["view": "reference song"])
+        check(!r.failed && a.referencing, "it opens the window for reference songs", r.text)
+        a.referencing = false
+        r = await h.tool("samples", ["action": "song"])
+        check(r.failed && r.text.contains("Which song"), "a song to bring in needs a name", r.text)
+        r = await h.tool("samples", ["action": "song", "name": "x", "parts": ["kazoo"]])
+        check(r.failed && r.text.contains("isn't a part"), "and parts that exist", r.text)
+        if Models.ready {
+            // A plain beat at 120, behind a second of silence: kick, snare, hats and a bass that changes with the bars.
+            let n = Int(engineRate / 2)
+            var one = [Float](repeating: 0, count: n * 80 + Int(engineRate))
+            var seed: UInt64 = 7
+            func noise() -> Float {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return Float(Int64(bitPattern: seed) >> 40) / 8_388_608
+            }
+            func put(_ at: Int, _ long: Double, _ f: (Double) -> Float) {
+                for i in 0..<Int(long * engineRate) where at + i < one.count { one[at + i] += f(Double(i) / engineRate) }
+            }
+            for b in 0..<80 {
+                let at = Int(engineRate) + b * n
+                if b % 4 == 0 || b % 4 == 2 { put(at, 0.25) { Float(0.8 * sin(2 * .pi * (50 * $0 + 4 * (1 - exp(-$0 * 40)))) * exp(-$0 * 14)) } }
+                if b % 4 == 1 || b % 4 == 3 { put(at, 0.15) { noise() * 0.5 * Float(exp(-$0 * 25)) } }
+                for h in 0..<2 { put(at + h * n / 2, 0.04) { noise() * 0.15 * Float(exp(-$0 * 90)) } }
+                let hz = [55.0, 65.4, 73.4, 49][b / 4 % 4]
+                put(at, 0.45) { Float(0.2 * sin(2 * .pi * hz * $0) * min(1, $0 * 100) * min(1, (0.45 - $0) * 50)) }
+            }
+            let long = one
+            let u = AppModel.home.appendingPathComponent("known.wav")
+            try? AudioFiles.write([long], to: u)
+            let k1 = a.undoStack.count
+            let was = a.song
+            r = await h.tool("samples", ["action": "song", "name": .string(u.path), "parts": ["drums"], "bar": 3])
+            let t = a.song.tracks.first { x in !was.tracks.contains { $0.id == x.id } }
+            let p = t.flatMap { a.song.regions(on: $0.id).first }
+            let c = p.flatMap { a.song.clip(in: $0.use.id) }
+            check(!r.failed && a.undoStack.count == k1 + 1 && t?.kind == .audio, "a song comes in as its instruments, in one step", r.text)
+            if let p, let c {
+                check(abs(c.tempo - 120) < 0.05, "its tempo is known", "\(c.tempo)")
+                // Rendered in the song, the hits have to come right after its beats, not only at the start.
+                var only = a.song
+                for i in only.tracks.indices where only.tracks[i].kind != .master && only.tracks[i].id != t?.id { only.tracks[i].mute = true }
+                for i in only.tracks.indices { only.tracks[i].solo = false }
+                let beats = (8..<72).map { a.song.seconds(until: p.start + Double($0)) }
+                // Where it gets loud the quickest, in milliseconds from the beat.
+                let off = await Task.detached { [only, beats, st = a.engine.store] () -> [Int] in
+                    let y = Exporter.render(only, store: st, scope: .song, tail: 0)[0]
+                    func loud(_ from: Double) -> Float {
+                        let r = max(0, Int(from * engineRate))..<min(y.count, Int((from + 0.01) * engineRate))
+                        return r.isEmpty ? 0 : (r.reduce(Float(0)) { $0 + y[$1] * y[$1] } / Float(r.count)).squareRoot()
+                    }
+                    return beats.map { at in
+                        let rise = (-60...60).map { loud(at + Double($0) / 1000) - loud(at + Double($0) / 1000 - 0.01) }
+                        return rise.indices.max { rise[$0] < rise[$1] }! - 60
+                    }.sorted()
+                }.value
+                check(abs(off[32]) <= 12 && off[4] >= -25 && off[59] <= 25, "and its beats fall on the song's, to the end", "\(off[4]), \(off[32]), \(off[59]) ms")
+                check(a.song.tempo == was.tempo && a.song.key == was.key, "and the song keeps its tempo and key")
+            }
+            _ = await h.tool("undo")
+            check(a.song == was, "and it can be taken back", r.text)
+        }
         if !SampleIndex.onThisMac.isEmpty {
             for bad in ["/nowhere/song.wav", "https://example.com/song.mp3", ""] {
                 r = await h.tool("reference", ["song": .string(bad)])
