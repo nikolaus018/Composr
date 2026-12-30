@@ -64,6 +64,8 @@ import SwiftUI
         var target: Target?
         /// Counted half or twice as fast as it was heard, by the song's name.
         var counts: [String: Double]?
+        /// Songs the musician listened to themselves in the window for reference songs, the latest first.
+        var own: [String]?
     }
     @ObservationIgnored var studied = Studied()
     private var heardAt: Date? {
@@ -226,7 +228,11 @@ import SwiftUI
     private func whole(_ a: JSON) throws -> [JSON] {
         let new = a["do"].list ?? []
         guard a["fix"].bool == true else { return new }
-        guard let w = waiting else { throw AssistError("Nothing is waiting to be corrected. Send the whole request, without fix.") }
+        guard let w = waiting else {
+            guard !new.isEmpty else { throw AssistError("Nothing is waiting to be corrected. Send the whole request, without fix.") }
+            // After a short request nothing waits, and what comes corrected is all of it.
+            return new
+        }
         let all = [w.at] + w.more
         if new.count == all.count {
             var o = w.ops
@@ -237,6 +243,37 @@ import SwiftUI
         return w.ops.enumerated().filter { $0.offset < w.at }.map(\.element) + new
             + w.ops.enumerated().filter { $0.offset > w.at && !gone.contains($0.offset) }.map(\.element)
     }
+    /// The musician listened to a song in its own window. An assistant only knows if it's told, and it reads the song before that counts as having heard it.
+    func listened(_ h: Heard) {
+        studied.own = Array(([h.name] + (studied.own ?? []).filter { $0 != h.name }).prefix(5))
+        guard on, app.recording == nil else { return }
+        let roots = app.sampleRoots
+        // What comes closest is measured now, so the first question about the song is answered at once.
+        Task {
+            _ = await Closest.shared.text(h, roots, priority: .utility)
+            Memory.giveBack()
+        }
+    }
+    private var own: String? {
+        guard let l = studied.own, !l.isEmpty else { return nil }
+        return
+            "The musician listened to \(l.joined(separator: "; ")) in the Reference Song window. Read a song from there with reference and stored true; nothing is fetched."
+    }
+    /// Whether it's Claude in this app's own chat that asks. It remembers what it read there until the chat is summed up.
+    private func inside(_ who: String) -> Bool { chat.busy && who == "Claude" }
+    @ObservationIgnored private var toldInChat: Set<String> = []
+    private func firstTime(_ what: String) -> Bool { toldInChat.insert("\(chat.session ?? "") \(chat.summed) \(what)").inserted }
+    /// The first three times a beat is listened to since something in it changed.
+    private func stillNew(beat s: Song) -> Bool {
+        var h = Hasher()
+        for t in s.tracks where !s.isVoice(t) {
+            h.combine(t)
+            for u in s.arrangement { if let p = s.section(u.section)?.parts[t.id], !p.isEmpty { h.combine(p) } }
+        }
+        h.combine(s.tempo)
+        let k = "beat \(h.finalize()) \(target?.name ?? "")"
+        return firstTime(k + " 1") || firstTime(k + " 2") || firstTime(k + " 3")
+    }
     /// A whole beat in an empty song that isn't built on anything real.
     private func unprepared(_ ops: [JSON]) -> String? {
         guard app.isBlank, ops.contains(where: { $0["op"].text == "notes" }), ops.contains(where: { $0["op"].text == "drums" }) else {
@@ -244,7 +281,10 @@ import SwiftUI
         }
         var need: [String] = []
         if heardAt == nil {
-            need.append("Hear one or two real songs with the reference tool: the ones they named, or the ones that show this style best.")
+            need.append(
+                (own.map { $0 + " If that's the one this beat is about, that's all it takes. Otherwise hear" } ?? "Hear")
+                    + " one or two real songs with the reference tool: the ones they named, or the ones that show this style best. If you'd rather not fetch one yourself, open show, view reference song, so the musician can listen to it there, and read it with stored true afterwards."
+            )
         }
         if readAt == nil { need.append("Read find, kind craft, for the style.") }
         return need.isEmpty
@@ -424,6 +464,12 @@ import SwiftUI
                 } else if let x = outcome {
                     o += "\n\n" + x
                 }
+                let now = References.underway
+                if !now.isEmpty {
+                    o +=
+                        "\n\nBeing listened to right now: \(now.joined(separator: "; ")). Read it with reference and stored true in about a minute."
+                }
+                if let own { o += "\n\n" + own }
                 return o + byHand
             }
             let r = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, s)
@@ -444,6 +490,13 @@ import SwiftUI
             if ["craft", "how"].contains(a["kind"].text) {
                 readAt = Date()
                 if chat.busy { chat.save() }
+            }
+            // Claude in the app has this in its instructions, and still asked for it in nearly every chat.
+            if a["kind"].text == "how", inside(who) {
+                return "You have this already: it's in your instructions, from HOW A BEAT GETS MADE HERE on."
+            }
+            if a["kind"].text == "craft", a["query"].text != nil {
+                return Craft.find(a["query"].text, whole: !inside(who) || firstTime("craft"))
             }
             let s = app.isOpen ? app.song : nil
             return try Catalog.find(
@@ -590,7 +643,8 @@ import SwiftUI
             }
             let ti = title
             let heard = s
-            let like = target
+            // How the beat differs from the song it's modelled on is worth knowing while it's being made. Through a whole evening of vocals it was told again with every listening.
+            let like = t == nil && inside(who) && !stillNew(beat: app.song) ? nil : target
             // Places are told as they are on the ruler, also when only a stretch was rendered.
             let before = try Changes.stretch(part: a["part"].text ?? sq, bars: a["bars"].text, app.song)?.from ?? 0
             let lines = app.song.meterTrack == nil ? nil : app.song.barLines
@@ -602,16 +656,29 @@ import SwiftUI
                 }
             }.value
         case "reference":
-            let q = a["song"].text ?? ""
-            heardAt = Date()
+            let q = (a["song"].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let only = a["stored"].bool == true
+            if q.isEmpty { return await Task.detached { References.list() }.value }
+            if !only { heardAt = Date() }
             let count: Double? =
                 switch a["count"].text {
                 case "half": 0.5
                 case "double": 2
                 default: nil
                 }
-            let r = try await References.shared.listen(to: q) { w, p in
-                Task { @MainActor in AppModel.shared?.assistant.chat.step(w + "…" + (p > 0 ? " \(Int(p * 100))%" : "")) }
+            let r: (heard: Heard, others: [Found])
+            if only {
+                guard let h = await Task.detached(operation: { References.stored(q) }).value else {
+                    throw AssistError(
+                        "\"\(q)\" isn't stored, and nothing was fetched. The musician can listen to it with show, view reference song.\n"
+                            + References.list())
+                }
+                heardAt = Date()
+                r = (h, [])
+            } else {
+                r = try await References.shared.listen(to: q) { w, p in
+                    Task { @MainActor in AppModel.shared?.assistant.chat.step(w + "…" + (p > 0 ? " \(Int(p * 100))%" : "")) }
+                }
             }
             let bars = try a["bars"].text.map { t -> ClosedRange<Int> in
                 let n = t.split { !$0.isNumber }.compactMap { Int($0) }
@@ -623,10 +690,10 @@ import SwiftUI
             if chat.busy { chat.save() }
             YouTube.shared.wanted = false
             let roots = app.sampleRoots
+            let close = bars == nil ? await Closest.shared.text(r.heard, count: count, roots) : ""
             return await Task.detached {
                 let s = Score(r.heard, count: count)
-                return bars.map { s.exactly($0) } ?? s.text
-                    + "\n" + Alike.text(s, roots)
+                return bars.map { s.exactly($0) } ?? s.text + "\n" + close
                     + (r.others.isEmpty
                         ? ""
                         : "\n\nIf this was the wrong song, call again with one of these links: "

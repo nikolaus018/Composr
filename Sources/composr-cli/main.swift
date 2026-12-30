@@ -305,12 +305,15 @@ case "alike":
         let h = try await References.shared.listen(to: q) { _, _ in }.heard
         print(h.name, h.tune.map { "\($0)" } ?? "no tune")
         let t1 = Date()
-        print(Alike.text(Score(h), roots), String(format: "\n%.1f s", Date().timeIntervalSince(t1)))
+        print(await Closest.shared.text(h, roots), String(format: "\n%.1f s", Date().timeIntervalSince(t1)))
         // alike <song> <beat.composr>: what listen says when a beat is held against it.
         if let b = args.dropFirst(2).first {
             let at = URL(fileURLWithPath: b)
             let beat = try JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json")))
-            print(Ear.listen(beat, store: AudioStore(folder: at.appendingPathComponent("audio")), scope: .song, title: beat.name, like: Score(h).target))
+            print(
+                Ear.listen(
+                    beat, store: AudioStore(folder: at.appendingPathComponent("audio")), scope: .song, title: beat.name,
+                    like: Score(h).target))
         }
     } else {
         print(Alike.check(roots), String(format: "%.1f s", Date().timeIntervalSince(t0)))
@@ -565,8 +568,11 @@ case "vocals":
         print("== \(URL(fileURLWithPath: f).lastPathComponent)")
         func say(_ n: String, _ y: [Float]) {
             print(
-                n.padding(toLength: 22, withPad: " ", startingAt: 0), Hurts.lost(x, y), "| S", Hurts.sibilance(y)?.components(separatedBy: ": ").last ?? "-", "|",
-                VoiceTone.spectrum(y).map { VoiceTone.traits($0).map { "\($0.name) \(String(format: "%+.0f", $0.db))" }.joined(separator: ", ") } ?? "")
+                n.padding(toLength: 22, withPad: " ", startingAt: 0), Hurts.lost(x, y), "| S",
+                Hurts.sibilance(y)?.components(separatedBy: ": ").last ?? "-", "|",
+                VoiceTone.spectrum(y).map {
+                    VoiceTone.traits($0).map { "\($0.name) \(String(format: "%+.0f", $0.db))" }.joined(separator: ", ")
+                } ?? "")
         }
         say("as sung", x)
         for p in VocalPreset.all {
@@ -574,9 +580,12 @@ case "vocals":
             say(p.name, y)
         }
         for (n, r, d) in [
-            ("isolate 80", VoiceRepair(isolate: 0.8), 0.0), ("noise 60", VoiceRepair(), 0.6), ("noise 100", VoiceRepair(), 1), ("room 50", VoiceRepair(room: 0.5), 0),
-            ("breaths 50", VoiceRepair(breaths: 0.5), 0), ("breaths 100", VoiceRepair(breaths: 1), 0), ("pops 50", VoiceRepair(pops: 0.5), 0),
-            ("pops 100", VoiceRepair(pops: 1), 0), ("sibilance 50", VoiceRepair(sibilance: 0.5), 0), ("sibilance 100", VoiceRepair(sibilance: 1), 0),
+            ("isolate 80", VoiceRepair(isolate: 0.8), 0.0), ("noise 60", VoiceRepair(), 0.6), ("noise 100", VoiceRepair(), 1),
+            ("room 50", VoiceRepair(room: 0.5), 0),
+            ("breaths 50", VoiceRepair(breaths: 0.5), 0), ("breaths 100", VoiceRepair(breaths: 1), 0),
+            ("pops 50", VoiceRepair(pops: 0.5), 0),
+            ("pops 100", VoiceRepair(pops: 1), 0), ("sibilance 50", VoiceRepair(sibilance: 0.5), 0),
+            ("sibilance 100", VoiceRepair(sibilance: 1), 0),
             ("usual, all together", VoiceRepair(breaths: 0.5, pops: 0.5, sibilance: 0.5), 0.6),
         ] { say(n, Repair.all(x, r, noise: d)) }
     }
@@ -590,12 +599,18 @@ case "levels":
         func say(_ n: String, _ s: Song) {
             var g: [String: Double] = [:]
             for t in s.parts where !t.mute && t.kind != .bus && t.kind != .master && t.guide != true {
-                let k = s.isVoice(t) ? "voice" : t.kind == .drums ? "drums" : Library.preset(t.sound?.preset ?? "").category == "Bass" ? "bass" : "tunes"
+                let k =
+                    s.isVoice(t)
+                    ? "voice" : t.kind == .drums ? "drums" : Library.preset(t.sound?.preset ?? "").category == "Bass" ? "bass" : "tunes"
                 let m = Exporter.measure(Exporter.render(s, store: st, stem: t.id, tail: 0)).integrated
                 if m > -70 { g[k, default: 0] += pow(10, m / 10) }
             }
             let beat = g.filter { $0.key != "voice" }.values.reduce(0, +)
-            print("  \(n):", ["drums", "bass", "tunes", "voice"].map { k in "\(k) " + (g[k].map { String(format: "%+.1f", 10 * log10($0 / beat)) } ?? "–") }.joined(separator: "  "))
+            print(
+                "  \(n):",
+                ["drums", "bass", "tunes", "voice"].map { k in
+                    "\(k) " + (g[k].map { String(format: "%+.1f", 10 * log10($0 / beat)) } ?? "–")
+                }.joined(separator: "  "))
         }
         print(at.deletingPathExtension().lastPathComponent)
         say("now", s)
@@ -608,7 +623,9 @@ case "mic":
         guard let x = try? AudioFiles.read(URL(fileURLWithPath: f)).channels[0] else { continue }
         for k in stride(from: 0, to: max(0, x.count - 288_000), by: 96_000) {
             guard let m = MicCheck(Array(x[k..<k + 288_000])) else { continue }
-            print(m.hint, String(format: "voice %.0f low %.0f noise %.0f ring %.2f", m.voice, m.low ?? -99, m.noise ?? -99, m.ring ?? 0), URL(fileURLWithPath: f).lastPathComponent)
+            print(
+                m.hint, String(format: "voice %.0f low %.0f noise %.0f ring %.2f", m.voice, m.low ?? -99, m.noise ?? -99, m.ring ?? 0),
+                URL(fileURLWithPath: f).lastPathComponent)
         }
     }
 case "colour":
@@ -620,7 +637,9 @@ case "colour":
     guard let t = s.tracks.first(where: { $0.name == args[2] }) else { break }
     func line(_ n: String, _ v: [Double]?) {
         guard let v else { return print(n, "nothing") }
-        print(n.padding(toLength: 26, withPad: " ", startingAt: 0), v.map { String(format: "%5.1f", $0) }.joined(), "| boom", String(format: "%.1f", VoiceTone.boom(v)), VoiceTone.traits(v).map(\.name))
+        print(
+            n.padding(toLength: 26, withPad: " ", startingAt: 0), v.map { String(format: "%5.1f", $0) }.joined(), "| boom",
+            String(format: "%.1f", VoiceTone.boom(v)), VoiceTone.traits(v).map(\.name))
     }
     line("released songs", VoiceTone.balanced)
     line("as sung", VoiceTone.sung(t.id, in: s, store: st))
@@ -643,13 +662,18 @@ case "voicefx":
         let x = c.map { $0 * Float(pow(10, up / 20)) }
         print("as sung".padding(toLength: 34, withPad: " ", startingAt: 0), Tuner.texture(x))
         for (n, t, set) in [
-            ("tune, amount 0", "tune", ["amount": 0.0]), ("tune, as it comes", "tune", [:]), ("shifter at rest", "shifter", [:]), ("shifter pitch +3", "shifter", ["pitch": 3]),
-            ("shifter formant -3", "shifter", ["formant": -3]), ("pitch 0", "pitch", ["semi": 0, "mix": 1]), ("resonance 50", "resonance", ["amount": 0.5]), ("resonance 100", "resonance", ["amount": 1]),
-            ("leveler", "leveler", [:]), ("exciter", "exciter", [:]), ("doubler, amount 0", "doubler", ["mix": 0]), ("match, nothing set", "match", [:]), ("gate, as it comes", "gate", [:]),
+            ("tune, amount 0", "tune", ["amount": 0.0]), ("tune, as it comes", "tune", [:]), ("shifter at rest", "shifter", [:]),
+            ("shifter pitch +3", "shifter", ["pitch": 3]),
+            ("shifter formant -3", "shifter", ["formant": -3]), ("pitch 0", "pitch", ["semi": 0, "mix": 1]),
+            ("resonance 50", "resonance", ["amount": 0.5]), ("resonance 100", "resonance", ["amount": 1]),
+            ("leveler", "leveler", [:]), ("exciter", "exciter", [:]), ("doubler, amount 0", "doubler", ["mix": 0]),
+            ("match, nothing set", "match", [:]), ("gate, as it comes", "gate", [:]),
             ("compressor 5:1", "comp", ["threshold": -30, "ratio": 5]), ("drive tape 22", "drive", ["type": 1, "drive": 0.22]),
         ] as [(String, String, [String: Double])] {
             let y = Exporter.run([EffectSlot(t, set)], on: [x, x])[0]
-            print(n.padding(toLength: 34, withPad: " ", startingAt: 0), Tuner.texture(y), "|", Hurts.lost(x, y), "| S", Hurts.sibilance(y)?.components(separatedBy: ": ").last ?? "-")
+            print(
+                n.padding(toLength: 34, withPad: " ", startingAt: 0), Tuner.texture(y), "|", Hurts.lost(x, y), "| S",
+                Hurts.sibilance(y)?.components(separatedBy: ": ").last ?? "-")
         }
     }
 case "master":
@@ -670,11 +694,15 @@ case "master":
                 let w = m[k..<k + 144_000]
                 return 20 * log10(Double(w.map(abs).max()! + 1e-9)) - 10 * log10(Double(w.reduce(0) { $0 + $1 * $1 } / 144_000) + 1e-12)
             }.sorted()
-            print("  \(n):", String(format: "%.1f LUFS, peak %.1f, punch %.1f dB |", l.integrated, l.peak, e.isEmpty ? 0 : e[e.count / 2]), b.map { String(format: "%.1f", $0 - b.max()!) }.joined(separator: " "))
+            print(
+                "  \(n):", String(format: "%.1f LUFS, peak %.1f, punch %.1f dB |", l.integrated, l.peak, e.isEmpty ? 0 : e[e.count / 2]),
+                b.map { String(format: "%.1f", $0 - b.max()!) }.joined(separator: " "))
         }
         say("now", s)
         for want in [-14.0, -9] {
-            guard let r = Mastering.run(s, store: st, loudness: want), let i = s.tracks.firstIndex(where: { $0.kind == .master }) else { continue }
+            guard let r = Mastering.run(s, store: st, loudness: want), let i = s.tracks.firstIndex(where: { $0.kind == .master }) else {
+                continue
+            }
             var q = s
             q.tracks[i].effects = r.effects
             q.tracks[i].volume = r.volume
@@ -692,13 +720,18 @@ case "against":
     let top = e.map(\.1).max()!
     let on = e.filter { $0.1 > top * 0.01 }.map(\.0)
     func joined(_ y: [[Float]]) -> Double { Exporter.measure(y.map { c in on.flatMap { c[$0..<$0 + w] } }).integrated }
-    print(String(format: "as a whole %+.1f dB, while singing %+.1f dB", Exporter.measure(voice).integrated - Exporter.measure(beat).integrated, joined(voice) - joined(beat)))
+    print(
+        String(
+            format: "as a whole %+.1f dB, while singing %+.1f dB", Exporter.measure(voice).integrated - Exporter.measure(beat).integrated,
+            joined(voice) - joined(beat)))
 case "sibilance":
     // sibilance <file>…: how loud the S sounds in recordings of a voice alone are, against its loud notes.
     for f in args.dropFirst() {
         guard let x = try? AudioFiles.read(URL(fileURLWithPath: f)).channels else { continue }
         let m = x.count > 1 ? zip(x[0], x[1]).map { ($0 + $1) / 2 } : x[0]
-        print(URL(fileURLWithPath: f).lastPathComponent, Hurts.sibilance(m) ?? "too little", "|", Hurts.moments(m), "|", VoiceTone.spectrum(m).map { VoiceTone.describe(VoiceTone.traits($0)) } ?? "")
+        print(
+            URL(fileURLWithPath: f).lastPathComponent, Hurts.sibilance(m) ?? "too little", "|", Hurts.moments(m), "|",
+            VoiceTone.spectrum(m).map { VoiceTone.describe(VoiceTone.traits($0)) } ?? "")
     }
 case "place":
     // How much louder or quieter a voice would have to be to sit in its beat: place <song.composr>
@@ -744,7 +777,8 @@ case "render":
     let (now, past) = try ProjectStore(url: at).load()
     var s = a[1] == "now" ? now : try past.song(at: a[1])
     for i in s.tracks.indices where s.isVoice(s.tracks[i]) { s.tracks[i].mute = true }
-    try AudioFiles.write(Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio"))), to: URL(fileURLWithPath: a[2]), format: .wav24)
+    try AudioFiles.write(
+        Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio"))), to: URL(fileURLWithPath: a[2]), format: .wav24)
 case "dump":
     // The last moments of a sound, to see why it isn't silent.
     let p = Library.preset(args.last!)
@@ -821,7 +855,9 @@ case "tune":
     print(String(format: "%.1f s of audio in %.2f s", Double(x[0].count) / engineRate, -t0.timeIntervalSinceNow))
     print("before", Tuner.texture(x[0]), Tuner.landing(x[0], key: Key(Int(a[3])!, .minor)))
     print("after ", Tuner.texture(y[0]), Tuner.landing(y[0], key: Key(Int(a[3])!, .minor)))
-    print("colour", VoiceTone.spectrum(x[0])?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? "", "→", VoiceTone.spectrum(y[0])?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? "")
+    print(
+        "colour", VoiceTone.spectrum(x[0])?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? "", "→",
+        VoiceTone.spectrum(y[0])?.map { String(format: "%.0f", $0) }.joined(separator: " ") ?? "")
     if set.strength == 0, set.transpose == 0, set.formant == 0 {
         var e = 0.0
         var d = 0.0

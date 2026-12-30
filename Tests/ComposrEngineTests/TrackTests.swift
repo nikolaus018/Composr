@@ -287,6 +287,50 @@ import Testing
             onTrack: "v", take: AudioFile(id: f, name: f, seconds: 60, channels: 1), offset: 0.5, start: at, beats: long, tempo: 120,
             gain: nil)
     }
+    /// Harmonies in the hooks only don't come along onto a new verse. On every recording, they belong to the voice.
+    @Test func harmoniesOfTheHookStayThere() throws {
+        var s = Self.empty()
+        let verse = try #require(Self.sing(&s, "verse", 0, 28))
+        let hook = try #require(Self.sing(&s, "hook", 32, 28))
+        s.change(clipIn: hook.use) { $0.harmonies = Harmonies([HarmonyVoice(steps: 2)]) }
+        let next = try #require(Self.sing(&s, "verse 2", 64, 28))
+        #expect(s.clip(in: next.use)?.harmonies == nil && s.clip(in: hook.use)?.harmonies != nil)
+        let h = s.clip(in: hook.use)?.harmonies
+        for u in [verse.use, next.use] { s.change(clipIn: u) { $0.harmonies = h } }
+        let last = try #require(Self.sing(&s, "last", 96, 20))
+        #expect(
+            h != nil && s.clip(in: last.use)?.harmonies == h,
+            "\(s.sections.flatMap { $0.parts["v"]?.clips ?? [] }.map { "\($0.takes.map(\.file)) \(String(describing: $0.harmonies))" })")
+    }
+    /// The last word of a verse ran into the hook, covered its first word, and both became one region. That happened five times in two evenings.
+    @Test func aTakeStopsWhereTheNextPartBegins() throws {
+        var s = Self.empty()
+        let hook = try #require(Self.sing(&s, "hook", 64.5, 30))
+        // The verse, sung three beats into the hook.
+        let verse = try #require(Self.sing(&s, "verse", 1, 66.5))
+        #expect(verse.stopped && verse.use != hook.use && s.regions(on: "v").map { [$0.start, $0.end] } == [[1, 64.5], [64.5, 94.5]])
+        let c = try #require(s.clip(in: verse.use))
+        #expect(c.takes.count == 1 && c.fadeOut == 0.04 && abs((c.takes[0].sung?.to ?? 0) - (0.5 + 66.5 / 2)) < 1e-9)
+        // Sung again over the first try, it's another take of the verse and still ends there.
+        let again = try #require(Self.sing(&s, "again", 2, 64))
+        #expect(again.stopped && again.take == 2 && again.use == verse.use && s.regions(on: "v").count == 2)
+        // The hook itself sung again from its pickup on is a take of the hook.
+        let new = try #require(Self.sing(&s, "new hook", 64, 28))
+        #expect(!new.stopped && new.take == 2 && s.regions(on: "v").count == 2, "\(s.regions(on: "v").map { [$0.start, $0.end] })")
+        // Only the beginning of the hook, after a short lead: that's meant for the hook.
+        var h = Self.empty()
+        let one = try #require(Self.sing(&h, "hook", 64, 30))
+        let start = try #require(Self.sing(&h, "start", 61.5, 6))
+        #expect(!start.stopped && start.use == one.use && h.regions(on: "v").count == 1)
+        // Chosen bars are filled to their end.
+        var p = Self.empty()
+        _ = Self.sing(&p, "hook", 64.5, 30)
+        let k = p.keep(
+            onTrack: "v", take: AudioFile(id: "x", name: "x", seconds: 60, channels: 1), offset: 0, start: 32, beats: 34, tempo: 120,
+            gain: nil,
+            exact: true)
+        #expect(k?.stopped == false && p.regions(on: "v").count == 1)
+    }
     /// Deleted to be sung again: what's sung there is set up as it was there, whatever the newest take on the track had.
     @Test func aPlaceKeepsItsSetup() throws {
         var s = Self.empty()
@@ -299,10 +343,13 @@ import Testing
                 $0.gain = at / 16
             }
         }
-        func strength(_ s: Song, _ at: Double) -> Double? { s.regions(on: "v").first { abs($0.start - at) < 0.01 }.flatMap { s.clip(in: $0.use.id) }?.tuning.strength }
+        func strength(_ s: Song, _ at: Double) -> Double? {
+            s.regions(on: "v").first { abs($0.start - at) < 0.01 }.flatMap { s.clip(in: $0.use.id) }?.tuning.strength
+        }
         func again(_ s: inout Song, _ m: SungBefore, _ at: Double) {
             _ = s.keep(
-                onTrack: "v", take: AudioFile(id: "n\(at)", name: "n", seconds: 60, channels: 1), offset: 0, start: at + 0.4, beats: 12, tempo: 120, gain: nil,
+                onTrack: "v", take: AudioFile(id: "n\(at)", name: "n", seconds: 60, channels: 1), offset: 0, start: at + 0.4, beats: 12,
+                tempo: 120, gain: nil,
                 style: m.style(on: "v", from: at + 0.4, to: at + 12.4))
         }
         // One of them goes, and is sung again.
@@ -352,10 +399,10 @@ import Testing
         let k = s.clip(in: a!.use)!
         #expect(r.start == 4 && r.length == 20 && k.takes[0].offset == 0.5 - 2 && k.takes[1].offset == 0.5)
         #expect(k.compRegions.map(\.take.name) == ["Take 2", "Take 1"] && k.compRegions[1].start == 12, "\(k.compRegions)")
-        // Across both: the second one becomes a take as well, and is still heard where nothing covers it.
-        let d = Self.sing(&s, "d", 18, 24)
+        // Across both, far into the second one: that becomes a take as well, and is still heard where nothing covers it.
+        let d = Self.sing(&s, "d", 18, 28)
         #expect(d?.use == a?.use && s.regions(on: "v").count == 1 && s.clip(in: a!.use)!.takes.count == 4)
-        #expect(s.region(a!.use)!.end == 48 && s.clip(in: a!.use)!.compRegions.last!.start == 38, "\(s.clip(in: a!.use)!.compRegions)")
+        #expect(s.region(a!.use)!.end == 48 && s.clip(in: a!.use)!.compRegions.last!.start == 42, "\(s.clip(in: a!.use)!.compRegions)")
         // Going on where it ends, with a breath over it, begins a new region.
         let e = Self.sing(&s, "e", 47, 16)
         #expect(e?.use != a?.use && s.region(a!.use)!.end == 47)

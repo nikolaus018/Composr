@@ -133,7 +133,7 @@ Ask in your own words: "drums that answer my piano", "three darker basslines", "
 | Tool | |
 |---|---|
 | `look`, `find`, `listen` | Read the song, search sounds and grooves, measure the mix |
-| `reference` | Hear a real song and write down what it's made of |
+| `reference` | Hear a real song and write down what it's made of. With `stored` it only reads songs heard before and never goes online |
 | `change`, `suggest`, `undo` | Edit, offer ideas to try, take its own changes back |
 | `lyrics` | Read your words, offer rhymes and lines beside them |
 | `samples` | Find and use samples, kits and loops; bring in a finished song as its instruments; save a block as a sample |
@@ -148,7 +148,8 @@ counterpart here.
 ### Reference songs
 "Make a beat that feels like …" works from the song itself. Name one, paste a YouTube, SoundCloud or Bandcamp link, or choose a file. Composr
 separates the instruments on your Mac and writes down tempo, swing, key, chords, drums, bass and layout. It also measures how the
-melodic parts sound and ranks its own sounds and the loops on your Mac by how close they come. Listening keeps no recording, and
+melodic parts sound and ranks its own sounds and the loops on your Mac by how close they come. An assistant that doesn't fetch songs itself can
+read the ones you listened to in that window. Listening keeps no recording, and
 the main tune of a new beat is new unless you ask for that very one.
 
 **Add to Song** brings in the recording itself, taken apart into voice, drums, bass and what else plays, each on a track of its own with its bars

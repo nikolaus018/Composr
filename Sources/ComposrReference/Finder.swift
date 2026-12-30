@@ -163,9 +163,10 @@ public enum Finder {
     }
     /// How well a result is what was asked for. Covers, live and slowed versions only count when they were named.
     /// The words that tell a song from others. "German rap" or "official audio" says nothing about which one is meant.
+    static func plain(_ s: String) -> String { s.lowercased().folding(options: .diacriticInsensitive, locale: nil) }
     static func words(_ s: String) -> Set<String> {
         let all = Set(
-            s.lowercased().folding(options: .diacriticInsensitive, locale: nil).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            plain(s).split { !$0.isLetter && !$0.isNumber }.map(String.init)
         ).subtracting(["by", "the", "a", "from", "song", "ft", "feat"])
         let told = all.subtracting([
             "german", "deutsch", "deutschrap", "rap", "hip", "hop", "hiphop", "official", "audio", "video", "lyrics", "lyric", "music",
@@ -337,7 +338,7 @@ public actor References {
         let e = ProcessInfo.processInfo.environment["COMPOSR_HOME"].map { URL(fileURLWithPath: $0) } ?? Folders.support
         return e.appendingPathComponent("References")
     }
-    private nonisolated static func file(_ id: String) -> URL {
+    nonisolated static func file(_ id: String) -> URL {
         folder.appendingPathComponent(
             String(
                 id.unicodeScalars.map {
@@ -351,13 +352,13 @@ public actor References {
     }
 
     /// Songs heard before, the latest first.
-    public nonisolated static func recent() -> [Heard] {
+    public nonisolated static func recent(_ most: Int = 20) -> [Heard] {
         let f =
             ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { $0.pathExtension == "json" }.map {
                 ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
             }
-        return f.sorted { $0.1 > $1.1 }.prefix(20).compactMap {
+        return f.sorted { $0.1 > $1.1 }.prefix(most).compactMap {
             (try? Data(contentsOf: $0.0)).flatMap { try? JSONDecoder().decode(Heard.self, from: $0) }
         }.filter { $0.version == Heard.current }
     }
@@ -379,7 +380,7 @@ public actor References {
             guard let a = try? FileManager.default.attributesOfItem(atPath: path) else { throw AssistError("There's no file at \(path).") }
             let id = "file-\(u.lastPathComponent)-\(a[.size] ?? 0)-\(Int((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0))"
             return (
-                try await hear(id, voice) {
+                try await hear(id, u.deletingPathExtension().lastPathComponent, voice) {
                     let (x, cut) = try Finder.read(u)
                     return try Hearing.hear(
                         x, title: u.deletingPathExtension().lastPathComponent, artist: "", link: nil, cut: cut, say: say)
@@ -389,13 +390,8 @@ public actor References {
         say("Looking for the song", 0)
         if let f = try await Task.detached(operation: { try Finder.link(t) }).value { return (try await hearing(f, voice, say), []) }
         // Asked for by name again, a song that was heard before answers at once.
-        let want = Finder.words(t)
-        if let k = Self.recent().first(where: { h in
-            guard !voice || h.voice != nil || !h.sung else { return false }
-            let n = Finder.words(h.title)
-            let all = n.union(Finder.words(h.artist))
-            return want.isSubset(of: all) && !want.isDisjoint(with: n) || n.count > 1 && n.isSubset(of: want)
-        }) {
+        let l = Self.recent(.max).filter { !voice || $0.voice != nil || !$0.sung }
+        if let k = Finder.pick(l.map { ($0.title, $0.artist) }, t).map({ l[$0] }) {
             // Heard before its sound was measured: once more, if it can still be had.
             if !k.measured, let l = k.link {
                 let f = Found(
@@ -440,7 +436,9 @@ public actor References {
     }
     /// The sound of a song, to put it into one of yours. It's listened to first, so its tempo and bars are known, and fetched once more, because the sound isn't kept.
     /// - Returns: two channels at the engine's rate, at most seven minutes.
-    public func recording(of what: String, say: @escaping @Sendable (String, Double) -> Void) async throws -> (heard: Heard, sound: [[Float]]) {
+    public func recording(of what: String, say: @escaping @Sendable (String, Double) -> Void) async throws -> (
+        heard: Heard, sound: [[Float]]
+    ) {
         let h = try await listen(to: what, say: say).heard
         try Task.checkCancellation()
         say("Fetching \(h.title)", 0)
@@ -463,7 +461,7 @@ public actor References {
         do { return try await hearing(f, false, say) } catch let e as Unfetched { throw AssistError(e.message) }
     }
     private func hearing(_ f: Found, _ voice: Bool, _ say: @escaping @Sendable (String, Double) -> Void) async throws -> Heard {
-        try await hear(f.id, voice) {
+        try await hear(f.id, f.name, voice) {
             say("Fetching \(f.title)", 0)
             let (x, cut) = try Finder.fetch(f)
             return try Hearing.hear(x, title: f.title, artist: f.artist, link: f.link, cut: cut, say: say)
@@ -471,7 +469,7 @@ public actor References {
     }
     /// One song at a time takes the graphics chip, and the same song is never listened to twice.
     private var last: Task<Heard, Error>?
-    private func hear(_ id: String, _ voice: Bool, _ f: @escaping @Sendable () throws -> Heard) async throws -> Heard {
+    private func hear(_ id: String, _ name: String, _ voice: Bool, _ f: @escaping @Sendable () throws -> Heard) async throws -> Heard {
         let old = Self.kept(id).flatMap { !voice || $0.voice != nil || !$0.sung ? $0 : nil }
         if let old, old.measured { return old }
         if let b = busy[id] { return try await b.value }
@@ -489,7 +487,11 @@ public actor References {
         }
         busy[id] = t
         last = t
-        defer { busy[id] = nil }
+        Self.began(id, name)
+        defer {
+            busy[id] = nil
+            Self.ended(id)
+        }
         do { return try await t.value } catch {
             // What was heard back then is better than nothing.
             if let old { return old }

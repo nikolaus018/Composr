@@ -92,7 +92,8 @@ struct HarmonySection: View {
     var clip: AudioClip, change: ClipChange
     var body: some View {
         let h = clip.harmonies ?? Harmonies()
-        let bar = app.barHere
+        // In bars as on the ruler, also when the region lies later in the song.
+        let here = (app.useID.flatMap { app.song.origin(of: $0) } ?? 0) + clip.start
         SwiftUI.Section("Harmonies") {
             ForEach(h.voices) { v in
                 DisclosureGroup {
@@ -130,8 +131,12 @@ struct HarmonySection: View {
                     Text("Chords").tag(true)
                 }.help("Scale keeps the same distance to your voice. Chords follows the chord that’s playing")
                 LabeledContent("Bars") {
-                    Field(prompt: "All", value: h.bars(start: clip.start, bar: bar), width: 120) { t in
-                        guard let s = Harmonies.bars(t, start: clip.start, bar: bar) else { return false }
+                    Field(prompt: "All", value: h.bars(start: here, number: app.song.bar), width: 120) { t in
+                        guard let s = Harmonies.bars(t, start: here, beat: { app.song.beat(bar: $0) }) else { return false }
+                        // Bars where this recording isn't would silence them without a word.
+                        guard s.isEmpty == t.allSatisfy(\.isWhitespace), s.allSatisfy({ $0.from < clip.length - 0.01 }) else {
+                            return false
+                        }
                         change(nil) { $0.harmonies?.only = s.isEmpty ? nil : s }
                         return true
                     }

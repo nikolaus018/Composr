@@ -14,7 +14,7 @@ if [ ! -e $T ] || [ build/Composr.app/Contents/MacOS/Composr -nt $T/Contents/Mac
 fi
 rmdir $L 2> /dev/null; [ "$1" = copy ] && exit
 run() {
-  mkdir -p testhome/$2; [[ $1 = assist || $1 = window ]] && rm -rf testhome/$2/*.(composr)(N) testhome/$2/Exports
+  mkdir -p testhome/$2; [[ $1 != shots && $1 != mic ]] && rm -rf testhome/$2/*.(composr)(N) testhome/$2/Exports
   # Each has settings of its own. When all copies shared them, a random user could switch something off for everyone.
   local A=build/copies/$2.app id=win.ringtwo.composr.test.$2 c
   if [ ! -e $A ] || [ $T/Contents/MacOS/Composr -nt $A/Contents/MacOS/Composr ]; then
@@ -24,7 +24,7 @@ run() {
   defaults delete $id > /dev/null 2>&1
   COMPOSR_SOCKET=/tmp/composr-test-$$-$2.sock COMPOSR_SELFTEST=$1 COMPOSR_HOME="$PWD/testhome/$2" $A/Contents/MacOS/Composr -ApplePersistenceIgnoreState YES; c=$?
   # Nothing of it stays on this Mac.
-  defaults delete $id > /dev/null 2>&1; rm -f ~/Library/Preferences/$id.plist
+  defaults delete $id > /dev/null 2>&1; rm -f ~/Library/Preferences/$id.plist; rm -rf ~/Library/Caches/$id
   return $c
 }
 if [ "$1" = mic ]; then run mic self; exit; fi

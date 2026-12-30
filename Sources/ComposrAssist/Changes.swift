@@ -4,6 +4,19 @@ import Foundation
 
 /// Applies a list of requests to a song: all of them, or none.
 public enum Changes {
+    /// How a track gets another sound. The op called sound only turns knobs, and an assistant once tried it three ways without being told.
+    private static func another(_ n: String) -> String {
+        "To give a track another sound or drum kit, use the op edit_track with sound: \"\(n)\"."
+    }
+    /// What somebody probably wanted who used a field that isn't there.
+    private static func meant(_ op: String, _ extra: [String]) -> String {
+        if op == "balance" { return " It sets the level of every track by itself. For one track use edit_track with volume, in dB." }
+        let names = ["sound", "preset", "kit", "instrument"]
+        guard extra.contains(where: names.contains) else { return "" }
+        return op == "sound"
+            ? " " + another("its exact name")
+            : ["add_track", "edit_track"].contains(op) ? " The name of an instrument or a drum kit goes in \"sound\"." : ""
+    }
     /// - Returns: one line per request saying what is now true, with anything worth a second look.
     @discardableResult public static func apply(
         _ list: [JSON], to song: inout Song, _ focus: Focus, volumes: [ID: Double]? = nil, store: AudioStore? = nil
@@ -22,7 +35,8 @@ public enum Changes {
                 ? nil
                 : (
                     i,
-                    "Change \(i + 1) (\(op)) doesn't take \(extra.map { "\"\($0)\"" }.joined(separator: " or ")). It takes: \((f.keys + more.filter { !f.keys.contains($0) }).joined(separator: ", "))."
+                    "Change \(i + 1) (\(op)) doesn't take \(extra.map { "\"\($0)\"" }.joined(separator: " or ")). \(f.keys.isEmpty ? "It takes nothing." : "It takes: \((f.keys + more.filter { !f.keys.contains($0) }).joined(separator: ", ")).")"
+                        + meant(op, extra) + (f.keys.isEmpty ? "" : " find with kind ops and query \"\(op)\" explains them.")
                 )
         }
         if let first = slips.first {
@@ -954,12 +968,15 @@ public enum Changes {
                     throw AssistError("\(t.name) is made of recordings in this song, so only this song can play it.")
                 }
                 Shelf.change { $0.sounds = ($0.sounds ?? [:]).merging([n: SavedSound(t)]) { $1 } }
-                c.said = "The sound of \(t.name) is kept for every song as \(n)"
+                c.said = "The sound of \(t.name) is kept for every song as \(n). The musician finds it under My Sounds in the browser"
                 return
             }
             if let q = c.text("use") {
                 let all = Shelf.now.soundNames
                 guard let n = all.first(where: { $0.lowercased() == q.lowercased() }), let s = Shelf.now.sounds?[n] else {
+                    if let p = Library.presets.first(where: { $0.name.lowercased() == q.lowercased() }) {
+                        throw AssistError("\(p.name) isn't one of the musician's saved sounds but one of Composr's own. " + another(p.name))
+                    }
                     throw AssistError(
                         "There's no saved sound called \"\(q)\". "
                             + (all.isEmpty ? "None are saved yet." : "Saved: \(all.joined(separator: ", "))."))
@@ -986,7 +1003,7 @@ public enum Changes {
                 case .macro(let i, let name, let sp):
                     guard let n = v.number ?? v.text.flatMap({ Double($0.replacingOccurrences(of: "%", with: "")) }), (0...100).contains(n)
                     else { throw AssistError("\(name) goes from 0 to 100.") }
-                    try c.edit(t.id) { $0.sound?.macros[i] = n / 100 }
+                    try c.edit(t.id) { if $0.sound != nil { p.turn(i, to: n / 100, &$0.sound!) } }
                     did.append("\(name) \(Int(n))%" + (sp.map { " (\($0.text($0.value(Float(n / 100)))))" } ?? ""))
                 case .param(let sp):
                     let n = try Value.parse(v, sp)
@@ -994,7 +1011,10 @@ public enum Changes {
                     did.append("\(sp.group.isEmpty ? "" : sp.group + " ")\(sp.name) \(sp.text(Float(n)))")
                 }
             }
-            guard !did.isEmpty else { throw AssistError("\"set\" maps controls to values, like {\"Brightness\": 60}.") }
+            guard !did.isEmpty else {
+                let n = c.text("set").flatMap { q in Library.presets.first { $0.name.lowercased() == q.lowercased() }?.name }
+                throw AssistError("\"set\" maps controls to values, like {\"Brightness\": 60}. " + another(n ?? "its exact name"))
+            }
             c.said = "\(t.name) sound: " + did.joined(separator: ", ")
         },
         "channel_preset": Op(keys: ["track", "save", "use", "forget", "new_voices"]) { c in
@@ -1033,7 +1053,7 @@ public enum Changes {
                 Shelf.change { $0.channels = ($0.channels ?? [:]).merging([n: x]) { $1 } }
                 c.said =
                     "The whole channel \(t.name) is kept for every song as \(n): effects, sends, level"
-                    + (t.kind == .audio ? ", pitch correction and repairs" : "")
+                    + (t.kind == .audio ? ", pitch correction and repairs" : "") + ". \(Describe.whereSaved)"
                 return
             }
             let n = try kept(c.need("use"))
@@ -1091,6 +1111,16 @@ public enum Changes {
             "save_settings",
         ]) { c in
             let t = try c.track(any: true)
+            // {add: "Reverb", settings: {…}} came from an assistant that guessed. The effect was added, and its values were dropped without a word.
+            if c.text("effect") == nil, let n = c.text("add"), n.lowercased() != "true", var o = c.o.object {
+                o["effect"] = .string(n)
+                o["add"] = true
+                c.o = .object(o)
+            }
+            let values = (c.o["settings"].object ?? [:]).merging(c.o["set"].object ?? [:]) { $1 }
+            for k in ["set", "settings"] where !c.o[k].isNull && c.o[k].object == nil && (k == "set" || c.o[k].text == nil) {
+                throw AssistError("\"\(k)\" maps controls to values, like {\"Mix\": \"20%\"}.")
+            }
             let k = try effect(c.need("effect"))
             let same = t.effects.filter { $0.type == k.id }
             let w = Int(try c.number("which", 1...20) ?? 1)
@@ -1122,7 +1152,7 @@ public enum Changes {
                 e.params = Shelf.now.settings[k.id]?[n] ?? ready.first { $0.name == n }?.params ?? [:]
                 did.append("settings \(n)")
             }
-            for (n, v) in (c.o["set"].object ?? [:]).sorted(by: { $0.key < $1.key }) {
+            for (n, v) in values.sorted(by: { $0.key < $1.key }) {
                 let sp = try spec(n, k)
                 let x = try Value.parse(v, sp)
                 e.params[sp.id] = x
@@ -1526,7 +1556,7 @@ public enum Controls {
     }
     static func title(_ id: String, _ t: Track, _ s: Song) -> Target? {
         let p = id.split(separator: ".", maxSplits: 2).map(String.init)
-        switch p[0] {
+        switch p.first ?? "" {
         case "volume", "pan": return try? target(p[0], t, s)
         case "send" where p.count > 1: return s.track(p[1]).flatMap { try? target("\($0.name) send", t, s) }
         case "macro" where p.count > 1:

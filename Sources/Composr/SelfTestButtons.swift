@@ -269,12 +269,13 @@ extension SelfTest {
             a.madeUpPitch = { from + (to - from) * min(1, Date().timeIntervalSince(t) / 2) }
             a.tuner()
         case "draw":
-            // draw <file.png>: every other window of the app, drawn by itself, for when the display is asleep. Glass and materials are missing in it.
+            // draw <file.png> [all]: every other window of the app, or this one too, drawn by itself, for when the display is asleep. Glass and materials are missing in it.
             var n = 0
-            for x in NSApp.windows where x.isVisible && x != w {
+            for x in NSApp.windows where x.isVisible && (x != w || p.count > 2) {
                 guard let v = x.contentView, v.bounds.width > 100, let b = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
                 v.cacheDisplay(in: v.bounds, to: b)
-                try? b.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p[1].replacingOccurrences(of: ".png", with: "\(n).png")))
+                try? b.representation(using: .png, properties: [:])?.write(
+                    to: URL(fileURLWithPath: p[1].replacingOccurrences(of: ".png", with: "\(n).png")))
                 n += 1
             }
             return "\(n) drawn"
@@ -451,8 +452,11 @@ extension SelfTest {
         // Messages that otherwise need a full disk or a long wait: `message text`, `broken text`, `busy 0.4 text`.
         case "reference":
             // The window for reference songs, photographed without ever being opened: `reference`, or `reference heard`.
-            let v = NSHostingView(rootView: ReferenceView(p.count > 1 ? References.recent().first : nil).environment(a).background(Color(nsColor: .windowBackgroundColor)))
-            let x = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+            let v = NSHostingView(
+                rootView: ReferenceView(p.count > 1 ? References.recent().first : nil).environment(a).background(
+                    Color(nsColor: .windowBackgroundColor)))
+            let x = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 580, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
             x.isReleasedWhenClosed = false
             x.contentView = v
             await wait(1)

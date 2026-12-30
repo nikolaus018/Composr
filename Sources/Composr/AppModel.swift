@@ -1582,7 +1582,12 @@ enum PartTab: String, CaseIterable {
             choosing.toggle()
         }
     }
-    func setMacro(_ i: Int, _ v: Double) { editTrack(nil, "macro\(i)") { $0.sound?.macros[i] = v } }
+    func setMacro(_ i: Int, _ v: Double) {
+        editTrack(nil, "macro\(i)") { t in
+            guard let s = t.sound else { return }
+            (s.sampler != nil ? Preset.userAudio : Library.preset(s.preset)).turn(i, to: v, &t.sound!)
+        }
+    }
     func setParam(_ id: String, _ v: Double) { editTrack(nil, "param" + id) { $0.sound?.params[id] = v } }
 
     // MARK: Transport
@@ -1857,11 +1862,12 @@ enum PartTab: String, CaseIterable {
         let input = track?.input ?? 0
         if madeUpTake != nil { engine.play(from: from, countIn: countInBeats(at: from)) }
         guard
-            madeUpTake != nil || engine.record(
-                from: from, countIn: countInBeats(at: from), loop: round, spool: unfinished("caf"),
-                channels: recordsOn.count > 1
-                    ? recordsOn.map(\.input).min()!...recordsOn.map { $0.input + ($0.stereoInput ? 1 : 0) }.max()!
-                    : track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input)
+            madeUpTake != nil
+                || engine.record(
+                    from: from, countIn: countInBeats(at: from), loop: round, spool: unfinished("caf"),
+                    channels: recordsOn.count > 1
+                        ? recordsOn.map(\.input).min()!...recordsOn.map { $0.input + ($0.stereoInput ? 1 : 0) }.max()!
+                        : track?.stereoInput == true ? input...input + 1 : input < 2 && engine.inputChannels > 1 ? 0...1 : input...input)
         else {
             // Nothing was begun, so nothing of it may stay: not the beat that goes on for ever, nor the bars that were to be sung again.
             direct = false
@@ -2003,7 +2009,8 @@ enum PartTab: String, CaseIterable {
         playing = false
         engine.metronome(metronome)
         let all = recordsOn
-        let got = madeUpTake.map { [$0(recordingFrom)] } ?? (all.isEmpty ? [] : engine.finishRecordings(all.map { ($0.input, $0.stereoInput) }))
+        let got =
+            madeUpTake.map { [$0(recordingFrom)] } ?? (all.isEmpty ? [] : engine.finishRecordings(all.map { ($0.input, $0.stereoInput) }))
         let lowered = !singingOn.isEmpty && beatWhileRecording < 0
         singingOn = []
         if direct || lowered {
@@ -2166,7 +2173,8 @@ enum PartTab: String, CaseIterable {
                         ?? (abs(tempo - own) < 1e-6 ? [] : [(at: 0, to: 0), (at: secs, to: secs * own / tempo)])
                     kept = s.keep(
                         onTrack: t.id, take: file, offset: max(0, offset), start: at, beats: long, tempo: tempo, gain: even,
-                        use: !faint, bent: bent, style: before.style(on: t.id, from: at, to: end))
+                        use: !faint, bent: bent, style: before.style(on: t.id, from: at, to: end),
+                        exact: bars != nil)
                 }
             }
         }
@@ -2195,8 +2203,11 @@ enum PartTab: String, CaseIterable {
                 : "That take is almost silent. Turn the microphone up a little."
         } else if sung.count > 1 {
             notice = "Kept \(sung.count) takes. You hear the last one; pick the best parts of each below."
-        } else if kept.take > 1, bars == nil {
-            offerOverlap(kept, t.id, earlier, start)
+        } else {
+            if kept.take > 1, bars == nil { offerOverlap(kept, t.id, earlier, start) }
+            if kept.stopped {
+                notice = "The end of your take runs into the next part, so it stops there. Pull its right edge to hear the rest."
+            }
         }
         if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }
         reload(jump: r.startBeat)

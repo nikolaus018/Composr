@@ -28,6 +28,8 @@ final class FMInstrument: Instrument, @unchecked Sendable {
                 ParamSpec("vel\(i)", "Velocity", 0, 1, 0.5, .linear, "%", group: g),
             ]
         }
+        // Brings the fourth operator in where it's off, so there's something to growl. Behind the others, whose places are counted.
+        o.append(ParamSpec("growl", "Growl", 0, 1, 0, .linear, "%", group: "Voice"))
         return o
     }()
     struct Voice {
@@ -75,7 +77,8 @@ final class FMInstrument: Instrument, @unchecked Sendable {
     override func render(_ i: Int, _ l: Buf, _ r: Buf, _ n: Int) -> Bool {
         var v = vs[i]
         let rt = FMInstrument.routing(Int(params[0]))
-        let feedback = params[1] * 0.35
+        let growl = params[FMInstrument.base + 4 * FMInstrument.opFields]
+        let feedback = max(params[1], growl * 0.8) * 0.35
         let bright = params[2]
         v.e.0.set(op(0, 3), op(0, 4), op(0, 5), op(0, 6))
         v.e.1.set(op(1, 3), op(1, 4), op(1, 5), op(1, 6))
@@ -91,7 +94,7 @@ final class FMInstrument: Instrument, @unchecked Sendable {
         for k in 0..<4 {
             inc[k] = min(0.48, hz * op(k, 0) * exp2(op(k, 1) / 1200) / sr)
             let vs = op(k, 7)
-            let g = op(k, 2) * (1 - vs + vs * v.vel)
+            let g = min(1, op(k, 2) + (k == 3 ? growl * 0.8 : 0)) * (1 - vs + vs * v.vel)
             // High modulators on high notes would fold over; ease them off instead.
             lev[k] = rt.out[k] > 0 ? g : 0
             depth[k] = rt.out[k] > 0 ? 0 : g * g * 1.6 * bright * min(1, 0.32 / max(0.02, inc[k]))

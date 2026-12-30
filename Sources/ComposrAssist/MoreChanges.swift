@@ -681,11 +681,21 @@ extension Changes {
             }
             if let b = c.o["harmonies_bars"].text {
                 guard x.harmonies != nil else { throw AssistError("There are no harmonies on it yet.") }
-                guard let s = b.lowercased() == "all" ? [] : Harmonies.bars(b, start: x.start, bar: L) else {
-                    throw AssistError("\"harmonies_bars\" is like \"9-16, 33-40\", bars of the pattern, or \"all\".")
+                let all = b.lowercased() == "all"
+                guard let s = all ? [] : harmonyBars(b, x, c.song), all || !b.allSatisfy({ $0.isWhitespace || $0 == "," }) else {
+                    throw AssistError(
+                        "\"harmonies_bars\" is like \"9-16, 33-40\", bars \(c.song.isTracked ? "of the song" : "of the pattern"), or \"all\"."
+                    )
                 }
-                x.harmonies?.only = s.isEmpty ? nil : s
-                did.append(s.isEmpty ? "harmonies all through" : "harmonies in bars \(x.harmonies!.bars(start: x.start, bar: L))")
+                guard all || !s.isEmpty else {
+                    let a = Notation.before + x.start
+                    let n = c.song.isTracked ? (c.song.bar(a), c.song.bar(a + x.length)) : (x.start / L + 1, (x.start + x.length) / L + 1)
+                    throw AssistError(
+                        "\(x.name) lies at bars \(Notation.short(n.0, 2)) to \(Notation.short(n.1, 2)), so harmonies in bars \(b) would never be heard."
+                    )
+                }
+                x.harmonies?.only = all ? nil : s
+                did.append(all ? "harmonies all through" : "harmonies in bars \(Describe.harmonyBars(x.harmonies!, x, c.song))")
             }
             if let n = c.text("align_to") {
                 if n.lowercased() == "none" {

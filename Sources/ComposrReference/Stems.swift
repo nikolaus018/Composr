@@ -33,8 +33,27 @@ public enum Models {
         "This copy of Composr was built without the models that listen to songs, so it can't hear references. The README says how to add them. Everything else works."
     )
     public static var ready: Bool { names.allSatisfy { find($0) != nil } }
+    /// Core ML translates the models for this Mac's chip when they're first used and keeps the result, a third of a gigabyte. It does so again after every update of Composr, and never throws the old ones away: 14 updates had left almost 5 GB behind.
+    /// - Returns: whether something was cleared.
+    @discardableResult static func clear(_ caches: URL, for now: String) -> Bool {
+        let mark = caches.appendingPathComponent("models.txt")
+        guard (try? String(contentsOf: mark, encoding: .utf8)) != now else { return false }
+        try? FileManager.default.removeItem(at: caches.appendingPathComponent("com.apple.e5rt.e5bundlecache"))
+        try? FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+        try? now.write(to: mark, atomically: true, encoding: .utf8)
+        return true
+    }
+    /// Once, before the first model is loaded. What this version needs is made anew right after that.
+    private static let cleared: Void = {
+        guard Bundle.main.bundleURL.pathExtension == "app", let id = Bundle.main.bundleIdentifier, let u = find(names[0]),
+            let c = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return }
+        let made = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0
+        clear(c.appendingPathComponent(id), for: "\(MCP.version) \(Int(made))")
+    }()
     static func load(_ n: String) throws -> MLModel {
         guard let u = find(n) else { throw missing }
+        _ = cleared
         let c = MLModelConfiguration()
         c.computeUnits = .cpuAndGPU
         return try MLModel(contentsOf: u, configuration: c)

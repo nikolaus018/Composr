@@ -99,7 +99,9 @@ public enum Notation {
             if c == "[" { depth += 1 } else if c == "]" { depth -= 1 }
             flat.append(depth > 0 && c == "," ? " " : c)
         }
-        guard word == nil else { throw AssistError("A syllable is missing its closing quote: \"\(word!.prefix(20))\". Write 1:1 E3 0.5 \"walk-\".") }
+        guard word == nil else {
+            throw AssistError("A syllable is missing its closing quote: \"\(word!.prefix(20))\". Write 1:1 E3 0.5 \"walk-\".")
+        }
         for raw in flat.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }) {
             let item = raw.trimmingCharacters(in: .whitespaces)
             if item.isEmpty { continue }
@@ -250,7 +252,11 @@ enum Value {
         case "ms": v /= 1000
         case "khz", "k": v *= 1000
         case "%": if s.unit == "%" { v /= 100 }
-        case "": if s.unit == "%", abs(v) > 1 { v /= 100 }
+        case "":
+            if s.unit == "%", abs(v) > 1 { v /= 100 }
+            // "Pre-delay 10" means milliseconds, "Frequency 8" kilohertz: nothing else is possible there.
+            if s.unit == "s", v > Double(s.max), v / 1000 <= Double(s.max) { v /= 1000 }
+            if s.unit == "Hz", v > 0, v < Double(s.min), (Double(s.min)...Double(s.max)).contains(v * 1000) { v *= 1000 }
         default: break
         }
         guard v >= Double(s.min) - 0.0001 * abs(Double(s.min)) - 1e-6, v <= Double(s.max) * 1.0001 + 1e-6 else { throw bad() }

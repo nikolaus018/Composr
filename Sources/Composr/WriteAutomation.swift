@@ -52,6 +52,12 @@ extension Track {
         if let a = sound, let b = o.sound, a.macros != b.macros {
             for (i, v) in b.macros where a.macros[i] != v { d.append(("macro.\(i)", v)) }
         }
+        if let a = sound, let b = o.sound, a.preset == b.preset, a.params != b.params {
+            let p = b.sampler != nil ? Preset.userAudio : Library.preset(b.preset)
+            for i in p.macros.indices where p.stand(i, b) != nil && p.level(i, a) != p.level(i, b) {
+                d.append(("macro.\(i)", p.level(i, b)))
+            }
+        }
         for e in o.effects {
             guard let was = effects.first(where: { $0.id == e.id }), was.params != e.params, let k = EffectKind.find(e.type) else {
                 continue
@@ -70,7 +76,13 @@ extension Track {
         case "volume": volume = o.volume
         case "pan": pan = o.pan
         case "send": sends[q[1]] = o.sends[q[1]]
-        case "macro": if let i = Int(q[1]) { sound?.macros[i] = o.sound?.macros[i] }
+        case "macro":
+            if let i = Int(q[1]) {
+                sound?.macros[i] = o.sound?.macros[i]
+                if let s = o.sound, let k = (s.sampler != nil ? Preset.userAudio : Library.preset(s.preset)).stand(i, s) {
+                    sound?.params[k] = s.params[k]
+                }
+            }
         case "fx":
             if let i = effects.firstIndex(where: { $0.id == q[1] }) {
                 effects[i].params[q[2]] = o.effects.first { $0.id == q[1] }?.params[q[2]]

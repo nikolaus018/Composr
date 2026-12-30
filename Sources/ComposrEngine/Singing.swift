@@ -120,7 +120,9 @@ public struct Singing: Sendable {
                 let q = p + Double(mid[mid.count / 2])
                 let near = Tuner.target(q, .key, key, nil)
                 let d = (q - near) * 100
-                if abs(d) <= 33 { after.good += w } else {
+                if abs(d) <= 33 {
+                    after.good += w
+                } else {
                     after.off.append(Note(beat: heard(n.start), length: heard(n.end) - heard(n.start), pitch: q, cents: d, to: Int(near)))
                 }
             }
@@ -327,17 +329,43 @@ public struct Singing: Sendable {
     /// Dry rooms and a close microphone stay well under this.
     public var echoes: Bool { (ring ?? 0) > 0.38 }
     /// The same, with every held note, for an assistant to coach from.
+    /// One line for a recording among many.
+    public var brief: String {
+        guard heard else { return "too little singing to judge" }
+        var o = "on the note \(Int((onPitch * 100).rounded()))%"
+        if let c = corrected {
+            o += ", \(Int((c.onPitch * 100).rounded()))% with pitch correction"
+            let far = c.off.filter { $0.length * 60 / tempo >= 0.2 }.sorted { abs($0.cents) * $0.length > abs($1.cents) * $1.length }
+            if !far.isEmpty {
+                o +=
+                    ", still off at \(far.prefix(3).map { "\(place($0.beat)) \(name($0.to)) \(String(format: "%+.0f", $0.cents))" }.joined(separator: "; "))"
+            }
+        } else if let w = misses.first {
+            o += ", furthest off at \(place(w.beat)) \(name(w.to)) \(String(format: "%+.0f", w.cents)) cents"
+        }
+        if noisy { o += ", noise behind it" }
+        if clipped > 0 { o += ", crackles in \(clipped) place\(clipped == 1 ? "" : "s")" }
+        if echoes { o += ", the room is heard" }
+        let s = VoiceTone.describe(traits)
+        if !s.hasPrefix("balanced") { o += ". Recording: " + s }
+        return o
+    }
     public var detail: String {
         guard heard else { return "Too little singing to judge." }
-        var o = ["Sung, measured before pitch correction:"] + summary.map { "- " + $0 }
-        o.append(
-            "- Pitch leans \(String(format: "%+.0f", lean)) cents overall; under 25 cents is hard to hear, over 40 sounds off. Quick slides aren't counted."
-        )
-        if !misses.isEmpty {
+        // How the recording itself sounds comes further down, with what to do about it.
+        var o = ["Sung, measured before pitch correction:"] + summary.filter { !$0.hasPrefix("The recording sounds") }.map { "- " + $0 }
+        // Once pitch correction has caught every note, what it caught only fills the page.
+        let caught = corrected.map { !$0.off.contains { $0.length * 60 / tempo >= 0.2 } } ?? false
+        if !caught {
             o.append(
-                "- Held notes that missed: "
-                    + misses.prefix(12).map { "\(place($0.beat)) \(name($0.to)) \(String(format: "%+.0f", $0.cents))" }.joined(
-                        separator: "; "))
+                "- Pitch leans \(String(format: "%+.0f", lean)) cents overall; under 25 cents is hard to hear, over 40 sounds off. Quick slides aren't counted."
+            )
+            if !misses.isEmpty {
+                o.append(
+                    "- Held notes that missed: "
+                        + misses.prefix(12).map { "\(place($0.beat)) \(name($0.to)) \(String(format: "%+.0f", $0.cents))" }.joined(
+                            separator: "; "))
+            }
         }
         if let c = corrected {
             let far = c.off.filter { $0.length * 60 / tempo >= 0.2 }.sorted { abs($0.cents) * $0.length > abs($1.cents) * $1.length }
@@ -349,7 +377,8 @@ public struct Singing: Sendable {
                             + far.prefix(12).map {
                                 let (n, b) = spot(($0.beat * 10).rounded() / 10)
                                 return "\(n):\(String(format: "%.1f", b)) \(name($0.to)) \(String(format: "%+.0f", $0.cents))"
-                            }.joined(separator: ", ") + ". A higher amount or a shorter retune reaches them; tune's notes only where the note itself is wrong."))
+                            }.joined(separator: ", ")
+                            + ". A higher amount or a shorter retune reaches them; tune's notes only where the note itself is wrong."))
         }
         if let g = guide, !g.other.isEmpty {
             o.append(
@@ -361,7 +390,7 @@ public struct Singing: Sendable {
             o.append(
                 timed
                     ? "- Timing, measured from \(String(format: "%+.0f", t.late)) ms against the beat's grid (+ is behind), agreement \(String(format: "%.2f", t.tight)) of 1. Under 30 ms is on the beat. This, not the cues, says whether they were in time. A little early or late is how many sing and rap on purpose, so tell them, but move a take only when they say its timing is off."
-                    : "- Timing: the words agree too little with the beat's grid to say whether they're early or late, so there's no reason here to move the take.")
+                    : "- Timing: can't be told from the beat here, so that's no reason to move the take.")
         }
         var voice: [String] = []
         if let v = vibrato {
@@ -386,7 +415,9 @@ public struct Singing: Sendable {
                 "- The room rings \(String(format: "%.2f", ring)) s"
                     + (echoes ? ", which you can hear. room in the recording op takes it out." : ", so it's dry."))
         }
-        if !entries.isEmpty {
+        if !entries.isEmpty, entries.allSatisfy({ abs($0.late) < 0.35 }) {
+            o.append("- All \(entries.count) lines come in where their lyric cues are.")
+        } else if !entries.isEmpty {
             o.append(
                 "- Lines against the lyric cues, in beats (+ is later). The cues are only a rough reading guide, so don't judge timing by this: "
                     + entries.map { "\(place($0.beat)) \(String(format: "%+.1f", $0.late))" }.joined(separator: "; "))
@@ -453,7 +484,8 @@ extension Exporter {
     /// - Parameter against: the backing, when it was rendered already.
     /// Decibels that would put a voice where it's usually mixed, against everything else while it's singing. Renders the song, so call it off the main thread.
     public static func placing(
-        voice t: ID, from a: Double, to b: Double, in song: Song, store: AudioStore, target: Double = Exporter.voice, against: [[Float]]? = nil
+        voice t: ID, from a: Double, to b: Double, in song: Song, store: AudioStore, target: Double = Exporter.voice,
+        against: [[Float]]? = nil
     )
         -> Double?
     {

@@ -53,7 +53,7 @@ extension Changes {
             a = m.at
             long = m.length
         }
-        if let n = try c.number("bar", 1...4000) { a = c.song.beat(bar: c.song.bar(a ?? 0) + n - 1) }
+        if let b = try c.beat("bar") { a = c.song.beat(bar: c.song.bar(a ?? 0) + c.song.bar(b) - 1) }
         if let n = try c.number("bars", 0.25...512) {
             long =
                 c.song.beat(bar: c.song.bar(a ?? c.focus.use.flatMap { c.song.region($0) }?.start ?? 0) + n)
@@ -96,7 +96,7 @@ extension Changes {
     /// What belongs to a voice and not to one place in it: repairs, tuning, harmonies.
     static let ofTheVoice: Set<String> = [
         "op", "track", "bar", "level", "noise_reduction", "isolate", "room", "breaths", "pops", "s_sounds", "harmonies", "harmonies_follow",
-        "tune",
+        "harmonies_bars", "tune",
         "stretch", "quantize",
     ]
     /// The same for every recording on a track. A take cut into phrases once needed one change for each piece, and some were forgotten.
@@ -106,15 +106,23 @@ extension Changes {
         // With a single recording there's nothing to mix up: "all" and that one are the same.
         let only = Set(c.song.regions(on: t.id).map(\.use.section))
         let one = only.count == 1 && c.song.section(only.first!)?.parts[t.id]?.clips.count == 1
-        if !one, let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) })
-            ?? (o["tune"]?["notes"].isNull == false ? "tune's notes" : nil)
+        if !one,
+            let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) })
+                ?? (o["tune"]?["notes"].isNull == false ? "tune's notes" : nil)
         {
             throw AssistError("With bar \"all\" it's about every recording on \(t.name), so it can't take \(k). Say which bar for that.")
         }
         var done: Set<ID> = []
         var said = ""
+        var did = 0
         for p in c.song.regions(on: t.id) where done.insert(p.use.section).inserted {
             for clip in c.song.section(p.use.section)?.parts[t.id]?.clips ?? [] {
+                // Harmonies for the hooks only: recordings somewhere else stay as they are.
+                if let b = o["harmonies_bars"]?.text, b.lowercased() != "all",
+                    Notation.$before.withValue(p.origin, operation: { harmonyBars(b, clip, c.song) })?.isEmpty == true
+                {
+                    continue
+                }
                 var d = c
                 var one = o
                 one["bar"] = nil
@@ -125,10 +133,28 @@ extension Changes {
                 c.song = d.song
                 c.notes += d.notes.filter { !c.notes.contains($0) }
                 said = d.said
+                did += 1
             }
         }
-        guard !done.isEmpty, !said.isEmpty else { throw AssistError(list(t, c.song)) }
+        guard !done.isEmpty, !said.isEmpty else {
+            throw AssistError((o["harmonies_bars"] == nil ? "" : "No recording lies in those bars. ") + list(t, c.song))
+        }
+        if let b = o["harmonies_bars"]?.text, b.lowercased() != "all" {
+            // Each recording has its own part of these bars, and only the last one's was told.
+            c.said =
+                said.replacingOccurrences(
+                    of: #"harmonies in bars [0-9–, ]*[0-9]"#, with: "harmonies in bars \(b)", options: .regularExpression)
+                + ", on the \(did) recording\(did == 1 ? "" : "s") there"
+            return
+        }
         c.said = said + (done.count > 1 ? ", on all \(done.count) recordings" : "")
+    }
+    /// The stretches of a recording that lie in some bars of the song, or of the pattern it's in. Empty when none does.
+    static func harmonyBars(_ t: String, _ x: AudioClip, _ s: Song) -> [Harmonies.Stretch]? {
+        let all =
+            s.isTracked
+            ? Harmonies.bars(t, start: Notation.before + x.start) { s.beat(bar: $0) } : Harmonies.bars(t, start: x.start, bar: s.barLength)
+        return all?.filter { $0.from < x.length - 0.01 }
     }
 
     /// A stretch named by the part of the song, or by its bars, like "9-16", both ends included.
@@ -210,8 +236,11 @@ extension Changes {
                     throw AssistError("Bar \(Notation.short(c.song.bar(b))) isn't inside it. " + list(t, c.song))
                 }
                 // Changing one half once emptied the other as well.
-                let tied = ids.contains { u in c.song.clip(in: u) == nil && c.song.region(u).map { c.song.isLinked($0.use.section) } == true }
-                did.append("split at bar \(Notation.short(c.song.bar(b)))" + (tied ? ", both halves still linked: unlink one before you change only that" : ""))
+                let tied = ids.contains { u in c.song.clip(in: u) == nil && c.song.region(u).map { c.song.isLinked($0.use.section) } == true
+                }
+                did.append(
+                    "split at bar \(Notation.short(c.song.bar(b)))"
+                        + (tied ? ", both halves still linked: unlink one before you change only that" : ""))
             }
             if let b = try beat("start_bar") {
                 for u in ids { c.song.trim(u, start: b) }
@@ -341,7 +370,10 @@ extension Changes {
                     + (all ? ", and what followed moved along" : ", over what was there")
             case "copy", "move":
                 let spots = try (c.o["at"].list ?? [c.o["at"]]).map { j -> Double in
-                    guard let v = j.number, v >= 1 else { throw AssistError("Say where to with at: a bar, or a list of bars.") }
+                    if let t = j.text, t.contains(":"), let b = Notation.beat(t, c.song.barLines), b < c.song.beat(bar: 4000) { return b }
+                    guard let v = j.number, (1...4000).contains(v) else {
+                        throw AssistError("Say where to with at: a bar, a beat in it like \"9:3\", or a list of them.")
+                    }
                     return c.song.beat(bar: v)
                 }
                 let e = c.song.excerpt(a, b, tracks: ts)
@@ -525,7 +557,7 @@ extension Changes {
         case "chords":
             var a = 0.0
             if let n = c.text("part") ?? c.text("pattern") { a = try part(n, c.song).at }
-            if let n = try c.number("bar", 1...4000) { a = c.song.beat(bar: n) }
+            if let b = try c.beat("bar") { a = b }
             // Written in the bars of the place they begin at.
             let L = c.song.barLength(at: a)
             if let q = c.text("read_from") {

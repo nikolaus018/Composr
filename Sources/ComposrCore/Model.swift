@@ -527,25 +527,33 @@ public struct Harmonies: Codable, Hashable, Sendable {
     }
     /// The start of the recording moved by so many beats, and the music stayed where it is.
     mutating func shift(_ d: Double) { only = only?.compactMap { $0.to + d > 0.01 ? Stretch(max(0, $0.from + d), $0.to + d) : nil } }
-    /// "9–16, 33–40" as bars of the pattern, both ends included. Nil when it can't be read; an empty text is everywhere.
-    public static func bars(_ t: String, start: Double, bar: Double) -> [Stretch]? {
+    /// "9–16, 33–40" as bars, both ends included. Nil when it can't be read; an empty text is everywhere.
+    /// - Parameters:
+    ///   - start: where the recording begins, in beats counted from the first of those bars. On tracks that's its place in the song: counted from its region, "9–16" once fell eight bars late, or behind the end where nobody heard it.
+    ///   - beat: where a bar begins, by its number.
+    public static func bars(_ t: String, start: Double, beat: (Double) -> Double) -> [Stretch]? {
         var o: [Stretch] = []
         for p in t.split(whereSeparator: { $0 == "," || $0 == ";" }) {
             let n = p.split(whereSeparator: { "-–— ".contains($0) }).map { Double($0) }
             guard (1...2).contains(n.count), let a = n[0], let b = n.last!, a >= 1, b >= a else { return nil }
-            let f = max(0, (a - 1) * bar - start)
-            let z = b * bar - start
+            guard b < 100_000 else { return nil }
+            let f = max(0, beat(a) - start)
+            let z = beat(b + 1) - start
             if z > f { o.append(Stretch(f, z)) }
         }
         return o.sorted { $0.from < $1.from }
     }
-    public func bars(start: Double, bar: Double) -> String {
+    /// - Parameter number: the bar a beat lies in, counted from 1, with its fraction.
+    public func bars(start: Double, number: (Double) -> Double) -> String {
         (only ?? []).map { s in
-            let a = Int(((s.from + start) / bar + 0.001).rounded(.down)) + 1
-            let b = max(a, Int(((s.to + start) / bar - 0.001).rounded(.up)))
+            let a = Int((number(s.from + start) + 0.001).rounded(.down))
+            let b = max(a, Int((number(s.to + start) - 1.001).rounded(.up)))
             return a == b ? "\(a)" : "\(a)–\(b)"
         }.joined(separator: ", ")
     }
+    /// The same in a pattern, which counts from its own start.
+    public static func bars(_ t: String, start: Double, bar: Double) -> [Stretch]? { bars(t, start: start) { ($0 - 1) * bar } }
+    public func bars(start: Double, bar: Double) -> String { bars(start: start) { $0 / bar + 1 } }
 }
 /// Follows the timing of another voice, word by word.
 public struct Alignment: Codable, Hashable, Sendable {

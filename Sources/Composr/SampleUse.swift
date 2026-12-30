@@ -186,6 +186,29 @@ extension AppModel {
         }
     }
 
+    /// The chords of a loop once it's bent to a song, two for each bar. Empty where it plays none.
+    nonisolated static func chords(_ x: [[Float]], _ tags: SampleTags, _ fit: LoopFit, bar: Double) -> [Chord?] {
+        let n = max(1, Int((fit.beats / bar).rounded()))
+        guard tags.family != "Drums", tags.family != "Percussion", tags.tonic != nil, abs(Double(n) * bar - fit.beats) < 0.01 else {
+            return []
+        }
+        return VoiceAnalysis.chords(x, barSeconds: bar * 30 / fit.tempo, bars: n * 2, key: tags.key).map { $0?.transposed(fit.semitones) }
+    }
+    nonisolated static func written(_ c: [Chord?], flats: Bool) -> String {
+        stride(from: 0, to: c.count - 1, by: 2).map { k in
+            let two = [c[k], c[k + 1]].map { $0?.symbol(flats: flats) ?? "unclear" }
+            return two[0] == two[1] || two[1] == "unclear" ? two[0] : two.joined(separator: " ")
+        }.joined(separator: " | ")
+    }
+    /// What a loop would play in this song, without putting it there.
+    nonisolated static func about(_ e: SampleIndex.Entry, tempo: Double, key: Key, bar: Double) -> String {
+        guard let x = try? AudioFiles.read(e.url).channels else { return "- \(e.name): can't be read" }
+        let fit = LoopFit(e.tags, tempo: tempo, key: key)
+        let c = chords(x, e.tags, fit, bar: bar)
+        return
+            "- \(e.name): \(e.kind == .loop ? "\(Notation.short(fit.beats / bar, 2)) bars; " : "")\(SampleWords.fit(e, tempo: tempo, key: key))"
+            + (c.contains { $0 != nil } ? "; chords here: \(written(c, flats: key.prefersFlats))" : c.isEmpty ? "" : "; no clear chords")
+    }
     /// Puts a loop on a track of its own, from the bar the playhead is in. It takes the song's tempo and key; in a song with nothing in it yet, the song takes the loop's.
     /// - Returns: what happened, in words.
     @discardableResult func addLoop(_ u: URL, _ tags: SampleTags, leads: Bool? = nil) -> String? {
@@ -201,13 +224,7 @@ extension AppModel {
         let bar = song.barLength
         let at = barAtHead
         // Hearing the loop's chords lets the bass and everything after it fit.
-        let n = max(1, Int((fit.beats / bar).rounded()))
-        let heard: [Chord?] =
-            tags.family == "Drums" || tags.family == "Percussion" || tags.tonic == nil || abs(Double(n) * bar - fit.beats) > 0.01
-            ? []
-            : VoiceAnalysis.chords(sound.channels, barSeconds: bar * 30 / fit.tempo, bars: n * 2, key: tags.key).map {
-                $0?.transposed(fit.semitones)
-            }
+        let heard = AppModel.chords(sound.channels, tags, fit, bar: bar)
         asOne("Add \(name)") {
             if leads {
                 edit {
@@ -227,10 +244,7 @@ extension AppModel {
             }
         }
         if leads { notice = "The song is now at \(Notation.short(tempo)) bpm\(tags.key == nil ? "" : " in \(key.name)"), like the loop." }
-        let bars = stride(from: 0, to: heard.count, by: 2).map { k in
-            let two = [heard[k], heard[k + 1]].map { $0?.symbol(flats: key.prefersFlats) ?? "unclear" }
-            return two[0] == two[1] || two[1] == "unclear" ? two[0] : two.joined(separator: " ")
-        }.joined(separator: " | ")
+        let bars = AppModel.written(heard, flats: key.prefersFlats)
         return "\(name): \(Notation.short(fit.beats / bar, 2)) bars from bar \(Int(song.bar(at) + 0.001))"
             + (abs(fit.speed - 1) > 0.004
                 ? ", played at \(Int((fit.speed * 100).rounded()))% speed to fit \(Notation.short(tempo)) bpm" : ", at its own speed")

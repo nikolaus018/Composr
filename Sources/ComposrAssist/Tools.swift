@@ -28,7 +28,7 @@ public enum Tools {
     /// The longer part, given to Claude in the app with its first words, and to others when they ask for it.
     public static let how = """
         HOW A BEAT GETS MADE HERE
-        1. Listen first. Before a new beat, always hear one or two real songs with `reference`: the ones they named, or the ones that show the style best. Always give title and artist; if they only said the title, you know from what they talk about who made it. When they name several songs, hear every one, up to five, and say so if you left one out. If they name an artist or album, hear two or three. A new one takes about a minute; one heard before for something else is no substitute. Check that the answer is about the song you asked for. For a named artist also search the web once for who produces them and what these songs sample: reference can't tell you that. Do it however well you think you know them. Beats written from memory come out as the same beat every time.
+        1. Listen first. Before a new beat, always hear one or two real songs with `reference`: the ones they named, or the ones that show the style best. Always give title and artist; if they only said the title, you know from what they talk about who made it. When they name several songs, hear every one, up to five, and say so if you left one out. If they name an artist or album, hear two or three. A new one takes about a minute; one heard before for something else is no substitute. One the musician listened to in the Reference Song window is stored already: read it with stored true, which fetches nothing. Check that the answer is about the song you asked for. For a named artist also search the web once for who produces them and what these songs sample: reference can't tell you that. Do it however well you think you know them. Beats written from memory come out as the same beat every time.
         2. Read `find` kind "craft" with the artist's name, or the style if they named none.
         3. Find the main sound first, before any notes. It decides whether people recognise the style. `reference` ends with the sounds and loops here that measure closest to the song: start from those, and `samples` find ranks loops the same way after it. Where the style lives on samples, take a recorded loop and make it yours: chop it, pitch it, filter it. Choose kit and bass by what `find` says they're like. A wrong sound ruins right notes.
         4. Decide in this order before you write: tempo, key and mood; what carries it, one part with a rhythm and a gap you could sing; chords; bass; where the drums hit; what is different in the hook, in its second half, and in the second verse. Take one idea that's particular to this song and lean on it.
@@ -52,7 +52,7 @@ public enum Tools {
         14. The musician is the artist, you're the beatmaker and engineer. Voices in Composr are recordings: don't make up a singing or rapping voice with a synth or an AI. Which recordings they work with is up to them: takes, samples, loops, a vocal out of another song. Composr has no rules about that. Harmonies, doubles and effects made out of a recording are fine. Help them record, comp, tune, chop and mix.
         A sample or a voice from elsewhere was made at another tempo, so fit it as a whole first: move its region near the bar where it should come in, then recording with stretch voice, tempo find and line_up bar. That sets the speed and puts its bars on the song's. Then `listen` to its track: compare its notes with the key and the chords there, transpose all of it if it's in another key, tune gently what's still off, and end the region where a phrase ends. Moving single notes comes last, for one or two that still miss; many of them off means the tempo or the place is wrong. Where they name no place, a voice comes in where a singer would, after the beat has had a few bars to itself.
         15. You do know what they sang. `listen` with the voice's track reads every held note, its distance from pitch, the range and the entries. Be a friendly coach: what was good first, then the one or two places worth singing again, with the words sung there. Never say you can't judge it. Send them back to the microphone for what was sung, never for a colour an EQ takes care of: a boomy take is mostly low notes, which lie around 200 Hz themselves, so take it out and hear what's left first.
-        16. Recording: a voice has its own track over the whole song. What's sung lands at the bars where it was sung, and singing there again adds a take to it by itself, so don't make new tracks for retakes. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, also when the old take was deleted first, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
+        16. Recording: a voice has its own track over the whole song. What's sung lands at the bars where it was sung, and singing there again adds a take to it by itself, so don't make new tracks for retakes. A take whose last word runs into the next part stops where that begins. A newer take covers an older one only where both were sung; `look` says which are heard. Asked to hear a take that's covered, or all of them, use hear, which keeps them on their channel. Never leave a take silent that they wanted. Level, tuning, noise reduction and effects belong to the voice: set them up once and every later take has them, also when the old take was deleted first, so look before you set them again, and if nothing needs changing say so. Tuning: amount and retune do the work. Pin a note only where it came out more than half a semitone off, because a wrong pin sounds broken.
         "I can't hear myself" while recording: settings, beat_while_recording -6, not their fader or a bus; it changes nothing in the song. "Where do I stand", "listen while I sing": `listen` with microphone hears them live. Tell them the line and the distance, call it, say in a few words what changed and where to go next, and call it again until it's good, three or four times at most.
         "Mix the new vocals" means finished in one go: `listen` to the voice; match_takes if there's more than one take or day; noise_reduction or isolate only if there is noise; one vocal_preset that fits the style; gentle tuning; then `balance`, `listen` again, and fix what it says. Don't offer versions, decide. Before a release, `listen` with check, then the master op last.
         17. "When do I sing what": give every line its place with the lyrics op, mode cues, then open it for them with `show`, view sing. When the words belong to a song you heard, take the times from THE VOICE in its reference. After they sang, move cues to where they came in. Never write times into the lyrics as text, and never judge their timing by cues, only by the beat.
@@ -159,7 +159,7 @@ public enum Tools {
         Tool(
             name: "find", title: "Find Sounds and Grooves",
             about:
-                "How a beat gets made here (kind how, once), how a style works (kind craft, before writing music), and what Composr has: 213 sounds, grooves, effects, and the controls of a track's sound and effects with their ranges and current values.",
+                "How a beat gets made here (kind how, once), how a style works (kind craft, before writing music), how the ops of `change` are written (kind ops, query their names), and what Composr has: 213 sounds, grooves, effects, and the controls of a track's sound and effects with their ranges and current values.",
             input: o(
                 [
                     ("kind", t("What to search", Catalog.kinds)),
@@ -235,7 +235,7 @@ public enum Tools {
         Tool(
             name: "reference", title: "Listen to a Reference Song",
             about:
-                "Hears a real song and writes down what it's made of: exact tempo, swing, key, chords, the drum pattern step by step, bass line and instrument parts in Composr notation, the layout, how each instrument sounds, and which sounds and loops on this Mac measure closest to it. Fetches it, separates the instruments on this Mac and forgets the recording, so the first time takes up to a minute; after that the answer comes at once. Use it whenever a song is named. Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong, more so when the rounds agree less. Melodic parts show how they move; write a tune of your own unless they ask for that one.",
+                "Hears a real song and writes down what it's made of: exact tempo, swing, key, chords, the drum pattern step by step, bass line and instrument parts in Composr notation, the layout, how each instrument sounds, and which sounds and loops on this Mac measure closest to it. Fetches it, separates the instruments on this Mac and forgets the recording, so the first time takes up to a minute; after that the answer is stored and comes at once. With stored true it only reads what's stored: nothing is ever fetched or searched online. Without a song it lists the stored ones. If you'd rather not fetch a song yourself, open `show`, view reference song, so the musician can listen to it there, then read it with stored true. Use it whenever a song is named. Drums, bass and chords are reliable. Single notes in dense guitar or synth parts can be wrong, more so when the rounds agree less. Melodic parts show how they move; write a tune of your own unless they ask for that one.",
             input: o(
                 [
                     (
@@ -248,7 +248,13 @@ public enum Tools {
                         "count",
                         t("Count it half or twice as fast as last time, if the beat was written at the wrong speed", ["half", "double"])
                     ),
-                ], need: ["song"]), reads: true),
+                    (
+                        "stored",
+                        b(
+                            "Only read what was heard here before, by you or by the musician in the Reference Song window. Never goes online: a song that isn't there is an error, not a download"
+                        )
+                    ),
+                ], need: []), reads: true),
         Tool(
             name: "lyrics", title: "Help with Lyrics",
             about:
@@ -267,14 +273,22 @@ public enum Tools {
         Tool(
             name: "samples", title: "Samples",
             about:
-                "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, then use by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the song in its tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes regions on a track for each part. Files stay where they are; the song gets a copy. song brings in the real recording of a song by its name, no file needed: fetched, taken apart into its instruments, each on a track of its own with its bars on yours. save keeps a region (track, bar) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off. split takes a recording in the song (track, bar) apart into voice, drums, bass, guitar, piano and rest, each on a track of its own. to_notes writes down what a recording plays, a hummed melody as notes or beatboxing as drums, on a new track. bounce plays a track or some bars of it into a new recording, with its effects unless effects is false.",
+                "Real recordings on this Mac: the musician's own folders, plus the drum kits, loops and hits that came with Logic Pro and GarageBand if they have those. Find by one or two words, hear what several loops would play in this song (length, chords bar by bar) without putting any of them into it, then use one by exact name. use as: kit swaps a drum track's sounds for a real kit and keeps the beat; loop puts a loop in the song in its tempo and key; chops cuts a recording into slices to play in a new order; instrument plays one sound at any pitch, in tune, like an 808. A MIDI file, by its full path, becomes regions on a track for each part. Files stay where they are; the song gets a copy. song brings in the real recording of a song by its name, no file needed: fetched, taken apart into its instruments, each on a track of its own with its bars on yours. save keeps a region (track, bar) as a sample for every song, like a producer tag: just what plays in it, with its effects, silence cut off. split takes a recording in the song (track, bar) apart into voice, drums, bass, guitar, piano and rest, each on a track of its own. to_notes writes down what a recording plays, a hummed melody as notes or beatboxing as drums, on a new track. bounce plays a track or some bars of it into a new recording, with its effects unless effects is false.",
             input: o(
                 [
                     (
                         "action",
-                        t("What to do", ["find", "use", "song", "save", "split", "bounce", "to_notes", "folders", "add_folder", "remove_folder"])
+                        t(
+                            "What to do",
+                            [
+                                "find", "hear", "use", "song", "save", "split", "bounce", "to_notes", "folders", "add_folder",
+                                "remove_folder",
+                            ])
                     ),
-                    ("name", t("For save: what to call it. For song: the song as you'd give it to reference, name and artist, link or path")),
+                    (
+                        "name",
+                        t("For save: what to call it. For song: the song as you'd give it to reference, name and artist, link or path")
+                    ),
                     (
                         "parts",
                         list(
@@ -294,7 +308,7 @@ public enum Tools {
                     (
                         "paths",
                         list(
-                            "For instrument: more recordings of the same instrument at other notes or loudness, laid out over the keys",
+                            "For hear: up to 12 names from find. For instrument: more recordings of the same instrument at other notes or loudness, laid out over the keys",
                             t("Name or path"))
                     ),
                     (
@@ -308,7 +322,12 @@ public enum Tools {
                         b("For loop and song: true sets the song to its tempo and key. An empty song always follows a song brought in")
                     ), ("track", t("For kit and drum: which drum track. For split, bounce and to_notes: which track")),
                     ("drum", t("For drum: which one, like Snare")),
-                    ("bar", n("Where it starts, in bars of the song; for song, where its bar 1 goes, 1 unless you say so. For save, split, bounce and to_notes: the region there")),
+                    (
+                        "bar",
+                        n(
+                            "Where it starts, in bars of the song; for song, where its bar 1 goes, 1 unless you say so. For save, split, bounce and to_notes: the region there"
+                        )
+                    ),
                     ("bars", t("For bounce: these bars, like \"9-16\"")),
                     ("part", t("For bounce: this part of the song")),
                     ("effects", b("For bounce: false leaves the effects on the new track instead of in the sound")),
@@ -354,7 +373,8 @@ public enum Tools {
                         "Where to go",
                         [
                             "steps", "piano roll", "mixer", "lyrics", "sing", "sound", "effects", "groove", "automation", "browser",
-                            "versions", "export", "songs", "recordings", "song notes", "tuner", "microphone check", "scenes", "score", "event list", "pitch",
+                            "versions", "export", "songs", "recordings", "song notes", "tuner", "microphone check", "scenes", "score",
+                            "event list", "pitch",
                             "waveform", "reference song",
                         ])
                 ), ("part", t("This part of the song, like Hook")), ("bars", t("These bars, like \"9-16\"")),
@@ -537,7 +557,8 @@ public enum Tools {
         ("Channel presets, and what new voices start with", "change channel_preset"),
         ("Saved settings of an effect", "change effect"), ("Match the tone of another voice or song", "change match_tone"),
         ("Carrier of a vocoder", "change effect"), ("Loudness of the mix", "listen"), ("Open any screen", "show mixer"),
-        ("Tuner", "show tuner"), ("Microphone Check, the right distance to the microphone (or listen, microphone)", "show microphone check"),
+        ("Tuner", "show tuner"),
+        ("Microphone Check, the right distance to the microphone (or listen, microphone)", "show microphone check"),
         ("Beat While Recording, hearing yourself over the beat", "settings beat_while_recording"),
     ]
     /// Whether "tool" or "tool something" really exists.
@@ -591,7 +612,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.26"
+    public static let version = "5.27"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

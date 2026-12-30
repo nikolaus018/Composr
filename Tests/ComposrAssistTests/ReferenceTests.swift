@@ -114,6 +114,51 @@ import Testing
         #expect(Finder.known(l, "Boss Orange Pashanim") { $0 == "o2" }?.id == "o2")
         #expect(Finder.known(l, "Boss Green Pashanim") { $0 == "g" }?.id == "g")
     }
+    /// Asked for in the words people use, a stored song answers without the internet. One of the same name by somebody else doesn't.
+    @Test func findsAStoredSongByItsName() {
+        let l = [
+            ("Preis stimmt", "Bonez MC & RAF Camora"), ("Palmen aus Plastik", "Bonez MC & RAF Camora"), ("Palmen", "Lyno Nine8"),
+            ("Bonez MC & Raf Camora - 500 PS (Official Audio)", "ZNK Entertainment"), ("Awful Things (feat. Lil Tracy)", "Lil Peep"),
+            ("Boss Green", "Pashanim"), ("mysong2", ""), ("Grüne Augen lügen nicht", "JEREMIAS"),
+        ]
+        func at(_ q: String) -> Int? { Finder.pick(l, q) }
+        for q in [
+            "Preis stimmt raf", "preis stimmt", "Preis Stimmt bonezmc", "\"Preis Stimmt\" from raf camora and bonezmc",
+            "Preis stimmt by Bonez MC & RAF Camora", "stimmt raf",
+        ] { #expect(at(q) == 0, "\(q)") }
+        #expect(at("Palmen") == 2 && at("Palmen aus Plastik") == 1 && at("Palmen Lyno Nine8") == 2)
+        #expect(at("500 PS Bonez MC") == 3 && at("awful things lil peep") == 4 && at("mysong2") == 6)
+        #expect(at("grune augen lugen nicht jeremias") == 7)
+        for q in ["Boss Orange Pashanim", "Preis stimmt Helene Fischer", "Palmen Rin", "Pashanim", "", "?"] {
+            #expect(at(q) == nil, "\(q)")
+        }
+    }
+    /// Models translated for older versions go, the ones of this version stay.
+    @Test func oldModelsDontPileUp() throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("caches-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: d) }
+        let old = d.appendingPathComponent("com.apple.e5rt.e5bundlecache/26C62/old")
+        func fill() throws { try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true) }
+        let other = d.appendingPathComponent("else.txt")
+        try fill()
+        try Data().write(to: other)
+        #expect(Models.clear(d, for: "5.27 1") && !FileManager.default.fileExists(atPath: old.path))
+        try fill()
+        #expect(!Models.clear(d, for: "5.27 1") && FileManager.default.fileExists(atPath: old.path))
+        #expect(Models.clear(d, for: "5.28 1") && !FileManager.default.fileExists(atPath: old.path))
+        #expect(FileManager.default.fileExists(atPath: other.path))
+        // The first time ever there's nothing to clear, and no folder yet.
+        #expect(Models.clear(d.appendingPathComponent("new"), for: "5.27 1"))
+    }
+    @Test func readsTheIdInALink() {
+        for l in [
+            "https://www.youtube.com/watch?v=u4uv9puUaBg", "https://youtu.be/u4uv9puUaBg?t=3",
+            "https://music.youtube.com/watch?v=u4uv9puUaBg&list=x", "https://youtube.com/watch?app=desktop&v=u4uv9puUaBg",
+        ] { #expect(Finder.tube(l) == "u4uv9puUaBg", "\(l)") }
+        for l in ["https://notyoutube.com/watch?v=u4uv9puUaBg", "https://soundcloud.com/a/b", "https://www.youtube.com/", "x"] {
+            #expect(Finder.tube(l) == nil, "\(l)")
+        }
+    }
     /// A sound playing the loop has to be found again among all of Composr's sounds.
     @Test func findsASoundAgain() throws {
         let notes = try Notation.notes("1:1 [E4 G4 B4] 1, 1:2.5 D5 0.5, 1:3 B4 1, 1:4 G4 0.75", lane: "", bar: 4, length: 4)

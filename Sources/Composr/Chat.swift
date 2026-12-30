@@ -19,6 +19,8 @@ import Observation
     private(set) var writing = ""
     private(set) var busy = false
     private(set) var doing = ""
+    /// How often this conversation was summed up. What was read before that may be gone from it.
+    @ObservationIgnored private(set) var summed = 0
     /// When the question being answered was asked, to show that time is passing.
     private(set) var began = Date()
     /// Typed while Claude was busy. Sent as soon as it's done.
@@ -36,7 +38,7 @@ import Observation
     private(set) var signedIn: Bool?
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var input: FileHandle?
-    @ObservationIgnored private var session: String?
+    @ObservationIgnored private(set) var session: String?
     @ObservationIgnored private var resumed = false
     @ObservationIgnored private var folder: URL?
     @ObservationIgnored private var turn = 0
@@ -148,6 +150,36 @@ import Observation
             || t.contains("out of extra usage") || t.contains("out of usage")
     }
 
+    /// When the plan allows more, from "resets 9:40pm". Nil when no time is said, or a day.
+    nonisolated static func resets(_ t: String, from now: Date = Date(), in cal: Calendar = .current) -> Date? {
+        guard let m = t.lowercased().firstMatch(of: #/resets (?:at )?(\d{1,2})(?::(\d{2}))? ?(am|pm)/#), let h = Int(m.1),
+            (1...12).contains(h)
+        else { return nil }
+        let min = m.2.flatMap { Int($0) } ?? 0
+        guard min < 60 else { return nil }
+        let at = DateComponents(hour: h % 12 + (m.3 == "pm" ? 12 : 0), minute: min)
+        // A minute later, so it isn't turned down for being too early.
+        return cal.nextDate(after: now, matching: at, matchingPolicy: .nextTime)?.addingTimeInterval(60)
+    }
+    /// The last question goes out again by itself then. Whoever asks something else meanwhile, or opens another song, calls it off.
+    private(set) var later: Date?
+    @ObservationIgnored private var clock: Task<Void, Never>?
+    func askLater(_ at: Date?) {
+        clock?.cancel()
+        later = at
+        guard let at else { return }
+        clock = Task { [weak self] in
+            // The Mac may sleep on the way, so it's the time that counts and not how long was waited.
+            while Date() < at {
+                try? await Task.sleep(for: .seconds(min(20, max(0.1, at.timeIntervalSinceNow))))
+                if Task.isCancelled { return }
+            }
+            guard let self, !self.busy, self.lines.last.map({ $0.failed == true && Chat.isLimit($0.text) }) == true else { return }
+            self.later = nil
+            self.retry()
+        }
+    }
+
     // MARK: A newer Claude
 
     /// The newest model of the kind Composr asks for, when the Claude Code on this Mac is too old for it.
@@ -221,7 +253,8 @@ import Observation
     /// When this chat was opened. Changes from before it belong to another one.
     private(set) var since = Date.distantPast
     private struct File: Codable {
-        var session: String?, lines: [Line], fork: Bool?, past: [Old]?, before: String?, rules: Int?, added: [Added]?, studied: Assistant.Studied?
+        var session: String?, lines: [Line], fork: Bool?, past: [Old]?, before: String?, rules: Int?, added: [Added]?,
+            studied: Assistant.Studied?
     }
     /// Raised when a conversation from before would only get in the way. What was said stays, and Claude gets the end of it to go on from.
     private static let rules = 5
@@ -233,6 +266,7 @@ import Observation
     /// Every song keeps its own conversation, next to its notes.
     func open(_ song: URL?) {
         quit()
+        askLater(nil)
         since = .distantPast
         lines = []
         past = []
@@ -375,6 +409,7 @@ import Observation
     func ask(_ q: String, shown: String? = nil) {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, Chat.claude != nil, AppModel.shared?.usesClaude != false else { return }
+        askLater(nil)
         if busy {
             waiting.append((q, shown))
             return
@@ -585,7 +620,9 @@ import Observation
         case "assistant" where busy:
             for c in j["message"]["content"].list ?? [] where c["type"].text == "tool_use" { doing = Chat.verb(c["name"].text ?? "") }
         // A long conversation is summed up to make room, which takes half a minute. It looked as if nothing went on.
-        case "system" where busy && j["status"].text == "compacting": doing = "Summarizing this long chat…"
+        case "system" where busy && j["status"].text == "compacting":
+            doing = "Summarizing this long chat…"
+            summed += 1
         // The tool is done, and Claude reads what came back.
         case "user" where busy: doing = "Thinking…"
         case "result":
@@ -674,6 +711,7 @@ import Observation
     func retry() {
         // In a song that was closed since, the question is only in the conversation.
         guard let a = asked ?? lines.last(where: \.mine).map({ ($0.q ?? $0.text, nil) }), !busy else { return }
+        askLater(nil)
         if lines.last?.failed == true { lines.removeLast() }
         send(a.q, a.shown)
     }

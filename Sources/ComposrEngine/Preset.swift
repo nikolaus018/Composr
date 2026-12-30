@@ -70,18 +70,47 @@ public struct Preset: Sendable, Identifiable {
     func base(_ id: String, _ s: Sound, _ spec: ParamSpec) -> Float {
         spec.normalized(s.params[id].map { Float($0) } ?? params[id] ?? spec.def)
     }
+    /// The setting that does the work of a main control where its own can't. Width pulls several voices apart, and with one voice per note it had nothing to pull. Glide did nothing where notes ring together, Growl nothing where the fourth operator is off.
+    /// It's a setting of its own, so songs in which one of these was turned in vain still sound the way they were left.
+    public func stand(_ i: Int, _ s: Sound) -> String? {
+        func now(_ k: String) -> Float { s.params[k].map { Float($0) } ?? params[k] ?? specs.first { $0.id == k }?.def ?? 0 }
+        switch (engine, macros.indices.contains(i) ? macros[i].targets.first?.param : nil) {
+        case (.synth, "detune") where now("unison") < 1.5: return "wide"
+        case (.synth, "glide") where now("mono") < 0.5: return "chordGlide"
+        case (.fm, "feedback") where (params["lev4"] ?? 0) < 0.15: return "growl"
+        default: return nil
+        }
+    }
+    /// What a main control moves on this sound.
+    public func targets(_ i: Int, _ s: Sound) -> [MacroTarget] {
+        stand(i, s).map { [MacroTarget(param: $0, amount: 1)] } ?? macros[i].targets
+    }
+    /// Where a main control stands, from 0 to 1.
+    public func level(_ i: Int, _ s: Sound) -> Double {
+        (stand(i, s) == nil ? s.macros[i] : nil) ?? Double(macroDefault(i, s))
+    }
+    /// Turns a main control.
+    public func turn(_ i: Int, to v: Double, _ s: inout Sound) {
+        guard let k = stand(i, s), let sp = specs.first(where: { $0.id == k }) else {
+            s.macros[i] = v
+            return
+        }
+        s.params[k] = Double(sp.value(Float(v)))
+        s.macros[i] = nil
+    }
     public func macroDefault(_ i: Int, _ s: Sound) -> Float {
-        guard i < macros.count, let t = macros[i].targets.first, let spec = specs.first(where: { $0.id == t.param }) else { return 0.5 }
+        guard i < macros.count, let t = targets(i, s).first, let spec = specs.first(where: { $0.id == t.param }) else { return 0.5 }
         return base(t.param, s, spec)
     }
     /// The values actually sent to the instrument.
     public func resolve(_ s: Sound) -> [String: Float] {
         var out: [String: Float] = [:]
+        let idle = macros.indices.filter { s.macros[$0] != nil && stand($0, s) != nil }
         for spec in specs {
             var n = base(spec.id, s, spec)
             var touched = false
             for (i, m) in macros.enumerated() {
-                if let v = s.macros[i], let t = m.targets.first(where: { $0.param == spec.id }) {
+                if let v = s.macros[i], !idle.contains(i), let t = m.targets.first(where: { $0.param == spec.id }) {
                     n += (Float(v) - macroDefault(i, s)) * t.amount
                     touched = true
                 }

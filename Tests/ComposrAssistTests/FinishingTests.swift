@@ -147,9 +147,55 @@ import Testing
         var (s, st) = Self.song([("a", Self.voice(6, 1))])
         s.tracks[0].monitor = true
         try Changes.apply(
-            [.object(["op": "duplicate_track", "track": "Voice", "name": "Double"]), .object(["op": "add_track", "name": "New", "like": "Voice"])],
+            [
+                .object(["op": "duplicate_track", "track": "Voice", "name": "Double"]),
+                .object(["op": "add_track", "name": "New", "like": "Voice"]),
+            ],
             to: &s, Focus(track: "v"), store: st)
         #expect(s.tracks.first { $0.name == "Double" }?.monitor == false)
         #expect(s.tracks.first { $0.name == "New" }?.monitor == true && s.tracks[0].monitor)
+    }
+    /// Asked for in the hooks, harmonies sound there and nowhere else, also in a copied hook and after the intro was cut. They're panned out, so they're what's heard at the sides.
+    @Test func harmoniesAreHeardWhereTheyWereAskedFor() throws {
+        var ph = 0.0
+        let x = (0..<Int(engineRate * 16)).map { i -> Float in
+            ph += 196 / engineRate
+            let v = (1...8).reduce(0.0) { $0 + sin(2 * .pi * ph * Double($1)) / Double($1) }
+            return Float(v * 0.2)
+        }
+        let st = AudioStore()
+        st.insert("f", [x])
+        var s = Song(name: "h", tempo: 120, key: Key(7, .minor))
+        s.tracked = true
+        s.tracks = [Track(id: "v", name: "Vocals", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
+        s.keep(
+            onTrack: "v", take: AudioFile(id: "f", name: "f", seconds: 16, channels: 1), offset: 0, start: 32, beats: 32, tempo: 120,
+            gain: nil)
+        func run(_ o: [JSON]) throws { try Changes.apply(o, to: &s, Focus(), store: st) }
+        /// Which bars have something at the sides.
+        func wide() -> [Int] {
+            let y = Exporter.render(s, store: st, tail: 0)
+            let bar = Int(engineRate * 2)
+            return (0..<y[0].count / bar).filter { b in
+                // Away from the edges, where fades overlap.
+                let r = b * bar + bar / 4..<(b + 1) * bar - bar / 4
+                return r.reduce(0.0) { $0 + pow(Double(y[0][$1] - y[1][$1]), 2) } / Double(r.count) > 1e-5
+            }.map { $0 + 1 }
+        }
+        #expect(wide().isEmpty)
+        try run([
+            [
+                "op": "recording", "track": "Vocals", "bar": 9, "harmonies": [["steps": 2, "pan": 100, "level": 0]],
+                "harmonies_bars": "11-14",
+            ]
+        ])
+        #expect(wide() == [11, 12, 13, 14], "\(wide())")
+        try run([["op": "region", "track": "Vocals", "bar": 9, "copy": true, "to_bar": 25]])
+        #expect(wide() == [11, 12, 13, 14, 27, 28, 29, 30], "\(wide())")
+        s.deleteTime(0, 16)
+        #expect(wide() == [7, 8, 9, 10, 23, 24, 25, 26], "\(wide())")
+        // The copy alone, somewhere else: that's the case that stayed silent.
+        try run([["op": "recording", "track": "Vocals", "bar": 21, "harmonies_bars": "21-22"]])
+        #expect(wide() == [7, 8, 9, 10, 21, 22], "\(wide())")
     }
 }

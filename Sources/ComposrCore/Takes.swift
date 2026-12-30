@@ -64,7 +64,11 @@ extension Part {
 
 extension Song {
     /// Where a new recording across the song ended up.
-    public struct Kept: Equatable, Sendable { public var use: ID, section: ID, clip: ID, take: Int }
+    public struct Kept: Equatable, Sendable {
+        public var use: ID, section: ID, clip: ID, take: Int
+        /// It ends where the next part begins, although the singing went on.
+        public var stopped = false
+    }
     /// Nothing to hear in this part: no recording, no hit, no note.
     public func silent(_ q: Part) -> Bool {
         q.clips.isEmpty && q.lanes.allSatisfy { $0.source == .written && ($0.steps.isEmpty || rhythm($0.rhythm)?.hits.isEmpty != false) }
@@ -120,8 +124,14 @@ extension Song {
     public func takeStyle(of t: ID) -> TakeStyle? {
         let order = Dictionary(files.enumerated().map { ($1.id, $0) }) { a, _ in a }
         let mine = sections.flatMap { $0.parts[t]?.clips ?? [] }.filter { $0.stretch == .voice }
-        return mine.max { a, b in (a.takes.compactMap { order[$0.file] }.max() ?? -1) < (b.takes.compactMap { order[$0.file] }.max() ?? -1)
-        }.map(TakeStyle.init) ?? track(t)?.takes
+        guard
+            var s = mine.max(by: { a, b in
+                (a.takes.compactMap { order[$0.file] }.max() ?? -1) < (b.takes.compactMap { order[$0.file] }.max() ?? -1)
+            }).map(TakeStyle.init)
+        else { return track(t)?.takes }
+        // Harmonies in the hook only are part of the arrangement, not of the voice. They once came along onto the next verse.
+        if s.harmonies != nil, mine.contains(where: { TakeStyle($0).harmonies != s.harmonies }) { s.harmonies = nil }
+        return s
     }
     /// The tracks somebody has sung on.
     private var sungOn: Set<ID> {
@@ -146,7 +156,9 @@ extension Song {
             s.gain = 0
             return s
         }
-        for c in sections.flatMap({ $0.parts[t]?.clips ?? [] }) where c.stretch == .voice { long[plain(TakeStyle(c)), default: 0] += c.length }
+        for c in sections.flatMap({ $0.parts[t]?.clips ?? [] }) where c.stretch == .voice {
+            long[plain(TakeStyle(c)), default: 0] += c.length
+        }
         guard let most = long.values.max(), let newest, long[plain(newest)] ?? 0 < most - 0.01 else { return newest }
         // Of the recordings set up that way, the longest gives the level.
         return sections.flatMap { $0.parts[t]?.clips ?? [] }.filter { $0.stretch == .voice && long[plain(TakeStyle($0))] == most }

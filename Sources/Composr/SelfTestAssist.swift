@@ -597,14 +597,21 @@ extension SelfTest {
                 "change",
                 [
                     "why": "Mix",
-                    "do": [["op": "recording", "track": "Vocals", "bar": "all", "level": -5.5, "tune": ["on": true, "to": "scale", "amount": 90, "retune": 20]]],
+                    "do": [
+                        [
+                            "op": "recording", "track": "Vocals", "bar": "all", "level": -5.5,
+                            "tune": ["on": true, "to": "scale", "amount": 90, "retune": 20],
+                        ]
+                    ],
                 ], "Claude")
             let was = sung(voc)[0].c
             a.regionsPicked = Set(sung(voc).map(\.p.use.id))
             a.deleteSelection()
             check(sung(voc).isEmpty && was.tuning.on && abs(was.gain + 5.5) < 0.01, "the old recording is tuned, and gone", told(voc))
             let r = await a.assistant.handle("look", ["track": "Vocals"], "Claude")
-            check(r.text.contains("next recording on it starts with -5.5 dB, pitch corrected 90%"), "Claude is told what the next one starts with", r.text)
+            check(
+                r.text.contains("next recording on it starts with -5.5 dB, pitch corrected 90%"),
+                "Claude is told what the next one starts with", r.text)
             a.trackID = voc
             a.seek(0)
             await wait(0.1)
@@ -648,7 +655,8 @@ extension SelfTest {
                 check(
                     sung(voc).count == 1 && sung(voc)[0].p.start == 32 && sung(voc)[0].c.takes.count == 1 && sung(voc)[0].c.tuning.on
                         && a.stepMark == steps + 1 && a.song.track(drums)?.volume == was.1,
-                    "the take lies where it was sung, in one step, and no fader moved (\(how))", "\(told(voc)), \(a.stepMark - steps) steps")
+                    "the take lies where it was sung, in one step, and no fader moved (\(how))", "\(told(voc)), \(a.stepMark - steps) steps"
+                )
                 a.stop()
             }
             a.madeUpTake = nil
@@ -1276,7 +1284,8 @@ extension SelfTest {
                 (0..<7200).map { i in
                     let t = at + Double(i) / 48000
                     let on = t > 0.3 && t.truncatingRemainder(dividingBy: 0.6) < 0.4
-                    return (on ? (1...20).reduce(Float(0)) { $0 + Float(sin(t * 140 * Double($1) * 2 * .pi)) / Float($1) } * v : 0) + Float.random(in: -0.0001...0.0001)
+                    return (on ? (1...20).reduce(Float(0)) { $0 + Float(sin(t * 140 * Double($1) * 2 * .pi)) / Float($1) } * v : 0)
+                        + Float.random(in: -0.0001...0.0001)
                 }
             }
         }
@@ -1319,11 +1328,46 @@ extension SelfTest {
             "change",
             ["why": "x", "do": .array(ops.list! + [["op": "notes", "track": "Bass", "pattern": "Verse", "notes": "1:1 D2 3"], put])])
         check(r.failed && a.song == empty && r.text.contains("reference"), "a beat built on nothing is asked to listen first", r.text)
-        _ = await h.tool("reference", ["song": "/nowhere/at all.wav"])
+        check(r.text.contains("reference song") && r.text.contains("stored true"), "and told how, without fetching anything itself", r.text)
+        // What happened to an assistant that doesn't fetch songs: the musician listened to it, and nothing said that it was there.
+        // What an earlier run of this test left behind.
+        try? FileManager.default.removeItem(at: References.folder)
+        r = await h.tool("reference", ["song": "Preis stimmt raf", "stored": true])
+        check(r.failed && r.text.contains("isn't stored"), "a song nobody listened to isn't fetched when it asks for a stored one", r.text)
+        r = await h.tool("change", ["fix": true, "do": .array([])])
+        check(r.failed && a.song == empty, "and doesn't count as heard", r.text)
+        r = await h.tool("show", ["view": "reference song"])
+        check(
+            !r.failed && a.referencing && r.text.contains("stored true"), "opening the window says how to read the song afterwards", r.text)
+        a.referencing = false
+        if let song = try? References.pretend(
+            "Preis stimmt", by: "Bonez MC & RAF Camora", link: "https://www.youtube.com/watch?v=madeUpSong1")
+        {
+            a.assistant.listened(song)
+            r = await h.tool("look")
+            check(r.text.contains("listened to Preis stimmt by Bonez MC"), "it's told what the musician listened to", r.text)
+            r = await h.tool("change", ["fix": true, "do": .array([])])
+            check(r.failed && r.text.contains("Preis stimmt"), "and sent there when it writes from memory", r.text)
+            r = await h.tool("reference")
+            check(!r.failed && r.text.contains("- Preis stimmt by"), "stored songs are listed", r.text)
+            r = await h.tool("samples", ["action": "find", "query": "Preis stimmt"])
+            check(r.text.contains("reference song"), "also when it's looked for among the samples", r.text)
+            for q in ["Preis stimmt raf", "https://youtu.be/madeUpSong1"] {
+                let t0 = Date()
+                r = await h.tool("reference", ["song": .string(q), "stored": true])
+                check(
+                    !r.failed && r.text.contains("120 bpm") && Date().timeIntervalSince(t0) < 1, "a stored song is read at once: \(q)",
+                    r.text)
+            }
+        } else {
+            check(false, "a made-up song can be stored")
+        }
         _ = await h.tool("find", ["kind": "craft", "query": "trap"])
         // The request waited meanwhile, so it isn't written down a second time.
         r = await h.tool("change", ["fix": true, "do": .array([])])
-        check(!r.failed && a.song.tracks.contains { $0.name == "Bass" }, "after listening the same request goes through without being sent again", r.text)
+        check(
+            !r.failed && a.song.tracks.contains { $0.name == "Bass" },
+            "after listening the same request goes through without being sent again", r.text)
         a.undo()
         _ = await h.tool("reference", ["song": "/nowhere/at all.wav"])
         _ = await h.tool("find", ["kind": "craft", "query": "trap"])
@@ -1549,6 +1593,36 @@ extension SelfTest {
         r = await h.tool("show", ["view": "reference song"])
         check(!r.failed && a.referencing, "it opens the window for reference songs", r.text)
         a.referencing = false
+        if let t = a.song.parts.first(where: { k in
+            k.kind == .instrument && a.song.regions(on: k.id).contains { $0.length > a.song.barLength * 1.5 }
+        }),
+            let p = a.song.regions(on: t.id).first(where: { $0.length > a.song.barLength * 1.5 })
+        {
+            // Asked for one bar, it once bounced everything that began there.
+            let bar = Int(a.song.bar(p.start) + 0.001)
+            let was = a.song
+            r = await h.tool("samples", ["action": "bounce", "track": .string(t.name), "bars": .string("\(bar)-\(bar)")])
+            let new = a.song.tracks.first { k in !was.tracks.contains { $0.id == k.id } }
+            let made = new.flatMap { a.song.regions(on: $0.id).first }
+            check(
+                !r.failed
+                    && made.map { abs($0.start - p.start) < 0.01 && $0.length < a.song.barLength + 4 * a.song.tempo / 60 + 0.1 } == true
+                    && a.song.regions(on: t.id).allSatisfy { $0.use.muted != true } && r.text.contains("both are heard"),
+                "it bounces just the bars it's asked for", "\(made?.length ?? 0) \(r.text)")
+            a.undo()
+            r = await h.tool("samples", ["action": "bounce", "track": .string(t.name), "bar": .number(Double(bar))])
+            check(
+                !r.failed && r.text.contains("muted") && a.song.region(p.use.id)?.use.muted == true, "a whole region is muted afterwards",
+                r.text)
+            r = await h.tool("samples", ["action": "bounce", "track": .string(t.name), "bar": .number(Double(bar))])
+            check(
+                r.failed && r.text.contains("muted there") || r.failed && r.text.contains("is muted"),
+                "a muted one isn't bounced into silence", r.text)
+            a.undo()
+            check(a.song == was, "and it can be taken back")
+        } else {
+            check(false, "there's a region to bounce")
+        }
         r = await h.tool("samples", ["action": "song"])
         check(r.failed && r.text.contains("Which song"), "a song to bring in needs a name", r.text)
         r = await h.tool("samples", ["action": "song", "name": "x", "parts": ["kazoo"]])
@@ -1567,7 +1641,9 @@ extension SelfTest {
             }
             for b in 0..<80 {
                 let at = Int(engineRate) + b * n
-                if b % 4 == 0 || b % 4 == 2 { put(at, 0.25) { Float(0.8 * sin(2 * .pi * (50 * $0 + 4 * (1 - exp(-$0 * 40)))) * exp(-$0 * 14)) } }
+                if b % 4 == 0 || b % 4 == 2 {
+                    put(at, 0.25) { Float(0.8 * sin(2 * .pi * (50 * $0 + 4 * (1 - exp(-$0 * 40)))) * exp(-$0 * 14)) }
+                }
                 if b % 4 == 1 || b % 4 == 3 { put(at, 0.15) { noise() * 0.5 * Float(exp(-$0 * 25)) } }
                 for h in 0..<2 { put(at + h * n / 2, 0.04) { noise() * 0.15 * Float(exp(-$0 * 90)) } }
                 let hz = [55.0, 65.4, 73.4, 49][b / 4 % 4]
@@ -1587,7 +1663,9 @@ extension SelfTest {
                 check(abs(c.tempo - 120) < 0.05, "its tempo is known", "\(c.tempo)")
                 // Rendered in the song, the hits have to come right after its beats, not only at the start.
                 var only = a.song
-                for i in only.tracks.indices where only.tracks[i].kind != .master && only.tracks[i].id != t?.id { only.tracks[i].mute = true }
+                for i in only.tracks.indices where only.tracks[i].kind != .master && only.tracks[i].id != t?.id {
+                    only.tracks[i].mute = true
+                }
                 for i in only.tracks.indices { only.tracks[i].solo = false }
                 let beats = (8..<72).map { a.song.seconds(until: p.start + Double($0)) }
                 // Where it gets loud the quickest, in milliseconds from the beat.
@@ -1602,14 +1680,16 @@ extension SelfTest {
                         return rise.indices.max { rise[$0] < rise[$1] }! - 60
                     }.sorted()
                 }.value
-                check(abs(off[32]) <= 12 && off[4] >= -25 && off[59] <= 25, "and its beats fall on the song's, to the end", "\(off[4]), \(off[32]), \(off[59]) ms")
+                check(
+                    abs(off[32]) <= 12 && off[4] >= -25 && off[59] <= 25, "and its beats fall on the song's, to the end",
+                    "\(off[4]), \(off[32]), \(off[59]) ms")
                 check(a.song.tempo == was.tempo && a.song.key == was.key, "and the song keeps its tempo and key")
             }
             _ = await h.tool("undo")
             check(a.song == was, "and it can be taken back", r.text)
         }
         if !SampleIndex.onThisMac.isEmpty {
-            for bad in ["/nowhere/song.wav", "https://example.com/song.mp3", ""] {
+            for bad in ["/nowhere/song.wav", "https://example.com/song.mp3"] {
                 r = await h.tool("reference", ["song": .string(bad)])
                 check(r.failed && !r.text.isEmpty, "a reference that isn't there is explained: \(bad)", r.text)
             }
@@ -1621,6 +1701,13 @@ extension SelfTest {
                 a.song.regions(on: a.song.parts[0].id).map { a.song.section($0.use.section)?.parts[a.song.parts[0].id] }
             }
             let beat0 = beatNow()
+            let still = a.song
+            r = await h.tool("samples", ["action": "hear", "paths": [.string(loop)]])
+            check(
+                !r.failed && r.text.contains(loop) && r.text.contains("bars") && a.song == still, "it hears a loop without adding it",
+                r.text)
+            r = await h.tool("samples", ["action": "hear"])
+            check(r.failed && r.text.contains("paths"), "and is asked which", r.text)
             r = await h.tool("samples", ["action": "use", "path": .string(loop), "as": "loop"])
             let l = a.song.parts.last.map { a.song.regions(on: $0.id) } ?? []
             let clip = l.first.flatMap { a.song.clip(in: $0.use.id) }

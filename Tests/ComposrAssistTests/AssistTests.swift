@@ -488,7 +488,8 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         let f = Focus(section: s.sections[0].id)
         _ = try Changes.apply(
             [
-                ["op": "effect", "track": "Keys", "effect": "EQ", "add": true], ["op": "effect", "track": "Keys", "effect": "EQ", "add": true],
+                ["op": "effect", "track": "Keys", "effect": "EQ", "add": true],
+                ["op": "effect", "track": "Keys", "effect": "EQ", "add": true],
                 ["op": "automate", "track": "Keys", "target": "EQ Mid 1", "points": "1:1 0, 3:1 -3"],
                 ["op": "automate", "track": "Keys", "target": "eq 2 mid 1", "points": "1:1 0, 3:1 -6"],
             ], to: &s, f)
@@ -1265,6 +1266,9 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         let fx = try s.find(track: "Lead", Focus()).effects.map(\.type)
         #expect(try run(["op": "channel_preset", "track": "Lead", "save": "My Mic"]).contains("pitch correction"))
         #expect(try Catalog.find("effects", "channel preset", track: nil, nil).contains("My Mic"))
+        // Asked for by name, it's told with its settings and where it is.
+        let kept = try Catalog.find("effects", "my mic", track: nil, nil)
+        #expect(kept.contains("Level") && kept.contains("Effect ") && kept.contains("Channel Preset") && kept.contains(" = "), "\(kept)")
         _ = try run(["op": "channel_preset", "new_voices": "my mic"])
         // Another song: its first voice starts like that, and with dry it doesn't.
         var t = beat()
@@ -1659,5 +1663,122 @@ struct StingingTests {
         let part = s.excerptForBounce(s.beat(bar: 2), s.beat(bar: 3))
         let said = Notation.$before.withValue(s.beat(bar: 2)) { Ear.listen(part, store: st, scope: .song, title: "bar 2") }
         #expect(said.contains("2:2") && said.contains("bar: 2."), "\(said)")
+    }
+    /// An assistant tried `sound` three ways to swap a drum kit and was never told which op does it.
+    @Test func asksForAnotherSoundInTheRightPlace() throws {
+        let t = "Drums"
+        var s = Song(name: "t")
+        s.tracks = [
+            Track(id: "d", name: t, kind: .drums, sound: Sound(preset: "808 Kit")), Track(id: Song.masterID, name: "Master", kind: .master),
+        ]
+        s.sections = [Section(name: "Loop", bars: 1)]
+        for o: JSON in [
+            ["op": "sound", "track": .string(t), "sound": "Reggaeton Kit"], ["op": "sound", "track": .string(t), "set": "Reggaeton Kit"],
+            ["op": "sound", "track": .string(t), "use": "Reggaeton Kit"], ["op": "sound", "track": .string(t), "preset": "Reggaeton Kit"],
+        ] {
+            let e = #expect(throws: AssistError.self) { try Changes.apply([o], to: &s, Focus()) }
+            #expect(e?.message.contains("edit_track") == true, "\(e?.message ?? "")")
+        }
+        let e = #expect(throws: AssistError.self) {
+            try Changes.apply([["op": "add_track", "name": "Sub", "instrument": "808 Sub"]], to: &s, Focus())
+        }
+        #expect(e?.message.contains("goes in \"sound\"") == true)
+        try Changes.apply([["op": "edit_track", "track": .string(t), "sound": "Reggaeton Kit"]], to: &s, Focus())
+        #expect(s.parts.first { $0.name == t }?.sound?.preset == "Reggaeton Kit")
+    }
+    /// Harmonies asked for in "bars 9-24" of the song began eight bars late, and in a later hook they were behind the end of the recording: silent, without a word.
+    @Test func harmoniesSingInTheBarsOfTheSong() throws {
+        var s = Song(name: "t", tempo: 120, key: Key(0, .minor))
+        s.tracked = true
+        s.tracks = [Track(id: "v", name: "Vocals", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
+        for (i, at) in [32.0, 96, 160].enumerated() {
+            s.sections.append(
+                Section(
+                    id: "s\(i)", name: "Vocals", bars: 16,
+                    parts: [
+                        "v": Part(clips: [
+                            AudioClip(
+                                id: "c\(i)", name: "Take \(i)", start: i == 0 ? 0.5 : 0, length: 62,
+                                takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120, stretch: .voice)
+                        ])
+                    ]))
+            s.sections[i].track = "v"
+            s.arrangement.append(SectionUse(section: "s\(i)", at: at))
+        }
+        func only(_ i: Int) -> [Harmonies.Stretch]? { s.sections[i].parts["v"]!.clips[0].harmonies?.only }
+        func run(_ o: JSON) throws -> [String] { try Changes.apply([o], to: &s, Focus()) }
+        let two: JSON = [["steps": 2], ["steps": -3]]
+        _ = try run(["op": "recording", "track": "Vocals", "bar": 10, "harmonies": two, "harmonies_bars": "9-24"])
+        #expect(only(0) == [Harmonies.Stretch(0, 63.5)], "\(only(0) ?? [])")
+        #expect(Describe.regions(s, track: s.tracks[0], from: 32, to: 96).contains("only in bars 9–24"))
+        _ = try run(["op": "recording", "track": "Vocals", "bar": 30, "harmonies": two, "harmonies_bars": "33-36, 39"])
+        #expect(only(1) == [Harmonies.Stretch(32, 48), Harmonies.Stretch(56, 60)])
+        // A place written with its beat finds the region too.
+        #expect(try run(["op": "recording", "track": "Vocals", "bar": "30:3", "harmonies_bars": "25-26"])[0].contains("bars 25–26"))
+        let e = #expect(throws: AssistError.self) { try run(["op": "recording", "track": "Vocals", "bar": 30, "harmonies_bars": "9-24"]) }
+        #expect(e?.message.contains("never be heard") == true)
+        // The intro gets shorter, and they stay with the singing.
+        s.deleteTime(0, 16)
+        #expect(Describe.regions(s, track: s.tracks[0], from: 0, to: 60).contains("only in bars 5–20"))
+        // In all hooks at once: the recording in between is left alone.
+        s.sections[1].parts["v"]!.clips[0].harmonies = nil
+        let told = try run(["op": "recording", "track": "Vocals", "bar": "all", "harmonies": two, "harmonies_bars": "5-20, 37-52"])[0]
+        #expect(told.contains("in bars 5-20, 37-52, on the 2 recordings there"), "\(told)")
+        #expect(only(0) == [Harmonies.Stretch(0, 63.5)] && s.sections[1].parts["v"]!.clips[0].harmonies == nil)
+        #expect(only(2) == [Harmonies.Stretch(0, 64)], "\(only(2) ?? [])")
+        #expect(throws: AssistError.self) { try run(["op": "recording", "track": "Vocals", "bar": "all", "harmonies_bars": "80-90"]) }
+    }
+    @Test func aCopyLandsOnABeat() throws {
+        var s = Song(name: "t", tempo: 120, key: Key(0, .minor))
+        s.tracked = true
+        s.tracks = [
+            Track(id: "k", name: "Keys", kind: .instrument, sound: Sound(preset: "Grand Piano")),
+            Track(id: Song.masterID, name: "Master", kind: .master),
+        ]
+        try Changes.apply([["op": "notes", "track": "Keys", "bar": 1, "bars": 2, "notes": "1:1 C4 1"]], to: &s, Focus())
+        try Changes.apply(
+            [["op": "time", "from": 1, "to": 3, "tracks": ["Keys"], "do": "copy", "at": ["5:3", 9]]], to: &s, Focus())
+        #expect(s.regions(on: "k").map(\.start) == [0, 18, 32], "\(s.regions(on: "k").map(\.start))")
+        #expect(throws: AssistError.self) {
+            try Changes.apply([["op": "time", "from": 1, "to": 3, "do": "copy", "at": "soon"]], to: &s, Focus())
+        }
+    }
+    /// What an assistant guessed on an evening with real songs: each was refused without help, or done halfway without a word.
+    @Test func understandsWhatWasMeant() throws {
+        var s = Song(name: "t")
+        s.tracks = [Track(id: "v", name: "Vocals", kind: .audio), Track(id: Song.masterID, name: "Master", kind: .master)]
+        func run(_ o: JSON) throws -> [String] { try Changes.apply([o], to: &s, Focus()) }
+        let said = try run([
+            "op": "effect", "track": "Vocals", "add": "Reverb", "settings": ["Space": "Room", "Decay": 0.45, "Pre-delay": 8, "Mix": 12],
+        ])[0]
+        #expect(said.contains("Room") && said.contains("450 ms") && said.contains("8.0 ms") && said.contains("12%"), "\(said)")
+        #expect(try run(["op": "effect", "track": "Vocals", "effect": "De-esser", "set": ["Frequency": 8]])[0].contains("8.0 kHz"))
+        #expect(throws: AssistError.self) { try run(["op": "effect", "track": "Vocals", "effect": "Reverb", "set": ["Pre-delay": 900]]) }
+        #expect(throws: AssistError.self) { try run(["op": "effect", "track": "Vocals", "effect": "Reverb", "set": "Room"]) }
+        let e = #expect(throws: AssistError.self) { try run(["op": "balance", "track": "Vocals", "db": 1]) }
+        #expect(e?.message.contains("edit_track") == true && e?.message.contains("takes: .") == false, "\(e?.message ?? "")")
+        let f = #expect(throws: AssistError.self) { try run(["op": "recording", "invalid": true]) }
+        #expect(f?.message.contains("kind ops") == true)
+        // Every op can be looked up, and nearly all have a line of their own.
+        for k in Changes.all.keys { #expect(try Catalog.find("ops", k, track: nil, nil).contains("\(k) takes:")) }
+        #expect(try Catalog.find("ops", "effect recording", track: nil, nil).contains("duck_to?"))
+    }
+    /// Width on a sound with one voice per note was turned up for nothing on an evening with a real song.
+    @Test func widthReachesWhatWorks() throws {
+        var s = Song(name: "t")
+        s.tracked = true
+        s.tracks = [
+            Track(id: "p", name: "Pluck", kind: .instrument, sound: Sound(preset: "Dark Pluck")),
+            Track(id: Song.masterID, name: "Master", kind: .master),
+        ]
+        func run(_ o: JSON) throws -> [String] { try Changes.apply([o], to: &s, Focus()) }
+        #expect(try run(["op": "sound", "track": "Pluck", "set": ["Width": 60]])[0].contains("60%"))
+        #expect(s.tracks[0].sound?.params["wide"].map { abs($0 - 0.6) < 0.001 } == true && s.tracks[0].sound?.macros.isEmpty == true)
+        #expect(Describe.controls(s.tracks[0], s).contains("Width 60"))
+        // With voices to pull apart, it does that.
+        _ = try run(["op": "sound", "track": "Pluck", "set": ["Oscillator A Unison": 3, "Width": 80]])
+        #expect(s.tracks[0].sound?.macros.values.contains(0.8) == true, "\(s.tracks[0].sound!)")
+        _ = try run(["op": "notes", "track": "Pluck", "bar": 1, "bars": 4, "notes": "1:1 C4 8"])
+        #expect(throws: Never.self) { try run(["op": "automate", "track": "Pluck", "target": "Width", "points": "1:1 10, 3:1 80"]) }
     }
 }

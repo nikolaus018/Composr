@@ -112,6 +112,7 @@ struct ReferenceView: View {
                             Button {
                                 chosen = nil
                                 heard = h
+                                app.assistant.listened(h)
                             } label: {
                                 LabeledContent {
                                     Text(Score(h).summary)
@@ -201,6 +202,7 @@ struct ReferenceView: View {
                 let h = try await f { w, p in Task { @MainActor in if doing != nil { doing = (w, p) } } }
                 guard !Task.isCancelled else { return }
                 heard = h
+                app.assistant.listened(h)
                 before = References.recent()
             } catch { if !Task.isCancelled { problem = words(error) } }
             doing = nil

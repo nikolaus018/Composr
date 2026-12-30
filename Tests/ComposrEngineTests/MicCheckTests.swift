@@ -124,9 +124,9 @@ struct MicCheckTests {
         #expect(early.timed && early.detail.contains("move a take only when they say"))
         var g = 1.0
         let loose = sing { k in
-            g = (g * 16807).truncatingRemainder(dividingBy: 2147483647)
-            return Double(k) * 0.5 + g / 2147483647 * 0.25 + 0.2
+            g = (g * 16807).truncatingRemainder(dividingBy: 2_147_483_647)
+            return Double(k) * 0.5 + g / 2_147_483_647 * 0.25 + 0.2
         }
-        #expect(!loose.timed && loose.detail.contains("no reason here to move the take"), "\(String(describing: loose.timing))")
+        #expect(!loose.timed && loose.detail.contains("no reason to move the take"), "\(String(describing: loose.timing))")
     }
 }

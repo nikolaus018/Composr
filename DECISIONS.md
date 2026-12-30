@@ -84,6 +84,11 @@ Each line: the choice, then why.
 - **All rounds of a loop are laid over each other.** A detector mishears single hits, rarely the same one twice.
 - **The drums overrule the beat tracker.** Programmed drums lie on an even grid. The tracker heard 97 bpm in 3/4 where the drums say 130 in 4/4.
 - **Listening keeps no recording. Bringing the song in is a step of its own.** A reference is there to learn from, and the main tune of a new beat stays yours. Until 5.24 the recording itself couldn't be had at all: asked for a 1:1 copy, Claude guessed one instrument after the other and then asked for a file that didn't exist. Asked for the original, its riff or a sample of it, the song can now be fetched and taken apart, lined up with your bars. Claude may leave the fetching to you and opens the window where it takes one click. Copy-protected uploads stay locked.
+- **What was heard can be read without fetching.** Some assistants won't fetch a song, and one cancelled the call that would only have read the finished notes, because it couldn't tell the two apart. `stored` promises that nothing goes online. That a song was listened to in the window doesn't open the way for a beat by itself: the assistant has to read it first.
+- **Bars are always the ruler's.** Harmonies counted theirs from the start of the region, so "bars 41–56" of a hook that lies there fell behind its end and stayed silent, while the answer said they were in.
+- **A take stops where the next part begins.** The last word of a verse often runs into a hook that's already sung. It covered the hook's first word and made one region of both. Its edge can be pulled out again. Singing far into the next part still means both.
+- **Harmonies in some recordings belong to the arrangement,** not to the voice, so a new recording doesn't get them. On all of them, it does.
+- **An answer says a thing once.** Repeated regions, the difference from a reference and the general advice were told again with every call, and filled a chat in ten minutes.
 - **A voice keeps its setup when its last recording is deleted.** Deleting a take to sing it again is the usual way, and the new one is meant to sound the same.
 - **What was heard for a beat is remembered with the song.** Closed for a minute, a song forgot it, and a finished beat was turned down.
 - **You can sign in to YouTube yourself.** YouTube stopped handing some songs out without. Songs are asked for without the sign-in first: YouTube turned down a signed-in account for songs it gave to everybody else. Only its cookies are kept, in the keychain. Copy-protected uploads stay locked.
@@ -229,6 +234,8 @@ Each line: the choice, then why.
 - **Drum hits are rendered once from recipes, then played back.** Offline synthesis can be as expensive as the sound needs.
 
 ## Engineering
+- **Every control has to be heard, and a test checks each one.** 50 main controls did nothing on their sound: Width on 41 with a single voice per note, Glide where notes ring together, Growl where its operator is off. They work through settings of their own now, so songs in which someone turned them in vain sound as they were left.
+- **What Core ML translated for an older version is thrown away.** It keeps a third of a gigabyte for each version and never clears it: 14 updates had left almost 5 GB.
 - **SwiftPM with a bundling script, not a hand-kept Xcode project.** Diffable, and Xcode opens Package.swift directly.
 - **Raw AUHAL units rather than AVAudioEngine.** Direct host timestamps for recording alignment, and separate input/output devices without hidden aggregates.
 - **Engine runs at a fixed 48 kHz.** The output unit converts for other devices; imported audio is converted once.

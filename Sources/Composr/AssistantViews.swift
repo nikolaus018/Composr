@@ -255,6 +255,13 @@ struct AssistantPanel: View {
                         Button("Switch Account…") { chat.signIn() }.help(
                             "Sign in to Claude Code with another account, in Terminal and your browser")
                     }.controlSize(.small)
+                    if let at = chat.later ?? Chat.resets(l.text) {
+                        Toggle(
+                            "Send again at \(at.formatted(date: .omitted, time: .shortened))",
+                            isOn: Binding(get: { chat.later != nil }, set: { chat.askLater($0 ? at : nil) })
+                        ).toggleStyle(.checkbox).controlSize(.small).help(
+                            "Your message goes out by itself then, as long as this song stays open")
+                    }
                 }
             }
         } else {

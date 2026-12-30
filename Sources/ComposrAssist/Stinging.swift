@@ -44,8 +44,11 @@ public struct Stinging: Sendable {
                     let lo = max(0, bend.sung((a - at) * 60 / c.tempo))
                     let hi = bend.sung(min(c.length, b - at) * 60 / c.tempo)
                     guard hi > lo else { continue }
-                    let line = cues.last { $0.beat <= a + 0.5 && a - $0.beat < song.barLength(at: a) * 2 }.map { Lyrics.words(lines[$0.line]) }
-                    return Stinging(kind: q.kind, over: q.over, cut: q.cut, from: a, to: b, clip: c.id, region: p.use.id, sung: lo...hi, line: line)
+                    let line = cues.last { $0.beat <= a + 0.5 && a - $0.beat < song.barLength(at: a) * 2 }.map {
+                        Lyrics.words(lines[$0.line])
+                    }
+                    return Stinging(
+                        kind: q.kind, over: q.over, cut: q.cut, from: a, to: b, clip: c.id, region: p.use.id, sung: lo...hi, line: line)
                 }
             }
             return nil
@@ -74,7 +77,9 @@ public struct Stinging: Sendable {
     /// How they're told to an assistant, with what takes away exactly them.
     static func report(_ t: Track, _ spots: [Stinging], _ song: Song) -> [String] {
         guard !spots.isEmpty else {
-            return ["\(t.name): no single moment stands out as sharp, held against released songs. That's a measurement, not their ears. If they say it hurts, it's mostly the voice being louder than about -3 dB against the beat, a boost, exciter or drive above 2 kHz, or a master pushed too hard. Take that back; don't cut S sounds that are fine."]
+            return [
+                "\(t.name): no moment stands out as sharp, held against released songs. If they say it hurts, take back a voice over about -3 dB against the beat, a boost or drive above 2 kHz or a pushed master, not S sounds that are fine."
+            ]
         }
         func at(_ b: Double) -> String { Notation.position(b, bar: song.barLength(at: b)) }
         let some = Array(spots.prefix(12))

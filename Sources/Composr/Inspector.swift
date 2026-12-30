@@ -365,8 +365,9 @@ struct SoundSettings: View {
             }
             ForEach(Array(p.macros.enumerated()), id: \.1.id) { i, m in
                 let d = Double(p.macroDefault(i, sound))
-                let x = sound.macros[i] ?? d
-                let sp = p.specs.first { $0.id == m.targets[0].param }
+                let x = p.level(i, sound)
+                let main = p.targets(i, sound)[0].param
+                let sp = p.specs.first { $0.id == main }
                 Slide(
                     name: titled(m.name), value: min(1, max(0, x)), range: 0...1, reset: d,
                     text: sp.map { $0.text($0.value(Float(x))) } ?? "",

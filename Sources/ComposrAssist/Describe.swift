@@ -137,7 +137,8 @@ public enum Describe {
     }
 
     /// Exactly what one part plays.
-    public static func part(_ t: Track, _ at: Place, _ s: Song, notes full: Bool = true) -> String {
+    /// - Parameter seen: the stretch of it a region shows, in beats from its start. What's cut off at the edges isn't heard, and was once told like everything else, at bars before the song.
+    public static func part(_ t: Track, _ at: Place, _ s: Song, notes full: Bool = true, seen: ClosedRange<Double>? = nil) -> String {
         let head = "\(t.name) in \(s.title(at))"
         guard let p = s.part(t.id, at), !p.isEmpty, let cx = s.context(at) else { return "\(head): nothing" }
         var o: [String] = []
@@ -148,15 +149,28 @@ public enum Describe {
         o.append(head + (info.isEmpty ? ":" : " (\(info.joined(separator: ", "))):"))
         if t.kind == .drums {
             for l in p.lanes {
-                guard let r = s.rhythm(l.rhythm) else { continue }
+                guard var r = s.rhythm(l.rhythm) else { continue }
+                let from = seen?.lowerBound ?? 0
+                if let seen, r.length > 0.01 {
+                    var hits: [Hit] = []
+                    for k in stride(from: 0, to: min(cx.length, seen.upperBound) - 0.01, by: r.length) {
+                        for var h in r.hits where h.time + k >= seen.lowerBound - 0.01 && h.time + k < seen.upperBound - 0.01 {
+                            h.time += k - from
+                            hits.append(h)
+                        }
+                    }
+                    r.hits = hits
+                    r.length = seen.upperBound - from
+                }
                 let n = r.name(8, l.name)
                 o.append(
                     "  \(n)\(r.pattern)" + (abs(r.grid - 0.25) > 0.001 ? "  steps \(Notation.gridName(r.grid))" : "")
-                        + (r.length < cx.length - 0.01
+                        + (seen == nil && r.length < cx.length - 0.01
                             ? "  (\(Notation.short(r.length / cx.bar)) bar\(r.length == cx.bar ? "" : "s"), repeats)" : "")
                         + (l.muted ? "  MUTED" : "")
                         + (Notation.fits(r)
-                            ? "" : "  played freely: \(r.hits.map { Notation.position($0.time, bar: cx.bar) }.joined(separator: " "))"))
+                            ? ""
+                            : "  played freely: \(r.hits.map { Notation.position($0.time + from, bar: cx.bar) }.joined(separator: " "))"))
             }
         } else if !p.lanes.isEmpty {
             for l in p.lanes where l.source != .written {
@@ -173,9 +187,12 @@ public enum Describe {
                     )
                 }
             }
-            let n = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels)
+            let all = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels)
+            let n = seen.map { r in all.filter { $0.time < r.upperBound - 0.01 && $0.time > r.lowerBound - 0.01 } } ?? all
             let text = Notation.text(n, bar: cx.bar, flats: s.key.prefersFlats)
-            o.append("  \(n.count) notes\(full ? ": " + text : "")")
+            o.append(
+                "  \(n.count) notes\(full ? ": " + text : "")"
+                    + (n.count < all.count ? " (\(all.count - n.count) more are cut off at its edges)" : ""))
         }
         for c in p.clips {
             var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]
@@ -232,6 +249,10 @@ public enum Describe {
         }
         return o.joined(separator: "\n")
     }
+    /// Where harmonies sing, in bars as on the ruler.
+    static func harmonyBars(_ h: Harmonies, _ c: AudioClip, _ s: Song) -> String {
+        s.isTracked ? h.bars(start: Notation.before + c.start, number: s.bar) : h.bars(start: c.start, bar: s.barLength)
+    }
     /// Repairs, harmonies and alignment, as far as there are any.
     static func extras(_ c: AudioClip, _ s: Song) -> [String] {
         func p(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
@@ -244,7 +265,7 @@ public enum Describe {
         }
         if let h = c.harmonies, !h.voices.isEmpty {
             d.append(
-                "harmonies in the \(h.chords ? "chords" : "scale")\(h.only == nil ? "" : ", only in bars \(h.bars(start: c.start, bar: s.barLength))"): "
+                "harmonies in the \(h.chords ? "chords" : "scale")\(h.only == nil ? "" : ", only in bars \(harmonyBars(h, c, s))\(h.only!.contains { $0.from < c.length - 0.01 } ? "" : ", where this recording isn't, so they're never heard: give harmonies_bars again")"): "
                     + h.voices.map {
                         "steps \($0.steps) (\(HarmonyVoice.name($0.steps))) \(Notation.short($0.level, 1)) dB pan \(Int(($0.pan * 100).rounded()))"
                             + (abs($0.formant) > 0.05 ? " formant \(Notation.short($0.formant, 1))" : "")
@@ -270,7 +291,7 @@ public enum Describe {
             o.append(
                 "Main controls (0–100): "
                     + p.macros.enumerated().map { i, m in
-                        "\(m.name) \(Int(((x.macros[i] ?? Double(p.macroDefault(i, x))) * 100).rounded()))"
+                        "\(m.name) \(Int((p.level(i, x) * 100).rounded()))"
                     }.joined(separator: ", "))
             for g in p.specs.map(\.group).unique {
                 let title = g.isEmpty ? "Other" : g
@@ -296,6 +317,40 @@ public enum Describe {
         }
         return o.joined(separator: "\n")
     }
+    /// Everything in a saved channel. To take one effect from it, an assistant once had to load it on a new track in the song first.
+    static func channel(_ n: String, _ x: SavedChannel) -> String {
+        var o = ["\(n) — channel preset (channel_preset op, use). \(whereSaved)"]
+        var head = ["Level \(Notation.short(x.volume, 1)) dB"]
+        head += x.sends.filter { $0.level > -59 }.map { "\($0.name) \(Send.text($0.level))" }
+        o.append(head.joined(separator: ", "))
+        for e in x.effects {
+            guard let k = EffectKind.find(e.type) else { continue }
+            // What stands where it always does says nothing.
+            let set = k.specs.filter { s in e.params[s.id].map { abs($0 - Double(s.def)) > 1e-6 } == true }
+            o.append(
+                "Effect \(k.name)\(e.bypass ? " (off)" : ""): "
+                    + (set.isEmpty ? "as it comes" : set.map { "\($0.name) = \($0.text(Float(e.params[$0.id]!)))" }.joined(separator: "; "))
+            )
+        }
+        if let v = x.voice {
+            var d: [String] = [
+                "\(Notation.short(v.gain, 1)) dB",
+                v.tuning.on && v.tuning.strength > 0.005
+                    ? "pitch corrected \(Int((v.tuning.strength * 100).rounded()))%, retune \(Int(v.tuning.glide.rounded())) ms, to the \(v.tuning.target.rawValue)"
+                    : "no pitch correction",
+            ]
+            if let q = v.denoise, q > 0.005 { d.append("noise reduced \(Int((q * 100).rounded()))%") }
+            if let r = v.repair {
+                for (w, q) in [
+                    ("voice isolated", r.isolate), ("room removed", r.room), ("breaths down", r.breaths), ("pops smoothed", r.pops),
+                    ("sharp S sounds down", r.sibilance),
+                ] where q > 0.005 { d.append("\(w) \(Int((q * 100).rounded()))%") }
+            }
+            o.append("Recordings on it: " + d.joined(separator: ", "))
+        }
+        return o.joined(separator: "\n")
+    }
+    static let whereSaved = "The musician finds it in the inspector of a track, in the menu beside Channel Preset."
 }
 extension [String] { fileprivate var unique: [String] { reduce(into: []) { if !$0.contains($1) { $0.append($1) } } } }
 extension Rhythm {
@@ -304,7 +359,28 @@ extension Rhythm {
 
 /// Everything there is to choose from.
 public enum Catalog {
-    public static let kinds = ["how", "craft", "sounds", "grooves", "effects", "controls"]
+    public static let kinds = ["how", "craft", "sounds", "grooves", "effects", "controls", "ops"]
+    /// How the ops of the change tool are written. Some assistants only get the beginning of a long description, and found out the rest by sending mistakes.
+    static func ops(_ q: String?) -> String {
+        let all = Changes.all.keys.sorted()
+        let want = (q ?? "").lowercased().split { !$0.isLetter && $0 != "_" }.map(String.init).filter(all.contains)
+        guard !want.isEmpty else {
+            return "Ops of the change tool: \(all.joined(separator: ", ")). Search for one or more by name to read how they're written."
+        }
+        let lines = [Tools.guide, Tools.rest, Tools.voices].flatMap { $0.split(separator: "\n").map(String.init) }.filter {
+            $0.hasPrefix("- ")
+        }
+        var o: [String] = []
+        for w in want {
+            let hit = lines.filter { l in
+                l.hasPrefix("- \(w) ") || l.hasPrefix("- \(w),") || l.contains("· \(w) {") || l.contains(", \(w) {")
+                    || l.contains(". \(w) {")
+            }
+            for l in hit where !o.contains(l) { o.append(l) }
+            o.append("  \(w) takes: \((Changes.all[w]?.keys ?? []).joined(separator: ", "))")
+        }
+        return o.joined(separator: "\n")
+    }
     /// Whole vocal chains, told with the effects they're made of.
     private static func presets(_ ok: (String...) -> Bool) -> String {
         let l = VocalPreset.all.filter { ok("vocal preset", $0.name, $0.about) }
@@ -329,6 +405,7 @@ public enum Catalog {
         }
         switch kind {
         case "how": return Tools.how
+        case "ops": return ops(q)
         case "craft": return Craft.find(q)
         case "sounds":
             let own = Shelf.now.soundNames.filter { ok("my sounds", $0) }
@@ -362,6 +439,13 @@ public enum Catalog {
                         "\($0) — saved \(EffectKind.find(k)?.name ?? k) settings"
                     }
                 }
+            // Asked for by its name, it's told with all its settings.
+            if let q = q?.trimmingCharacters(in: .whitespaces).lowercased(),
+                let n = mine.channels?.keys.first(where: { $0.lowercased() == q }),
+                let x = mine.channels?[n]
+            {
+                return Describe.channel(n, x)
+            }
             let voice = presets(ok) + (kept.isEmpty ? "" : "SAVED BY THE MUSICIAN\n" + kept.joined(separator: "\n") + "\n")
             let kinds = EffectKind.all.filter { ok($0.name, $0.category, $0.about) }
             return kinds.isEmpty && !voice.isEmpty
@@ -410,18 +494,26 @@ public struct Target: Sendable, Equatable, Codable {
 public enum Ear {
     /// What a voice sang, for every recording of it that plays in these patterns.
     static func sung(_ s: Song, _ t: Track, _ secs: Set<ID>, _ store: AudioStore) -> [String] {
-        s.sections.filter { secs.contains($0.id) }.flatMap { x in
+        // A whole song has six or eight recordings of a voice. A full report on each filled the chat, and nobody works on all of them at once.
+        let many =
+            s.sections.filter { secs.contains($0.id) }.reduce(0) { $0 + ($1.parts[t.id]?.clips.filter { $0.stretch == .voice }.count ?? 0) }
+            > 2
+        // In the order they're heard, not in the one they were recorded in.
+        let first = Dictionary(s.placed.map { ($0.use.section, $0.start) }) { min($0, $1) }
+        let told = s.sections.filter { secs.contains($0.id) }.sorted { first[$0.id] ?? 0 < first[$1.id] ?? 0 }.flatMap { x in
             (x.parts[t.id]?.clips ?? []).filter { $0.stretch == .voice }.map { c in
                 let q = s.placed.first { $0.use.section == x.id }
                 let at = q?.origin ?? 0
                 var sung = Singing(c, at: at + c.start, song: s, tempo: x.tempo, store: store, within: q.map { $0.start...$0.end })
                 sung.before = Notation.before
                 if let l = Notation.lines { sung.lines = l }
+                if many { return "- from \(Notation.position(q?.start ?? at + c.start, bar: s.barLength)): \(sung.brief)" }
                 return
                     "\(t.name), \(c.compRegions.count == 1 ? c.compRegions[0].take.name : "\(c.takes.count) takes joined") in \(x.name). "
                     + sung.detail
             }
         }
+        return many ? ["\(t.name), what was sung, recording by recording. `listen` with track and bars tells more about one:"] + told : told
     }
     static func sum(_ x: [Double]) -> Double { 10 * log10(max(1e-12, x.reduce(0) { $0 + pow(10, $1 / 10) })) }
     /// How a beat differs from the record it's modelled on, and which knob closes the gap.

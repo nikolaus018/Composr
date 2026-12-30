@@ -418,7 +418,7 @@ public final class Compiler: @unchecked Sendable {
             }
             for (target, ps) in points.sorted(by: { $0.key < $1.key }) {
                 let parts = target.split(separator: ".", maxSplits: 2).map(String.init)
-                switch parts[0] {
+                switch parts.first ?? "" {
                 case "volume", "pan", "send": drive(strip.params, target, ps)
                 case "inst" where parts.count > 1: if let ins { drive(ins.params, parts.dropFirst().joined(separator: "."), ps) }
                 case "fx" where parts.count > 2:
@@ -426,7 +426,7 @@ public final class Compiler: @unchecked Sendable {
                 case "macro" where parts.count > 1:
                     guard let ins, let p = preset, let s = t.sound, let m = Int(parts[1]), m < p.macros.count else { break }
                     let def = p.macroDefault(m, s)
-                    for tg in p.macros[m].targets {
+                    for tg in p.targets(m, s) {
                         if let sp = p.specs.first(where: { $0.id == tg.param }) {
                             let b = p.base(tg.param, s, sp)
                             drive(
@@ -559,13 +559,13 @@ public final class Compiler: @unchecked Sendable {
     /// What a control is set to when nothing automates it, from 0 to 1 like automation itself.
     static func setting(_ target: String, _ t: Track, _ preset: Preset?) -> Float? {
         let q = target.split(separator: ".", maxSplits: 2).map(String.init)
-        switch q[0] {
+        switch q.first ?? "" {
         case "volume": return Float((t.volume + 60) / 72)
         case "pan": return Float((t.pan + 1) / 2)
         case "send" where q.count > 1: return Float(((t.sends[q[1]] ?? -60) + 60) / 66)
         case "macro" where q.count > 1:
             guard let p = preset, let s = t.sound, let m = Int(q[1]), m < p.macros.count else { return nil }
-            return s.macros[m].map { Float($0) } ?? p.macroDefault(m, s)
+            return Float(p.level(m, s))
         case "inst" where q.count > 1:
             let id = q.dropFirst().joined(separator: ".")
             guard let p = preset, let s = t.sound, let k = p.specs.first(where: { $0.id == id }) else { return nil }

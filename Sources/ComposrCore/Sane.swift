@@ -12,7 +12,9 @@ extension Dictionary where Value == Double {
     /// What isn't a number a control could have is left out, so the control's own default counts.
     fileprivate var sane: Self { filter { $0.value.isFinite && abs($0.value) < 1e7 } }
 }
-private let long = 1e6, beats = 0.0...1e6, either = -1e6...1e6
+private let long = 1e6
+private let beats = 0.0...1e6
+private let either = -1e6...1e6
 
 extension Key { fileprivate var sane: Key { (0..<12).contains(tonic) ? self : Key(mod(tonic, 12), scale) } }
 extension Chord {
@@ -44,8 +46,11 @@ extension Array where Element == AutomationPoint {
 }
 extension Array where Element == AutomationLane {
     fileprivate var sane: Self {
-        map {
+        compactMap {
             var l = $0
+            // "send" of nothing, or no target at all: everything that reads it counts on its parts being there.
+            let p = l.target.split(separator: ".", maxSplits: 2)
+            guard let kind = p.first, p.count >= (["send": 2, "macro": 2, "inst": 2, "fx": 3][String(kind)] ?? 1) else { return nil }
             l.points = l.points.sane
             return l
         }
@@ -121,20 +126,27 @@ extension AudioClip {
         if comp.isEmpty { comp = [CompSpan(start: 0, take: takes.last!.id)] }
         denoise = denoise.flatMap { (0...1.01).contains($0) ? $0 : nil }
         timing = timing?.filter { either.contains($0.at) && either.contains($0.to) }
-        levels = levels?.filter { either.contains($0.from) && either.contains($0.to) && $0.to > $0.from && (-200...200).contains($0.gain) }.map {
-            var e = $0
-            e.soften = e.soften.map { $0.or(6000, in: 20...20000) }
-            return e
-        }
+        levels = levels?.filter { either.contains($0.from) && either.contains($0.to) && $0.to > $0.from && (-200...200).contains($0.gain) }
+            .map {
+                var e = $0
+                e.soften = e.soften.map { $0.or(6000, in: 20...20000) }
+                return e
+            }
         tuning.strength = tuning.strength.or(0.8, in: 0...1.01)
         tuning.glide = tuning.glide.or(60, in: 0...10000)
         tuning.vibrato = tuning.vibrato.or(1, in: 0...10)
         tuning.transpose = tuning.transpose.or(0, in: -60...60)
         tuning.formant = tuning.formant.or(0, in: -60...60)
-        tuning.edits = tuning.edits.filter { either.contains($0.time) && (-200...200).contains($0.pitch) && $0.until.map(either.contains) != false }
+        tuning.edits = tuning.edits.filter {
+            either.contains($0.time) && (-200...200).contains($0.pitch) && $0.until.map(either.contains) != false
+        }
         if let a = align, !(0...1.01).contains(a.amount) { align!.amount = 1 }
         if let l = harmonies?.only { harmonies!.only = l.filter { either.contains($0.from) && either.contains($0.to) && $0.to > $0.from } }
-        if harmonies?.voices.contains(where: { !(-60...60).contains($0.steps) || !(-200...200).contains($0.level) || !(-2...2).contains($0.pan) }) == true { harmonies = nil }
+        if harmonies?.voices.contains(where: {
+            !(-60...60).contains($0.steps) || !(-200...200).contains($0.level) || !(-2...2).contains($0.pan)
+        }) == true {
+            harmonies = nil
+        }
         if let r = repair, ![r.isolate, r.room, r.breaths, r.pops, r.sibilance].allSatisfy({ (0...1.01).contains($0) }) { repair = nil }
         return true
     }
@@ -192,7 +204,9 @@ extension Song {
         keyTrack = keyTrack?.filter { beats.contains($0.beat) }.map { KeyChange(beat: $0.beat, key: $0.key.sane) }
         tempoTrack = tempoTrack?.filter { beats.contains($0.beat) && (5...2000).contains($0.bpm) }.sorted { $0.beat < $1.beat }
         if tempoTrack?.isEmpty == true { tempoTrack = nil }
-        meterTrack = meterTrack?.filter { beats.contains($0.beat) && (1...64).contains($0.top) && [1, 2, 4, 8, 16, 32, 64].contains($0.bottom) }.sorted { $0.beat < $1.beat }
+        meterTrack = meterTrack?.filter {
+            beats.contains($0.beat) && (1...64).contains($0.top) && [1, 2, 4, 8, 16, 32, 64].contains($0.bottom)
+        }.sorted { $0.beat < $1.beat }
         if meterTrack?.isEmpty == true { meterTrack = nil }
         markers = markers?.filter { beats.contains($0.at) && (0...long).contains($0.length) }
         harmony = harmony?.sane
@@ -254,8 +268,12 @@ extension Song {
             for k in arrangement[i].variation.parts.keys {
                 for l in arrangement[i].variation.parts[k]!.added.indices { arrangement[i].variation.parts[k]!.added[l].mend() }
                 for l in arrangement[i].variation.parts[k]!.lanes.keys {
-                    for n in (arrangement[i].variation.parts[k]!.lanes[l]!.steps ?? []).indices { arrangement[i].variation.parts[k]!.lanes[l]!.steps![n].mend() }
-                    arrangement[i].variation.parts[k]!.lanes[l]!.velocity = arrangement[i].variation.parts[k]!.lanes[l]!.velocity.map { $0.or(1, in: 0...10) }
+                    for n in (arrangement[i].variation.parts[k]!.lanes[l]!.steps ?? []).indices {
+                        arrangement[i].variation.parts[k]!.lanes[l]!.steps![n].mend()
+                    }
+                    arrangement[i].variation.parts[k]!.lanes[l]!.velocity = arrangement[i].variation.parts[k]!.lanes[l]!.velocity.map {
+                        $0.or(1, in: 0...10)
+                    }
                 }
                 arrangement[i].variation.parts[k]!.automation = arrangement[i].variation.parts[k]!.automation?.sane
                 arrangement[i].variation.parts[k]!.push = arrangement[i].variation.parts[k]!.push.map { $0.or(0, in: -10000...10000) }

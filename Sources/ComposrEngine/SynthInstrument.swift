@@ -10,6 +10,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
         case lfoRate, lfoShape, lfoDelay, lfoPitch, lfoCut, lfoAmp, lfoPos
         case mono, glide, velocity, breath, level
         case lfoSync, lfo2Rate, lfo2Sync, lfo2Shape, lfo2Delay, lfo2Pitch, lfo2Cut, lfo2Pos, lfo2Amp, lfo2Pan, drift
+        case wide, chordGlide
     }
     static let filterNames = ["Low-pass 24", "Low-pass 12", "Band-pass", "High-pass", "Notch", "Vowel"]
     static let specs: [ParamSpec] = {
@@ -62,7 +63,8 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             s(.lfo2Delay, "Fade in", 0, 3, 0, .linear, "s", "Movement 2"), s(.lfo2Pitch, "To pitch", 0, 12, 0, .linear, "st", "Movement 2"),
             s(.lfo2Cut, "To filter", 0, 1, 0, .linear, "%", "Movement 2"), s(.lfo2Pos, "To shape", 0, 1, 0, .linear, "%", "Movement 2"),
             s(.lfo2Amp, "Tremolo", 0, 1, 0, .linear, "%", "Movement 2"), s(.lfo2Pan, "To pan", 0, 1, 0, .linear, "%", "Movement 2"),
-            s(.drift, "Drift", 0, 1, 0, .linear, "%", "Playing"),
+            s(.drift, "Drift", 0, 1, 0, .linear, "%", "Playing"), s(.wide, "Width", 0, 1, 0, .linear, "%", "Playing"),
+            s(.chordGlide, "Glide without Mono", 0, 1, 0, .linear, "s", "Playing"),
         ]
         precondition(list.map(\.id) == P.allCases.map { "\($0)" })
         return list
@@ -85,6 +87,13 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
     private var uni = 1
     private let uDet = allocate(8), uL = allocate(8), uR = allocate(8)
     private var seed = Noise(12345)
+    // For Width: three all-passes, one behind the other. What comes out sounds the same and lies elsewhere in time.
+    private static let wideLengths = [Int(engineRate * 0.0071), Int(engineRate * 0.0113), Int(engineRate * 0.0179)]
+    private let wideBuf = SynthInstrument.wideLengths.map { allocate($0) }
+    private var wideAt = (0, 0, 0), wideLow: Float = 0, wideNow: Float = 0
+    // For Glide where notes ring together: what was struck last, and before that. Notes of one chord belong together.
+    private let struck = allocate(16)
+    private var strikes = (now: 0, before: 0), clock = 0, chordAt = -1_000_000
 
     init() {
         vs = .allocate(capacity: 24)
@@ -102,6 +111,8 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
         tmpR.deallocate()
         tmpB.deallocate()
         tables.deallocate()
+        struck.deallocate()
+        for b in wideBuf { b.deallocate() }
         uDet.deallocate()
         uL.deallocate()
         uR.deallocate()
@@ -111,6 +122,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
     override var isMono: Bool { p(.mono) > 0.5 }
 
     override func prepare(_ n: Int) {
+        clock += n
         uni = Int(p(.unison))
         let det = p(.detune) * p(.detune) * 0.9 + p(.detune) * 0.1
         let spread = p(.spread)
@@ -139,7 +151,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             return
         }
         // A new hit starts at its own pitch. Only overlapping notes glide.
-        v.pointee.note = tuned(pitch)
+        v.pointee.note = isMono || p(.chordGlide) <= 0.001 ? tuned(pitch) : from(tuned(pitch))
         v.pointee.vel = velocity
         v.pointee.pEnv = 1
         v.pointee.lfoFade = 0
@@ -164,6 +176,47 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
             // One voice starts at zero for a consistent attack; unison voices start scattered.
             for k in 0..<16 { phases[i * 16 + k] = (uni > 1 && k % 8 != 0) ? seed.unit() : 0 }
         }
+    }
+    /// Where a note of a new chord slides from: the closest one of the chord before.
+    private func from(_ pitch: Float) -> Float {
+        if clock - chordAt > Int(engineRate * 0.08) {
+            for k in 0..<strikes.now { struck[8 + k] = struck[k] }
+            strikes = (0, strikes.now)
+            chordAt = clock
+        }
+        if strikes.now < 8 {
+            struck[strikes.now] = pitch
+            strikes.now += 1
+        }
+        var best = pitch
+        for k in 0..<strikes.before where k == 0 || abs(struck[8 + k] - pitch) < abs(best - pitch) { best = struck[8 + k] }
+        return best
+    }
+    /// The same sound a little later, added on one side and taken away on the other. Heard on one speaker it cancels out, so nothing gets thinner there.
+    override func finish(_ l: Buf, _ r: Buf, _ n: Int) {
+        let goal = p(.wide)
+        guard goal > 0.001 || wideNow > 0.001 else { return }
+        let step = (goal - wideNow) / Float(max(1, n))
+        let hp = 1 - exp(-2 * Float.pi * 170 / Float(engineRate))
+        @inline(__always) func pass(_ x: Float, _ b: Buf, _ at: inout Int, _ len: Int) -> Float {
+            let d = b[at]
+            let y = d - 0.55 * x
+            b[at] = x + 0.55 * y
+            at = at + 1 == len ? 0 : at + 1
+            return y
+        }
+        let (a, b, c) = (wideBuf[0], wideBuf[1], wideBuf[2])
+        let (la, lb, lc) = (Self.wideLengths[0], Self.wideLengths[1], Self.wideLengths[2])
+        for k in 0..<n {
+            wideNow += step
+            let m = (l[k] + r[k]) * 0.5
+            wideLow += (m - wideLow) * hp
+            // The low end stays in the middle.
+            let s = pass(pass(pass(m - wideLow, a, &wideAt.0, la), b, &wideAt.1, lb), c, &wideAt.2, lc) * wideNow * 0.75
+            l[k] += s
+            r[k] -= s
+        }
+        wideNow = goal
     }
     override func release(_ i: Int) {
         vs[i].amp.release()
@@ -212,7 +265,7 @@ final class SynthInstrument: Instrument, @unchecked Sendable {
         v.pointee.flt.set(p(.fltA), p(.fltD), p(.fltS), p(.fltR))
         let velGain = 1 - p(.velocity) + p(.velocity) * v.pointee.vel * v.pointee.vel
         let outGain = dbToGain(p(.level)) * 0.32 * velGain
-        let glide = p(.glide)
+        let glide = isMono ? p(.glide) : p(.chordGlide)
         let type = Int(p(.fType))
         let shape = Int(p(.lfoShape))
         let drive = p(.drive)

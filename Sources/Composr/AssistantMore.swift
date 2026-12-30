@@ -82,7 +82,29 @@ extension Assistant {
                     hit = near
                     by = like.name
                 }
+                // A song that was listened to isn't a sample, but this is where somebody looks for it.
+                if hit.isEmpty, let h = References.stored(q) {
+                    return
+                        "No sample is called \"\(q)\", but \(h.name) was listened to as a reference song. Read it with reference and stored true. Its recording isn't kept; samples with action song brings it in."
+                }
                 return SampleWords.list(hit, q, kind, tempo: tempo, key: key, all: SampleIndex.shared.entries(roots), like: by)
+            }.value
+        case "hear":
+            let names = a["paths"].list?.compactMap(\.text) ?? a["path"].text.map { [$0] } ?? []
+            guard (1...12).contains(names.count) else { throw AssistError("Say which, in paths: up to 12 names as find gives them.") }
+            var urls: [URL] = []
+            for n in names { urls.append(try await file(n)) }
+            let roots = app.sampleRoots
+            let tempo = a["tempo"].number.map { max(20, min(300, $0)) } ?? (app.isOpen ? app.song.tempo : 120)
+            let key = a["key"].text.flatMap(Key.parse) ?? (app.isOpen ? app.song.key : Key(0, .minor))
+            let bar = app.isOpen ? app.song.barLength : 4
+            return await Task.detached { [urls] in
+                let all = SampleIndex.shared.entries(roots)
+                return "At \(Notation.short(tempo)) bpm in \(key.name). Nothing was put into the song:\n"
+                    + urls.map { u in
+                        all.first { $0.url == u }.map { AppModel.about($0, tempo: tempo, key: key, bar: bar) }
+                            ?? "- \(u.lastPathComponent): not in the sample folders, so there's nothing on file about it"
+                    }.joined(separator: "\n")
             }.value
         case "use":
             guard app.isOpen else { throw AssistError("No song is open.") }
@@ -183,7 +205,9 @@ extension Assistant {
         case "song":
             guard app.isOpen else { throw AssistError("No song is open.") }
             let what = a["name"].text ?? a["path"].text ?? q
-            guard !what.trimmingCharacters(in: .whitespaces).isEmpty else { throw AssistError("Which song? Give its name and who made it, in name.") }
+            guard !what.trimmingCharacters(in: .whitespaces).isEmpty else {
+                throw AssistError("Which song? Give its name and who made it, in name.")
+            }
             if let b = a["bar"].number { guard (1...2000).contains(b) else { throw AssistError("\"bar\" goes from 1 to 2000.") } }
             let parts = try SongParts(a["parts"].list?.compactMap(\.text) ?? a["parts"].text.map { [$0] } ?? [])
             if let no = extra(a, who, app.song, app.isBlank, plus: "the recording of \(what)") {
@@ -219,18 +243,30 @@ extension Assistant {
             let old = app.song
             let n = app.stepMark
             if a["action"].text == "bounce" {
+                // A muted region once went along, and the new recording was silent there without a word.
+                let hit = hit.filter { $0.use.muted != true }
+                guard let first = hit.first, let last = hit.last else {
+                    throw AssistError("What's on \(t.name) there is muted, so the new recording would be silent. Unmute it first.")
+                }
+                // Asked for a single bar, whole regions were bounced: 16 bars, and 32 the next time.
+                let cut = r.map { a["bars"].text != nil && ($0.from > first.start + 0.01 || $0.to < last.end - 0.01) } ?? false
+                let from = cut ? max(first.start, r!.from) : first.start
+                let to = cut ? min(last.end, r!.to) : last.end
                 let name = "\(t.name) Bounced"
                 app.notice = nil
                 guard
                     let job = app.bounce(
-                        first.start, last.end, track: t.id, only: Set(hit.map(\.use.id)), effects: a["effects"].bool != false, name: name,
-                        replace: false),
+                        from, to, track: t.id, only: Set(hit.map(\.use.id)), effects: a["effects"].bool != false, name: name,
+                        replace: false, mutes: !cut),
                     await job.value
                 else { throw AssistError(app.notice ?? "It couldn't be bounced.") }
                 app.markSteps(from: n, by: who, label: "Bounced \(t.name)")
                 wrote(who, "Bounced \(t.name)", old, app.song, back: true)
                 return
-                    "\(t.name), bars \(Int(app.song.bar(first.start) + 0.001)) to \(Int((app.song.bar(last.end) - 1.001).rounded(.up))), is a recording on \(app.track?.name ?? "a new track") now. The original is still there."
+                    "\(t.name), bars \(Notation.short(app.song.bar(from), 2)) to \(Notation.short(app.song.bar(to), 2)), is a recording on \(app.track?.name ?? "a new track") now. "
+                    + (cut
+                        ? "The original goes on playing, so both are heard there until you move, change or mute one."
+                        : "The original is still there and muted: unmute its region if both should be heard.")
             }
             guard t.kind == .audio else { throw AssistError("\(t.name) isn't a recording, so there's nothing to take apart.") }
             guard hit.count == 1 else {
@@ -259,7 +295,8 @@ extension Assistant {
             wrote(who, "Split \(t.name)", old, app.song, back: true)
             return
                 "\(t.name) is split into \(names.joined(separator: ", ")), each on its own track at the same place. The original is muted."
-        default: throw AssistError("\"action\" is find, use, song, save, split, bounce, to_notes, folders, add_folder or remove_folder.")
+        default:
+            throw AssistError("\"action\" is find, hear, use, song, save, split, bounce, to_notes, folders, add_folder or remove_folder.")
         }
     }
 
@@ -419,6 +456,8 @@ extension Assistant {
             // Straight to the song that was talked about, where Add to Song is one click away.
             app.referenced = studied.target.flatMap { t in References.recent().first { $0.title == t.name } }
             app.referencing = true
+            return
+                "They see it now. Once they've listened to a song there, read it with reference and stored true; nothing is fetched by that."
         case "song notes": app.jotting = true
         case "lyrics":
             app.writing = true
@@ -620,7 +659,8 @@ extension Assistant {
         if !test {
             guard AudioEngine.microphoneAllowed else {
                 throw AssistError(
-                    "Composr has no microphone access yet. Tell them to turn it on in System Settings, Privacy & Security, Microphone, or to press I on the voice's track.")
+                    "Composr has no microphone access yet. Tell them to turn it on in System Settings, Privacy & Security, Microphone, or to press I on the voice's track."
+                )
             }
             guard app.engine.openInput() else { throw AssistError("No microphone could be opened. Settings lists the inputs.") }
         }
@@ -638,7 +678,9 @@ extension Assistant {
         func d(_ v: Double) -> String { Notation.short(v, 0) }
         return [
             "Heard them live. " + m.hint.rawValue, "- Voice \(d(m.voice)) dB, loudest moment \(d(m.peak)) dB.",
-            m.low.map { "- Low end \(d($0)) dB more than in released voices. A low voice brings 8 or 9 of that at any distance, and an EQ takes it out." },
+            m.low.map {
+                "- Low end \(d($0)) dB more than in released voices. A low voice brings 8 or 9 of that at any distance, and an EQ takes it out."
+            },
             m.noise.map { "- The noise lies \(d($0)) dB under the voice." },
             m.ring.map { $0 > 0.38 ? "- The room can be heard." : "- The room is dry enough." },
             r.before.map { "Against the time before: " + (m.against($0) ?? "as good as the same") + ". Singing louder changes these too." },

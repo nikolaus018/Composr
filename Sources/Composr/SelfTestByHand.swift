@@ -95,6 +95,7 @@ extension SelfTest {
         }
         a.newSong()
         await shot("blank")
+        await until { find(RackCanvas.self) != nil }
         // Steps: four on the floor by clicking, hats by painting.
         guard let r = find(RackCanvas.self) else {
             check(false, "steps on screen")
@@ -674,6 +675,27 @@ extension SelfTest {
         check(
             c.lines.last?.failed == true && Chat.isLimit(c.lines.last?.text ?? ""), "a used-up account is recognised",
             c.lines.last?.text ?? "-")
+        // It can go out again by itself.
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Vienna")!
+        let evening = cal.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 20, minute: 24))!
+        let r1 = Chat.resets("You've hit your 5-hour limit \u{00B7} resets 9:40pm (Europe/Vienna)", from: evening, in: cal)
+        let r2 = Chat.resets("You've hit your limit \u{00B7} resets 8am", from: evening, in: cal)
+        check(
+            r1 == evening.addingTimeInterval(77 * 60) && r2 == evening.addingTimeInterval(11 * 3600 + 37 * 60)
+                && Chat.resets("resets Friday") == nil,
+            "it knows when there's more", "\(String(describing: r1)) \(String(describing: r2))")
+        let said = c.lines.filter(\.mine).count
+        c.askLater(Date().addingTimeInterval(0.6))
+        check(c.later != nil, "the message is set to go out later")
+        await wait(1)
+        for _ in 0..<80 where c.busy { await wait(0.1) }
+        check(
+            c.later == nil && c.lines.filter(\.mine).count == said && c.lines.last?.failed == true, "and goes out once, by itself",
+            "\(c.lines.filter(\.mine).count) of \(said)")
+        c.askLater(Date().addingTimeInterval(600))
+        c.askLater(nil)
+        check(c.later == nil, "or not, if it's called off")
         let flag = AppModel.home.appendingPathComponent("other-account")
         try? Data().write(to: flag)
         c.checkSignIn(again: true)

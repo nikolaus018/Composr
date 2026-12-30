@@ -50,7 +50,8 @@ public enum Craft {
         Style(
             name: "Berlin rap",
             also: [
-                "pashanim", "pasha", "stickle", "lounge musik", "airwaves", "ceren", "rb030", "berlin", "deutschrap", "german rap", "sample rap",
+                "pashanim", "pasha", "stickle", "lounge musik", "airwaves", "ceren", "rb030", "berlin", "deutschrap", "german rap",
+                "sample rap",
                 "sampled rap",
             ],
             text: """
@@ -79,6 +80,7 @@ public enum Craft {
                 - Dull, muffled, an old microphone that stops at 10 kHz: an EQ has nothing to lift there. Exciter, Amount 30–60, and the De-esser after it.
                 - Hiss and hum: noise_reduction 40–70. A TV, traffic, people, the beat out of the speakers: isolate 70–100. Echo: room 40–70. Quiet and loud words: Vocal leveler before the Compressor. Breaths 40–60, never all the way, or it sounds cut.
                 - Bigger hooks: Doubler 20–40, or real second takes with align_to the lead, amount 70–90, which sounds better. Harmonies: a third above and a fourth or a third below, 6–9 dB quieter, panned 40–70 to both sides; follow chords when a scale note rubs. They land in tune even where the take is flat, so a flat note rubs against them: tune the take, or have it sung again. In hooks, with harmonies_bars, not under everything.
+                - "Not integrated", "dropped on top of the beat", "vanilla": that's space and movement, not the chain. Send the voice to the same Reverb and Echo buses the instruments use, 20–30 each. Let the echo answer only in the gaps: automate the Echo send up on the last word of a line and back down before the next one, or give the Delay Duck 50. A little Drive (Tape) 20–30, doubles or a Doubler to the sides in the hook, more reverb at the start of a part. Take 2–3 dB at 2–3 kHz out of the main instrument while they sing. Slower tuning, not harder. Turn the voice down only when `listen` puts it over about -3 dB.
                 - Deeper or strange: Vocal transformer, Formant -2 to -4 with Pitch 0 for size, Pitch -3 to -5 for the slowed sound. Robot: Vocoder; the song's chords have to be named, with the chords op.
                 - A whole chain at once: vocal_preset, then adjust. Closer to a certain artist's sound: match_tone to their song, amount 50–70.
                 - Clean base: low cut 90–110 Hz, -2 to -3 dB at 250–350 Hz, +2 at 3–4 kHz, +2 above 10 kHz. Compressor ratio 3–4, fast enough to hold 4–6 dB. Takes come in equally loud by themselves.
@@ -243,7 +245,9 @@ public enum Craft {
                 """),
     ]
     /// Whole words only, so "dancehall" isn't taken for "dance".
-    public static func find(_ q: String?) -> String {
+    /// - Parameter whole: with what holds for every style. Asked for three styles in a row, that was sent three times.
+    public static func find(_ q: String?, whole: Bool = true) -> String {
+        let basics = whole ? self.basics : "(What makes a beat good: as you read it before in this chat.)"
         let w = " " + (q ?? "").lowercased().map { $0.isLetter || $0.isNumber || $0 == "&" || $0 == "-" ? String($0) : " " }.joined() + " "
         if w.allSatisfy({ $0 == " " }) {
             return basics + "\n\nStyles with their own notes: " + styles.map(\.name).joined(separator: ", ") + "."

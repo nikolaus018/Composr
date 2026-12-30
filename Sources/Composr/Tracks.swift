@@ -763,7 +763,7 @@ extension AppModel {
     }
     /// Plays a stretch of a track into a new recording. Without effects it takes the place of what it was made from.
     @discardableResult func bounce(
-        _ a: Double, _ b: Double, track t: ID, only: Set<ID>? = nil, effects: Bool, name: String, replace: Bool
+        _ a: Double, _ b: Double, track t: ID, only: Set<ID>? = nil, effects: Bool, name: String, replace: Bool, mutes: Bool = true
     ) -> Task<Bool, Never>? {
         guard let folder = store?.audio, let k = song.track(t) else { return nil }
         let part = alone(a, b, track: t, only: only, effects: effects)
@@ -800,7 +800,8 @@ extension AppModel {
                         s.tracks.insert(n, at: s.trackIndex(t)! + 1)
                         to = n.id
                         // What was bounced is silent from now on, or both would be heard.
-                        if let i = s.trackIndex(t), only == nil {
+                        if !mutes {
+                        } else if let i = s.trackIndex(t), only == nil {
                             s.tracks[i].mute = true
                         } else if !replace, let only {
                             for i in s.arrangement.indices where only.contains(s.arrangement[i].id) { s.arrangement[i].muted = true }

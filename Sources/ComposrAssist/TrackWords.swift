@@ -104,13 +104,23 @@ extension Describe {
         let r = s.regions(on: t.id).filter { $0.start < b - 0.01 && $0.end > a + 0.01 }
         guard !r.isEmpty else { return "\(t.name): nothing there. " + Changes.list(t, s) + next(t, s) }
         var told: [ID: String] = [:]
+        var alike: [String: String] = [:]
         return r.map { p in
             let head = "\(t.name), bars \(Changes.span(p, s))"
             if let was = told[p.use.section], p.use.variation.parts.isEmpty { return "\(head): the same as at bars \(was), linked" }
             told[p.use.section] = Changes.span(p, s)
+            // A loop that was copied through a song was once written out twelve times, note by note, and filled the chat.
+            let whole = p.skip < 0.01 && p.length > p.natural - 0.01
+            let seen = whole || p.length > p.natural - p.skip + 0.01 ? nil : p.skip...p.skip + p.length
+            let inside = Notation.$before.withValue(0) {
+                part(t, Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id), s, seen: seen)
+            }.split(separator: "\n").dropFirst().joined(separator: "\n")
+            let same = "\(inside)|\(Notation.short(p.start - p.origin))|\(Notation.short(p.length))|\(p.use.muted == true)"
+            if let was = alike[same], inside.count > 80 { return "\(head): the same as at bars \(was), not linked" }
+            alike[same] = Changes.span(p, s)
             let text = Notation.$lines.withValue(s.meterTrack == nil ? nil : s.barLines) {
                 Notation.$before.withValue(p.origin) {
-                    part(t, Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id), s)
+                    part(t, Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id), s, seen: seen)
                 }
             }
             return head + (p.use.muted == true ? " MUTED" : "") + ":\n"
