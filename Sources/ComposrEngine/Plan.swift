@@ -288,6 +288,8 @@ public final class Plan: @unchecked Sendable {
     let loop: ClosedRange<Double>?
     /// How many samples later than its place on the timeline everything is heard, because of effects that look ahead.
     public let latency: Int
+    /// How far a track is turned down because somebody records.
+    public func lower(_ t: ID) -> Float? { tracks.first { $0.id == t }?.lower }
     /// Which version this is. A different slot means a different set of instruments.
     let slot: Int
     /// The notes of the key, from each moment it changes.

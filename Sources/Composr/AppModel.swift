@@ -948,6 +948,7 @@ enum PartTab: String, CaseIterable {
     private func adopt(_ st: ProjectStore, _ s: Song, _ h: History) {
         stop()
         sitting += 1
+        sungBefore = SungBefore()
         pace = 1
         if case .part(_, .audio) = rowClip { rowClip = nil }
         marked = true
@@ -1188,6 +1189,8 @@ enum PartTab: String, CaseIterable {
 
     // MARK: Editing
 
+    /// How takes that were deleted had been set up, for when they're sung again.
+    @ObservationIgnored private var sungBefore = SungBefore()
     /// Every change to the song goes through here. Repeats of the same `key` in quick succession undo as one.
     func edit(_ key: String? = nil, label: String? = nil, by: String? = nil, _ f: (inout Song) -> Void) {
         var s = song
@@ -1195,6 +1198,7 @@ enum PartTab: String, CaseIterable {
         s.absorb()
         s.prune()
         s = AppModel.asTracks(s)
+        let made = s
         s.keepSetups(from: song)
         // The song's own tempo is the one it begins with.
         if s.tempo != song.tempo, s.tempoTrack == song.tempoTrack, s.tempoTrack?.first?.beat ?? 1 < 0.01 { s.tempoTrack![0].bpm = s.tempo }
@@ -1225,6 +1229,7 @@ enum PartTab: String, CaseIterable {
         lastKey = key
         lastEdit = Date()
         redoStack = []
+        sungBefore.follow(from: song, to: made)
         song = s
         edits += 1
         hearingOther = false
@@ -1794,7 +1799,10 @@ enum PartTab: String, CaseIterable {
         }
     }
 
+    /// A take that tests give, so that Record and Stop run as they do for a singer, without a microphone.
+    @ObservationIgnored var madeUpTake: ((Double) -> Recording)?
     func recordAudio() {
+        if madeUpTake != nil { return startAudio(true) }
         AudioEngine.requestMicrophone { ok in Task { @MainActor in AppModel.shared?.startAudio(ok) } }
     }
     /// The beat of the song where Record would begin, if you pressed it now.
@@ -1847,8 +1855,9 @@ enum PartTab: String, CaseIterable {
         engine.metronome(metronome)
         let round = loopRange.map { $0.upperBound - $0.lowerBound } ?? 0
         let input = track?.input ?? 0
+        if madeUpTake != nil { engine.play(from: from, countIn: countInBeats(at: from)) }
         guard
-            engine.record(
+            madeUpTake != nil || engine.record(
                 from: from, countIn: countInBeats(at: from), loop: round, spool: unfinished("caf"),
                 channels: recordsOn.count > 1
                     ? recordsOn.map(\.input).min()!...recordsOn.map { $0.input + ($0.stereoInput ? 1 : 0) }.max()!
@@ -1994,7 +2003,7 @@ enum PartTab: String, CaseIterable {
         playing = false
         engine.metronome(metronome)
         let all = recordsOn
-        let got = all.isEmpty ? [] : engine.finishRecordings(all.map { ($0.input, $0.stereoInput) })
+        let got = madeUpTake.map { [$0(recordingFrom)] } ?? (all.isEmpty ? [] : engine.finishRecordings(all.map { ($0.input, $0.stereoInput) }))
         let lowered = !singingOn.isEmpty && beatWhileRecording < 0
         singingOn = []
         if direct || lowered {
@@ -2129,6 +2138,7 @@ enum PartTab: String, CaseIterable {
         let earlier = song
         let bars = punch
         punch = nil
+        let before = sungBefore
         edit(label: "Record") { s in
             for q in sung {
                 do {
@@ -2156,7 +2166,7 @@ enum PartTab: String, CaseIterable {
                         ?? (abs(tempo - own) < 1e-6 ? [] : [(at: 0, to: 0), (at: secs, to: secs * own / tempo)])
                     kept = s.keep(
                         onTrack: t.id, take: file, offset: max(0, offset), start: at, beats: long, tempo: tempo, gain: even,
-                        use: !faint, bent: bent)
+                        use: !faint, bent: bent, style: before.style(on: t.id, from: at, to: end))
                 }
             }
         }

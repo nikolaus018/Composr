@@ -1506,18 +1506,19 @@ public enum Controls {
         }
         for e in t.effects {
             if let k = EffectKind.find(e.type) {
+                let called = k.name(of: e, on: t)
                 for sp in k.specs where sp.kind == .linear || sp.kind == .log {
-                    if "\(k.name) \(sp.name)".lowercased() == n {
+                    if "\(called) \(sp.name)".lowercased() == n {
                         return Target(
-                            id: "fx.\(e.id).\(sp.id)", name: "\(k.name) \(sp.name)",
+                            id: "fx.\(e.id).\(sp.id)", name: "\(called) \(sp.name)",
                             read: { Double(sp.normalized(Float(try Value.parse($0, sp)))) }, show: { sp.text(sp.value(Float($0))) })
                     }
                 }
             }
         }
         let sound = t.sound.map { Library.preset($0.preset).macros.map(\.name) } ?? []
-        let fx = t.effects.compactMap { e in EffectKind.find(e.type) }.flatMap { k in
-            k.specs.filter { $0.kind == .linear || $0.kind == .log }.map { "\(k.name) \($0.name)" }
+        let fx = t.effects.compactMap { e in EffectKind.find(e.type).map { ($0.name(of: e, on: t), $0) } }.flatMap { called, k in
+            k.specs.filter { $0.kind == .linear || $0.kind == .log }.map { "\(called) \($0.name)" }
         }
         throw AssistError(
             "\(t.name) has nothing called \"\(q)\" that can change over time. It has: \((["volume", "pan"] + s.buses.filter { $0.id != t.id }.map { "\($0.name) send" } + sound + fx).joined(separator: ", ")). Add an effect first to automate it."
@@ -1537,7 +1538,7 @@ public enum Controls {
                 let sp = k.specs.first(where: { $0.id == p[2] })
             else { return nil }
             return Target(
-                id: id, name: "\(k.name) \(sp.name)", read: { Double(sp.normalized(Float(try Value.parse($0, sp)))) },
+                id: id, name: "\(k.name(of: e, on: t)) \(sp.name)", read: { Double(sp.normalized(Float(try Value.parse($0, sp)))) },
                 show: { sp.text(sp.value(Float($0))) })
         default: return nil
         }

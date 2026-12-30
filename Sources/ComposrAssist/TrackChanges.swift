@@ -209,7 +209,9 @@ extension Changes {
                 guard n > 0 else {
                     throw AssistError("Bar \(Notation.short(c.song.bar(b))) isn't inside it. " + list(t, c.song))
                 }
-                did.append("split at bar \(Notation.short(c.song.bar(b)))")
+                // Changing one half once emptied the other as well.
+                let tied = ids.contains { u in c.song.clip(in: u) == nil && c.song.region(u).map { c.song.isLinked($0.use.section) } == true }
+                did.append("split at bar \(Notation.short(c.song.bar(b)))" + (tied ? ", both halves still linked: unlink one before you change only that" : ""))
             }
             if let b = try beat("start_bar") {
                 for u in ids { c.song.trim(u, start: b) }

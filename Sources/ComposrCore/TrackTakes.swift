@@ -2,10 +2,10 @@ import Foundation
 
 extension Song {
     /// Puts something that was just sung on its track. Where there's a recording already it becomes another take of it, otherwise it's a region of its own.
-    /// - Parameters: `offset` is where it begins in the file, in seconds. `use` is false for something too quiet to replace what's there.
+    /// - Parameters: `offset` is where it begins in the file, in seconds. `use` is false for something too quiet to replace what's there. `style` is how a region of its own is set up, otherwise like the newest one.
     @discardableResult public mutating func keep(
         onTrack t: ID, take file: AudioFile, offset: Double, start: Double, beats: Double, tempo: Double, gain: Double?,
-        use choose: Bool = true, bent: [(at: Double, to: Double)] = []
+        use choose: Bool = true, bent: [(at: Double, to: Double)] = [], style: TakeStyle? = nil
     ) -> Kept? {
         guard isTracked, let k = track(t), k.kind == .audio, beats > 0.01 else { return nil }
         if !files.contains(where: { $0.id == file.id }) { files.append(file) }
@@ -31,7 +31,7 @@ extension Song {
             return shared(p) > 0.05 && abs(c.tempo - tempo) < 1e-6 && c.backwards != true
         }
         guard let main = under.max(by: { shared($0) < shared($1) }) else {
-            var c = AudioClip(name: k.name, start: 0, length: beats, takes: [one], tempo: tempo, stretch: .voice).styled(takeStyle(of: t))
+            var c = AudioClip(name: k.name, start: 0, length: beats, takes: [one], tempo: tempo, stretch: .voice).styled(style ?? takeStyle(of: t))
             c.fadeOut = 0.02
             bend(&c, from: 0)
             let u = newRecording(c, on: t, at: start, name: k.name)

@@ -176,6 +176,14 @@ public enum TakeMatch {
             })
     }
 }
+extension EffectKind {
+    /// What an effect is called on its track. The second of a kind has its number, "EQ 2", so either EQ of a voice can be automated.
+    public func name(of e: EffectSlot, on t: Track) -> String {
+        let same: [EffectSlot] = t.effects.filter { $0.type == e.type }
+        guard let i = same.firstIndex(where: { $0.id == e.id }), i > 0 else { return name }
+        return "\(name) \(i + 1)"
+    }
+}
 extension Song {
     public func clips(of t: ID) -> [AudioClip] { sections.flatMap { $0.parts[t]?.clips ?? [] } }
     /// What lies somewhere in the song and isn't muted. A pattern can be left over from a region that was deleted.

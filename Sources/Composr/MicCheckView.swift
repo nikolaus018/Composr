@@ -11,6 +11,7 @@ import SwiftUI
     @ObservationIgnored private var rate = engineRate
     @ObservationIgnored private var at = 0
     @ObservationIgnored private var busy = false
+    @ObservationIgnored private var opened = 0
     @ObservationIgnored private var last: MicCheck?
     @ObservationIgnored private var when = Date.distantPast
     /// Tests give the sound, without a microphone.
@@ -35,15 +36,18 @@ import SwiftUI
         if sound.count > keep { sound.removeFirst(sound.count - keep) }
         guard !busy, sound.count > Int(rate * 1.5) else { return }
         busy = true
-        let (x, r) = (sound, rate)
+        let (x, r, o) = (sound, rate, opened)
         Task {
             let m = await Task.detached(priority: .userInitiated) { MicCheck(x, rate: r) }.value
+            busy = false
+            // Closed meanwhile: what was heard before isn't shown the next time.
+            guard o == opened else { return }
             now = m
             if m != nil { heard = true }
-            busy = false
         }
     }
     func stop() {
+        opened += 1
         sound = []
         now = nil
         heard = false

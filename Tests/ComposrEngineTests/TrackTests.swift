@@ -287,6 +287,58 @@ import Testing
             onTrack: "v", take: AudioFile(id: f, name: f, seconds: 60, channels: 1), offset: 0.5, start: at, beats: long, tempo: 120,
             gain: nil)
     }
+    /// Deleted to be sung again: what's sung there is set up as it was there, whatever the newest take on the track had.
+    @Test func aPlaceKeepsItsSetup() throws {
+        var s = Self.empty()
+        for (f, at, amount) in [("a", 0.0, 0.95), ("b", 16, 0.95), ("c", 32, 1)] {
+            let k = try #require(Self.sing(&s, f, at, 14))
+            s.change(clipIn: k.use) {
+                $0.tuning.on = true
+                $0.tuning.strength = amount
+                $0.denoise = amount == 1 ? 0.6 : 0.25
+                $0.gain = at / 16
+            }
+        }
+        func strength(_ s: Song, _ at: Double) -> Double? { s.regions(on: "v").first { abs($0.start - at) < 0.01 }.flatMap { s.clip(in: $0.use.id) }?.tuning.strength }
+        func again(_ s: inout Song, _ m: SungBefore, _ at: Double) {
+            _ = s.keep(
+                onTrack: "v", take: AudioFile(id: "n\(at)", name: "n", seconds: 60, channels: 1), offset: 0, start: at + 0.4, beats: 12, tempo: 120, gain: nil,
+                style: m.style(on: "v", from: at + 0.4, to: at + 12.4))
+        }
+        // One of them goes, and is sung again.
+        var m = SungBefore()
+        var one = s
+        one.delete(regions: [s.regions(on: "v")[0].use.id])
+        m.follow(from: s, to: one)
+        var plain = one
+        again(&one, m, 0)
+        again(&plain, SungBefore(), 0)
+        #expect(strength(one, 0.4) == 0.95 && strength(plain, 0.4) == 1)
+        // All of them at once: each place its own, and anywhere else what most of the voice had.
+        var none = s
+        none.delete(regions: s.regions(on: "v").map(\.use.id))
+        m = SungBefore()
+        m.follow(from: s, to: none)
+        none.keepSetups(from: s)
+        #expect(none.track("v")?.takes?.tuning.strength == 0.95 && none.track("v")?.takes?.denoise == 0.25)
+        var all = none
+        for at in [0.0, 16, 32] { again(&all, m, at) }
+        #expect([0.4, 16.4, 32.4].map { strength(all, $0) } == [0.95, 0.95, 1])
+        // Set up anew after that, the old setups are forgotten, on the track itself or on a recording that's left.
+        var other = none
+        other.tracks[other.trackIndex("v")!].takes?.tuning.strength = 0.5
+        var n = m
+        n.follow(from: none, to: other)
+        #expect(m.style(on: "v", from: 32, to: 44) != nil && n.style(on: "v", from: 32, to: 44) == nil)
+        var left = s
+        left.delete(regions: [s.regions(on: "v")[0].use.id])
+        m = SungBefore()
+        m.follow(from: s, to: left)
+        var less = left
+        less.change(clipIn: left.regions(on: "v")[0].use.id) { $0.tuning.strength = 0.4 }
+        m.follow(from: left, to: less)
+        #expect(m.style(on: "v", from: 0, to: 12) == nil)
+    }
     @Test func singingAgainIsATakeAndElsewhereARegion() {
         var s = Self.empty()
         let a = Self.sing(&s, "a", 8, 16)

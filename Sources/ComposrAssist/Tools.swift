@@ -106,7 +106,7 @@ public enum Tools {
         - layer {track, sound: exact name, volume?: dB, low?: "C1", high?: "B2", transpose?, softest?: 0–100, which?, remove?, main_low?, main_high?: keys for the track's own sound} more sounds on the same notes, or a split keyboard
         - effect {track (or "Master"), effect: "Compressor", set?: {"Threshold": "-20 dB"}, duck_to?: track or one drum ("Drums: Kick"), on?, reset?, remove?, position?, add?: another one, which?: 2 for the second, settings?: name of ready or saved ones, save_settings?: name} · chain {track, from?: another track, use?: saved name, save?: name, add?: true keeps what's there} copies or keeps a row of effects · channel_preset {track, save?: name | use?: name, new_voices?: name or none, forget?: name} keeps a whole channel for every song, with sends, tuning and repairs; new_voices is what a first voice starts with
         - note_effect {track, effect: Arpeggiator | Chord Trigger | Transpose | Velocity, set?: {"Rate": "1/16", "Order": "Up & Down", "Octaves": 2, "Chord": "Seventh"}, on?, remove?, write_notes?: true turns what they play into real notes} changes notes before the instrument plays them
-        - automate {track, target: "volume" | "pan" | "Reverb send" | a main sound control | "Filter Cutoff", points: "9:1 -20, 12:1 0", in bars of the song} · balance {} sets every fader from measured loudness
+        - automate {track, target: "volume" | "pan" | "Reverb send" | a main sound control | "EQ 2 Mid 1", points: "9:1 -20, 12:1 0", in bars of the song} · balance {} sets every fader from measured loudness
         - master {loudness?: -14 (LUFS), amount?: 0–100} listens to the whole song and sets the master: tone, glue, limiter with true peak. Last, when the mix is right; it replaces the effects on the master
         - One drum: sound {track, set: {"Kick Level": "-3 dB", "Snare Tune": 2}}
         - sampler {track, root_note?, slices?: chop at the hits, on_keys?: play it at any pitch, zones?: [{which: 1, root_note?, keys?: "C2-B3", velocity?: "1-64", gain?: dB, remove?}] for one made of several recordings}; sound set {"Granular": "on"} makes a cloud of grains of it, held at any pitch
@@ -591,7 +591,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    static let version = "5.25"
+    static let version = "5.26"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

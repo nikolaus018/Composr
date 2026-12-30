@@ -618,6 +618,42 @@ extension SelfTest {
                 c?.tuning.on == true && abs((c?.tuning.strength ?? 0) - 0.9) < 0.01 && abs((c?.gain ?? 0) + 5.5) < 0.01,
                 "singing it again after deleting it keeps the tuning and the level", "\(c?.tuning.strength ?? -1), \(c?.gain ?? 99) dB")
         }
+        // Record and Stop as a singer presses them, with the beat turned down meanwhile. Only the microphone is made up.
+        do {
+            let was = (a.beatWhileRecording, a.song.track(drums)?.volume)
+            func lower(_ t: ID) -> Float { a.engine.currentPlan()?.lower(t) ?? -1 }
+            a.madeUpTake = { sing($0, 16) }
+            for (db, monitor) in [(-6.0, false), (-6, true), (0, false)] {
+                a.beatWhileRecording = db
+                a.edit { s in if let i = s.trackIndex(voc) { s.tracks[i].monitor = monitor } }
+                a.regionsPicked = Set(sung(voc).map(\.p.use.id))
+                a.deleteSelection()
+                a.trackID = voc
+                a.seek(32)
+                await wait(0.1)
+                let steps = a.stepMark
+                a.record()
+                await wait(0.6)
+                let down = Float(pow(10, db / 20))
+                let how = "\(Int(db)) dB\(monitor ? ", hearing yourself" : "")"
+                check(
+                    a.recording == .audio && a.playing && abs(lower(drums) - down) < 0.01 && lower(voc) == 1 && a.direct == monitor,
+                    "while you sing, only the beat steps back (\(how))", "drums \(lower(drums)), voice \(lower(voc))")
+                a.record()
+                a.engine.flush()
+                await wait(0.3)
+                check(
+                    a.recording == nil && a.playing && lower(drums) == 1 && lower(voc) == 1 && !a.direct && a.singingOn.isEmpty,
+                    "after Stop the beat is back, and the take plays (\(how))", "drums \(lower(drums))")
+                check(
+                    sung(voc).count == 1 && sung(voc)[0].p.start == 32 && sung(voc)[0].c.takes.count == 1 && sung(voc)[0].c.tuning.on
+                        && a.stepMark == steps + 1 && a.song.track(drums)?.volume == was.1,
+                    "the take lies where it was sung, in one step, and no fader moved (\(how))", "\(told(voc)), \(a.stepMark - steps) steps")
+                a.stop()
+            }
+            a.madeUpTake = nil
+            a.beatWhileRecording = was.0
+        }
         // Part by part, the way songs are really recorded: listen to the first part, then sing the next.
         let singer = a.store!.url
         do {

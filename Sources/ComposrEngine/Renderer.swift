@@ -555,7 +555,7 @@ public final class Renderer: @unchecked Sendable {
                 var g1: Float = 1
                 if e.gain >= 0 {
                     // Before the fader, but a muted track sends nothing.
-                    g1 = dbToGain(st.params[2 + e.gain]) * (e.pre ? st.open : 1)
+                    g1 = dbToGain(st.params[2 + e.gain]) * (e.pre ? st.open * t.lower : 1)
                     g0 = st.sendGain[e.gain]
                     st.sendGain[e.gain] = g1
                     if g0 == 0, g1 == 0 { continue }

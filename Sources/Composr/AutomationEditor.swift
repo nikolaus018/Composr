@@ -41,7 +41,7 @@ struct AutomationEditor: View {
                     if track.kind != .master, !b.isEmpty { Menu("Sends") { ForEach(b) { pick("send.\($0.id)", $0.name) } } }
                     ForEach(track.effects) { e in
                         if let k = EffectKind.find(e.type) {
-                            Menu(k.name) {
+                            Menu(k.name(of: e, on: track)) {
                                 ForEach(k.specs.filter { $0.kind == .linear || $0.kind == .log }) { pick("fx.\(e.id).\($0.id)", $0.name) }
                             }
                         }
@@ -111,7 +111,7 @@ struct AutomationEditor: View {
         case "pan": return "Pan"
         case "macro": return macros().first { $0.0 == t }?.1 ?? "Sound"
         case "send": return "Send to \(app.song.buses.first { $0.id == q[1] }?.name ?? "Bus")"
-        case "fx": return spec(q).map { "\($0.1.name): \($0.2.name)" } ?? "Effect"
+        case "fx": return spec(q).map { "\($0.1.name(of: $0.0, on: track)): \($0.2.name)" } ?? "Effect"
         default: return "Volume"
         }
     }

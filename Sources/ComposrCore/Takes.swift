@@ -134,7 +134,23 @@ extension Song {
     public mutating func keepSetups(from old: Song) {
         let gone = old.sungOn.subtracting(sungOn)
         guard !gone.isEmpty else { return }
-        for i in tracks.indices where gone.contains(tracks[i].id) { tracks[i].takes = old.takeStyle(of: tracks[i].id) }
+        for i in tracks.indices where gone.contains(tracks[i].id) { tracks[i].takes = old.usualStyle(of: tracks[i].id) }
+    }
+    /// How most of a voice was set up, by how long it's heard. One odd take, sung last, once gave its setup to a whole song that was sung again.
+    private func usualStyle(of t: ID) -> TakeStyle? {
+        let newest = takeStyle(of: t)
+        var long: [TakeStyle: Double] = [:]
+        // Levels differ from take to take, so they don't make another setup.
+        func plain(_ s: TakeStyle) -> TakeStyle {
+            var s = s
+            s.gain = 0
+            return s
+        }
+        for c in sections.flatMap({ $0.parts[t]?.clips ?? [] }) where c.stretch == .voice { long[plain(TakeStyle(c)), default: 0] += c.length }
+        guard let most = long.values.max(), let newest, long[plain(newest)] ?? 0 < most - 0.01 else { return newest }
+        // Of the recordings set up that way, the longest gives the level.
+        return sections.flatMap { $0.parts[t]?.clips ?? [] }.filter { $0.stretch == .voice && long[plain(TakeStyle($0))] == most }
+            .max { $0.length < $1.length }.map(TakeStyle.init) ?? newest
     }
     /// Two takes that should be heard together, like a canon or a double. The newer one moves to a voice of its own, and what it covered is heard again.
     /// - Parameter was: which takes were heard before this one came, if that's still known.
@@ -484,5 +500,45 @@ extension AudioClip {
         c.addEdits(from: own, at: at * spb) { .some($0.flatMap { ids[$0] }) }
         c.sortTakes()
         return c
+    }
+}
+
+/// How the recordings were set up that somebody took out, and where they lay. What's sung there again gets the same setup,
+/// also when the rest of the voice is set up another way. Kept while a song is open.
+public struct SungBefore: Sendable {
+    private var places: [(track: ID, from: Double, to: Double, style: TakeStyle)] = []
+    public init() {}
+    /// Every region of a voice, by its place in the arrangement.
+    private static func voices(_ s: Song) -> [ID: (track: ID, style: TakeStyle)] {
+        var o: [ID: (track: ID, style: TakeStyle)] = [:]
+        for x in s.sections {
+            for (t, p) in x.parts { if let c = p.clips.first(where: { $0.stretch == .voice }) { o[x.id] = (t, TakeStyle(c)) } }
+        }
+        guard !o.isEmpty else { return [:] }
+        return s.arrangement.reduce(into: [:]) { r, u in if let v = o[u.section] { r[u.id] = v } }
+    }
+    /// Called with every change. Whoever sets the voice up differently means what comes next as well, so then the old setups are forgotten.
+    public mutating func follow(from old: Song, to new: Song) {
+        guard old.isTracked else { return }
+        let was = Self.voices(old)
+        guard !was.isEmpty || !places.isEmpty else { return }
+        let now = Self.voices(new)
+        var anew = Set(was.compactMap { id, v in now[id].map { $0.style != v.style } == true ? v.track : nil })
+        for t in old.tracks where t.kind == .audio { if new.track(t.id)?.takes != t.takes { anew.insert(t.id) } }
+        places.removeAll { anew.contains($0.track) }
+        let gone = was.filter { now[$0.key] == nil && !anew.contains($0.value.track) }
+        guard !gone.isEmpty else { return }
+        for p in old.placed { if let v = gone[p.use.id] { places.append((v.track, p.start, p.end, v.style)) } }
+        if places.count > 200 { places.removeFirst(places.count - 200) }
+    }
+    /// The setup of what was sung there before. Of two that fit equally well, the newer one.
+    public func style(on t: ID, from a: Double, to b: Double) -> TakeStyle? {
+        var best = 0.05
+        var found: TakeStyle?
+        for p in places where p.track == t {
+            let shared = min(p.to, b) - max(p.from, a)
+            if shared >= best - 1e-6 { (best, found) = (shared, p.style) }
+        }
+        return found
     }
 }

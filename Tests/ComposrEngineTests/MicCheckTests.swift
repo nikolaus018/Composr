@@ -67,6 +67,42 @@ struct MicCheckTests {
         #expect(p.tracks.first { $0.id == "v" }?.lower == 1 && p.tracks.last?.lower == 1)
         #expect(Compiler(store: st).compile(s, CompileOptions(wait: true)).tracks.allSatisfy { $0.lower == 1 })
     }
+    /// Echo sent before the fader steps back with its beat. It once stayed as loud as ever.
+    @Test func whatIsSentBeforeTheFaderStepsBackToo() {
+        var s = Song(name: "x", tempo: 120)
+        s.tracks = [
+            Track(id: "a", name: "Beat", kind: .audio, volume: -60), Track(id: "b", name: "Bus", kind: .bus, volume: 0),
+            Track(id: Song.masterID, name: "m", kind: .master),
+        ]
+        s.tracks[0].sends = ["b": 0]
+        s.tracks[0].preSends = ["b"]
+        var sec = Section(id: "s", name: "s", bars: 2)
+        var q = Part()
+        q.clips = [AudioClip(name: "a", start: 0, length: 8, takes: [Take(name: "Take 1", file: "f", offset: 0)], tempo: 120)]
+        sec.parts["a"] = q
+        s.sections = [sec]
+        s.arrangement = [SectionUse(section: "s")]
+        let st = AudioStore()
+        st.insert("f", [(0..<48000 * 4).map { Float(sin(Double($0) * 0.05) * 0.2) }])
+        func loud(_ beat: Float) -> Float {
+            var o = CompileOptions(wait: true)
+            o.beat = beat
+            o.singing = ["v"]
+            let r = Renderer()
+            r.publish(Compiler(store: st).compile(s, o))
+            r.commands.push(Command(.play, 0))
+            var l = [Float](repeating: 0, count: 96000)
+            var x = l
+            l.withUnsafeMutableBufferPointer { a in
+                x.withUnsafeMutableBufferPointer { b in
+                    for k in stride(from: 0, to: 96000 - 512, by: 512) { r.render(a.baseAddress! + k, b.baseAddress! + k, 512) }
+                }
+            }
+            return l[48000..<90000].map(abs).max()!
+        }
+        let full = loud(1)
+        #expect(full > 0.05 && abs(loud(0.5) / full - 0.5) < 0.02, "\(full) \(loud(0.5))")
+    }
     /// A number that chance could make isn't a reason to move somebody's verse.
     @Test func timingIsOnlySaidWhenItsSure() {
         func sing(_ at: (Int) -> Double) -> Singing {

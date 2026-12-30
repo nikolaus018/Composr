@@ -482,6 +482,26 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         #expect(s.master!.effects.last!.type == "limiter")
         #expect(Describe.part(k, Place(f.section!), s).contains("Filter Cutoff changes: 1:1 300 Hz"))
     }
+    /// A voice often has two EQs. Only the first one could be automated, and nothing told them apart.
+    @Test func eitherOfTwoEQsCanBeAutomated() throws {
+        var s = beat()
+        let f = Focus(section: s.sections[0].id)
+        _ = try Changes.apply(
+            [
+                ["op": "effect", "track": "Keys", "effect": "EQ", "add": true], ["op": "effect", "track": "Keys", "effect": "EQ", "add": true],
+                ["op": "automate", "track": "Keys", "target": "EQ Mid 1", "points": "1:1 0, 3:1 -3"],
+                ["op": "automate", "track": "Keys", "target": "eq 2 mid 1", "points": "1:1 0, 3:1 -6"],
+            ], to: &s, f)
+        let k = try s.find(track: "Keys", f)
+        let eq = k.effects.filter { $0.type == "eq" }.map(\.id)
+        #expect(eq.count == 2)
+        #expect(Set(s.sections[0].parts[k.id]!.automation.map(\.target)) == Set(eq.map { "fx.\($0).midG" }))
+        let said = Describe.part(k, Place(f.section!), s)
+        #expect(said.contains("EQ Mid 1 changes") && said.contains("EQ 2 Mid 1 changes"), "\(said)")
+        #expect(throws: AssistError.self) {
+            try Changes.apply([["op": "automate", "track": "Keys", "target": "EQ 3 Mid 1", "points": "1:1 0"]], to: &s, f)
+        }
+    }
     @Test func automationIsHeard() throws {
         var s = beat()
         let f = Focus(section: s.sections[0].id)
