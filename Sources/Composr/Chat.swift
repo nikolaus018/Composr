@@ -507,7 +507,7 @@ import Observation
                 "--strict-mcp-config", "--mcp-config",
                 String(decoding: JSON.object(["mcpServers": ["composr": .object(server)]]).data, as: UTF8.self), "--tools",
                 "WebSearch,WebFetch", "--allowedTools", "mcp__composr,WebSearch,WebFetch", "--model", "opus", "--effort", "high",
-                "--autocompact", "200000", "--setting-sources", "", "--system-prompt-snapshot", "off", "--system-prompt", Chat.brief,
+                "--autocompact", "400000", "--setting-sources", "", "--system-prompt-snapshot", "off", "--system-prompt", Chat.brief,
             ] + (session.map { ["--resume", $0] + (fork ? ["--fork-session"] : []) } ?? [])
         let box = LineBox { l in Task { @MainActor in AppModel.shared?.assistant.chat.got(l, p) } }
         o.fileHandleForReading.readabilityHandler = { h in

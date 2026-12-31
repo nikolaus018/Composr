@@ -97,6 +97,7 @@ Each line: the choice, then why.
 - **Facts carry over from song to song, taste doesn't.** Range, microphone and how a voice wants to be treated help every song. Sounds someone once liked, and the list of the last beats, shaped new songs without anybody asking: a sound from dark dancehall beats turned up in one that should have been the opposite.
 - **A beat like a certain artist starts with eight bars.** A whole song on the wrong loop is wasted work, and arranging it doesn't help.
 - **Every song has a Claude of its own,** with short notes about you that carry over. One conversation ran through six songs and half a million tokens.
+- **A chat is summarized at 400,000 tokens, not at the million Claude could hold.** At 200,000 it lost details after a few messages. Far longer chats make Claude less accurate, and coming back after an hour would load all of it again.
 - **Claude reaches for recorded loops and kits where a style is built on them,** says which it used, and writes the rest itself.
 - **No tool writes music by itself.** Automatic chords and stock patterns were the easy way out, so assistants took it.
 - **Style notes describe habits, not loops.** Otherwise every trap beat would be the same trap beat.
