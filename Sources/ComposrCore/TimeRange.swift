@@ -32,11 +32,41 @@ extension AutomationLane {
         q.beat = y ?? x
         return q
     }
+    /// How the curve goes on from a beat to its next point. From the middle of a bend that's a few smaller bends: a straight line there was up to a fifth of the range off, which is heard in a fade.
+    /// - Parameter y: where that beat lies afterwards.
+    private static func rest(_ x: Double, in p: [AutomationPoint], at y: Double? = nil) -> [AutomationPoint] {
+        guard let q = state(x, in: p, at: y) else { return [] }
+        guard let i = p.lastIndex(where: { $0.beat <= x + 1e-6 }), p.indices.contains(i + 1), x - p[i].beat > 1e-6,
+            p[i + 1].beat - x > 1e-3,
+            !p[i].hold, p[i].off != true, p[i].curve != 0
+        else { return [q] }
+        let (a, b) = (p[i], p[i + 1])
+        func f(_ u: Double) -> Double { shape(u, a.curve) }
+        /// The bend that goes through the ends and the middle of a piece.
+        func bend(_ u: Double, _ v: Double) -> Double {
+            let g = (f((u + v) / 2) - f(u)) / (f(v) - f(u))
+            guard g > 0.001, g < 0.999 else { return 0 }
+            return max(-1, min(1, -log(log(g) / log(0.5)) / log(4)))
+        }
+        let u = (x - a.beat) / (b.beat - a.beat)
+        let n = 4
+        return (0..<n).map { k in
+            let from = u + (1 - u) * Double(k) / Double(n)
+            var h = q
+            h.beat = (y ?? x) + (b.beat - x) * Double(k) / Double(n)
+            h.value = a.value + (b.value - a.value) * f(from)
+            h.curve = bend(from, u + (1 - u) * Double(k + 1) / Double(n))
+            return h
+        }
+    }
     /// Between two beats, counted from the first. Its ends hold what the curve had there.
     func slice(_ a: Double, _ b: Double) -> AutomationLane? {
         let p = points.sorted { $0.beat < $1.beat }
         guard !p.isEmpty else { return nil }
-        var o = [Self.state(a, in: p)!] + p.filter { $0.beat > a + 1e-6 && $0.beat < b - 1e-6 } + [Self.state(b - 1e-4, in: p)!]
+        var o =
+            Self.rest(a, in: p).filter { $0.beat < b - 1e-3 } + p.filter { $0.beat > a + 1e-6 && $0.beat < b - 1e-6 }
+            + [Self.state(b - 1e-4, in: p)!]
+        if o.count == 1 { o.insert(Self.state(a, in: p)!, at: 0) }
         for i in o.indices { o[i].beat -= a }
         return AutomationLane(target: target, points: o)
     }
@@ -53,8 +83,7 @@ extension AutomationLane {
                 return q
             }
         }
-        if let e = Self.state(b, in: p) { o.append(e) }
-        o += p.filter { $0.beat > b + 1e-6 }
+        o += Self.rest(b, in: p) + p.filter { $0.beat > b + 1e-6 }
         points = o
     }
     /// Writes points between two beats of the song. What's outside keeps its values.
@@ -76,7 +105,7 @@ extension AutomationLane {
             let p = points.sorted { $0.beat < $1.beat }
             // Also when the curve only begins later: a fade at the end once pulled down everything before it.
             if a + d > 1e-3, let e = Self.state(a + d, in: p, at: a + d - 1e-4) { keep.append(e) }
-            if let e = Self.state(a, in: p, at: a + d) { keep.append(e) }
+            keep += Self.rest(a, in: p, at: a + d)
             points =
                 keep
                 + p.filter { $0.beat > a + 1e-6 }.map {
@@ -93,7 +122,7 @@ extension AutomationLane {
             if !o.isEmpty, let v = me.value(at: a) {
                 let off = o.last?.off == true
                 o.append(AutomationPoint(a, v, hold: true, off: off))
-                if !p.contains(where: { abs($0.beat - a) < 1e-6 }), let e = Self.state(a, in: p, at: a + d) { o.append(e) }
+                if !p.contains(where: { abs($0.beat - a) < 1e-6 }) { o += Self.rest(a, in: p, at: a + d) }
             }
             points =
                 o

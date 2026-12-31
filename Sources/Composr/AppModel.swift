@@ -70,7 +70,18 @@ enum PartTab: String, CaseIterable {
     }
     private(set) var head = Head(Song(name: "Untitled"))
     var history = History()
-    var store: ProjectStore?
+    var store: ProjectStore? { didSet { tellAgain() } }
+    /// Counts up once everything about a switch is in place. SwiftUI may redraw in the middle of a change, before the new value is there, and a view that reads the old one then isn't told again: a song was open, and the window went on showing the list. Views that choose between whole screens read this too.
+    private(set) var settled = 0
+    @ObservationIgnored private var settling = false
+    private func tellAgain() {
+        guard !settling else { return }
+        settling = true
+        Task {
+            settling = false
+            settled += 1
+        }
+    }
     var isOpen: Bool { store != nil }
     /// The song before a change, what the change was, and which assistant made it, if one did.
     struct Step {
@@ -105,12 +116,18 @@ enum PartTab: String, CaseIterable {
     // Selection
     var screen = Screen.song {
         didSet {
+            tellAgain()
             if screen == .song, track?.kind == .bus || track?.kind == .master {
                 trackID = song.tracks.first { $0.kind != .bus && $0.kind != .master }?.id
             }
         }
     }
-    var tab = PartTab.notes { didSet { toEditor() } }
+    var tab = PartTab.notes {
+        didSet {
+            tellAgain()
+            toEditor()
+        }
+    }
     /// What the automation editor shows.
     var automating = "volume"
     func automate(_ target: String, _ track: ID) {
@@ -127,6 +144,7 @@ enum PartTab: String, CaseIterable {
             }
             // Steps are for drums. On another track, ⌘1 goes to the drums there are.
             if pane == .steps, !isDrums, let t = song.parts.first(where: { $0.kind == .drums }) { trackID = t.id }
+            tellAgain()
             if pane != oldValue { tab = .notes }
             toEditor()
         }
@@ -744,6 +762,7 @@ enum PartTab: String, CaseIterable {
     var versions = false
     var showStart = true {
         didSet {
+            tellAgain()
             if showStart {
                 findRecents()
                 if sheetUp {

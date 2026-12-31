@@ -11,6 +11,7 @@ struct RootView: View {
     @State private var name = ""
     var body: some View {
         @Bindable var app = app
+        let _ = app.settled
         Group {
             if app.isOpen, !app.showStart {
                 NavigationSplitView(

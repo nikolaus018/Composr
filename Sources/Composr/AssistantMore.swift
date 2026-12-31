@@ -483,7 +483,13 @@ extension Assistant {
         }
         if let n = a["notes"].text {
             guard app.track?.kind == .instrument else { throw AssistError("Only instruments have notes to select.") }
-            let want = try Notation.notes(n, lane: "", bar: app.barHere, length: app.sectionLength)
+            // Written in bars of the song, like everywhere. In a region further on they were looked for from its start, and none was found.
+            let s = app.song
+            let want = try Notation.$lines.withValue(s.meterTrack == nil ? nil : s.barLines) {
+                try Notation.$before.withValue(app.useID.flatMap { s.origin(of: $0) } ?? 0) {
+                    try Notation.notes(n, lane: "", bar: app.barHere, length: app.sectionLength)
+                }
+            }
             app.picked = Set(
                 app.gridNotes.filter { g in want.contains { $0.pitch == g.pitch && abs($0.time - g.time) < 0.07 } }.map(NoteKey.init))
             return "Selected \(app.picked.count) notes."

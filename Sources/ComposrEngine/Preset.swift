@@ -81,6 +81,20 @@ public struct Preset: Sendable, Identifiable {
         default: return nil
         }
     }
+    /// The settings that do something on this sound as it stands. A marimba has no strings to detune, and a single voice nothing to spread.
+    public func shown(_ s: Sound) -> [ParamSpec] {
+        func now(_ k: String) -> Float { s.params[k].map { Float($0) } ?? params[k] ?? specs.first { $0.id == k }?.def ?? 0 }
+        var idle: Set<String> = []
+        switch engine {
+        case .modal: if now("model") > 2.5 { idle = ["strike", "detune", "stiff"] }
+        case .fm: if (params["lev4"] ?? 0) >= 0.15, now("growl") < 0.001 { idle = ["growl"] }
+        case .synth:
+            if now("unison") < 1.5 { idle = ["detune", "spread"] } else if now("wide") < 0.001 { idle = ["wide"] }
+            idle.insert(now("mono") < 0.5 ? "glide" : "chordGlide")
+        default: break
+        }
+        return specs.filter { !idle.contains($0.id) }
+    }
     /// What a main control moves on this sound.
     public func targets(_ i: Int, _ s: Sound) -> [MacroTarget] {
         stand(i, s).map { [MacroTarget(param: $0, amount: 1)] } ?? macros[i].targets

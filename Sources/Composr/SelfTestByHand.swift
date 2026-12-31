@@ -30,11 +30,13 @@ extension SelfTest {
                 to: dir.appendingPathComponent(String(format: "%02d-", n) + s + ".png"))
         }
         /// On a busy Mac a view comes up later. What counts is that it does.
-        func until(_ f: () -> Bool) async { for _ in 0..<60 where !f() { await wait(0.05) } }
+        func until(_ f: () -> Bool) async { for _ in 0..<60 { if f() { return }; await wait(0.05) } }
         func find<V: NSView>(_ k: V.Type) -> V? {
             func f(_ v: NSView) -> V? {
                 if let x = v as? V, !v.isHiddenOrHasHiddenAncestor { return x }
-                return v.subviews.lazy.compactMap(f).first
+                // Asked lazily, every view was looked at twice on each level, and the search took seconds.
+                for k in v.subviews { if let x = f(k) { return x } }
+                return nil
             }
             return w.contentView.flatMap(f)
         }
@@ -93,6 +95,26 @@ extension SelfTest {
             guard dark else { return }
             for v in [find(RackCanvas.self), find(TracksCanvas.self)] as [TimeCanvas?] { _ = v?.perform(NSSelectorFromString("tick")) }
         }
+        // SwiftUI may redraw in the middle of a change, with the old value still there. A song was open then, and the window went on showing the list. Here it's made to redraw at just that moment.
+        a.newSong(named: "In and out")
+        await until { find(TracksCanvas.self) != nil }
+        var behind = 0
+        let there = a.store?.url
+        for k in 0..<12 {
+            a.showLibrary()
+            if k % 2 == 0 { a.store = nil }
+            await wait(0.1)
+            withObservationTracking { _ = k % 4 < 2 ? a.store == nil : a.showStart } onChange: {
+                MainActor.assumeIsolated { w.contentView?.layoutSubtreeIfNeeded() }
+            }
+            if let there { a.open(there) }
+            for _ in 0..<20 where find(TracksCanvas.self) == nil { await wait(0.03) }
+            if find(TracksCanvas.self) == nil {
+                behind += 1
+                print("  round \(k)")
+            }
+        }
+        check(behind == 0, "the window shows the song that was opened", "\(behind) of 12 times it didn't")
         a.newSong()
         await shot("blank")
         await until { find(RackCanvas.self) != nil }

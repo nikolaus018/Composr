@@ -7,6 +7,7 @@ import SwiftUI
 struct Editor: View {
     @Environment(AppModel.self) private var app
     var body: some View {
+        let _ = app.settled
         VStack(spacing: 0) {
             Group { if app.review != nil { ReviewBar() } else if app.overlap != nil { OverlapBar() } else { EditorBar() } }.frame(
                 height: 42)

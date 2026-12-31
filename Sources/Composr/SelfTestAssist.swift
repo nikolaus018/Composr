@@ -1593,6 +1593,14 @@ extension SelfTest {
         r = await h.tool("show", ["view": "reference song"])
         check(!r.failed && a.referencing, "it opens the window for reference songs", r.text)
         a.referencing = false
+        // Notes are found by the bars of the song, also in a region further on.
+        r = await h.tool(
+            "change", ["why": "Later", "do": [["op": "notes", "track": "Keys", "bar": 61, "bars": 2, "notes": "61:1 C4 1, 62:2 E4 1"]], "sure": true])
+        let made61 = !r.failed
+        r = await h.tool("show", ["view": "piano roll", "track": "Keys", "bars": "61-62", "notes": "62:2 E4 1"])
+        check(made61 && !r.failed && r.text.contains("Selected 1"), "notes are selected in a region further on", r.text)
+        a.undo()
+        a.picked = []
         if let t = a.song.parts.first(where: { k in
             k.kind == .instrument && a.song.regions(on: k.id).contains { $0.length > a.song.barLength * 1.5 }
         }),

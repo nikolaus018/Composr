@@ -141,6 +141,8 @@ public enum Describe {
     public static func part(_ t: Track, _ at: Place, _ s: Song, notes full: Bool = true, seen: ClosedRange<Double>? = nil) -> String {
         let head = "\(t.name) in \(s.title(at))"
         guard let p = s.part(t.id, at), !p.isEmpty, let cx = s.context(at) else { return "\(head): nothing" }
+        // How long a bar is where this lies. A region of four bars in 4/4 was once told as 5.33, because the song began in 3/4.
+        let bar = Notation.lines == nil ? cx.bar : s.barLength(at: Notation.before)
         var o: [String] = []
         var info: [String] = []
         if p.muted { info.append("muted here") }
@@ -166,11 +168,11 @@ public enum Describe {
                 o.append(
                     "  \(n)\(r.pattern)" + (abs(r.grid - 0.25) > 0.001 ? "  steps \(Notation.gridName(r.grid))" : "")
                         + (seen == nil && r.length < cx.length - 0.01
-                            ? "  (\(Notation.short(r.length / cx.bar)) bar\(r.length == cx.bar ? "" : "s"), repeats)" : "")
+                            ? "  (\(Notation.short(r.length / bar)) bar\(r.length == bar ? "" : "s"), repeats)" : "")
                         + (l.muted ? "  MUTED" : "")
                         + (Notation.fits(r)
                             ? ""
-                            : "  played freely: \(r.hits.map { Notation.position($0.time + from, bar: cx.bar) }.joined(separator: " "))"))
+                            : "  played freely: \(r.hits.map { Notation.position($0.time + from, bar: bar) }.joined(separator: " "))"))
             }
         } else if !p.lanes.isEmpty {
             for l in p.lanes where l.source != .written {
@@ -189,13 +191,13 @@ public enum Describe {
             }
             let all = NoteEdit.solid(p, in: cx, rhythms: s.rhythms, feels: s.feels)
             let n = seen.map { r in all.filter { $0.time < r.upperBound - 0.01 && $0.time > r.lowerBound - 0.01 } } ?? all
-            let text = Notation.text(n, bar: cx.bar, flats: s.key.prefersFlats)
+            let text = Notation.text(n, bar: bar, flats: s.key.prefersFlats)
             o.append(
                 "  \(n.count) notes\(full ? ": " + text : "")"
                     + (n.count < all.count ? " (\(all.count - n.count) more are cut off at its edges)" : ""))
         }
         for c in p.clips {
-            var d = ["from \(Notation.position(c.start, bar: cx.bar))", "\(Notation.short(c.length / cx.bar, 2)) bars"]
+            var d = ["from \(Notation.position(c.start, bar: bar))", "\(Notation.short(c.length / bar, 2)) bars"]
             if abs(c.gain) > 0.05 { d.append("\(Notation.short(c.gain, 1)) dB") }
             if c.fadeIn > 0.02 { d.append("fades in over \(Int(c.fadeIn * 1000)) ms") }
             if c.fadeOut > 0.02 { d.append("fades out over \(Int(c.fadeOut * 1000)) ms") }
@@ -209,12 +211,12 @@ public enum Describe {
                 d.append(
                     "notes tuned by hand: "
                         + pins.sorted { $0.time < $1.time }.map {
-                            "\(Notation.position(c.start + $0.time * c.tempo / 60, bar: cx.bar)) \(Pitch.name(Int($0.pitch.rounded()), flats: s.key.prefersFlats))"
+                            "\(Notation.position(c.start + $0.time * c.tempo / 60, bar: bar)) \(Pitch.name(Int($0.pitch.rounded()), flats: s.key.prefersFlats))"
                         }.joined(separator: ", ") + " (tune's notes replaces them all, so name the ones to keep)")
             }
             if c.takes.count > 1 {
                 d.append(
-                    "takes: \(c.takes.map(\.name).joined(separator: ", ")); heard: \(c.heard.map { r in "\(r.take.name) \(Notation.position(c.start + max(r.start, c.reach(of: r.take).lowerBound), bar: cx.bar)) to \(Notation.position(c.start + min(r.end, c.reach(of: r.take).upperBound), bar: cx.bar))" }.joined(separator: ", "))"
+                    "takes: \(c.takes.map(\.name).joined(separator: ", ")); heard: \(c.heard.map { r in "\(r.take.name) \(Notation.position(c.start + max(r.start, c.reach(of: r.take).lowerBound), bar: bar)) to \(Notation.position(c.start + min(r.end, c.reach(of: r.take).upperBound), bar: bar))" }.joined(separator: ", "))"
                 )
                 let not = c.takes.filter { c.heard($0.id) == .none }.map(\.name)
                 if !not.isEmpty { d.append("not heard: \(not.joined(separator: ", "))") }
@@ -222,7 +224,7 @@ public enum Describe {
             if let e = c.timing, !e.isEmpty { d.append("some notes moved or held by hand") }
             for e in (c.levels ?? []).prefix(12) {
                 d.append(
-                    "\(Notation.position(c.start + c.bend.heard(e.from) * c.tempo / 60, bar: cx.bar)) to \(Notation.position(c.start + c.bend.heard(e.to) * c.tempo / 60, bar: cx.bar)) \(e.mend == true ? "repaired" : e.soften != nil ? "softened" : e.gain <= LevelEdit.silent ? "silent" : Notation.short(e.gain, 1) + " dB")"
+                    "\(Notation.position(c.start + c.bend.heard(e.from) * c.tempo / 60, bar: bar)) to \(Notation.position(c.start + c.bend.heard(e.to) * c.tempo / 60, bar: bar)) \(e.mend == true ? "repaired" : e.soften != nil ? "softened" : e.gain <= LevelEdit.silent ? "silent" : Notation.short(e.gain, 1) + " dB")"
                 )
             }
             if let n = c.denoise, n > 0 { d.append("noise reduced \(Int((n * 100).rounded()))%") }
@@ -234,7 +236,7 @@ public enum Describe {
             o.append(
                 "  \(l.kind.title.lowercased()): "
                     + q.prefix(24).map {
-                        "\(Notation.position($0.beat, bar: cx.bar)) "
+                        "\(Notation.position($0.beat, bar: bar)) "
                             + (l.kind == .bend
                                 ? Notation.short($0.value * 4 - 2, 2)
                                 : l.kind == .mod ? Notation.short($0.value * 100, 0) : $0.value > 0.5 ? "down" : "up")
@@ -243,7 +245,7 @@ public enum Describe {
         for a in p.automation where !a.points.isEmpty {
             if let g = Controls.title(a.target, t, s) {
                 o.append(
-                    "  \(g.name) changes: \(a.points.sorted { $0.beat < $1.beat }.map { "\(Notation.position($0.beat, bar: cx.bar)) \(g.show($0.value))" }.joined(separator: ", "))"
+                    "  \(g.name) changes: \(a.points.sorted { $0.beat < $1.beat }.map { "\(Notation.position($0.beat, bar: bar)) \(g.show($0.value))" }.joined(separator: ", "))"
                 )
             }
         }
@@ -293,11 +295,12 @@ public enum Describe {
                     + p.macros.enumerated().map { i, m in
                         "\(m.name) \(Int((p.level(i, x) * 100).rounded()))"
                     }.joined(separator: ", "))
-            for g in p.specs.map(\.group).unique {
+            let specs = p.shown(x)
+            for g in specs.map(\.group).unique {
                 let title = g.isEmpty ? "Other" : g
                 o.append(
                     "\(title): "
-                        + p.specs.filter { $0.group == g }.map { "\($0.name) = \($0.text(v[$0.id] ?? $0.def)) [\(Value.range($0))]" }
+                        + specs.filter { $0.group == g }.map { "\($0.name) = \($0.text(v[$0.id] ?? $0.def)) [\(Value.range($0))]" }
                         .joined(separator: "; "))
             }
         }

@@ -400,7 +400,7 @@ struct SoundSettings: View {
                     DisclosureGroup(
                         g, isExpanded: Binding(get: { open.contains(g) }, set: { if $0 { open.insert(g) } else { open.remove(g) } })
                     ) {
-                        ForEach(p.specs.filter { $0.group == g }) { sp in
+                        ForEach(p.shown(sound).filter { $0.group == g }) { sp in
                             ParamRow(spec: sp, value: v[sp.id] ?? sp.def, def: p.params[sp.id]) { app.setParam(sp.id, $0) }
                         }
                     }

@@ -102,12 +102,12 @@ extension Changes {
     /// The same for every recording on a track. A take cut into phrases once needed one change for each piece, and some were forgotten.
     static func everywhere(_ c: inout Call, _ f: Op) throws {
         let t = try c.track()
-        let o = c.o.object ?? [:]
+        let o = c.o.json.object ?? [:]
         // With a single recording there's nothing to mix up: "all" and that one are the same.
         let only = Set(c.song.regions(on: t.id).map(\.use.section))
         let one = only.count == 1 && c.song.section(only.first!)?.parts[t.id]?.clips.count == 1
         if !one,
-            let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) })
+            let k = o.keys.sorted().first(where: { !ofTheVoice.contains($0) && !Fields.empty(o[$0]!) })
                 ?? (o["tune"]?["notes"].isNull == false ? "tune's notes" : nil)
         {
             throw AssistError("With bar \"all\" it's about every recording on \(t.name), so it can't take \(k). Say which bar for that.")
@@ -126,8 +126,8 @@ extension Changes {
                 var d = c
                 var one = o
                 one["bar"] = nil
-                one["recording"] = .string(clip.id)
-                d.o = .object(one)
+                if one["recording"].map(Fields.empty) != false { one["recording"] = .string(clip.id) }
+                d.o.json = .object(one)
                 d.at = Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id)
                 try Notation.$before.withValue(p.origin) { try f.run(&d) }
                 c.song = d.song

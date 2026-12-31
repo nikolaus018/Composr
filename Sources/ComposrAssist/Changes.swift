@@ -32,7 +32,8 @@ public enum Changes {
             let more = song.isTracked && (inRegions.contains(op) || op == "chords") ? addressing + ["pattern"] : []
             let extra = o.keys.filter { $0 != "op" && !f.keys.contains($0) && !more.contains($0) }.sorted()
             return extra.isEmpty
-                ? nil
+                ? { $0.isEmpty ? nil : (i, "Change \(i + 1) (\(op)): \($0.joined(separator: " "))") }(
+                    o.keys.sorted().compactMap { k in Fields.wrong(op, k, o[k]!) })
                 : (
                     i,
                     "Change \(i + 1) (\(op)) doesn't take \(extra.map { "\"\($0)\"" }.joined(separator: " or ")). \(f.keys.isEmpty ? "It takes nothing." : "It takes: \((f.keys + more.filter { !f.keys.contains($0) }).joined(separator: ", ")).")"
@@ -55,10 +56,11 @@ public enum Changes {
             let op = o["op"]?.text ?? ""
             guard let f = all[op] else { continue }
             do {
-                var c = Call(o: .object(o), song: s, focus: focus, volumes: volumes, store: store)
+                var c = Call(o: Fields(.object(o)), song: s, focus: focus, volumes: volumes, store: store)
                 // Bars are the song's, except in a pattern that's written in the same request and counts from its own start.
                 let loose =
-                    c.text("pattern").map { n in s.sections.contains { $0.track == nil && $0.name.lowercased() == n.lowercased() } } == true
+                    o["pattern"]?.text.map { n in s.sections.contains { $0.track == nil && $0.name.lowercased() == n.lowercased() } }
+                    == true
                 try Notation.$lines.withValue(s.meterTrack == nil || loose ? nil : s.barLines) {
                     if s.isTracked, op == "recording", c.text("bar")?.lowercased() == "all" {
                         try everywhere(&c, f)
@@ -74,6 +76,10 @@ public enum Changes {
                     let x = s.sections.first(where: { $0.track == nil && $0.name.lowercased() == n.lowercased() })
                 {
                     waiting.append((said.count, x.id))
+                }
+                let unread = o.keys.sorted().filter { $0 != "op" && !c.o.seen.keys.contains($0) && !Fields.empty(o[$0]!) }
+                if !unread.isEmpty {
+                    c.notes.append("\(unread.map { "\"\($0)\"" }.joined(separator: ", ")) did nothing here")
                 }
                 said.append(c.said + (c.notes.isEmpty ? "" : " — note: " + c.notes.joined(separator: "; ")))
             } catch let e as AssistError {
@@ -110,7 +116,7 @@ public enum Changes {
     public static func needsLevels(_ list: [JSON]) -> Bool { list.contains { $0["op"].text == "balance" } }
 
     struct Call {
-        var o: JSON, song: Song, focus: Focus, volumes: [ID: Double]?, store: AudioStore?, said = "", notes: [String] = []
+        var o: Fields, song: Song, focus: Focus, volumes: [ID: Double]?, store: AudioStore?, said = "", notes: [String] = []
         func text(_ k: String) -> String? {
             let t = o[k].text?.trimmingCharacters(in: .whitespacesAndNewlines)
             return t?.isEmpty == false ? t : nil
@@ -151,6 +157,82 @@ public enum Changes {
             try f(&song.tracks[i])
         }
     }
+    /// The fields of one request. It remembers which were read, so that one nobody looked at can be told instead of passed over.
+    struct Fields {
+        final class Seen { var keys: Set<String> = [] }
+        var json: JSON
+        let seen = Seen()
+        init(_ j: JSON) { json = j }
+        subscript(_ k: String) -> JSON {
+            seen.keys.insert(k)
+            return json[k]
+        }
+        /// Left out, or as good as: some assistants fill in every field they know.
+        static func empty(_ j: JSON) -> Bool {
+            switch j {
+            case .null, .bool(false): true
+            case .string(let t): t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            default: false
+            }
+        }
+        /// Yes or no, whichever op they belong to.
+        private static let flags: Set<String> = [
+            "double", "dry", "guide", "hear_input", "stereo_input", "replace", "muted", "reset", "on", "hold", "folded", "hidden", "locked",
+            "mute", "pan_both_sides", "solo", "write_notes", "unique", "drop_silent_takes", "normalize", "phrases", "reverse", "off",
+            "on_keys", "slices", "automation", "join", "linked", "unlink", "unloop", "put_words",
+        ]
+        /// Yes or no here, and a name or a number elsewhere.
+        private static let flagsIn: [String: Set<String>] = [
+            "chords": ["repeat"], "edit_pattern": ["clear"], "playlist": ["add"], "chain": ["add"], "effect": ["remove"],
+            "drum_row": ["remove"], "layer": ["remove"], "note_effect": ["remove"], "edit_block": ["remove", "copy"],
+            "recording": ["remove", "quantize"], "region": ["remove", "copy"],
+        ]
+        /// Several values with names of their own.
+        private static let groups: Set<String> = ["set", "sends", "tune", "cues", "name_takes", "nudge"]
+        /// These read such values too, and say themselves what's wrong with them.
+        private static let either: Set<String> = [
+            "settings", "lines", "harmonies", "use_takes", "level_at", "sung_notes", "zones", "changes", "blocks", "add", "line_up",
+        ]
+        /// One value or a list of them.
+        private static let lists: Set<String> = [
+            "tracks", "at", "bars", "notes", "hits", "points", "sends_before_fader", "pitch_bend", "mod_wheel", "sustain", "hear",
+            "silence",
+        ]
+        /// What's wrong with the kind of value given. Such fields were once passed over, and the musician was told it's done.
+        static func wrong(_ op: String, _ k: String, _ j: JSON) -> String? {
+            if groups.contains(k), j.bool != nil, j.number == nil {
+                return "\"\(k)\" takes several values by name" + (k == "tune" ? ", like {\"on\": false}." : ".")
+            }
+            if empty(j) { return nil }
+            if op == "recording", k == "quantize", j.bool == nil || j.number.map({ $0 != 0 && $0 != 1 }) == true {
+                // Asked for half of it, a voice was once put on the grid all the way.
+                return
+                    "\"quantize\" is true or false: the recording follows the track's groove. For the sung notes it's quantize_notes: \"1/8\" with quantize_strength: 50."
+            }
+            if flags.contains(k) || flagsIn[op]?.contains(k) == true {
+                if let n = j.number, n != 0, n != 1 { return "\"\(k)\" is true or false." }
+                return j.bool == nil ? "\"\(k)\" is true or false." : nil
+            }
+            var several = false
+            if case .array(let l) = j {
+                several = true
+                if l.isEmpty { return nil }
+            }
+            if groups.contains(k) {
+                let named = j.list?.allSatisfy { $0.object != nil } == true
+                let ok = j.object != nil || named && ["set", "cues"].contains(k)
+                return ok
+                    ? nil
+                    : "\"\(k)\" takes several values by name, like {\"name\": value}."
+                        + (op == "sound" ? " For another sound or kit it's edit_track with sound." : "")
+            }
+            if op == "effect", k == "add", j.bool == nil, j.text == nil { return "\"add\" is true, or the effect's name." }
+            if either.contains(k) { return nil }
+            if j.object != nil { return "\"\(k)\" is a word or a number, not an object." }
+            if several, !lists.contains(k), !(op == "copy_part" && k == "to") { return "\"\(k)\" is a single word or number, not a list." }
+            return nil
+        }
+    }
     struct Op {
         var keys: [String]
         var run: (inout Call) throws -> Void
@@ -188,7 +270,9 @@ public enum Changes {
                 c.song.transpose(Int(n))
                 did.append("everything moved \(Int(n)) semitones, now in \(c.song.key.name)")
             }
-            if case .string(let n) = c.o["notes"] {
+            // Only words change the notepad. A false from an assistant that fills in every field isn't a wish to empty it.
+            if let l = c.o["notes"].list?.compactMap(\.text), !l.isEmpty {
+                let n = l.joined(separator: "\n")
                 c.song.notes = n.trimmingCharacters(in: .whitespacesAndNewlines)
                 did.append(c.song.notes.isEmpty ? "notes about the song cleared" : "notes about the song written down")
             }
@@ -279,7 +363,7 @@ public enum Changes {
             c.said = "New pattern \(name), \(n.bars) bars" + (c.text("copy").map { ", starting as a copy of \($0)" } ?? ", empty")
             if c.text("chords") != nil {
                 var d = c
-                d.o = ["pattern": .string(name), "chords": c.o["chords"]]
+                d.o.json = ["pattern": .string(name), "chords": c.o["chords"]]
                 try Changes.all["chords"]!.run(&d)
                 c.song = d.song
                 c.said += "; " + d.said
@@ -346,7 +430,7 @@ public enum Changes {
             }
             if c.text("chords") != nil {
                 var d = c
-                d.o = ["pattern": .string(c.song.title(at)), "chords": c.o["chords"]]
+                d.o.json = ["pattern": .string(c.song.title(at)), "chords": c.o["chords"]]
                 try Changes.all["chords"]!.run(&d)
                 c.song = d.song
                 did.append("chords " + (d.said.components(separatedBy: "chords: ").last ?? ""))
@@ -543,7 +627,7 @@ public enum Changes {
             }
             if t.kind == .audio {
                 if let w = c.text("input"), Double(w) == nil {
-                    c.o = .object((c.o.object ?? [:]).filter { $0.key != "input" })
+                    c.o.json = .object((c.o.json.object ?? [:]).filter { $0.key != "input" })
                     did.append("records the microphone chosen in the settings")
                     c.notes.append("which microphone is a setting (settings, input); here goes only its channel number")
                 }
@@ -1112,10 +1196,18 @@ public enum Changes {
         ]) { c in
             let t = try c.track(any: true)
             // {add: "Reverb", settings: {…}} came from an assistant that guessed. The effect was added, and its values were dropped without a word.
-            if c.text("effect") == nil, let n = c.text("add"), n.lowercased() != "true", var o = c.o.object {
+            if c.text("effect") == nil, let n = c.text("add"), n.lowercased() != "true", var o = c.o.json.object {
                 o["effect"] = .string(n)
                 o["add"] = true
-                c.o = .object(o)
+                c.o.json = .object(o)
+            }
+            if c.text("effect") != nil, let n = c.text("add"), c.o["add"].bool == nil, var o = c.o.json.object {
+                // Named twice it's one more of the same. Two different names are two requests.
+                guard n.lowercased() == c.text("effect")?.lowercased() else {
+                    throw AssistError("\"add\" is true for another \(c.text("effect")!). For \(n), write an effect of its own.")
+                }
+                o["add"] = true
+                c.o.json = .object(o)
             }
             let values = (c.o["settings"].object ?? [:]).merging(c.o["set"].object ?? [:]) { $1 }
             for k in ["set", "settings"] where !c.o[k].isNull && c.o[k].object == nil && (k == "set" || c.o[k].text == nil) {
@@ -1212,9 +1304,9 @@ public enum Changes {
         },
         "automate": Op(keys: ["track", "pattern", "target", "control", "points", "hold"]) { c in
             if c.o["target"].isNull, let k = c.text("control") {
-                var o = c.o.object ?? [:]
+                var o = c.o.json.object ?? [:]
                 o["target"] = .string(k)
-                c.o = .object(o)
+                c.o.json = .object(o)
             }  // `show` calls it control
             var t = try c.track(any: true)
             let bar = c.bar
@@ -1223,6 +1315,11 @@ public enum Changes {
                 ?? false
             // In a song made of tracks a curve runs through the song, and its places are bars of the song.
             let whole = c.song.isTracked && !named
+            if whole, let n = c.text("pattern") {
+                // Counted from 1:1 of a part, the curve would have landed at the start of the song.
+                throw AssistError(
+                    "There's no pattern called \"\(n)\". On tracks a curve goes by bars of the song, so leave pattern out and write those.")
+            }
             let at = whole ? Place("") : try c.place()
             // The one everybody asks for. It's added wide open, so nothing changes where the curve doesn't reach.
             if ["filter cutoff", "cutoff", "filter"].contains(c.text("target")?.lowercased() ?? ""),
@@ -1360,7 +1457,8 @@ public enum Changes {
             try c.edit(id) { $0.hidden = b ? true : nil }
             did.append(b ? "hidden, and still playing" : "shown again")
         }
-        if let n = c.text("notes") {
+        if let n = c.o["notes"].list?.compactMap(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty
+        {
             try c.edit(id) { $0.notes = n.isEmpty ? nil : n }
             did.append("notes written")
         }

@@ -235,6 +235,8 @@ Each line: the choice, then why.
 
 ## Engineering
 - **Every control has to be heard, and a test checks each one.** 50 main controls did nothing on their sound: Width on 41 with a single voice per note, Glide where notes ring together, Growl where its operator is off. They work through settings of their own now, so songs in which someone turned them in vain sound as they were left.
+- **A request that did nothing says so.** Fields know their kind of value, and each request remembers which fields were read. An error costs an assistant one round; a value dropped in silence costs the musician's trust.
+- **After a switch between songs or screens, the app says once more that everything is in place** (`settled`). SwiftUI can redraw before the new value is set, and a view that decides by the old one stays with it for good.
 - **What Core ML translated for an older version is thrown away.** It keeps a third of a gigabyte for each version and never clears it: 14 updates had left almost 5 GB.
 - **SwiftPM with a bundling script, not a hand-kept Xcode project.** Diffable, and Xcode opens Package.swift directly.
 - **Raw AUHAL units rather than AVAudioEngine.** Direct host timestamps for recording alignment, and separate input/output devices without hidden aggregates.
