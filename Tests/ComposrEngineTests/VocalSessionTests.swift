@@ -130,13 +130,31 @@ import Testing
         let r = try #require(VoiceRange([x]))
         #expect(abs(r.low - 40) <= 1 && abs(r.high - 64) <= 1, "\(r)")
         #expect(abs(r.strongLow - 48) <= 1 && abs(r.strongHigh - 60) <= 1, "\(r)")
-        // A hook from F2 to C3 is too low for it, one from C3 to B3 is fine.
-        let low = r.fit([41, 44, 46, 48, 48].map { ($0, 1) }, key: Key(5, .minor))
-        #expect(low.shift == 6 && low.known && low.key.name == "B minor", "\(low)")
-        #expect(r.fit([48, 51, 55, 59, 59].map { ($0, 1) }, key: Key(0, .minor)).shift == 0)
-        // Without a melody the key alone is judged, and it's said so.
-        #expect(!r.fit([], key: Key(0, .minor)).known)
+        #expect(r.comfort.lowerBound > r.low + 2 && r.comfort.upperBound < r.high - 4, "\(r.comfort)")
         #expect(VoiceRange([Self.sing([(50, 1)])]) == nil && VoiceRange([[]]) == nil)
+    }
+    /// B minor was suggested for a song in F minor, because of the hook alone and the loudest notes. Verse 2 would have gone up to A3.
+    @Test func theKeyFitsTheWholeSong() {
+        let hook = [41, 44, 46, 48].map { (pitch: $0, length: 8.0) }
+        let verse = [44, 48, 51].map { (pitch: $0, length: 6.0) }
+        let c = 45...53  // A2 to F3
+        let f = VoiceRange.fit(hook + verse, key: Key(5, .minor), comfort: c)
+        #expect(f.shift == 2 && f.key.name == "G minor" && f.high == 53 && f.over == 0 && f.move == "2 semitones up", "\(f)")
+        // A top note that's only sung three times counts all the same. It was 2 percent of the song.
+        let rare = hook.flatMap { n in (0..<10).map { _ in n } } + [(51, 0.7), (51, 0.6), (51, 0.5), (37, 0.3), (39, 0.8)]
+        #expect(VoiceRange.fit(rare, key: Key(5, .minor), comfort: c).shift == 2)
+        // What fits already stays. A single wrong blip doesn't decide.
+        #expect(VoiceRange.fit([46, 48, 51, 53].map { ($0, 4) } + [(30, 0.1), (70, 0.1)], key: Key(5, .minor), comfort: c).shift == 0)
+        #expect(VoiceRange.fit([53, 55, 58, 60].map { ($0, 4) }, key: Key(5, .minor), comfort: c).move == "6 semitones down")
+        // More than a voice has: the top is kept, and it's said what stays too low.
+        let wide = VoiceRange.fit([41, 46, 51, 58].map { ($0, 4) }, key: Key(5, .minor), comfort: c)
+        #expect(wide.over + wide.under > 5 && wide.over <= wide.under, "\(wide)")
+        #expect(!VoiceRange.fit([], key: Key(0, .minor), comfort: c).known)
+    }
+    @Test func aNotedRangeIsRead() {
+        #expect(VoiceRange.noted(in: "Likes tea.\nComfortable vocal range is A2–F3; higher notes feel thin.") == 45...53)
+        #expect(VoiceRange.noted(in: "comfortable from F#2 to Bb3") == 42...58 && VoiceRange.noted(in: "Comfortable: G♯2 - E♭3") == 44...51)
+        #expect(VoiceRange.noted(in: "low notes around G#2–Bb2 sound rough") == nil && VoiceRange.noted(in: "") == nil)
     }
 
     @Test func theMixFollowsTheSong() throws {

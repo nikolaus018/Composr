@@ -162,15 +162,25 @@ extension AppModel {
 
     // MARK: Key
 
-    /// Moves the song to where the voice is strong, and keeps the range for later songs.
+    /// What's comfortable: as noted, otherwise estimated from the range.
+    func comfort(_ r: VoiceRange) -> ClosedRange<Int> { VoiceRange.noted(in: Remembered.you) ?? r.comfort }
+    /// Everything the leads sing, for finding a key. One part isn't enough: a verse was once higher than the hook the key was chosen for.
+    nonisolated static func wholeMelody(_ s: Song, _ st: AudioStore) -> [(pitch: Int, length: Double)] {
+        let end = s.totalBeats
+        let m = ProducerMix.leads(s).flatMap { s.leadMelody(of: $0.id, from: 0, to: end, store: st) }
+        let g = s.guides.filter { !$0.name.hasSuffix("Harmony Guide") }.flatMap { s.melody(on: $0.id) }
+        return (m.count > 3 ? m : g).map { ($0.pitch, $0.length ?? 0.25) }
+    }
+    /// Moves the song to where all of it can be sung, and keeps the range for later songs.
     func use(_ f: VoiceRange.Fit, _ r: VoiceRange) {
         let sung = song.tracks.contains { t in t.kind == .audio && song.isVoice(t) && !song.regions(on: t.id).isEmpty }
         Remembered.keep(r)
         if f.shift != 0 { transposeSong(f.shift) }
+        keyFound = nil
         notice =
             f.shift == 0
             ? "The song is in a good key for you already."
-            : "The song is in \(f.key.name) now." + (sung ? " What you recorded stays as you sang it, so sing it again." : "")
+            : "The song went \(f.move) and is in \(f.key.name) now." + (sung ? " What you recorded stays as you sang it, so sing it again." : "")
     }
 }
 extension Remembered {
@@ -244,54 +254,45 @@ extension Remembered {
 struct KeyFinderView: View {
     @Environment(AppModel.self) private var app
     @State private var melody: [(pitch: Int, length: Double)] = []
-    @State private var part = ""
     private let clock = Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()
     var body: some View {
         let r = app.voiceRange.range
         let flats = app.song.key.prefersFlats
-        let f = r?.fit(melody, key: app.song.key)
+        let comfort = r.map { app.comfort($0) }
+        let f = comfort.map { VoiceRange.fit(melody, key: app.song.key, comfort: $0) }
         VStack(spacing: 12) {
-            Text(r == nil ? "Sing “ah” from your lowest note to your highest" : "Go on, or sing it again a little louder").font(.headline)
+            Text(r == nil ? "Sing “ah” from your lowest note to your highest" : "Go on until you’ve reached both ends").font(.headline)
                 .foregroundStyle(r == nil ? .secondary : .primary).multilineTextAlignment(.center).frame(maxWidth: .infinity, minHeight: 34)
             InputBar(bare: true)
             Grid(alignment: .leading, verticalSpacing: 6) {
                 row("Range", r.map { "\(Pitch.name($0.low, flats: flats)) – \(Pitch.name($0.high, flats: flats))" })
-                row("Strongest", r.map { "\(Pitch.name($0.strongLow, flats: flats)) – \(Pitch.name($0.strongHigh, flats: flats))" })
-                row("Best Key", f?.key.name)
+                row("Comfortable", comfort.map { "\(Pitch.name($0.lowerBound, flats: flats)) – \(Pitch.name($0.upperBound, flats: flats))" })
+                row("Best Key", f.map { $0.shift == 0 ? "\($0.key.name), as now" : "\($0.key.name), \(abs($0.shift)) \($0.shift > 0 ? "up" : "down")" })
             }
             if let r, let f {
                 Text(say(f, flats)).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button("Start Over") { app.voiceRange.start(app) }
-                    Button(f.shift == 0 ? "Keep This Key" : "Move the Song") {
+                    Button(f.shift == 0 ? "Keep This Key" : "Move Song \(f.shift > 0 ? "Up" : "Down") \(abs(f.shift))") {
                         app.use(f, r)
                         app.tunerOpen = false
                     }.keyboardShortcut(.defaultAction)
                 }
             }
         }.onAppear { app.voiceRange.start(app) }.onReceive(clock) { _ in app.voiceRange.tick(app) }.task {
-            // The hook is what has to shine.
-            guard let lead = app.song.tracks.first(where: { $0.kind == .audio && app.song.lead(of: $0.id)?.id == $0.id && !app.song.sungParts(of: $0.id).isEmpty }) else {
-                melody = app.song.guide.map { app.song.melody(on: $0.id).map { ($0.pitch, $0.length ?? 0.25) } } ?? []
-                return
-            }
-            guard let p = app.layerPart(of: lead.id) else { return }
             let (s, st) = (app.song, app.engine.store)
-            let m = await Task.detached { s.sungMelody(of: lead.id, from: p.from, to: p.to, store: st) }.value
-            part = p.name
-            melody = m.map { ($0.pitch, $0.length ?? 0.25) }
-        }
+            melody = await Task.detached { AppModel.wholeMelody(s, st) }.value
+        }.onChange(of: f) { app.keyFound = f }
     }
     private func say(_ f: VoiceRange.Fit, _ flats: Bool) -> String {
-        let n = abs(f.shift)
-        let move = "\(n) semitone\(n == 1 ? "" : "s") \(f.shift > 0 ? "up" : "down")"
+        let n = f.key.prefersFlats
         guard f.known else {
-            return f.shift == 0 ? "This key suits your voice." : "\(move.prefix(1).uppercased() + move.dropFirst()), a melody from the root upwards lies where you’re strongest."
+            return "Nothing is sung in this song yet, so this goes by the key alone. Sing it once, then look again."
         }
-        let what = part.isEmpty ? "The melody" : "“\(part)”"
-        return f.shift == 0
-            ? "\(what) lies where your voice is strongest already."
-            : "\(what) lies best \(move), from \(Pitch.name(f.low, flats: f.key.prefersFlats)) to \(Pitch.name(f.high, flats: f.key.prefersFlats))."
+        let span = "\(f.shift == 0 ? "Your melody goes" : "Moved \(f.move), your melody goes") from \(Pitch.name(f.low, flats: n)) to \(Pitch.name(f.high, flats: n)) in the whole song."
+        return f.over > 1
+            ? span + " That’s still high for you: no key fits all of it, so sing the highest notes lower."
+            : f.under > 2 ? span + " The lowest notes stay low for you, because higher the top would be too much." : span
     }
     private func row(_ n: String, _ v: String?) -> some View {
         GridRow {

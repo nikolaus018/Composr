@@ -1,7 +1,7 @@
 import ComposrCore
 import Foundation
 
-/// How high and low somebody sings, and where their voice is strongest. Found in what they sang, not asked for.
+/// How high and low somebody sings, and where a whole song is comfortable. Found in what they sang, not asked for.
 public struct VoiceRange: Codable, Equatable, Sendable {
     public var low: Int, high: Int
     /// Where the voice carries by itself: notes that come out within 6 dB of its strongest.
@@ -50,40 +50,64 @@ public struct VoiceRange: Codable, Equatable, Sendable {
         return VoiceRange(tracks: c.map { store.pitch($0) })
     }
     public func said(flats: Bool) -> String {
-        "\(Pitch.name(low, flats: flats)) to \(Pitch.name(high, flats: flats)), strongest from \(Pitch.name(strongLow, flats: flats)) to \(Pitch.name(strongHigh, flats: flats))"
+        "\(Pitch.name(low, flats: flats)) to \(Pitch.name(high, flats: flats))"
     }
 
-    /// How far to move a song so that a melody lies where the voice is strong.
+    /// Where somebody can sing a whole song. The loudest notes aren't that: a voice gets louder as it strains, and a song was once moved half an octave because of it.
+    /// The outer notes of a scale are reached once, not held for three minutes, and the upper ones cost more than the lower.
+    public var comfort: ClosedRange<Int> {
+        let span = Double(high - low)
+        let a = Int((Double(low) + span * 0.2).rounded())
+        return a...max(a + 3, Int((Double(high) - span * 0.35).rounded()))
+    }
+    /// What somebody has noted about their voice, like "Comfortable range is A2–F3". It was found out by singing songs, so it counts more than one scale.
+    public static func noted(in text: String) -> ClosedRange<Int>? {
+        let note = "([A-Ga-g][#b♯♭]?)(-?[0-9])"
+        guard let r = try? NSRegularExpression(pattern: note + "\\s*(?:–|—|-|to|bis)\\s*" + note) else { return nil }
+        for l in text.split(separator: "\n").map(String.init) where l.lowercased().contains("comfortable") {
+            guard let m = r.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) else { continue }
+            func pitch(_ k: Int) -> Int? {
+                guard let n = Range(m.range(at: k), in: l), let o = Range(m.range(at: k + 1), in: l), let oct = Int(l[o]) else { return nil }
+                let c = Array(String(l[n]).replacingOccurrences(of: "♯", with: "#").replacingOccurrences(of: "♭", with: "b"))
+                return Pitch.parseClass([Character(c[0].uppercased())] + c.dropFirst()).map { $0.pc + 12 * (oct + 1) }
+            }
+            if let a = pitch(1), let b = pitch(3), b - a >= 3 { return a...b }
+        }
+        return nil
+    }
+
+    /// How far to move a song so that all of it can be sung.
     public struct Fit: Equatable, Sendable {
-        /// Semitones, the key that gives, and where the melody lies then.
+        /// Semitones, the key that gives, and the lowest and highest note of the song then.
         public var shift: Int, key: Key, low: Int, high: Int
         /// Whether there was a melody to go by, or only the key.
         public var known: Bool
+        /// How many semitones of it still lie above and below what's comfortable.
+        public var over: Int, under: Int
+        /// "2 semitones up". A key by its name alone was once reached downwards, an octave away from where it was meant.
+        public var move: String { shift == 0 ? "stays where it is" : "\(abs(shift)) semitone\(abs(shift) == 1 ? "" : "s") \(shift > 0 ? "up" : "down")" }
     }
-    /// - Parameter melody: the notes as they're sung now, each with its length. Without any, a hook from the root up to the seventh is taken, which is what most of them cover.
-    public func fit(_ melody: [(pitch: Int, length: Double)], key: Key) -> Fit {
-        let w = melody.filter { $0.length > 0 }.sorted { $0.pitch < $1.pitch }
-        let all = w.reduce(0) { $0 + $1.length }
-        func at(_ q: Double) -> Int {
-            var s = 0.0
-            for n in w {
-                s += n.length
-                if s >= all * q { return n.pitch }
-            }
-            return w.last!.pitch
-        }
-        /// The highest notes carry a hook. They belong near the top of what's strong, without leaving it.
-        func cost(_ lo: Int, _ hi: Int) -> Double {
-            Double(abs(hi - (strongHigh - 1))) + 2 * Double(max(0, hi - strongHigh)) + 3 * Double(max(0, low + 1 - lo)) + 0.5 * Double(max(0, strongLow - lo))
-        }
+    /// - Parameter melody: every note of the song as it's sung now, each with its length. Without any, a melody from the root up to the seventh is taken, which is what most hooks cover.
+    public static func fit(_ melody: [(pitch: Int, length: Double)], key: Key, comfort: ClosedRange<Int>) -> Fit {
+        // The outermost notes decide, however seldom they come: a top note that's sung three times still has to be reached.
+        // One that comes once and short is a slide, or was heard wrongly.
+        let notes = Dictionary(grouping: melody.filter { $0.length > 0 }, by: \.pitch)
+        let held = notes.filter { _, n in
+            let all = n.reduce(0) { $0 + $1.length }
+            return n.contains { $0.length >= 0.5 } && (n.count > 1 || all >= 2)
+        }.keys
+        let known = melody.count > 3 && held.count > 1
         var best: (c: Double, f: Fit)?
-        for d in -6...6 {
+        // The smallest move first, so of two that are as good the smaller one is taken.
+        for d in (-6...6).sorted(by: { abs($0) < abs($1) }) {
             let k = Key(key.tonic + d, key.scale)
-            let spans: [(Int, Int)] =
-                w.count > 3 ? [(at(0.08) + d, at(0.95) + d)] : (2...5).map { o in (k.tonic + 12 * o, k.tonic + 12 * o + 10) }
+            let spans: [(Int, Int)] = known ? [(held.min()! + d, held.max()! + d)] : (2...5).map { (k.tonic + 12 * $0, k.tonic + 12 * $0 + 10) }
             for (lo, hi) in spans {
-                let c = cost(lo, hi) + 0.25 * Double(abs(d))
-                if c < best?.c ?? .infinity { best = (c, Fit(shift: d, key: k, low: lo, high: hi, known: w.count > 3)) }
+                let over = max(0, hi - comfort.upperBound)
+                let under = max(0, comfort.lowerBound - lo)
+                // Too high can't be sung. Too low is only weak. And every semitone changes how the beat sounds.
+                let c = 3 * Double(over) + 1.5 * Double(under) + 0.4 * Double(abs(d))
+                if c < best?.c ?? .infinity { best = (c, Fit(shift: d, key: k, low: lo, high: hi, known: known, over: over, under: under)) }
             }
         }
         return best!.f

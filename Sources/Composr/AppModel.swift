@@ -714,6 +714,8 @@ enum PartTab: String, CaseIterable {
     /// The popover also finds the key that suits the voice.
     var findsKey = false
     @ObservationIgnored let voiceRange = RangeWatch()
+    /// What the key finder said last, until it's used. Somebody who then asks for that key by name means this move.
+    @ObservationIgnored var keyFound: VoiceRange.Fit?
     /// The part of the song that layers are sung for.
     var layersFor = ""
     var tunerOpen = false {

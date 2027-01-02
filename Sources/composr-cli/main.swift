@@ -687,18 +687,23 @@ case "lines":
         }
     }
 case "range":
-    // range <song.composr>: how high every voice sings, where it's strong, and where its melody would lie best.
+    // range <song.composr> ["comfortable A2-F3"]: how high every voice sings, and the move that makes all of the song singable.
     let at = URL(fileURLWithPath: Array(args)[1])
     let s = try ProjectStore(url: at).load().0
     let st = AudioStore(folder: at.appendingPathComponent("audio"))
     for t in s.tracks where t.kind == .audio && s.isVoice(t) {
         guard let r = VoiceRange.sung(on: t.id, in: s, store: st) else { continue }
-        print(t.name, "sings", r.said(flats: s.key.prefersFlats))
-        for p in s.sungParts(of: t.id) {
-            let m = s.leadMelody(of: t.id, from: p.from, to: p.to, store: st).map { (pitch: $0.pitch, length: $0.length ?? 0.25) }
-            let f = r.fit(m, key: s.key)
-            print("  ", p.name, m.count, "notes,", Pitch.name(m.map(\.pitch).min() ?? 0), "to", Pitch.name(m.map(\.pitch).max() ?? 0), "-> move by", f.shift, "to", f.key.name, "melody", Pitch.name(f.low), "to", Pitch.name(f.high))
+        var held: [Int: (n: Int, beats: Double, most: Double)] = [:]
+        for n in s.leadMelody(of: t.id, from: 0, to: s.totalBeats, store: st) {
+            let l = n.length ?? 0
+            let o = held[n.pitch] ?? (0, 0, 0)
+            held[n.pitch] = (o.n + 1, o.beats + l, max(o.most, l))
         }
+        print("  ", held.keys.sorted().map { String(format: "%@ %dx %.1f (%.1f)", Pitch.name($0), held[$0]!.n, held[$0]!.beats, held[$0]!.most) }.joined(separator: " | "))
+        let you = args.count > 2 ? VoiceRange.noted(in: Array(args)[2]) : nil
+        let c = you ?? r.comfort
+        let f = VoiceRange.fit(s.leadMelody(of: t.id, from: 0, to: s.totalBeats, store: st).map { ($0.pitch, $0.length ?? 0.25) }, key: s.key, comfort: c)
+        print(t.name, "sings", r.said(flats: true), "| comfortable", Pitch.name(c.lowerBound), "to", Pitch.name(c.upperBound), you == nil ? "estimated" : "noted", "| best", f.move, f.key.name, Pitch.name(f.low), "to", Pitch.name(f.high), "over", f.over, "under", f.under)
     }
 case "mixvocals":
     // mixvocals <song.composr> <style>: mixes the voices and writes the song back. Only for copies.

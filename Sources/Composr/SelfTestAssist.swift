@@ -745,7 +745,7 @@ extension SelfTest {
             check(g.map { abs($0.low - 43) < 2 && abs($0.high - 60) < 3 } == true, "the range is heard", "\(String(describing: g))")
             if let g {
                 let key = a.song.key
-                let f = g.fit([(40, 1), (43, 1), (45, 1), (47, 2)], key: key)
+                let f = VoiceRange.fit([(37, 1), (40, 1), (42, 1), (44, 2)], key: key, comfort: g.comfort)
                 a.use(f, g)
                 check(f.shift != 0 && a.song.key == f.key && Remembered.you.contains("Voice range, measured:"), "the song moves to the key that suits it", "\(f)")
                 a.use(f, g)

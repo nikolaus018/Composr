@@ -694,15 +694,14 @@ extension Assistant {
             m.noise.map { "- The noise lies \(d($0)) dB under the voice." },
             m.ring.map { $0 > 0.38 ? "- The room can be heard." : "- The room is dry enough." },
             app.mic.range.map { v in
-                let lead = app.song.tracks.first { $0.kind == .audio && !app.song.sungParts(of: $0.id).isEmpty && app.song.lead(of: $0.id)?.id == $0.id }
-                let p = lead.flatMap { app.layerPart(of: $0.id) }
-                let m = p.map { app.song.sungMelody(of: lead?.id, from: $0.from, to: $0.to, store: app.engine.store).map { (pitch: $0.pitch, length: $0.length ?? 0.25) } } ?? []
-                let f = v.fit(m, key: app.song.key)
+                let f = VoiceRange.fit(AppModel.wholeMelody(app.song, app.engine.store), key: app.song.key, comfort: app.comfort(v))
+                app.keyFound = f
                 let flats = f.key.prefersFlats
-                return "- They sang \(v.said(flats: flats)). "
+                let c = app.comfort(v)
+                return "- They sang \(v.said(flats: flats)); a whole song is comfortable from \(Pitch.name(c.lowerBound, flats: flats)) to \(Pitch.name(c.upperBound, flats: flats)). "
                     + (f.shift == 0
                         ? "The song's key suits that."
-                        : "\(f.known ? p?.name ?? "The melody" : "A melody from the root up") lies best with the song moved by \(f.shift) semitones, in \(f.key.name). Only worth telling if they sang their whole range, from the lowest note to the highest.")
+                        : "\(f.known ? "Everything that's sung" : "Nothing is sung yet, but a melody from the root up") fits best with the song moved \(f.move) (transpose \(f.shift)), to \(f.key.name), from \(Pitch.name(f.low, flats: flats)) to \(Pitch.name(f.high, flats: flats)). Only worth telling if they sang their whole range, from the lowest note to the highest.")
             },
             r.before.map { "Against the time before: " + (m.against($0) ?? "as good as the same") + ". Singing louder changes these too." },
         ].compactMap { $0 }.joined(separator: "\n")

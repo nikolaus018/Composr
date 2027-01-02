@@ -272,7 +272,7 @@ public enum Changes {
                 c.song.transpose(Int(n))
                 let sung = c.song.tracks.filter { t in t.kind == .audio && c.song.sections.contains { $0.parts[t.id]?.clips.isEmpty == false } }.map(\.name)
                 did.append(
-                    "\(sung.isEmpty ? "everything" : "all notes") moved \(Int(n)) semitones, now in \(c.song.key.name)"
+                    "\(sung.isEmpty ? "everything" : "all notes") moved \(Int(abs(n))) semitone\(abs(n) == 1 ? "" : "s") \(n > 0 ? "up" : "down"), now in \(c.song.key.name)"
                         + (sung.isEmpty
                             ? ""
                             : ". Recordings stay at the pitch they were sung in (\(sung.joined(separator: ", "))), so they don't fit until they're sung again or moved with the recording op, tune transpose \(Int(n)). Tell them which"))

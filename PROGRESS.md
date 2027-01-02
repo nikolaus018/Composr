@@ -4,6 +4,10 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 6.1, 2027-01-02: the key finder of 6.0 said B minor for a song in F minor, and it couldn't be sung. It had looked at the hook alone, where verse 2 goes higher, taken the loudest notes of a scale for the most comfortable ones, and named a key without saying up or down; Claude then went down 6 where up 6 was meant.
+Now all of the song counts, down to a top note that's sung three times. The noted comfortable range comes before an estimate. Small moves come first, every move is told as up or down, and Claude knows what the finder said.
+How it was checked: unit tests, self-tests, and the real takes of that song, which give 2 up, G minor. The estimate for people without a noted range is a rule of thumb, checked with nobody's voice yet.
+
 Version 6.0, 2027-01-02: what a producer does with a singer. Vocals sounded small whatever was done to the chain. In 15 of 21 songs with vocals only one take ever sounds at a time, and hooks were copies of one take. So the work moved in front of the mix:
 - Best lines: every line from the take that sang it best, judged by pitch before correction, missing words, clipping, strength and, with a guide melody, its notes. Cuts only where every take is quiet. By itself after recording in a loop.
 - Vocal layers: double left and right, two harmonies with a guide melody written from the lead, ad-libs. Each is set up, recorded over the lead's bars, lined up with it, and copied to every part that uses the same lead take.

@@ -1120,6 +1120,7 @@ import SwiftUI
             "\nOn screen: "
             + (app.screen == .mix ? "mixer" : app.tab == .automation ? "automation" : app.pane == .steps ? "steps" : "piano roll")
             + (app.writing ? ", lyrics" : "")
+            + (app.keyFound.map { $0.shift == 0 ? "" : "\nThe key finder told them: \($0.key.name), by moving the song \($0.move) (transpose \($0.shift))" } ?? "")
         if let q = offer {
             o += "\nIdeas waiting: \(q.title), \(q.choice.map { "trying \(q.options[$0].name)" } ?? "none tried yet")"
         } else if let x = outcome {
