@@ -125,7 +125,10 @@ extension Song {
         guard let i = trackIndex(t) else { return }
         let match = tracks[i].effects.filter { $0.type == "match" }
         // A Match EQ has brought the voice there already. Doing it twice would bend it the other way.
+        // Where the S sounds lie belongs to the microphone and the singer, not to the style.
+        let s = tracks[i].effects.first { $0.type == "deess" }?.params["freq"]
         tracks[i].effects = p.fitted(match.contains { !$0.bypass } ? nil : tone).map { EffectSlot($0.0, $0.1) } + match
+        if let s { for k in tracks[i].effects.indices where tracks[i].effects[k].type == "deess" { tracks[i].effects[k].params["freq"] = s } }
         for (b, v) in [("reverb", p.reverb), ("echo", p.echo)] where track(b) != nil { tracks[i].sends[b] = v < 1.5 ? nil : Send.db(v) }
         guard let u = p.tune else { return }
         func set(_ x: inout PitchCorrection) {

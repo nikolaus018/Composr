@@ -518,6 +518,11 @@ public enum Ear {
         }
         return many ? ["\(t.name), what was sung, recording by recording. `listen` with track and bars tells more about one:"] + told : told
     }
+    /// Nothing but what every new voice starts with.
+    static func untreated(_ t: Track) -> Bool {
+        let on = t.effects.filter { !$0.bypass }.map(\.type)
+        return on.count <= Song.vocalChain.count && Set(on).isSubset(of: Set(Song.vocalChain.map(\.type)))
+    }
     static func sum(_ x: [Double]) -> Double { 10 * log10(max(1e-12, x.reduce(0) { $0 + pow(10, $1 / 10) })) }
     /// How a beat differs from the record it's modelled on, and which knob closes the gap.
     static func against(
@@ -739,7 +744,7 @@ public enum Ear {
                         v.name, r,
                         r < -8.5
                             ? "this one gets buried."
-                            : r > -1.2
+                            : r < -7.2 ? "this one is a little under that, so 1 or 2 dB up." : r > -1.2
                                 ? "this one is louder than in nearly any song, which gets tiring and hurts when it's turned up."
                                 : "this is right."))
             }
@@ -747,6 +752,12 @@ public enum Ear {
         for v in voices {
             if let t = tracks.first(where: { $0.name == v.name })?.tone {
                 o.append("Sound of \(v.name) as it's heard now, through its effects: \(VoiceTone.describe(VoiceTone.traits(t))).")
+                // Claude saw the presets, turned one knob by hand and called the vocals fixed. They were as dry and plain as they came off the microphone.
+                if Ear.untreated(v) {
+                    o.append(
+                        "Only the basic chain it was recorded with is on \(v.name), so its sound isn't made for this song yet. Asked to fix or mix the vocals, set the vocal_preset that suits the style first: it fits its EQ to this voice and brings width, grit and space. Then repair what's left. Asked about one thing, do just that."
+                    )
+                }
             }
             o += sung(s, v, secs, store)
             o += Stinging.report(v, Stinging.find(v, in: s, store: store), s)

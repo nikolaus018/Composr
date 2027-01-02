@@ -249,6 +249,9 @@ public enum VoiceTone {
         bump(5...8, "boxy", 6, "Resonance control, or a narrow EQ cut there")
         bump(9...12, "nasal", 6, "Resonance control, or a narrow EQ cut there")
         bump(13...16, "harsh", 7.5, "Resonance control, From 2 kHz")
+        // Too little between the body of a voice and its edge. Of 56 released voices one goes lower than this; a take that sounded like a tin can did, and was called balanced.
+        let dip = avg(12...14) - (avg(5...8) + avg(15...17)) / 2
+        if dip < -3.6 { o.append(Trait(name: "hollow", db: dip, hz: 2000, fix: "A vocal preset fills it, or EQ: Mid 4 up at 2 kHz")) }
         let low = avg(1...4)
         let high = avg(13...17)
         let air = avg(18...21)

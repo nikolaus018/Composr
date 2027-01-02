@@ -215,6 +215,19 @@ private let scale = [57.0, 59, 60, 62, 64, 62, 60, 59, 57, 60, 64, 60]
         }
         #expect(VocalPreset.find("Telephone")!.fitted(hollow).first!.1["lowG"] == nil)
     }
+    /// A take that had 5 to 6 dB too little around 2 kHz was called balanced.
+    @Test func aHollowVoiceIsNamed() {
+        let take = [0, 8.9, 0, -2, 9.1, 4.3, 5.4, 5.5, 3.3, -1.9, 0.5, 0.1, -2.5, -8.1, -6.2, -5.3, -2.2, -1.9, -0.3, 1.9, -2, -3.3]
+        #expect(VoiceTone.traits(take).contains { $0.name == "hollow" })
+        #expect(!VoiceTone.traits(VoiceTone.balanced).contains { $0.name == "hollow" })
+    }
+    /// The de-esser was set to where this microphone has its S. Another preset doesn't forget that.
+    @Test func aPresetKeepsWhereTheSLies() {
+        var s = Song(name: "t")
+        s.tracks = [Track(id: "v", name: "V", kind: .audio, effects: [EffectSlot("deess", ["freq": 8000, "amount": 0.45])]), Track(id: Song.masterID, name: "M", kind: .master)]
+        s.apply(VocalPreset.find("Emo Rap")!, to: "v")
+        #expect(s.tracks[0].effects.first { $0.type == "deess" }?.params["freq"] == 8000 && s.tracks[0].effects.contains { $0.type == "doubler" })
+    }
     @Test func everyPresetFitsItsEffects() {
         for p in VocalPreset.all {
             for (t, v) in p.effects {

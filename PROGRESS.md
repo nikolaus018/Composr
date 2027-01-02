@@ -4,6 +4,10 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 5.32, 2027-01-02: "ok fix the vocals", said to 5.31 after the first take, ended with one EQ band turned by hand. Claude had seen the presets that now fit the voice and didn't use one, because listening called the voice balanced.
+A voice with too little around 2 kHz is called hollow now (one of 56 released voices is), a voice with only the chain it was recorded with is named as such, and fixing or mixing vocals means a finished vocal with a preset first. A preset keeps the frequency of the de-esser that was there. A level of −8.1 dB was called right beside "between −7 and −2".
+How it was checked: 569 unit tests, the voice and assistant self-tests, and the real Claude with the same words on a copy of that song: preset first, the gap at 2 kHz down from 5.6 to 2.9 dB. Not checked: by ear, and the other self-tests.
+
 Version 5.31, 2027-01-02: why beats came out generic. One request of that morning ("make a new song, inspire yourself from…") took three rounds and was still turned down. Each reason was looked for in the code and measured against 68 stored real songs and the musician's own recordings.
 A guitar loop that carried a whole song was silent nearly half the time. Searching, hearing and using a loop, listening and the release check say so now, and loops with holes come last.
 Sounds were suggested by colour alone: a siren and a church bell for Lil Peep, a koto and a mandolin for German rap. Only the kinds of instrument heard in the song are suggested now, no imitations of folk instruments.

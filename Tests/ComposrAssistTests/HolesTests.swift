@@ -159,4 +159,13 @@ import Testing
         try Changes.apply(other, to: &s, Focus())
         #expect(Critic.review(two + other, from: old, to: s).minor.contains { $0.contains("both busy") }, "\(was.tracks.count)")
     }
+    /// "ok fix the vocals" ended with one EQ band turned by hand.
+    @Test func anUntreatedVoiceIsNamed() {
+        var t = Track(name: "Vocals", kind: .audio, effects: Song.vocalChain)
+        #expect(Ear.untreated(t))
+        t.effects.append(EffectSlot("drive"))
+        #expect(!Ear.untreated(t))
+        t.effects = []
+        #expect(Ear.untreated(t))
+    }
 }
