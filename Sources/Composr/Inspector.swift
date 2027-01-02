@@ -110,6 +110,7 @@ struct Inspector: View {
                     if t.kind == .instrument { NoteEffectSettings(track: t) }
                     if let s = t.sound, app.isPlayable { SoundSettings(track: t, sound: s) }
                     if t.kind == .instrument { LayerSettings(track: t) }
+                    if app.screen == .song, t.kind == .audio { LayersSection(track: t) }
                     if app.screen == .song { if t.kind == .audio { ClipSettings() } else if let part { PartRows(shown: part) } }
                     if app.screen == .song, app.pane == .roll, t.kind == .instrument, let notes { SelectedRows(shown: notes) }
                     if app.screen != .mix { EffectSettings(track: t) }

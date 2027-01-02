@@ -235,6 +235,13 @@ struct ClipSettings: View {
                 }
                 Button("Delete Recording", role: .destructive) { app.editPart { p, _ in p.clips.removeAll { $0.id == c.id } } }
             }
+            if c.stretch == .voice, c.takes.count > 1 {
+                SwiftUI.Section {
+                    LabeledContent("\(c.takes.count) Takes") {
+                        Button("Choose Best Lines") { app.bestLines() }.disabled(app.finishing != nil || app.recording != nil)
+                    }.help("Takes every line from the take that sang it best, and cuts only where nobody sings")
+                }
+            }
             if c.stretch == .voice { SungSection(clip: c) }
             RepairSection(clip: c) { k, f in change(c, k, f) }
             let u = c.tuning

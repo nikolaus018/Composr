@@ -179,7 +179,7 @@ public enum Changes {
         }
         /// Yes or no, whichever op they belong to.
         private static let flags: Set<String> = [
-            "double", "dry", "guide", "hear_input", "stereo_input", "replace", "muted", "reset", "on", "hold", "folded", "hidden", "locked",
+            "best_lines", "double", "dry", "guide", "hear_input", "stereo_input", "replace", "muted", "reset", "on", "hold", "folded", "hidden", "locked",
             "mute", "pan_both_sides", "solo", "write_notes", "unique", "drop_silent_takes", "normalize", "phrases", "reverse", "off",
             "on_keys", "slices", "automation", "join", "linked", "unlink", "unloop", "put_words",
         ]
@@ -270,7 +270,12 @@ public enum Changes {
             }
             if let n = try c.number("transpose", -12...12), n != 0 {
                 c.song.transpose(Int(n))
-                did.append("everything moved \(Int(n)) semitones, now in \(c.song.key.name)")
+                let sung = c.song.tracks.filter { t in t.kind == .audio && c.song.sections.contains { $0.parts[t.id]?.clips.isEmpty == false } }.map(\.name)
+                did.append(
+                    "\(sung.isEmpty ? "everything" : "all notes") moved \(Int(n)) semitones, now in \(c.song.key.name)"
+                        + (sung.isEmpty
+                            ? ""
+                            : ". Recordings stay at the pitch they were sung in (\(sung.joined(separator: ", "))), so they don't fit until they're sung again or moved with the recording op, tune transpose \(Int(n)). Tell them which"))
             }
             // Only words change the notepad. A false from an assistant that fills in every field isn't a wish to empty it.
             if let l = c.o["notes"].list?.compactMap(\.text), !l.isEmpty {

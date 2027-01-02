@@ -662,8 +662,98 @@ extension SelfTest {
             a.madeUpTake = nil
             a.beatWhileRecording = was.0
         }
-        // Part by part, the way songs are really recorded: listen to the first part, then sing the next.
         let singer = a.store!.url
+        // A session as with a producer: the lead, then real doubles behind it, then the mix. Only the microphone is made up.
+        do {
+            await beat("Session", bars: 24)
+            a.addTrack(.audio)
+            a.editTrack { $0.name = "Lead" }
+            let v = a.trackID!
+            a.edit { s in
+                s.markers = [Marker(name: "Verse", at: 0, length: 32), Marker(name: "Hook", at: 32, length: 16), Marker(name: "Hook", at: 64, length: 16)]
+            }
+            a.seek(32)
+            await wait(0.1)
+            a.keepVoice(sing(a.readyVoice(), 15))
+            a.stop()
+            await wait(0.3)
+            for _ in 0..<200 where a.placings > 0 { await wait(0.1) }
+            a.edit { s in _ = s.copy(s.regions(on: v).map(\.use.id), by: 32) }
+            check(a.layerPart(of: v)?.name == "Hook" && a.nextLayer(of: v) == .doubleLeft, "the hook is what gets doubled first", told(v))
+            func layer(_ k: VoiceLayer.Kind) async -> ID? {
+                a.trackID = v
+                a.madeUpTake = { from in sing(from, 32 + 15 - from, gain: 0.2, after: 32 - from) }
+                a.recordLayer(k)
+                for _ in 0..<100 where a.recording == nil { await wait(0.1) }
+                let on = a.recording == .audio && a.trackID != v && a.track?.sings?.kind == k
+                let steps = a.stepMark
+                await wait(0.3)
+                a.record()
+                await wait(0.3)
+                a.stop()
+                a.madeUpTake = nil
+                check(on && a.stepMark == steps + 1, "\(k.title) records on a track of its own, in one step", "\(a.track?.name ?? "") \(a.stepMark - steps)")
+                return a.song.layer(k, of: v)?.id
+            }
+            for k in [VoiceLayer.Kind.doubleLeft, .doubleRight, .harmonyAbove] {
+                guard let t = await layer(k) else {
+                    check(false, "\(k.title) is there")
+                    continue
+                }
+                check(
+                    sung(t).count == 2 && abs(sung(t)[1].p.start - sung(t)[0].p.start - 32) < 0.01 && sung(t)[0].c.align?.to == v && a.hasLayer(k, of: v)
+                        && a.span == nil,
+                    "\(k.title) lies in both hooks and follows the lead", told(t))
+            }
+            check(a.song.guides.count == 1 && a.song.guides[0].mute && a.song.melody(on: a.song.guides[0].id).count > 4, "the harmony had a melody to sing to, silent afterwards")
+            check(a.nextLayer(of: v) == .harmonyBelow && a.notice?.contains("Low Harmony") == true, "what comes next is said", a.notice ?? "")
+            let was = a.song
+            a.mixVocals("Emo Rap")
+            check(a.finishing != nil, "mixing goes on in the background")
+            for _ in 0..<600 where a.finishing != nil { await wait(0.1) }
+            let m = a.song.track(v)
+            check(
+                m?.automation?.contains { $0.target == "send.echo" } == true && m?.effects.contains { $0.type == "drive" } == true
+                    && m?.effects.contains { $0.type == "doubler" } == false && a.song.sections.count == was.sections.count, "the vocals are mixed, with real doubles", a.notice ?? "")
+            a.undo()
+            check(a.song == was, "one undo brings back the mix before")
+            // Three times round a loop: the best lines are put together by themselves.
+            a.edit { s in s.delete(regions: s.regions(on: v).map(\.use.id)) }
+            a.trackID = v
+            var r = sing(32, 24)
+            r.passes = [0, 4, 8]
+            r.passLength = 4
+            a.keepVoice(r, play: false)
+            for _ in 0..<200 where a.finishing != nil { await wait(0.1) }
+            check(sung(v).count == 1 && sung(v)[0].c.takes.count == 3 && a.notice?.hasPrefix("Kept 3 takes.") == true, "takes from a loop are compared right away", a.notice ?? "")
+            // From the lowest note to the highest.
+            var ph = 0.0
+            a.voiceRange.madeUp = { at in
+                (0..<7200).map { i in
+                    let t = at + Double(i) / engineRate
+                    ph += Pitch.frequency(43 + (t / 0.5).rounded(.down).truncatingRemainder(dividingBy: 18)) / engineRate
+                    let on = t.truncatingRemainder(dividingBy: 0.5) < 0.42
+                    return on ? Float(0.2 * (sin(ph * 2 * .pi) + 0.5 * sin(ph * 4 * .pi) + 0.3 * sin(ph * 6 * .pi))) : 0
+                }
+            }
+            a.voiceRange.start(a)
+            for _ in 0..<90 {
+                a.voiceRange.tick(a)
+                await wait(0.03)
+            }
+            let g = a.voiceRange.range
+            check(g.map { abs($0.low - 43) < 2 && abs($0.high - 60) < 3 } == true, "the range is heard", "\(String(describing: g))")
+            if let g {
+                let key = a.song.key
+                let f = g.fit([(40, 1), (43, 1), (45, 1), (47, 2)], key: key)
+                a.use(f, g)
+                check(f.shift != 0 && a.song.key == f.key && Remembered.you.contains("Voice range, measured:"), "the song moves to the key that suits it", "\(f)")
+                a.use(f, g)
+                check(Remembered.you.components(separatedBy: "Voice range, measured:").count == 2, "the range is kept once")
+            }
+            a.voiceRange.madeUp = nil
+        }
+        // Part by part, the way songs are really recorded: listen to the first part, then sing the next.
         do {
             await beat("Parts", bars: 40)
             a.addTrack(.audio)

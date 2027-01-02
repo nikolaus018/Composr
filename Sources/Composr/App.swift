@@ -385,6 +385,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 ) { a.toggleStepInput() },
                 Action("Tuner…", ai: "show tuner") { a.tuner() },
                 Action("Microphone Check…", ai: "show microphone check") { a.tuner(mic: true) },
+                Action("Find Your Key…", ai: "listen microphone") { a.tuner(key: true) },
+                Action(
+                    "Choose Best Lines", ai: "change recording",
+                    on: a.finishing == nil && a.recording == nil && a.useID.flatMap { a.song.clip(in: $0) }.map { $0.stretch == .voice && $0.takes.count > 1 } == true
+                ) { a.bestLines() },
             ],
             [
                 Action(t?.mute == true ? "Unmute" : "Mute", id: "Mute", "m", [.control, .shift], ai: "change edit_track", on: plays) {

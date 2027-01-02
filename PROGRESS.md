@@ -4,6 +4,21 @@ Rebuilt around patterns, steps, piano roll and a free playlist on 2026-12-23, wi
 Finished on 2026-12-26 as version 3.0, with 3.0.1 the same day: a list of all songs, takes you can hear or silence one by one, noise reduction.
 Version 3.1, also that day: repairs, harmonies, alignment and effects for the voice, vocal presets, Match EQ.
 Version 3.2, the same day: a full review, see below.
+Version 6.0, 2027-01-02: what a producer does with a singer. Vocals sounded small whatever was done to the chain. In 15 of 21 songs with vocals only one take ever sounds at a time, and hooks were copies of one take. So the work moved in front of the mix:
+- Best lines: every line from the take that sang it best, judged by pitch before correction, missing words, clipping, strength and, with a guide melody, its notes. Cuts only where every take is quiet. By itself after recording in a loop.
+- Vocal layers: double left and right, two harmonies with a guide melody written from the lead, ad-libs. Each is set up, recorded over the lead's bars, lined up with it, and copied to every part that uses the same lead take.
+- Key: sing from the lowest to the highest note; the hook is moved to where the voice is strong. Out of old takes it only knows the notes that were sung, so singing live is the main way.
+- Producer mix: chain fitted to the voice, de-esser behind what lifts S sounds, hooks at -3.5 and verses at -4.75 dB against the beat by the measure `listen` uses, room, echoes on last words, layers behind the lead. The level comes last, since everything else adds to it.
+First attempts that were wrong: automation written in decibels instead of 0 to 1 (a voice 9 dB too loud, another silent), and a loudness measure other than the one released songs were compared with.
+How it was checked: 578 unit tests, seven self-tests with a made-up session in the app, copies of real songs. Not checked: by ear, with a live microphone, or with the real Claude.
+
+5.33 was never released on its own; it's part of 6.0. From a real recording session with 5.32:
+- The last word of a take was cut off when the next part was sung: the new take began with the air before its first word and ended the old one there. The join now lies where the least of either voice is lost. Three attempts to repair it with fades had made it shorter.
+- Deleting a stretch of a voice track to sing it again also deleted the level, EQ and echo drawn there. They stay now.
+- "S sounds turned down 70%" changed nothing: on that voice the effects lifted every S by 4 dB, and s_sounds works before them. Listening now gives the number as sung and as heard, and names the De-esser when the effects are the reason.
+- What Claude took back itself was reported to it as undone by the musician. Transposing a song said everything moved, though recordings stay at their pitch.
+How it was checked: unit tests, the join on the real takes from that session, the S numbers on a copy of that song. Not checked: by ear, with a live microphone, or with the real Claude.
+
 Version 5.32, 2027-01-02: "ok fix the vocals", said to 5.31 after the first take, ended with one EQ band turned by hand. Claude had seen the presets that now fit the voice and didn't use one, because listening called the voice balanced.
 A voice with too little around 2 kHz is called hollow now (one of 56 released voices is), a voice with only the chain it was recorded with is named as such, and fixing or mixing vocals means a finished vocal with a preset first. A preset keeps the frequency of the de-esser that was there. A level of −8.1 dB was called right beside "between −7 and −2".
 How it was checked: 569 unit tests, the voice and assistant self-tests, and the real Claude with the same words on a copy of that song: preset first, the gap at 2 kHz down from 5.6 to 2.9 dB. Not checked: by ear, and the other self-tests.

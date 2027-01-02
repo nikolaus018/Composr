@@ -458,6 +458,34 @@ extension VoiceAnalysis {
         return t1 > t0 ? t0...t1 : nil
     }
 }
+extension Song {
+    /// How much later, in seconds, a new take should begin so that it doesn't cut off the last word of the one before it.
+    /// A take begins with a little air before its first word. The held note of the line before often still sounds there: it was cut off, and no fade brought it back.
+    /// - Parameters: `at` is the beat where the new take begins, `offset` the second of its file, `air` how many seconds of it come before the first word.
+    public func joinLater(on t: ID, at: Double, file x: [Float], offset: Double, air: Double, store: AudioStore) -> Double {
+        let bar = barLength(at: at)
+        guard air > 0.02,
+            let p = regions(on: t).first(where: { $0.use.muted != true && $0.start < at - bar / 2 && $0.end > at + 0.02 && $0.end - at <= bar }),
+            let c = clip(in: p.use.id), c.backwards != true, c.timing?.isEmpty != false
+        else { return 0 }
+        let b = at - p.origin
+        guard let h = c.heard.first(where: { $0.start <= b && $0.end > b }), let old = store.channels(h.take.file)?.first else { return 0 }
+        let hop = Int(engineRate / 100)
+        let from = Int((h.take.offset + b * 60 / c.tempo) * engineRate)
+        let n = Int(min(air, (p.end - at) * 60 / c.tempo) * 100)
+        guard n > 1 else { return 0 }
+        func power(_ v: [Float], _ i: Int, _ g: Double) -> Float {
+            guard i >= 0, i + hop <= v.count else { return 0 }
+            return v[i..<(i + hop)].reduce(0) { $0 + $1 * $1 } * Float(pow(10, g / 10))
+        }
+        let was = (0..<n).map { power(old, from + $0 * hop, h.take.gain ?? 0) }
+        let new = (0..<n).map { power(x, Int(offset * engineRate) + $0 * hop, h.take.gain ?? 0) }
+        // What's lost is the old voice after the join and the new one, perhaps a breath, before it.
+        let lost = (0...n).map { k in was[k...].reduce(0, +) + new[..<k].reduce(0, +) }
+        let best = lost.indices.min { lost[$0] < lost[$1] }!
+        return lost[best] < lost[0] * 0.7 ? Double(best) / 100 : 0
+    }
+}
 extension Exporter {
     /// What brings a recorded voice to a steady level, in decibels, so every take comes in equally loud. Nothing for silence.
     public static func evening(_ x: [[Float]], to target: Double = -20) -> Double? {

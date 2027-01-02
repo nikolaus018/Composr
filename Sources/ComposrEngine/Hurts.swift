@@ -175,8 +175,16 @@ public enum Hurts {
     }
     /// The S sounds of a voice against its loud notes, stage by stage, for measuring. The places are found in the recording as it was sung.
     public static func sibilants(_ t: ID, in song: Song, store: AudioStore) -> String {
+        guard let list = stages(t, in: song, store: store) else { return "too little" }
+        return "\(list[0].count) frames of S\n" + list.map {
+            String(format: "%@: S %.1f dB against loud notes (loudest tenth %.1f), above 5 kHz %.1f, 2 to 4 kHz %.1f", $0.name, $0.middle, $0.most, $0.top, $0.low)
+        }.joined(separator: "\n")
+    }
+    public struct Stage: Sendable { public var name: String, count: Int, middle: Float, most: Float, top: Float, low: Float }
+    /// As sung, after repairs, and as heard through the effects. Nil with too little singing or hardly an S in it.
+    public static func stages(_ t: ID, in song: Song, store: AudioStore) -> [Stage]? {
         var raw = song
-        guard let i = raw.trackIndex(t) else { return "" }
+        guard let i = raw.trackIndex(t) else { return nil }
         raw.tracks[i].effects = []
         for k in raw.sections.indices {
             for c in raw.sections[k].parts[t]?.clips.indices ?? 0..<0 {
@@ -211,15 +219,19 @@ public enum Hurts {
         let list = [("as sung", bands(raw)), ("mended", bands(mended)), ("as heard", bands(song))]
         let first = list[0].1
         let l0 = first.map(\.all).filter { $0 > -60 }.sorted()
-        guard l0.count > 50 else { return "too little" }
+        guard l0.count > 50 else { return nil }
         let on = first.indices.filter { first[$0].all > l0[l0.count * 4 / 5] - 30 && first[$0].top > first[$0].all - 3 }
-        return "\(on.count) frames of S\n" + list.map { n, f in
+        guard on.count > 20 else { return nil }
+        return list.compactMap { n, f in
             let v = f.map(\.all).filter { $0 > -60 }.sorted()
+            guard !v.isEmpty else { return nil }
             let loud = v[v.count * 4 / 5]
-            func mid(_ g: (Int) -> Float) -> Float { on.filter { $0 < f.count }.map(g).sorted()[on.count / 2] }
-            func most(_ g: (Int) -> Float) -> Float { on.filter { $0 < f.count }.map(g).sorted()[on.count * 9 / 10] }
-            return String(format: "%@: S %.1f dB against loud notes (loudest tenth %.1f), above 5 kHz %.1f, 2 to 4 kHz %.1f", n, mid { f[$0].all - loud }, most { f[$0].all - loud }, mid { f[$0].top - loud }, mid { f[$0].low - loud })
-        }.joined(separator: "\n")
+            func at(_ part: Int, _ g: (Int) -> Float) -> Float {
+                let l = on.filter { $0 < f.count }.map(g).sorted()
+                return l.isEmpty ? 0 : l[l.count * part / 10]
+            }
+            return Stage(name: n, count: on.count, middle: at(5) { f[$0].all - loud }, most: at(9) { f[$0].all - loud }, top: at(5) { f[$0].top - loud }, low: at(5) { f[$0].low - loud })
+        }
     }
     /// Between 2 and 5 kHz a released voice comes within 2 dB of its loud notes. With a limit 12 dB lower, every "sch" and "ch" counted as shrill and was slurred.
     /// Measured in released songs: an S usually peaks 3 to 4 dB under the loud notes, and the sharpest ones just reach them.

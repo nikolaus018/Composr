@@ -7,12 +7,21 @@ struct MicPopover: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         VStack(spacing: 14) {
-            Picker("Show", selection: Bindable(app).checksMic) {
-                Text("Tuner").tag(false)
-                Text("Microphone").tag(true)
+            Picker(
+                "Show",
+                selection: Binding(
+                    get: { app.findsKey ? 2 : app.checksMic ? 1 : 0 },
+                    set: {
+                        app.findsKey = $0 == 2
+                        app.checksMic = $0 == 1
+                    })
+            ) {
+                Text("Tuner").tag(0)
+                Text("Microphone").tag(1)
+                Text("Key").tag(2)
             }.pickerStyle(.segmented).labelsHidden()
-            if app.checksMic { MicCheckView() } else { TunerView() }
-        }.padding(18).frame(width: 270)
+            if app.findsKey { KeyFinderView() } else if app.checksMic { MicCheckView() } else { TunerView() }
+        }.padding(18).frame(width: 290)
     }
 }
 /// Which note comes in through the microphone, and how far it's off.

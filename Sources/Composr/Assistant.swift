@@ -13,6 +13,8 @@ import SwiftUI
         var by: String, what: String, at = Date(), place: Place? = nil, track: ID? = nil, here = false
         /// Whether the change was undone, and whether this only says that something was.
         var undone = false, back = false
+        /// Taken back by the assistant itself. It was told the musician had undone it.
+        var own = false
         /// What it put into the song that wasn't there before. Each has a switch beside it.
         var added: [Added] = []
     }
@@ -326,7 +328,7 @@ import SwiftUI
     /// Works out the settings of every Match EQ that's asked for, since that means listening to two voices.
     private func toned(_ ops: [JSON]) async throws -> [JSON] {
         func hears(_ o: JSON) -> Bool { o["op"].text == "recording" && (o["tempo"].text?.lowercased() == "find" || !o["line_up"].isNull) }
-        guard ops.contains(where: { ["match_tone", "match_takes", "master"].contains($0["op"].text) || hears($0) }) else { return ops }
+        guard ops.contains(where: { ["match_tone", "match_takes", "master", "producer_mix"].contains($0["op"].text) || hears($0) }) else { return ops }
         try need()
         var out = ops
         let st = app.engine.store
@@ -383,6 +385,17 @@ import SwiftUI
                 (r ?? [:]).mapValues { v in
                     .object(["gain": .number(v.gain)].merging(v.tone.map { ["tone": .array($0.map { .number($0) })] } ?? [:]) { a, _ in a })
                 })
+            out[i] = .object(o)
+        }
+        for i in ops.indices where ops[i]["op"].text == "producer_mix" {
+            guard let p = ops[i]["style"].text.flatMap(VocalPreset.find) else { continue }
+            var s = app.song
+            if i > 0 { try Changes.apply(Array(out[..<i].filter { $0["op"].text != "balance" }), to: &s, focus, store: st) }
+            chat.step("Mixing your vocals…")
+            let song = s
+            guard let r = await Task.detached(operation: { ProducerMix.run(song, style: p, store: st) }).value else { continue }
+            var o = ops[i].object ?? [:]
+            o["settings"] = .string(ProducerMix.keep(r))
             out[i] = .object(o)
         }
         for i in ops.indices where ops[i]["op"].text == "master" {
@@ -724,10 +737,12 @@ import SwiftUI
                 return "Did again: \(back.joined(separator: ", "))."
             }
             let any = a["anyones"].bool == true
+            undoing = true
             while back.count < n, let s = app.undoStack.last, any || s.by == who {
                 back.append(s.label ?? "a change")
                 app.undo()
             }
+            undoing = false
             guard !back.isEmpty else {
                 throw AssistError(
                     app.undoStack.contains { $0.by == who }
@@ -1118,7 +1133,7 @@ import SwiftUI
     private var byHand: String {
         let s = app.song
         var o = ""
-        let undid = log.filter { $0.undone }.suffix(4).map { "\"\($0.what)\"" }
+        let undid = log.filter { $0.undone && !$0.own }.suffix(4).map { "\"\($0.what)\"" }
         if !undid.isEmpty { o += "\nThe musician undid: \(undid.joined(separator: ", "))" }
         if let left {
             for i in added.indices {
@@ -1219,9 +1234,13 @@ import SwiftUI
         if hear, !app.playing { app.play() }
     }
     /// One of an assistant's changes was undone, or done again. The chat once kept its green tick either way.
+    private var undoing = false
     func mark(undone: Bool) {
         if undone {
-            if let i = log.lastIndex(where: { !$0.undone && !$0.back }) { log[i].undone = true }
+            if let i = log.lastIndex(where: { !$0.undone && !$0.back }) {
+                log[i].undone = true
+                log[i].own = undoing
+            }
         } else {
             var i = log.count
             while i > 0, log[i - 1].undone || log[i - 1].back { i -= 1 }

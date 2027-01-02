@@ -668,6 +668,50 @@ case "colour":
     if args.count > 3 {
         line("together, in mono", VoiceTone.spectrum(zip(all[0], all[1]).map { ($0 + $1) / 2 }))
     }
+case "lines":
+    // lines <song.composr>: which take sings which line best, in every recording that has several, and what's heard now.
+    let at = URL(fileURLWithPath: Array(args)[1])
+    let s = try ProjectStore(url: at).load().0
+    let st = AudioStore(folder: at.appendingPathComponent("audio"))
+    for t in s.tracks where t.kind == .audio {
+        for p in s.regions(on: t.id) {
+            guard let c = s.clip(in: p.use.id), c.takes.count > 1 else { continue }
+            print("==", t.name, String(format: "bars %.2f to %.2f,", s.bar(p.start), s.bar(p.end)), c.takes.map { "\($0.name)\($0.hear.map { $0 ? " (layered)" : " (silent)" } ?? "")" }.joined(separator: ", "))
+            guard let b = BestLines(c, at: p.origin + c.start, song: s, store: st) else {
+                print("   nothing to choose")
+                continue
+            }
+            for r in c.compRegions { print(String(format: "   now  %6.2f-%6.2f ", r.start, r.end), r.take.name) }
+            for l in b.lines { print(String(format: "   best %6.2f-%6.2f  %@  close to the note %.0f%%, was %.0f%%", l.start, l.end, l.name, l.pitch * 100, l.was * 100)) }
+            print("  ", b.said)
+        }
+    }
+case "range":
+    // range <song.composr>: how high every voice sings, where it's strong, and where its melody would lie best.
+    let at = URL(fileURLWithPath: Array(args)[1])
+    let s = try ProjectStore(url: at).load().0
+    let st = AudioStore(folder: at.appendingPathComponent("audio"))
+    for t in s.tracks where t.kind == .audio && s.isVoice(t) {
+        guard let r = VoiceRange.sung(on: t.id, in: s, store: st) else { continue }
+        print(t.name, "sings", r.said(flats: s.key.prefersFlats))
+        for p in s.sungParts(of: t.id) {
+            let m = s.leadMelody(of: t.id, from: p.from, to: p.to, store: st).map { (pitch: $0.pitch, length: $0.length ?? 0.25) }
+            let f = r.fit(m, key: s.key)
+            print("  ", p.name, m.count, "notes,", Pitch.name(m.map(\.pitch).min() ?? 0), "to", Pitch.name(m.map(\.pitch).max() ?? 0), "-> move by", f.shift, "to", f.key.name, "melody", Pitch.name(f.low), "to", Pitch.name(f.high))
+        }
+    }
+case "mixvocals":
+    // mixvocals <song.composr> <style>: mixes the voices and writes the song back. Only for copies.
+    let args = Array(args)
+    let at = URL(fileURLWithPath: args[1])
+    let s = try ProjectStore(url: at).load().0
+    let st = AudioStore(folder: at.appendingPathComponent("audio"))
+    let t0 = Date()
+    guard let r = ProducerMix.run(s, style: VocalPreset.find(args[2])!, store: st) else { print("no voice"); break }
+    print(r.said.joined(separator: "\n"))
+    print("missing:", r.missing)
+    print(String(format: "%.0f s", Date().timeIntervalSince(t0)))
+    try JSONEncoder().encode(r.song).write(to: at.appendingPathComponent("song.json"))
 case "fit":
     // fit <song.composr> <track>: how far a voice lies from released ones through each vocal preset, with the EQ as it stands in the preset and fitted to the voice. Decibels off per third of an octave, from 126 Hz to 10 kHz.
     let args = Array(args)

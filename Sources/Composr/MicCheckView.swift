@@ -13,6 +13,8 @@ import SwiftUI
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var opened = 0
     @ObservationIgnored private var last: MicCheck?
+    /// How high and low that was, the last time an assistant listened.
+    @ObservationIgnored private(set) var range: VoiceRange?
     @ObservationIgnored private var when = Date.distantPast
     /// Tests give the sound, without a microphone.
     @ObservationIgnored var madeUp: ((Double) -> [Float])?
@@ -78,6 +80,7 @@ import SwiftUI
         }
         let (x, r) = (sound, rate)
         sound = []
+        range = await Task.detached { VoiceRange([RangeWatch.at48(x, r)]) }.value
         guard sung > 0, let m = await Task.detached(operation: { MicCheck(x, rate: r) }).value else { return nil }
         // Another place is only compared while they're still at it.
         let was = Date().timeIntervalSince(when) < 600 ? last : nil

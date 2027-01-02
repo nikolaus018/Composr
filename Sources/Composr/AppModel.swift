@@ -711,6 +711,11 @@ enum PartTab: String, CaseIterable {
     var liveCount = 0
     // Panels
     var exporting = false
+    /// The popover also finds the key that suits the voice.
+    var findsKey = false
+    @ObservationIgnored let voiceRange = RangeWatch()
+    /// The part of the song that layers are sung for.
+    var layersFor = ""
     var tunerOpen = false {
         didSet { if !tunerOpen { mic.stop() } }
     }
@@ -2181,6 +2186,10 @@ enum PartTab: String, CaseIterable {
                         offset += (clock.sample(p.lowerBound) - clock.sample(at)) / engineRate
                         at = p.lowerBound
                         end = p.upperBound
+                    } else if !faint, q.part.lowerBound > q.pass {
+                        let later = s.joinLater(on: t.id, at: at, file: all, offset: offset, air: 0.11, store: engine.store)
+                        offset += later
+                        at = beat(q.part.lowerBound + later - q.pass)
                     }
                     let long = end - at
                     // As fast as what's already there, so it can become a take of it.
@@ -2203,6 +2212,7 @@ enum PartTab: String, CaseIterable {
             }
         }
         guard let kept else { return false }
+        let step = stepMark
         if let under, let p = song.region(kept.use), p.end > under + 0.5 {
             // The song now has what was heard while singing.
             let n = stepMark
@@ -2227,12 +2237,15 @@ enum PartTab: String, CaseIterable {
                 : "That take is almost silent. Turn the microphone up a little."
         } else if sung.count > 1 {
             notice = "Kept \(sung.count) takes. You hear the last one; pick the best parts of each below."
+            // Nobody has chosen anything among them yet, so the best lines are put together right away.
+            if kept.take == sung.count { bestLines(kept.use, after: "Kept \(sung.count) takes.") }
         } else {
             if kept.take > 1, bars == nil { offerOverlap(kept, t.id, earlier, start) }
             if kept.stopped {
                 notice = "The end of your take runs into the next part, so it stops there. Pull its right edge to hear the rest."
             }
         }
+        if let k = t.sings, !faint { layered(kept.use, k, from: step) }
         if clipped { notice = "Parts of that take are too loud and crackle. Turn the microphone down a little." }
         reload(jump: r.startBeat)
         if hear {
@@ -2404,8 +2417,9 @@ enum PartTab: String, CaseIterable {
     var measuring = false
     @ObservationIgnored var lastLags: [Double] = []
     /// Opens the microphone and shows which note comes in, or how it sounds from there.
-    func tuner(mic: Bool = false) {
+    func tuner(mic: Bool = false, key: Bool = false) {
         checksMic = mic
+        findsKey = key
         if track?.kind != .audio, let t = song.parts.first(where: { $0.kind == .audio }) { trackID = t.id }
         // Tests look at it without a microphone, so macOS has nothing to ask.
         if ProcessInfo.processInfo.environment["COMPOSR_SELFTEST"] != nil {

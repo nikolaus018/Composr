@@ -1031,6 +1031,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var output: ID?  // nil is the master
     /// A melody to sing along to. It's heard here and nowhere else: exports and everything that measures the mix leave it out.
     public var guide: Bool?
+    /// A double, a harmony or ad-libs, and whose.
+    public var sings: VoiceLayer?
     public var midiOut: MIDIOut?
     public var input: Int  // first hardware channel, 0-based
     public var stereoInput: Bool

@@ -646,7 +646,13 @@ extension AppModel {
     }
     @discardableResult func deleteSelection() -> Bool {
         if let t = span {
-            edit(label: "Delete") { $0.clear(t.a, t.b, tracks: t.tracks) }
+            edit(label: "Delete") { s in
+                // Takes are deleted to be sung again. The level, EQ and echo drawn over that part of the song are its mix, and went with them.
+                let sung = t.tracks.filter { k in s.track(k)?.kind == .audio && s.regions(on: k).contains { $0.start < t.b - 0.01 && $0.end > t.a + 0.01 } }
+                if !sung.isEmpty { s.clear(t.a, t.b, tracks: sung, automation: false) }
+                let rest = t.tracks.subtracting(sung)
+                if !rest.isEmpty { s.clear(t.a, t.b, tracks: rest) }
+            }
             return true
         }
         guard !regionsPicked.isEmpty else { return false }

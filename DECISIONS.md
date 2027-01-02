@@ -29,6 +29,9 @@ Each line: the choice, then why.
 - **Short regions show as many letters as fit, without an ellipsis.** "C…" and "8…" said less than "Cru" and "808". The help tag has the whole name.
 - **Automation is drawn clearly on the selected track and faintly on the others.** At full strength everywhere it covered the notes.
 - **A finished song never changes by itself.** When a sound gets better, songs from before keep the old one, as a control that can be turned up (Variation on recorded guitars and basses).
+- **Composr leads a singer through a stack of real voices instead of faking one.** A doubler on a single take never sounds like two people. So layers are sung, and everything around the singing is done by Composr.
+- **Best lines cut only where nobody sings, and change take only for a clear gain.** Put together word by word, a vocal sounds pieced together.
+- **The vocal mix is one undo step, and a version is kept before it.** It sets faders and space of the voices anew, so it has to be easy to take back.
 - **Vocal presets fit their EQ to the voice.** A fixed lift at 3.5 kHz made one singer's takes worse every time: they had too much there already and too little between 600 and 900 Hz. The preset's own character comes on top of that correction.
 
 ## The workflow (tracks since 2026-12-26)

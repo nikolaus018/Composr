@@ -331,6 +331,28 @@ import Testing
             exact: true)
         #expect(k?.stopped == false && p.regions(on: "v").count == 1)
     }
+    /// The second half was sung while the last word of the first still rang. The air before its first word cut that word off.
+    @Test func aNewTakeLetsTheLastWordEnd() throws {
+        var s = Self.empty()
+        func tone(_ on: ClosedRange<Double>, _ long: Double) -> [Float] {
+            (0..<Int(long * engineRate)).map { i in
+                let t = Double(i) / engineRate
+                return on.contains(t) ? Float(0.2 * sin(2 * .pi * 220 * t)) : 0.0005
+            }
+        }
+        let store = AudioStore()
+        // Two beats a second. The old take sounds until beat 16.1, the new one begins at 16 with its first word at 16.24.
+        let old = tone(0.5...8.55, 10)
+        store.insert("old", [old])
+        _ = Self.sing(&s, "old", 0, 17)
+        let new = tone(0.62...6, 7)
+        #expect(abs(s.joinLater(on: "v", at: 16, file: new, offset: 0.5, air: 0.11, store: store) - 0.05) < 0.021)
+        // Silence under it, nothing to wait for. A breath that's louder than the end of the word stays.
+        store.insert("old", [tone(0.5...8.4, 10)])
+        #expect(s.joinLater(on: "v", at: 16, file: new, offset: 0.5, air: 0.11, store: store) == 0)
+        store.insert("old", [old.map { $0 * 0.1 }])
+        #expect(s.joinLater(on: "v", at: 16, file: tone(0.5...6, 7), offset: 0.5, air: 0.11, store: store) == 0)
+    }
     /// Deleted to be sung again: what's sung there is set up as it was there, whatever the newest take on the track had.
     @Test func aPlaceKeepsItsSetup() throws {
         var s = Self.empty()

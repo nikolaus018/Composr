@@ -74,11 +74,24 @@ public struct Stinging: Sendable {
             clip.soften(cut, above: q.kind.above, from: from, to: to, take: nil)
         }
     }
+    /// Where the S sounds get loud. Twice they were said to be turned down by a control that left them as they were, because the effects had lifted them.
+    static func level(_ name: String, _ l: [Hurts.Stage]) -> String? {
+        guard l.count == 3 else { return nil }
+        let up = l[2].middle - l[1].middle
+        return String(
+            format: "S sounds of %@: %.1f dB against its loud notes as it's heard, %.1f as it was sung, %.1f after s_sounds.", name, l[2].middle, l[0].middle,
+            l[1].middle)
+            + (up > 2
+                ? String(
+                    format:
+                        " Its effects bring them up by %.0f dB. If they say an S hurts, that's what to take back: De-esser Amount up, behind Compressor and Drive, then listen again and compare this number. s_sounds only evens out the sharpest ones as sung. Say they're quieter only if this number fell.",
+                    up) : "")
+    }
     /// How they're told to an assistant, with what takes away exactly them.
     static func report(_ t: Track, _ spots: [Stinging], _ song: Song) -> [String] {
         guard !spots.isEmpty else {
             return [
-                "\(t.name): no moment stands out as sharp, held against released songs. If they say it hurts, take back a voice over about -3 dB against the beat, a boost or drive above 2 kHz or a pushed master, not S sounds that are fine."
+                "\(t.name): no moment stands out as sharp, held against released songs. If they say it hurts, take back a voice over about -3 dB against the beat, a boost or drive above 2 kHz or a pushed master."
             ]
         }
         func at(_ b: Double) -> String { Notation.position(b, bar: song.barLength(at: b)) }

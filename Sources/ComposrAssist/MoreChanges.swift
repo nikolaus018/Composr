@@ -453,7 +453,7 @@ extension Changes {
         },
         "recording": Op(keys: [
             "track", "pattern", "recording", "level", "fade_in", "fade_out", "start", "bars", "stretch", "tempo", "line_up", "quantize",
-            "use_takes",
+            "use_takes", "best_lines",
             "hear", "silence", "drop_silent_takes", "name_takes", "nudge", "noise_reduction", "isolate", "room", "breaths", "pops",
             "s_sounds", "harmonies",
             "harmonies_follow",
@@ -576,6 +576,15 @@ extension Changes {
                 x.choose(take: k.id, from: a, to: b)
                 did.append("\(k.name) from \(Notation.position(x.start + a, bar: L))")
             }
+            if c.o["best_lines"].bool == true {
+                guard x.takes.count > 1 else { throw AssistError("\(x.name) has one take, so there's nothing to choose from. Have them sing the part two or three times more.") }
+                guard let st = c.store, let b = BestLines(x, at: Notation.before + x.start, song: c.song, store: st) else {
+                    throw AssistError("There are no two takes of the same part in \(x.name) to choose from.")
+                }
+                b.apply(to: &x)
+                did.append(
+                    b.said + " " + b.lines.map { "\(Notation.position(x.start + $0.start, bar: L)) \($0.name), \(Int($0.pitch * 100))% close to the note, was \(Int($0.was * 100))%" }.joined(separator: "; "))
+            }
             func take(_ n: String) throws -> Take {
                 guard
                     let k = x.takes.first(where: {
@@ -632,7 +641,7 @@ extension Changes {
                 ("isolate", \VoiceRepair.isolate, "everything around the voice kept", "voice isolated"),
                 ("room", \.room, "room as recorded", "room removed"), ("breaths", \.breaths, "breaths as sung", "breaths turned down"),
                 ("pops", \.pops, "pops as recorded", "pops and clicks smoothed"),
-                ("s_sounds", \.sibilance, "S sounds as sung", "every sharp S turned down"),
+                ("s_sounds", \.sibilance, "S sounds as sung", "S sounds that stick out as sung evened out, not what effects add,"),
             ] as [(String, WritableKeyPath<VoiceRepair, Double>, String, String)] {
                 if let v = try c.number(k, 0...100) {
                     r[keyPath: path] = v < 1 ? 0 : v / 100
@@ -903,6 +912,43 @@ extension Changes {
                 $0.volume = v["volume"]?.number ?? 0
             }
             c.said = "Mastered: \(v["said"]?.text ?? "")"
+        },
+        "vocal_layer": Op(keys: ["track", "layer", "part"]) { c in
+            let t = try c.track()
+            guard let lead = c.song.lead(of: t.id) else { throw AssistError("\(t.name) isn't a voice.") }
+            let names = ["double_left": VoiceLayer.Kind.doubleLeft, "double_right": .doubleRight, "high_harmony": .harmonyAbove, "low_harmony": .harmonyBelow, "ad_libs": .adLibs]
+            guard let k = names[try c.need("layer").lowercased().replacingOccurrences(of: " ", with: "_")] else {
+                throw AssistError("\"layer\" is \(names.keys.sorted().joined(separator: ", ")).")
+            }
+            let parts = c.song.sungParts(of: lead.id)
+            guard !parts.isEmpty else { throw AssistError("\(lead.name) has nothing sung on it yet. The lead comes first.") }
+            let q = c.text("part")
+            guard let p = q.map({ q in parts.first { $0.name.lowercased() == q.lowercased() } }) ?? parts.first(where: { ProducerMix.isHook($0.name) }) ?? parts.first else {
+                throw AssistError("\(lead.name) doesn't sing in \(q ?? ""). It sings in \(parts.map(\.name).joined(separator: ", ")).")
+            }
+            guard let id = c.song.addLayer(k, of: lead.id) else { throw AssistError("\(lead.name) isn't a voice.") }
+            var said = "\(c.song.track(id)!.name) is ready behind \(lead.name) for \(p.name)"
+            if k.steps != 0 {
+                guard let st = c.store, case let n = c.song.guideHarmony(k, of: lead.id, from: p.from, to: p.to, store: st), n > 0 else {
+                    throw AssistError("\(lead.name) has no clear notes in \(p.name) to build a harmony on.")
+                }
+                said += ", with a guide melody of \(n) notes to sing along to"
+            }
+            c.said = said + ". Nothing is sung on it yet: they press Record beside \"\(k.title)\" under Vocal Layers in the inspector. \(k.advice) It goes into every part that has a copy of the same lead take by itself"
+        },
+        "producer_mix": Op(keys: ["style", "settings"]) { c in
+            let q = try c.need("style")
+            guard let p = VocalPreset.find(q) else {
+                throw AssistError("There's no style called \"\(q)\". There are: \(VocalPreset.all.map(\.name).joined(separator: ", ")).")
+            }
+            // Usually worked out beforehand, since it listens to the whole song several times.
+            let ready = c.o["settings"].text.flatMap(ProducerMix.kept)
+            guard let r = ready ?? c.store.flatMap({ [s = c.song] in ProducerMix.run(s, style: p, store: $0) }) else {
+                throw AssistError("There's no voice in this song yet.")
+            }
+            ProducerMix.bring(r.song, into: &c.song)
+            c.said = "Vocals mixed. " + r.said.joined(separator: ". ")
+            c.notes += r.missing
         },
         "vocal_preset": Op(keys: ["track", "preset"]) { c in
             let t = try c.track()

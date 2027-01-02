@@ -1,5 +1,5 @@
 import ComposrCore
-import ComposrEngine
+@testable import ComposrEngine
 import Foundation
 import Testing
 
@@ -167,5 +167,14 @@ import Testing
         #expect(!Ear.untreated(t))
         t.effects = []
         #expect(Ear.untreated(t))
+    }
+    /// The effects lifted every S by 4 dB, and the control that was turned twice never touched that.
+    @Test func whereAnSGetsLoudIsTold() {
+        func l(_ heard: Float) -> [Hurts.Stage] {
+            [("as sung", -9.7), ("mended", -9.6), ("as heard", heard)].map { Hurts.Stage(name: $0.0, count: 600, middle: Float($0.1), most: -5, top: -11, low: -20) }
+        }
+        #expect(Stinging.level("V", l(-5.8))?.contains("bring them up by 4 dB") == true)
+        #expect(Stinging.level("V", l(-9.5))?.contains("De-esser") == false)
+        #expect(Stinging.level("V", []) == nil)
     }
 }

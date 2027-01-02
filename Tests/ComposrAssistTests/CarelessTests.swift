@@ -147,6 +147,7 @@ import Testing
         "recording": [["kind": "audio", "drop_silent_takes": true, "level": -2], ["kind": "audio", "level": -3], ["kind": "audio", "reverse": true], ["kind": "audio", "tune": "hard"], ["kind": "audio", "normalize": true], ["kind": "audio", "harmonies": "third up"], ["kind": "audio", "stretch": "tape"], ["kind": "audio", "phrases": true], ["kind": "audio", "noise_reduction": 40], ["kind": "audio", "level_at": [["from": "1:1", "to": "1:2", "level": -6]]], ["kind": "audio", "fade_in": 0.2]],
         "velocity": [["kind": "any", "amount": 60], ["kind": "drums", "amount": 130, "drum": "Kick"]],
         "vocal_preset": [["kind": "audio", "preset": "Clean"], ["kind": "audio", "preset": "Dark Trap"]],
+        "vocal_layer": [["kind": "audio", "layer": "double_left"], ["kind": "audio", "layer": "ad_libs"]],
         "sound": [["kind": "instrument", "sound": "808 Sub"], ["kind": "drums", "sound": "808 Kit"]],
         "channel_preset": [["kind": "audio", "save": "Mine"], ["kind": "audio", "use": "Mine"]],
         "region": [["kind": "any", "bar": 9, "land_on": 25], ["kind": "any", "bar": 1, "loop_to": 8.5, "unloop": true], ["kind": "any", "bar": 9, "to_bar": 20, "automation": false], ["kind": "any", "bar": 9, "mute": true], ["kind": "any", "bar": 1, "transpose": 5], ["kind": "any", "bar": 9, "to_bar": 20], ["kind": "any", "bar": 1, "to_bar": 30, "copy": true], ["kind": "any", "bar": 9, "split_at": 11]],

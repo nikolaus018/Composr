@@ -476,6 +476,7 @@ final class ClipCanvas: TimeCanvas {
             if c.takes.contains(where: { c.heard($0.id) != .all }) {
                 edit("Play All Takes Together") { for q in $0.takes { $0.hear(q.id, true) } }
             }
+            if c.stretch == .voice { m.add("Choose Best Lines") { [weak self] in self?.app?.bestLines() } }
             m.sub("Move \(t.name) in Time") { n in
                 for ms in [-50.0, -20, -10, 10, 20, 50] {
                     n.add("\(Int(abs(ms))) ms \(ms < 0 ? "Earlier" : "Later")") { [weak self] in

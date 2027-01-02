@@ -761,6 +761,7 @@ public enum Ear {
             }
             o += sung(s, v, secs, store)
             o += Stinging.report(v, Stinging.find(v, in: s, store: store), s)
+            if let l = Hurts.stages(v.id, in: s, store: store).flatMap({ Stinging.level(v.name, $0) }) { o.append(l) }
         }
         // What the notes say, which no meter shows.
         if only == nil {
