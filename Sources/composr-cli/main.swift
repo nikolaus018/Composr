@@ -318,6 +318,17 @@ case "alike":
     } else {
         print(Alike.check(roots), String(format: "%.1f s", Date().timeIntervalSince(t0)))
     }
+case "listen":
+    // What an assistant is told when it listens to a song: listen <song.composr> [version]. Without one it lists the versions.
+    let a = Array(args.dropFirst())
+    let at = URL(fileURLWithPath: a[0])
+    let (now, past) = try ProjectStore(url: at).load()
+    if a.count > 1, a[1] == "versions" {
+        for c in past.log { print(c.id, c.message) }
+    } else {
+        let s = a.count > 1 ? try past.song(at: a[1]) : now
+        print(Ear.listen(s, store: AudioStore(folder: at.appendingPathComponent("audio")), scope: .song, title: s.name))
+    }
 case "read":
     // Everything a song plays, in the words an assistant sees: read <song.composr>
     let s = try JSONDecoder().decode(
@@ -453,10 +464,11 @@ case "fingerprint":
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     for p in list.dropFirst() {
         let at = URL(fileURLWithPath: p)
-        guard let s = try? JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))) else {
+        guard var s = try? JSONDecoder().decode(Song.self, from: Data(contentsOf: at.appendingPathComponent("song.json"))) else {
             print("can't read \(p)")
             continue
         }
+        s.keepItsSound()
         let tracks = ProcessInfo.processInfo.environment["TRACKS"] != nil
         let y = Exporter.render(tracks ? s.toTracks() : s, store: AudioStore(folder: at.appendingPathComponent("audio")), tail: 2)
         // The level of every 50 ms, in both channels.
@@ -656,6 +668,50 @@ case "colour":
     if args.count > 3 {
         line("together, in mono", VoiceTone.spectrum(zip(all[0], all[1]).map { ($0 + $1) / 2 }))
     }
+case "fit":
+    // fit <song.composr> <track>: how far a voice lies from released ones through each vocal preset, with the EQ as it stands in the preset and fitted to the voice. Decibels off per third of an octave, from 126 Hz to 10 kHz.
+    let args = Array(args)
+    let at = URL(fileURLWithPath: args[1])
+    var s = try ProjectStore(url: at).load().0
+    guard let k = s.tracks.firstIndex(where: { $0.name == args[2] }) else { break }
+    s.tracks[k].effects = []
+    s.tracks[k].volume = 0
+    for i in s.tracks.indices where s.tracks[i].kind != .master { s.tracks[i].sends = [:] }
+    for i in s.tracks.indices where s.tracks[i].kind == .master { s.tracks[i].effects = [] }
+    let y = Exporter.render(s, store: AudioStore(folder: at.appendingPathComponent("audio")), stem: s.tracks[k].id, tail: 0)
+    let raw = zip(y[0], y[1]).map { ($0 + $1) / 2 }.filter { abs($0) > 1e-7 }
+    let x = Array(raw.prefix(48000 * 40))
+    func off(_ v: [Double]?) -> String {
+        guard let v else { return "-" }
+        return String(format: "%.1f", (1...20).reduce(0) { $0 + abs(max(-15, v[$1]) - VoiceTone.balanced[$1]) } / 20)
+    }
+    let tone = VoiceTone.spectrum(x)
+    print(args[1], args[2], "as sung", off(tone))
+    for p in VocalPreset.all where ["Clean", "Emo Rap", "Dark Trap", "Pop", "Wide Hook"].contains(p.name) {
+        func through(_ t: [Double]?) -> [Double]? {
+            let z = Exporter.run(p.fitted(t).map { EffectSlot($0.0, $0.1) }, on: [x, x])
+            return VoiceTone.spectrum(zip(z[0], z[1]).map { ($0 + $1) / 2 })
+        }
+        let (a, b) = (through(nil), through(tone))
+        print("  ", p.name.padding(toLength: 10, withPad: " ", startingAt: 0), "before", off(a), "fitted", off(b), b.map { $0.map { String(format: "%5.1f", $0) }.joined() } ?? "")
+    }
+case "twice":
+    // twice <sound>: one short song with this sound, rendered again and again in one process, alone and several at once. Every render has to be the same to the last bit.
+    let p = Library.preset(Array(args)[1])
+    let s = soloSong(p, p.center, beats: 3)
+    func render() -> [Float] { Exporter.render(s, store: AudioStore(), tail: 0)[0] }
+    let first = render()
+    func off(_ y: [Float]) -> Float { zip(first, y).map { abs($0 - $1) }.max() ?? 0 }
+    print("alone", (0..<6).map { _ in off(render()) })
+    nonisolated(unsafe) var all = [Float](repeating: 0, count: 12)
+    DispatchQueue.concurrentPerform(iterations: 12) { all[$0] = off(render()) }
+    print("at once", all)
+    // Other instruments push its recordings out of memory, so they're loaded anew.
+    let others = ["Steel Guitar", "Cellos", "Upright Piano", "Spiccato Strings", "Nylon Guitar", "Trumpet", "Flute", "Harp"].map { Library.preset($0) }
+    DispatchQueue.concurrentPerform(iterations: 24) { i in
+        if i % 2 == 0 { all[i / 2] = off(render()) } else { _ = Exporter.render(soloSong(others[(i / 2) % 8], 57), store: AudioStore(), tail: 0) }
+    }
+    print("among others", all)
 case "voicefx":
     // voicefx <file of a raw voice>: what the effects made for voices do to it when they should do nothing, little, or a lot.
     if let c = try? AudioFiles.read(URL(fileURLWithPath: args.dropFirst().first!)).channels[0], let up = Exporter.evening([c]) {

@@ -54,6 +54,8 @@ enum PartTab: String, CaseIterable {
         var name = "", tempo = 100.0, key = Key(0, .minor), bar = 4.0, unit = 1.0, lines = BarLines(bar: 4)
         /// Where the last region ends.
         var end = 0.0
+        /// Whether it has drums, and whether somebody sang on it: what Claude offers by itself goes by that.
+        var drums = false, sung = false
         /// What changes on the way, for what's shown at the playhead.
         var tempos: [TempoChange] = [], keys: [KeyChange] = []
         init(_ s: Song) {
@@ -66,6 +68,9 @@ enum PartTab: String, CaseIterable {
             unit = s.beatUnit
             lines = s.barLines
             end = s.totalBeats
+            func plays(_ t: Track) -> Bool { s.sections.contains { $0.parts[t.id]?.isEmpty == false } }
+            drums = s.tracks.contains { $0.kind == .drums && plays($0) }
+            sung = s.tracks.contains { $0.kind == .audio && plays($0) && s.isVoice($0) }
         }
     }
     private(set) var head = Head(Song(name: "Untitled"))

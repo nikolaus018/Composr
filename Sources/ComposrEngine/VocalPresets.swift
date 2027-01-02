@@ -79,13 +79,38 @@ public struct VocalPreset: Sendable, Identifiable {
                 ("chorus", ["mix": 0.2]),
             ], reverb: 20, echo: 10, tune: nil),
     ]
-    /// Its effects, with the EQ set for a voice.
-    func fitted(_ tone: [Double]?) -> [(String, [String: Double])] {
-        let boom = tone.map(VoiceTone.boom) ?? 0
-        guard boom > 3 else { return effects }
+    /// Its effects, with the EQ set for the voice that's on the track.
+    ///
+    /// Every preset used to lift 3.5 kHz whatever was recorded. Held against released songs, one singer's takes had 3 dB too much there already,
+    /// 3 to 6 dB too little between 600 and 900 Hz, where the body of a voice is, and too much below 200 Hz. A hard edge over a hollow middle is what a tin can sounds like, and the preset added to it.
+    /// Now the EQ first brings the voice to where released ones lie, most of the way, and the preset's own character comes on top.
+    public func fitted(_ tone: [Double]?) -> [(String, [String: Double])] {
+        guard let tone, tone.count >= VoiceTone.balanced.count else { return effects }
+        /// How much the voice lacks between two bands. Below zero it has too much.
+        func lacks(_ r: ClosedRange<Int>) -> Double {
+            r.reduce(0) { $0 + VoiceTone.balanced[$1] - max(-15, tone[$1]) } / Double(r.count)
+        }
+        func fit(_ v: Double, _ r: ClosedRange<Double>, most: Double = 0.75) -> Double {
+            (min(r.upperBound, max(r.lowerBound, v * most)) * 2).rounded() / 2
+        }
         return effects.map { e in
-            guard e.0 == "eq", e.1["lowG"] == nil, e.1["lowCut"] ?? 0 < 200 else { return e }
-            return ("eq", e.1.merging(["lowF": 260, "lowG": -(min(8, boom - 1)).rounded()]) { a, _ in a })
+            // Cut thin on purpose: a telephone or an ad-lib has no body to bring back.
+            guard e.0 == "eq", e.1["lowG"] == nil, e.1["highCut"] == nil, e.1["lowCut"] ?? 0 < 200, e.1["mid2F"] != nil else { return e }
+            var p = e.1
+            p["lowF"] = 200
+            p["lowG"] = fit(lacks(1...3), -9...0, most: 0.9)
+            // Sung close to the microphone: a shelf alone leaves the boom.
+            if lacks(1...2) < -6 { p["lowCut"] = max(p["lowCut"] ?? 0, 115) }
+            p["midG"] = (p["midG"] ?? 0) + 2 + fit(lacks(4...7), -5...1)
+            p["mid3F"] = 760
+            p["mid3Q"] = 0.7
+            p["mid3G"] = fit(lacks(8...10), -3...6, most: 1)
+            p["mid4F"] = 2000
+            p["mid4Q"] = 0.8
+            p["mid4G"] = fit(lacks(12...13), -3...3)
+            p["mid2G"] = (p["mid2G"] ?? 0) - 2 + fit(lacks(14...17), -5...3)
+            p["highG"] = (p["highG"] ?? 0) - 1.5 + fit(lacks(18...20), -3...3)
+            return ("eq", p)
         }
     }
     public static func find(_ q: String) -> VocalPreset? {
@@ -99,7 +124,8 @@ extension Song {
     public mutating func apply(_ p: VocalPreset, to t: ID, tone: [Double]? = nil) {
         guard let i = trackIndex(t) else { return }
         let match = tracks[i].effects.filter { $0.type == "match" }
-        tracks[i].effects = p.fitted(tone).map { EffectSlot($0.0, $0.1) } + match
+        // A Match EQ has brought the voice there already. Doing it twice would bend it the other way.
+        tracks[i].effects = p.fitted(match.contains { !$0.bypass } ? nil : tone).map { EffectSlot($0.0, $0.1) } + match
         for (b, v) in [("reverb", p.reverb), ("echo", p.echo)] where track(b) != nil { tracks[i].sends[b] = v < 1.5 ? nil : Send.db(v) }
         guard let u = p.tune else { return }
         func set(_ x: inout PitchCorrection) {

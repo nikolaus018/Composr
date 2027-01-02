@@ -116,7 +116,8 @@ extension Song {
     /// What every recorded voice needs before anything else: no rumble, no boxiness, a steady level and soft S sounds. Plain on purpose.
     public static var vocalChain: [EffectSlot] {
         [
-            EffectSlot("eq", ["lowCut": 90, "midF": 300, "midG": -2, "mid2F": 3500, "mid2G": 2]),
+            // Nothing is lifted before anybody has sung. Takes from a close condenser have too much at 3.5 kHz already; a vocal preset fits the EQ to the voice later.
+            EffectSlot("eq", ["lowCut": 90, "midF": 300, "midG": -2, "mid2F": 3500, "mid2G": 0]),
             EffectSlot("comp", ["threshold": -20, "ratio": 3]), EffectSlot("deess"),
         ]
     }

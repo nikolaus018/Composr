@@ -17,14 +17,14 @@ public enum Craft {
         - Fewer parts. Drums, bass, one melodic loop and at most one or two layers.
         CHOOSING SOUNDS
         - The sound matters more than the notes. A real recording beats an imitation: read what `find` says about each one, and pick for the mood asked for. Bells, glockenspiel, celesta and music box up high sound like Christmas.
-        - If `samples` finds real drum kits, use one that suits the style instead of a synthesised kit. Styles built on sampled records or on a played guitar or piano (emo rap, boom bap, lo-fi, soul) come out far more real from a recorded loop: search one or two, prefer those that bend little, then build drums and 808 around it. Take part of it, chop it, or filter it so it becomes yours. Tell the musician which recording it is.
+        - If `samples` finds real drum kits, use one that suits the style instead of a synthesised kit. Styles built on sampled records (boom bap, lo-fi, soul) come out far more real from a recorded loop: search one or two, prefer those that bend little, `hear` them first and drop any with silent bars, then build drums and 808 around it. Take part of it, chop it, or filter it so it becomes yours. Tell the musician which recording it is.
         - Then place it: an EQ low cut at 120–200 Hz on everything except kick and bass, reverb 15–35 on the melodic part, nearly none on drums and bass.
         PLAYING
         - Velocity is what makes it human: strong beats v108–127, notes between v57–89. Chords on guitar and piano aren't struck as one block: start the upper notes 0.02–0.05 beats after the lowest.
         - Lengths too: some short, some that hang over. A tune in which every note lasts 0.5 sounds typed.
         - Hats need X, x and o. Laid-back styles sit 5–20 ms late with a little humanize; trap and house sit on the grid.
         MIXING
-        - Loudest: kick and 808, then snare, then the star, then hats, then the rest. In rap the 808 is about as loud as the kick. Spread layers and percussion left and right; kick, snare and bass stay in the middle.
+        - The star's place depends on the style: on a guitar or piano song it's as loud as the drums (4 dB under to 3 over), in dancehall and Berlin rap 6 to 14 dB under them. `balance` knows that and the song you heard. Otherwise: kick and 808, then snare, then the star, then hats, then the rest. In rap the 808 is about as loud as the kick. Spread layers and percussion left and right; kick, snare and bass stay in the middle.
         - Recorded guitars and most leads are mono. Make the star wide: Chorus with mix 45 and width 100, or play it twice on two tracks panned 50–70 to each side, the second one 0.02–0.03 beats late. Reverb and echo alone stay thin.
         ARRANGING
         - The hook must have something the verse hasn't: a second voice, a wider sound, an answer in the gaps. Its second half needs one thing its first half hadn't, and the last hook one more. The second verse isn't the first one again: leave out or add a part.
@@ -96,12 +96,16 @@ public enum Craft {
                 "sad guitar trap", "melodic", "emo", "sad", "lil peep", "peep", "juice wrld", "xxxtentacion", "guitar trap", "melodic rap",
             ],
             text: """
-                120–160 bpm, felt at half speed. Minor, plain and hopeless: i–VI–III–VII, i–VI, VI–VII–i. No jazz chords, no odd notes.
-                - The guitar loop is the song. Clean electric with chorus and a lot of reverb, picked one string at a time in steady eighths: low string, then up through the chord and back, letting notes ring over each other. Two or four bars that repeat exactly; the top note changes with the chord and makes the tune. Midwest-emo and post-hardcore loops slowed down.
-                - First choice, because that's how these beats are really made: a recorded guitar loop. samples find "guitar sad" with kind loop and your tempo and key, take a melodic one in minor, transpose it down a little more, roll off its highs, and let it run through the whole song. Only if none fits: Clean Electric around A2–A4, notes 1.5–3 beats long so they overlap, Brightness 60–75, reverb 35.
-                - 808 Sub or a kit's own 808: long root notes with the kick, hardly any movement. Not distorted in sad songs.
-                - Drums (Trap Kit or a real trap kit): snare or clap on beat 3 only. Kick on 1 and one or two more, like steps 1, 11 or 1, 8, 11. Hats in eighths with a roll every second bar. Quieter than in hard trap, the guitar stays in front.
-                - Extras, one at most: Tape Strings or a dark pad very low in the hook, a high single-note guitar line. No vinyl noise, no bells, no choir.
+                Measured from Star Shopping, Awful Things, Save That Shit, Life is Beautiful, right here (Lil Peep), Lucid Dreams, Robbery (Juice WRLD), Sehnsucht and We Made It (t-low).
+                - Tempo: Peep 85–110, counted with the snare on 2 and 4 or half as fast; Juice WRLD 80–84; t-low 116 and 142. Few sit at 140–160.
+                - Harmony: it rarely begins on the minor home chord. Most start on a major seventh or added ninth and never quite arrive: Emadd9 – Gmaj7 – F#m – D (Star Shopping), Ebmaj7 – F – Gm7 – Bbsus2 (Life is Beautiful), D – E (Sehnsucht), Gmaj7 – Dadd9 (Robbery), Dmaj7 – F#m (Lucid Dreams). The sadness comes from open chords that don't resolve, not from a minor scale.
+                - The riff is the song. One note keeps ringing or coming back while the low note moves under it: F# over G, B, A, D in Star Shopping; C# and B in Awful Things; A#–B–G#–F# over every chord in right here. Write that note first. Two fingers' worth of notes, mid register (E3 to B4), pushed and uneven, never a steady climb through the chord.
+                - What turns it into something else: a classical piano running through a minor chord, or a slow tune by steps in natural minor on cello, strings or flute, sounds like a medieval video game. Nylon guitar sounds like Latin trap.
+                - Sound: electric guitar for Peep and t-low, warm, 1.2–4 kHz kept, notes that ring on, played twice left and right; Juice WRLD piano or plucked strings. Clean Electric with a little amp, chorus and tape wobble. A recorded loop works when it plays all the way through and has that ringing note; hear it first and leave out any with silent bars.
+                - Level: the riff is as loud as the drums, 4 dB under to 3 over. Buried, the song is gone. The 808 is level with the drums or louder.
+                - 808: pure sub, roots, two to four notes a bar that slide. Drums are plain (a real trap kit, or Trap Kit): snare or clap in place, kick on 1 and a push before 3, hats with holes in them.
+                - Layout: 1 to 2 minutes of parts that come and go. The riff alone first, 4 to 16 bars. Drums and bass drop out for 2 to 8 bars in the middle of verses and hooks, often for the first half of a hook. The riff alone ends it.
+                - One more voice in the hook at most: a dirtier guitar with a tune of few long notes, or a high line of four notes that never changes. If it needs a bed, Tape Strings, one held note, far back.
                 """),
         Style(
             name: "Pop rap",

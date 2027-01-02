@@ -47,6 +47,7 @@ public struct History: Codable, Sendable {
     public func song(at id: String) throws -> Song {
         guard let c = commits[id], let d = objects[c.object] else { throw CocoaError(.fileNoSuchFile) }
         var song = try JSONDecoder().decode(Song.self, from: d)
+        song.keepItsSound()
         song.repair()
         song.numberTakes()
         return song

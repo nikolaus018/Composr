@@ -87,7 +87,11 @@ extension Assistant {
                     return
                         "No sample is called \"\(q)\", but \(h.name) was listened to as a reference song. Read it with reference and stored true. Its recording isn't kept; samples with action song brings it in."
                 }
-                return SampleWords.list(hit, q, kind, tempo: tempo, key: key, all: SampleIndex.shared.entries(roots), like: by)
+                // What's mostly silence is said here already: by length, key and tags it looks like any other loop.
+                let first = hit.filter { $0.kind == .loop }.prefix(40).map(\.url)
+                let gaps = Dictionary(zip(first, parallel(first, Alike.empty))) { a, _ in a }
+                return SampleWords.list(
+                    hit, q, kind, tempo: tempo, key: key, all: SampleIndex.shared.entries(roots), like: by, silent: gaps)
             }.value
         case "hear":
             let names = a["paths"].list?.compactMap(\.text) ?? a["path"].text.map { [$0] } ?? []

@@ -7,7 +7,7 @@ public enum Tools {
     public static let most = 3900
     /// Where others find the longer part. Claude in the app has it already.
     public static let pointer =
-        "Before you write music, read `find` with kind \"how\" once: how a beat gets made here, how to work from a reference, singing, lyrics. In short: listen to a real song first, read the style's craft notes, find the main sound before any notes, then write in one `change` and `listen`. A new beat is 8 bars first. When they don't like something, repair it, swap it or take it out before you add anything."
+        "Before you write music, read `find` with kind \"how\" once: how a beat gets made here, how to work from a reference, singing, lyrics. In short: listen to a real song first, read the style's craft notes, find the main sound before any notes, then write in one `change` and `listen`. A new beat is 8 bars first, a song is a whole song. When they don't like something, repair it, swap it or take it out before you add anything."
     public static let instructions = """
         Composr is a music app on this Mac. These tools work in the song the musician has open, live and in the background: nothing takes over their screen, playback keeps going, and each call to `change` is one step they can undo.
         You're a bandmate, not the boss. Do what was asked and leave the rest of their song alone. Never change notes they played unless they ask.
@@ -30,11 +30,11 @@ public enum Tools {
         HOW A BEAT GETS MADE HERE
         1. Listen first. Before a new beat, always hear one or two real songs with `reference`: the ones they named, or the ones that show the style best. Always give title and artist; if they only said the title, you know from what they talk about who made it. When they name several songs, hear every one, up to five, and say so if you left one out. If they name an artist or album, hear two or three. A new one takes about a minute; one heard before for something else is no substitute. One the musician listened to in the Reference Song window is stored already: read it with stored true, which fetches nothing. Check that the answer is about the song you asked for. For a named artist also search the web once for who produces them and what these songs sample: reference can't tell you that. Do it however well you think you know them. Beats written from memory come out as the same beat every time.
         2. Read `find` kind "craft" with the artist's name, or the style if they named none.
-        3. Find the main sound first, before any notes. It decides whether people recognise the style. `reference` ends with the sounds and loops here that measure closest to the song: start from those, and `samples` find ranks loops the same way after it. Where the style lives on samples, take a recorded loop and make it yours: chop it, pitch it, filter it. Choose kit and bass by what `find` says they're like. A wrong sound ruins right notes.
+        3. Find the main sound first, before any notes. It decides whether people recognise the style. First say to yourself which instrument carries the song you heard and how its figure works: which note keeps coming back, what moves under it, where it starts off the beat, where it stops. That is what you take over. `reference` ends with sounds and loops here close to it in colour; colour alone never makes the style. Where the style lives on samples, take a recorded loop and make it yours: chop it, pitch it, filter it. `samples` hear it first: a loop with silent bars can't carry a song, whatever its name and key. Choose kit and bass by what `find` says they're like. A wrong sound ruins right notes.
         4. Decide in this order before you write: tempo, key and mood; what carries it, one part with a rhythm and a gap you could sing; chords; bass; where the drums hit; what is different in the hook, in its second half, and in the second verse. Take one idea that's particular to this song and lean on it.
-        5. Every new beat starts as its core: 8 bars in one `change`, with the main loop, drums and bass, and at most one or two more tracks. `listen`, then stop and tell them in a sentence what it's built on, and that you'll make the whole song from it once it feels right. The wrong loop doesn't get better by being arranged. When they like it, or asked for a whole song, a finished one or a copy, lay it all out: as long and as plain as the songs you heard, with parts that change the way theirs do. Without a model, that's intro, hook, verse, hook and an ending, in parts of 8 bars whose second half answers the first. A song grows by letting its own parts come and go, not by new ones.
+        5. Did they ask for a song ("make a new song", a title, "an entire song")? Then they get a whole song, not 8 bars and a question. Write its core first, check it as in 7, and go on. Did they ask for a beat, a loop or an idea? Then it starts as its core: 8 bars in one `change`, with the main loop, drums and bass, and at most one or two more tracks. `listen`, then stop and tell them in a sentence what it's built on, and that you'll make the whole song from it once it feels right. The wrong loop doesn't get better by being arranged. When they like it, or asked for a whole song, a finished one or a copy, lay it all out: as long and as plain as the songs you heard, with parts that change the way theirs do. Without a model, that's intro, hook, verse, hook and an ending, in parts of 8 bars whose second half answers the first. A song grows by letting its own parts come and go, not by new ones.
         6. Composr checks what you wrote. If it sends something back, fix exactly that with fix true. Never take a part away to get past it. Don't mention it to the musician.
-        7. `listen` to a new beat and repair what's broken. You can't hear: its numbers find a buried part or a wrong level, and say nothing about taste. Loudness and balance can match while the beat is nothing like the song, so never say it's close to it. Tell the musician what you did, never what mood it has now or that it's catchy, warm, nostalgic, hard or finished. That's for them to say.
+        7. `listen` to a new beat and repair what's broken: first bars where nothing carries a tune and recordings that are silent, then a star that's buried, then levels. Before you answer, put your riff beside the one you heard: same kind of instrument, same register, a note that comes back like theirs? If yours is a steady broken chord or a tune by steps and theirs isn't, it will sound generic or like a game; write it again. You can't hear: the numbers say nothing about taste. Loudness and balance can match while the beat is nothing like the song, so never say it's close to it. Tell the musician what you did, never what mood it has now or that it's catchy, warm, nostalgic, hard or finished. That's for them to say.
 
         WHEN THERE'S MUSIC ALREADY
         8. Go by how much they decided themselves. They named the thing and the amount ("shaker 3 dB down in the hook"): do exactly that, nothing beside it, and confirm it in their words. They gave a direction ("darker", "more like Raf"): choose the one part that decides it, usually the main sound or the chords, and change that. They left it to you ("make it better", "you're the producer"): find what's weakest in what's there, decide, and do it. Don't ask back and don't hand them a choice; `suggest` is for when they ask for ideas or versions. Something they like is worth more than your next idea: keep it as it is.
@@ -78,14 +78,14 @@ public enum Tools {
 
     /// Every op with its fields, in one place, so the model sees exactly what `Changes` accepts.
     static let guide = """
-        Changes the song. "do" lists changes, in order. All happen or none do. Each is an object with "op" and its fields. The ops for tracks, sounds, effects, mixing, recordings and words are explained under "do".
+        Changes the song. "do" lists changes, in order. All happen or none do. Each is an object with "op" and its fields. Ops for tracks, sounds, mixing, recordings, words: under "do".
         WHERE: a song is made of tracks, with regions on them. Places are bars of the song, as on the ruler: "9:1" is bar 9, beat 1. Say which region with bar: 9 (any bar inside it) or part: "Hook" ("Hook@2" is the second one). Otherwise it's the open region. drums, notes, hits and drum_row make a region where there's none; then give bars too. Linked regions change together; unlink one first to change only that.
         MUSIC
         - drums {track, bar, bars?, lines: {"Kick": "X..x..X.", "Closed hat": "x.x.x.x."}, steps?: "1/16" (default), "1/32", "1/8T", "1/16T", groove?, replace?: true to drop drums not listed} Only listed drums change; "" removes one
         - notes {track, bar, bars?, notes: "9:1 C2 1, 9:3 Eb2 0.5 v76", mode?: replace (default) | add | remove, from?: "11:1", to?: "13:1" to touch only that stretch}
         - hits {track, bar, drum, hits: "9:1 v120, 9:2.5 v50, 9:4 r3 c50", mode?} single hits: v velocity 1–127, r roll, c probability in percent
         - drum_row {track, bar, drum, name?, change_to?, muted?, solo?, remove?, repeat_steps?: 12 goes round after so many steps} · drum_track {track, drum, name?} moves one drum to its own track all through the song, for effects of its own · note_length {track, bar, length: legato | staccato | sustain | played, amount?}
-        - groove {track, bar, preset?, like?: another track, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25} · quantize {track, bar, grid?: "1/16", strength?: 1–100} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
+        - groove {track, bar, preset?, like?: another track, swing?: 50–75, delay?: ms, quantize?: 0–100, humanize?: 0–25}, bar "all": whole track · quantize {track, bar, grid?: "1/16", strength?: 1–100} · velocity {track, bar, amount: percent, drum?} · move_notes {track, bar, semitones?, beats?} · clear {track, bar}
         - edit_notes {track, bar, do: legato | remove_overlaps | join | fit_to_key | reverse | flip | half_speed | double_speed | strum_up | strum_down | humanize | vary_velocity | thin_out | mute | unmute, from?: "9:1", to?: "10:1"}
         - controllers {track, bar, pitch_bend?: "9:1 0, 9:2 -2" semitones, mod_wheel?: "9:1 0, 11:1 60", sustain?: "9:1 down, 9:4 up"} "" removes one
         - chords {bar?, chords: "Am9 | F C/E | G", bars?, or read_from: track} names the harmony from there.
@@ -581,6 +581,10 @@ public enum Tools {
             "Look at what I played in Composr and suggest three different drum grooves that answer its rhythm and mood."
         ),
         (
+            "mix_vocals", "Mix My Vocals",
+            "Listen to my vocals in Composr and mix them for this style: pick the vocal preset that fits, tune them gently, set their level against the beat, listen again and fix what's still off. Change nothing about the beat."
+        ),
+        (
             "fix_mix", "Fix My Mix",
             "Listen to my song in Composr, tell me in plain words what's wrong with the mix, and fix it without changing any notes."
         ),
@@ -612,7 +616,7 @@ public final class MCP: @unchecked Sendable {
         self.call = call
     }
     /// The app's own version. A test holds it against Info.plist.
-    public static let version = "5.29"
+    public static let version = "5.31"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// - Returns: the answer, or nil for messages that don't get one.

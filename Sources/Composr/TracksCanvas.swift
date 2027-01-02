@@ -723,7 +723,7 @@ final class TracksCanvas: TimeCanvas {
         for b in s.blocks { draw(b, dirty, v, ink) }
         for (i, l) in s.lanes.enumerated() where !l.curves.isEmpty {
             let r = NSRect(x: dirty.minX, y: y(i), width: dirty.width, height: s.tall)
-            if r.intersects(dirty) { for c in l.curves { draw(c, i, dirty) } }
+            if r.intersects(dirty) { for c in l.curves { draw(c, i, dirty, chosen: l.id == s.track) } }
         }
         if let t = s.span { draw(t) }
         if let m = mark, !busy, app?.canPasteRegions == true {
@@ -736,7 +736,8 @@ final class TracksCanvas: TimeCanvas {
         if let t = says, let p = pointer { bubble(t, at: CGPoint(x: p.x, y: max(p.y, v.minY + Self.top + 34))) }
     }
     /// What changes over time on a track: volume stronger than the rest, always readable over the regions.
-    private func draw(_ c: AutomationLane, _ row: Int, _ dirty: NSRect) {
+    /// On the selected track the lines are there to be read. On all others they only say that something moves: at full strength they covered every note.
+    private func draw(_ c: AutomationLane, _ row: Int, _ dirty: NSRect, chosen: Bool) {
         let main = c.target == "volume"
         let top = y(row) + 18
         let h = max(8, s.tall - 24)
@@ -751,10 +752,12 @@ final class TracksCanvas: TimeCanvas {
         for b in (Array(stride(from: from, to: to, by: max(0.02, 3 / beatW))) + marks + [to]).sorted() { path.line(to: at(b)) }
         path.lineJoinStyle = .round
         path.lineWidth = main ? 3.5 : 3
-        NSColor.windowBackgroundColor.withAlphaComponent(0.55).setStroke()
-        path.stroke()
-        path.lineWidth = main ? 1.75 : 1.4
-        NSColor.labelColor.withAlphaComponent(main ? 0.95 : 0.8).setStroke()
+        if chosen {
+            NSColor.windowBackgroundColor.withAlphaComponent(0.55).setStroke()
+            path.stroke()
+        }
+        path.lineWidth = !chosen ? 1 : main ? 1.75 : 1.4
+        NSColor.labelColor.withAlphaComponent(!chosen ? 0.38 : main ? 0.95 : 0.8).setStroke()
         path.stroke()
     }
     private func draw(_ t: TimeSpan) {
@@ -792,16 +795,17 @@ final class TracksCanvas: TimeCanvas {
             Self.link?.draw(in: NSRect(x: x, y: r.minY + 2.5, width: 11, height: 10), from: .zero, operation: .sourceOver, fraction: dim)
             x += 14
         }
+        // As many letters as there's room for. With an ellipsis, short regions were called "C…" or only "…", and an 808 "8…".
+        let cut = NSMutableParagraphStyle()
+        cut.lineBreakMode = .byClipping
         NSAttributedString(
             // What's unusual about it comes first: the end is what a short region cuts off.
             string: (b.muted ? "Muted  " : "") + (b.transpose == 0 ? "" : String(format: "%+d  ", b.transpose)) + b.name,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
-                .foregroundColor: Look.ink(b.hue, strong: on && !off).withAlphaComponent(dim),
+                .foregroundColor: Look.ink(b.hue, strong: on && !off).withAlphaComponent(dim), .paragraphStyle: cut,
             ]
-        ).draw(
-            with: NSRect(x: x, y: r.minY + 0.5, width: max(0, r.maxX - x - 3), height: title),
-            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        ).draw(with: NSRect(x: x, y: r.minY + 0.5, width: max(0, r.maxX - x - 2), height: title), options: [.usesLineFragmentOrigin])
         // Under what's in it: over it, the frame would hide a hit right on the first beat.
         if on || b.id == s.open {
             let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), xRadius: 4.5, yRadius: 4.5)
@@ -960,9 +964,9 @@ final class TracksCanvas: TimeCanvas {
             p.fill()
             NSGraphicsContext.saveGraphicsState()
             p.addClip()
-            // A name that doesn't fit ends in "…", as on the regions below.
+            // A name that doesn't fit is cut off, as on the regions below.
             let cut = NSMutableParagraphStyle()
-            cut.lineBreakMode = .byTruncatingTail
+            cut.lineBreakMode = .byClipping
             let x = max(r.minX, v.minX) + (r.width < 40 ? 4 : 6)
             NSAttributedString(
                 string: m.name,

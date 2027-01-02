@@ -64,6 +64,8 @@ public enum Changes {
                 try Notation.$lines.withValue(s.meterTrack == nil || loose ? nil : s.barLines) {
                     if s.isTracked, op == "recording", c.text("bar")?.lowercased() == "all" {
                         try everywhere(&c, f)
+                    } else if s.isTracked, throughout.contains(op), c.text("bar")?.lowercased() == "all" {
+                        try eachRegion(&c, op, f)
                     } else if s.isTracked, inRegions.contains(op), let r = try region(&c, op) {
                         c.at = r.place
                         try Notation.$before.withValue(r.from) { try f.run(&c) }

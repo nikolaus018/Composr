@@ -189,6 +189,7 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         ParamSpec("vib", "Vibrato", 0, 1, 0, .linear, "%", group: "Playing"),
         ParamSpec("vibRate", "Vibrato rate", 3, 8, 5.4, .linear, "Hz", group: "Playing"),
         .flag("mono", "One note at a time", group: "Playing"), ParamSpec("level", "Level", -24, 18, 0, .linear, "dB", group: "Playing"),
+        ParamSpec("vary", "Variation", 0, 1, 1, .linear, "%", group: "Playing"),
     ]
     struct Z {
         var note: Float, layer: Int32, turn: Int32, start: Int, length: Int, ls: Int, le: Int, l: UnsafeMutablePointer<Int16>,
@@ -201,7 +202,14 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         var old = -1, oldPos = 0.0, oldNote: Float = 60, fade: Float = 0
         /// The recordings weren't there yet when this note began. It joins in as soon as they are.
         var waiting = false
+        /// No two strikes of a string are the same: a little in pitch and in strength.
+        var drift: Float = 0, push: Float = 1
     }
+    /// Strings that are plucked. Their repeats lie bare, so they get the most variety.
+    static let plucked: Set<String> = ["electric", "nylon", "steel", "ukulele", "harp", "fingerbass", "pickbass"]
+    private let varied: Bool
+    /// The last two recordings each key was played with, and how often it was struck.
+    private let last: UnsafeMutablePointer<(Int32, Int32, Int32)>
     private let packs = Mutex<[SamplePack]>([])
     private let table = Atomic<UnsafeRawPointer?>(nil)
     private var layers: Int32 = 1
@@ -212,6 +220,9 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         zones = .allocate(capacity: Self.capacity)
         vs = .allocate(capacity: 48)
         vs.initialize(repeating: Voice(), count: 48)
+        last = .allocate(capacity: 128)
+        last.initialize(repeating: (-1, -1, 0), count: 128)
+        varied = ids.allSatisfy(Self.plucked.contains)
         super.init(specs: Self.specs, voices: 48)
         let load = { [self] in
             var n = 0
@@ -238,16 +249,50 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
     deinit {
         zones.deallocate()
         vs.deallocate()
+        last.deallocate()
     }
     override var isMono: Bool { params[8] > 0.5 }
 
-    /// The nearest recording in pitch, then in strength, taking turns between repeats.
+    /// The nearest recording in pitch, then in strength, and never the one this key had last.
+    ///
+    /// One counter for all keys used to take the turns. In a picked pattern where the ringing note is every second strike, it got the same recording each time.
     private func pick(_ note: Float, _ vel: Float) -> Int {
         let n = ready.load(ordering: .acquiring)
         guard n > 0 else { return -1 }
         var near: Float = 1e9
         for i in 0..<n { near = min(near, abs(zones[i].note - note)) }
         let want = Int32(min(3, vel * 4))
+        guard varied, params[10] > 0.005 else { return plain(note, near, want, n) }
+        // First how hard it's struck, then which recording of that. Otherwise repeats would go back and forth between a soft and a loud one.
+        var layer: Int32 = 0
+        var far: Int32 = 99
+        for i in 0..<n where abs(zones[i].note - note) <= near + 0.6 {
+            let q = abs(zones[i].layer - want)
+            if q < far || (q == far && zones[i].layer < layer) {
+                far = q
+                layer = zones[i].layer
+            }
+        }
+        let key = min(127, max(0, Int(note.rounded())))
+        let was = last[key]
+        // A guitar with two recordings of a note borrows a third from the string beside it.
+        let wide: Float = layers == 1 ? 3 : 0.6
+        var best = -1
+        var score: Float = 1e9
+        for i in 0..<n {
+            let d = abs(zones[i].note - note)
+            if d > near + wide || zones[i].layer != layer { continue }
+            let s = d + (i == Int(was.0) ? 3.2 : i == Int(was.1) ? 3 : 0) + Float(zones[i].turn) * 0.01
+            if s < score {
+                score = s
+                best = i
+            }
+        }
+        last[key] = (Int32(best), was.0, was.2 &+ 1)
+        return best
+    }
+    /// The way it was until 5.29, note for note: songs made before keep sounding as they did.
+    private func plain(_ note: Float, _ near: Float, _ want: Int32, _ n: Int) -> Int {
         turn &+= 1
         var best = -1
         var score: Float = 1e9
@@ -261,6 +306,17 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
             }
         }
         return best
+    }
+    /// The same song sounds the same every time it's played or exported, so chance is counted out, not rolled.
+    private func alive(_ i: Int, _ pitch: Int) {
+        let much = params[10]
+        guard varied, much > 0.005 else { return }
+        let k = last[min(127, max(0, pitch))].2
+        var h = UInt32(truncatingIfNeeded: Int(k) &* 7919 &+ pitch &* 104_729)
+        h = (h ^ (h >> 13)) &* 0x5bd1_e995
+        h ^= h >> 15
+        vs[i].drift = (Float(h & 0xff) / 255 - 0.5) * 0.07 * much
+        vs[i].push = 1 + (Float((h >> 8) & 0xff) / 255 - 0.5) * 0.14 * much
     }
     override func start(_ i: Int, pitch: Int, velocity: Float, tied: Bool, reuse: Bool) {
         let v = velocity > 0 ? velocity : vs[i].vel
@@ -291,6 +347,7 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         vs[i].z = z
         vs[i].note = tuned(pitch)
         vs[i].vel = v
+        alive(i, pitch)
     }
     override func release(_ i: Int) {
         vs[i].releasing = true
@@ -334,15 +391,18 @@ final class SampleInstrument: Instrument, @unchecked Sendable {
         let z = zones[v.z]
         let atk = pole(params[2] * 0.4)
         let dyn = params[5]
-        let g = dbToGain(params[9]) * (1 - dyn + dyn * v.vel * (0.35 + 0.65 * v.vel)) * 0.9
+        let g = dbToGain(params[9]) * (1 - dyn + dyn * v.vel * (0.35 + 0.65 * v.vel)) * 0.9 * v.push
         let bright = params[0]
         let warm = params[1]
         v.lfo += Float(n) / sr * params[7]
         v.lfo -= v.lfo.rounded(.down)
         let wob = sinCycles(v.lfo, sine) * (params[6] * 0.35 + mod * 0.4) * min(1, Float(v.age) / 24000)
-        let rate = exp2(Double(v.note - z.note + bend * 2 + wob) / 12)
-        let cut = 700 * exp2(bright * 5) * (0.6 + 0.4 * v.vel)
-        let filt = bright < 0.985
+        let rate = exp2(Double(v.note - z.note + bend * 2 + wob + v.drift) / 12)
+        // Plucked softly, a string is duller, not just quieter. Where it was recorded at one strength only, the filter has to do that.
+        let soft = varied && layers == 1 ? max(0, 0.85 - v.vel) * dyn * params[10] : 0
+        let open = 700 * exp2(bright * 5) * (0.6 + 0.4 * v.vel)
+        let cut = soft > 0.01 ? min(open, 11000 * exp2(-soft * 5.5)) : open
+        let filt = bright < 0.985 || soft > 0.01
         if filt {
             v.lpL.set(cut, 0.6)
             v.lpR.copyCoefs(v.lpL)

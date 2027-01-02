@@ -91,6 +91,7 @@ public struct Preset: Sendable, Identifiable {
         case .synth:
             if now("unison") < 1.5 { idle = ["detune", "spread"] } else if now("wide") < 0.001 { idle = ["wide"] }
             idle.insert(now("mono") < 0.5 ? "glide" : "chordGlide")
+        case .samples(let ids): if !ids.allSatisfy(SampleInstrument.plucked.contains) { idle = ["vary"] }
         default: break
         }
         return specs.filter { !idle.contains($0.id) }

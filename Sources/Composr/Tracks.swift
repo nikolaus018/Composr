@@ -546,10 +546,14 @@ extension AppModel {
     }
     func alternative(_ t: ID, _ id: ID) { edit(label: "Switch Alternative") { $0.switchAlternative(of: t, to: id) } }
     /// Bars before the region that's open. Editors count like the song does, as long as the region begins with a bar.
-    var barsBefore: Int {
-        guard let o = useID.flatMap({ song.origin(of: $0) }) else { return 0 }
-        let n = song.bar(o) - 1
-        return abs(n - n.rounded()) < 0.001 ? max(0, Int(n.rounded())) : 0
+    var barsBefore: Int { place.bars }
+    /// How far past a bar line the open region begins, in beats. What's sung hardly ever starts on one.
+    /// The editors used to give up there: they counted from 1, and their grid began where the region did, off the beat of the song.
+    var leadIn: Double { place.lead }
+    private var place: (bars: Int, lead: Double) {
+        guard let o = useID.flatMap({ song.origin(of: $0) }) else { return (0, 0) }
+        let line = song.barLines.down(o + 0.002)
+        return (max(0, Int((song.bar(line) - 1).rounded())), max(0, o - line) < 0.002 ? 0 : o - line)
     }
     /// Opens the region that plays this, the one under the playhead if there are several.
     func open(content id: ID) {

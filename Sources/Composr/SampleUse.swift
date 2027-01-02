@@ -194,8 +194,20 @@ extension AppModel {
         }
         return VoiceAnalysis.chords(x, barSeconds: bar * 30 / fit.tempo, bars: n * 2, key: tags.key).map { $0?.transposed(fit.semitones) }
     }
-    nonisolated static func written(_ c: [Chord?], flats: Bool) -> String {
+    /// Which bars of a loop play nothing, counted from 1. Its chords are "unclear" there, and a whole song was once built on one that's silent nearly half the time.
+    nonisolated static func silent(_ x: [[Float]], _ fit: LoopFit, bar: Double) -> [Int] {
+        let n = max(1, Int((fit.beats / bar).rounded()))
+        let q = Gaps.quiet(x, each: 60 / fit.tempo, count: Int((Double(n) * bar).rounded()))
+        let per = max(1, Int(bar.rounded()))
+        // A bar counts as silent when three quarters of its beats are.
+        return (0..<n).filter { b in
+            let beats = q[min(q.count, b * per)..<min(q.count, (b + 1) * per)]
+            return !beats.isEmpty && beats.filter { $0 }.count * 4 >= beats.count * 3
+        }.map { $0 + 1 }
+    }
+    nonisolated static func written(_ c: [Chord?], flats: Bool, silent: [Int] = []) -> String {
         stride(from: 0, to: c.count - 1, by: 2).map { k in
+            if silent.contains(k / 2 + 1) { return "silent" }
             let two = [c[k], c[k + 1]].map { $0?.symbol(flats: flats) ?? "unclear" }
             return two[0] == two[1] || two[1] == "unclear" ? two[0] : two.joined(separator: " ")
         }.joined(separator: " | ")
@@ -205,9 +217,12 @@ extension AppModel {
         guard let x = try? AudioFiles.read(e.url).channels else { return "- \(e.name): can't be read" }
         let fit = LoopFit(e.tags, tempo: tempo, key: key)
         let c = chords(x, e.tags, fit, bar: bar)
+        let gone = e.kind == .loop ? silent(x, fit, bar: bar) : []
         return
             "- \(e.name): \(e.kind == .loop ? "\(Notation.short(fit.beats / bar, 2)) bars; " : "")\(SampleWords.fit(e, tempo: tempo, key: key))"
-            + (c.contains { $0 != nil } ? "; chords here: \(written(c, flats: key.prefersFlats))" : c.isEmpty ? "" : "; no clear chords")
+            + (c.contains { $0 != nil }
+                ? "; chords here: \(written(c, flats: key.prefersFlats, silent: gone))" : c.isEmpty ? "" : "; no clear chords")
+            + (gone.isEmpty ? "" : "; NOTHING PLAYS in bar\(gone.count == 1 ? "" : "s") \(Gaps.told(gone))\(SampleWords.holes(gone.count, of: Int((fit.beats / bar).rounded())))")
     }
     /// Puts a loop on a track of its own, from the bar the playhead is in. It takes the song's tempo and key; in a song with nothing in it yet, the song takes the loop's.
     /// - Returns: what happened, in words.
@@ -244,7 +259,8 @@ extension AppModel {
             }
         }
         if leads { notice = "The song is now at \(Notation.short(tempo)) bpm\(tags.key == nil ? "" : " in \(key.name)"), like the loop." }
-        let bars = AppModel.written(heard, flats: key.prefersFlats)
+        let gone = AppModel.silent(sound.channels, fit, bar: bar)
+        let bars = AppModel.written(heard, flats: key.prefersFlats, silent: gone)
         return "\(name): \(Notation.short(fit.beats / bar, 2)) bars from bar \(Int(song.bar(at) + 0.001))"
             + (abs(fit.speed - 1) > 0.004
                 ? ", played at \(Int((fit.speed * 100).rounded()))% speed to fit \(Notation.short(tempo)) bpm" : ", at its own speed")
@@ -255,6 +271,9 @@ extension AppModel {
                 ? ". Its chords, bar by bar: \(bars). Keep the bass on these roots"
                 : heard.isEmpty
                     ? "" : ". Its chords aren’t clear, so keep the bass on \(printed(Pitch.className(key.tonic, flats: key.prefersFlats)))")
+            + (gone.isEmpty
+                ? ""
+                : ". Nothing plays in its bar\(gone.count == 1 ? "" : "s") \(Gaps.told(gone))\(SampleWords.holes(gone.count, of: Int((fit.beats / bar).rounded())))")
     }
 }
 

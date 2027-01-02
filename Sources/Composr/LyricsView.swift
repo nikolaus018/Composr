@@ -69,7 +69,7 @@ struct LyricsPanel: View {
                         ask("Rhymes", "Words that rhyme with the end of this line", now) {
                             "Offer 8 to 12 words or short phrases that rhyme with the end of line \(line + 1) of my lyrics (\"\(now)\") and fit what the song is about. Mix clean and near rhymes, no obvious ones first. Use the lyrics tool with kind words."
                         }
-                        ask("Next Line", "Ideas for what comes after this line", now) {
+                        ask("Next", "Ideas for what comes after this line", now) {
                             "Offer 4 possible next lines after line \(line + 1) of my lyrics (\"\(now)\"). Match my voice, language and the syllable count nearby. Each should take the thought somewhere different. Use the lyrics tool with kind next."
                         }
                         ask("Rework", "Other ways to say this line", now) {

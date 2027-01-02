@@ -137,7 +137,9 @@ extension Changes {
             for (v, all) in voices {
                 for n in all {
                     let b = beat(x.bend(in: v).heard(n.start))
-                    let to = b + ((b / g).rounded() * g - b) * much
+                    // The grid is the song's. A take begins where somebody breathed in, and from there on every line would be off the beat.
+                    let o = Notation.before
+                    let to = b + (((b + o) / g).rounded() * g - o - b) * much
                     guard abs(to - b) > 0.01 else { continue }
                     x.place(n.span, start: seconds(to), among: all.map(\.span), take: whose(n, v), voice: v)
                     count += 1

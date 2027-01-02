@@ -118,8 +118,9 @@ extension Song {
             let (a, b) = (at * spb, (at + beats) * spb)
             c.timing = t.compactMap { e in
                 // A word that reaches over an edge of the new take is cut off there. One that begins right behind the edge isn't heard any more.
-                if e.at < a { return TimeEdit(at: e.at, to: min(e.to, a - 0.002), take: e.take) }
-                if e.at > b { return TimeEdit(at: e.at, to: max(e.to, b + 0.002), take: e.take) }
+                // One that lies right on the edge would take the place of what holds the new take there, and pull it along by as far as that word was moved.
+                if e.at < a - 0.002 { return TimeEdit(at: e.at, to: min(e.to, a - 0.002), take: e.take) }
+                if e.at > b + 0.002 { return TimeEdit(at: e.at, to: max(e.to, b + 0.002), take: e.take) }
                 return e.at < a + 0.07 || e.at > b - 0.07 ? nil : e
             }
             for s in [at * spb, (at + beats) * spb] { c.timing!.append(TimeEdit(at: s, to: s, take: one.id)) }

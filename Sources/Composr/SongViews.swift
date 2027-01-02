@@ -82,7 +82,7 @@ struct ChannelStrip: View, @MainActor Equatable {
                         Button {
                             open(e.id)
                         } label: {
-                            Text(EffectKind.find(e.type)?.name ?? "").font(.caption).lineLimit(1).frame(maxWidth: .infinity)
+                            Text(EffectKind.find(e.type)?.name(of: e, on: track) ?? "").font(.caption).lineLimit(1).frame(maxWidth: .infinity)
                         }.buttonStyle(.bordered).controlSize(.small).opacity(e.bypass ? 0.45 : 1).help(
                             "Open this effect’s controls. Drag it to another place or track"
                         )
@@ -224,7 +224,7 @@ struct ChannelStrip: View, @MainActor Equatable {
                         return true
                     }
                 } else {
-                    Text(track.name).font(.callout.weight(.medium)).lineLimit(1)
+                    Text(track.name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 }
             }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture(count: 2) { if track.kind != .master { naming = true } }
                 .help(track.kind == .master ? "" : "Double-click to rename")

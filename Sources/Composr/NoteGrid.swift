@@ -21,7 +21,7 @@ struct NoteGrid: View {
                 sounding: Set(app.sounding.keys), playing: app.playing, busy: app.recording != nil, mark: app.pasteAt,
                 ghosts: app.ghosts ? app.ghostNotes : [], controls: app.part?.controls ?? [], under: app.underNotes,
                 place: "\(app.trackID ?? "")\(app.sectionID ?? "")\(app.onlyKeyNotes)\(app.recording == nil)",
-                home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves, before: app.barsBefore)
+                home: Library.preset(app.track?.sound?.preset ?? "").center, moves: app.moves, before: app.barsBefore, lead: app.leadIn)
         )
         .overlay { if notes.isEmpty, live.isEmpty, app.recording == nil { empty.padding(.leading, KeyNames.width) } }
         .background(Look.well).clipShape(RoundedRectangle(cornerRadius: 7))
@@ -66,6 +66,8 @@ struct GridState: Equatable {
     var place = "", home = 60, moves = 0
     /// Bars before the region, for the ruler.
     var before = 0
+    /// How far past a bar line the region begins, in beats.
+    var lead = 0.0
 }
 
 struct GridSurface: NSViewRepresentable {
@@ -131,6 +133,7 @@ final class GridHost: NSView {
         ruler.unit = s.unit
         ruler.length = s.length
         ruler.before = AppModel.shared?.barsBefore ?? 0
+        ruler.lead = s.lead
     }
     func show(_ s: GridState) {
         let old = canvas.state
@@ -141,6 +144,7 @@ final class GridHost: NSView {
         ruler.unit = s.unit
         ruler.length = s.length
         ruler.before = AppModel.shared?.barsBefore ?? 0
+        ruler.lead = s.lead
         if s.length != old.length || s.rows != old.rows { canvas.resize() }
         if s.place != old.place {
             canvas.center()
@@ -748,7 +752,10 @@ final class NoteCanvas: NSView {
     }
     private func gap(_ x: CGFloat, _ r: NSRect) -> CGFloat { max(r.minX - x, x - r.maxX, 0) }
     var pointedRow: Int? { pointer.map { Int($0.y / rowH) } }
-    private func beat(_ x: CGFloat) -> Double { ((x / beatW / state.snap + 0.001).rounded(.down) * state.snap) }
+    private func beat(_ x: CGFloat) -> Double {
+        // The first line before a region that begins off the grid lies outside it.
+        max(0, (((Double(x / beatW) + state.lead) / state.snap + 0.001).rounded(.down) * state.snap) - state.lead)
+    }
 
     // MARK: Pointer
 
@@ -929,7 +936,7 @@ final class NoteCanvas: NSView {
             guard let h = hit, let a = base.first(where: { NoteKey($0) == NoteKey(h.note) }), let l = a.length else { return }
             NSCursor.resizeLeftRight.set()
             let least = min(snap, 0.125)
-            func mark(_ t: Double) -> Double { (t / snap).rounded() * snap }
+            func mark(_ t: Double) -> Double { ((t + state.lead) / snap).rounded() * snap - state.lead }
             let d = edge == .right ? mark(a.time + l + dx / beatW) - a.time - l : mark(a.time + dx / beatW) - a.time
             guard again(String(format: "%.4f", d)) else { return }
             var new: [GridNote] = []
@@ -951,7 +958,7 @@ final class NoteCanvas: NSView {
             if let x = new.first(where: { $0.pitch == a.pitch })?.length { app.newLength = x }
         case .draw(var n):
             guard dx > 4 || step != "" else { return }
-            let end = ((p.x / beatW) / snap).rounded(.up) * snap
+            let end = ((Double(p.x / beatW) + state.lead) / snap).rounded(.up) * snap - state.lead
             let l = min(state.length - n.time, max(snap, end - n.time))
             guard again("\(l)") else { return }
             n.length = l
@@ -1145,13 +1152,14 @@ final class NoteCanvas: NSView {
             ([1, third ? 1.0 / 3 : 0.5, third ? 1.0 / 3 : 0.25, 0.125] as [Double]).last {
                 $0 * Double(beatW) >= 11 && $0 >= min(0.25, s.snap) - 0.001
             } ?? 1
-        var k = Int((dirty.minX / beatW / fine).rounded(.down))
-        let last = Int(min(dirty.maxX / beatW, s.length) / fine) + 1
+        var k = Int(((Double(dirty.minX / beatW) + s.lead) / fine).rounded(.down))
+        let last = Int((min(Double(dirty.maxX / beatW), s.length) + s.lead) / fine) + 1
         while k <= last {
-            let x = Double(k) * fine
-            let bar = abs((x / s.bar) - (x / s.bar).rounded()) < 0.001
-            let one = abs(x / s.unit - (x / s.unit).rounded()) < 0.001
-            if x <= s.length {
+            let g = Double(k) * fine
+            let bar = abs((g / s.bar) - (g / s.bar).rounded()) < 0.001
+            let one = abs(g / s.unit - (g / s.unit).rounded()) < 0.001
+            let x = g - s.lead
+            if x > -0.001, x <= s.length {
                 ink.withAlphaComponent(bar ? 0.3 : one ? 0.13 : 0.055).setFill()
                 NSRect(x: x * beatW, y: dirty.minY, width: bar ? 1.5 : 1, height: dirty.height).fill(using: .sourceOver)
             }

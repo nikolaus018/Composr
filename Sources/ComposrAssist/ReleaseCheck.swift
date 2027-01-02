@@ -79,6 +79,20 @@ public enum ReleaseCheck {
                     "Everything in it lies below 200 Hz. A little Drive or Sub bass warmth adds what small speakers can play.")
             }
         }
+        // Recordings that stop in the middle. On screen the region looks as if it played.
+        if s.isTracked {
+            for t in s.parts where t.kind == .audio && !s.isVoice(t) && !t.mute {
+                let y = Exporter.render(s, store: store, stem: t.id, tail: 0)
+                let power = stride(from: 0, to: y[0].count, by: 9600).map { a in
+                    Double(vDSP.sumOfSquares(y[0][a..<min(y[0].count, a + 9600)]) + vDSP.sumOfSquares(y[1][a..<min(y[1].count, a + 9600)]))
+                }
+                if let (gone, all) = Sameness.silent(s, t, power: power, step: 9600 / engineRate) {
+                    add(
+                        .look, "\(t.name) is silent in \(gone.count) of \(all) bars",
+                        "The recording itself has nothing there: bars \(Gaps.told(Array(gone.prefix(16))))\(gone.count > 16 ? " and more" : "").")
+                }
+            }
+        }
         for t in s.parts where s.isVoice(t) && !t.mute { voice(t, s, store, add) }
         return o.sorted { $0.mark.rawValue < $1.mark.rawValue }
     }

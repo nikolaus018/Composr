@@ -25,6 +25,12 @@ Each line: the choice, then why.
 - **The song as it was when you came back is kept as a version.** Undo ends when a song closes, and nobody remembers to save versions.
 - **History = working state + named versions + branches, described in plain words ("versions", "alternates"),** with per-track copying between versions instead of automatic three-way merge. Musical conflicts have no sensible automatic answer.
 
+- **Every editor counts bars and lays its grid by the song, wherever a region begins.** Takes begin where somebody breathed in. Counted from there, "bar 13" was somewhere else in each editor, and quantizing put words off the beat.
+- **Short regions show as many letters as fit, without an ellipsis.** "C…" and "8…" said less than "Cru" and "808". The help tag has the whole name.
+- **Automation is drawn clearly on the selected track and faintly on the others.** At full strength everywhere it covered the notes.
+- **A finished song never changes by itself.** When a sound gets better, songs from before keep the old one, as a control that can be turned up (Variation on recorded guitars and basses).
+- **Vocal presets fit their EQ to the voice.** A fixed lift at 3.5 kHz made one singer's takes worse every time: they had too much there already and too little between 600 and 900 Hz. The preset's own character comes on top of that correction.
+
 ## The workflow (tracks since 2026-12-26)
 - **Tracks with regions, as in every big music program.** Patterns that held several instruments hid what a track plays, made a vocal of a whole song one block, and there was no way to take eight bars of everything and repeat them. The step grid, the piano roll and the audio editor open below.
 - **Songs from before are converted when they're opened, and sound the same.** Checked with 36 real songs, every 50 milliseconds. The old file stays beside the new one as `song-patterns.json`, and as a version.
@@ -76,6 +82,10 @@ Each line: the choice, then why.
 - **The Claude window inside the app is the main way in.** Outside assistants use the same tools and come second.
 - **Claude in the app, every other assistant over MCP.** A panel that talked to several companies directly was built and taken out again the same day: every message would have cost extra on an API key, and it knew less than Claude does through Claude Code, which runs on the plan people already have.
 - **A critic reads what assistants write before anyone hears it.** It looks for what an ear catches at once: clashes, a bass off its chord, a groove that never settles. The first critic punished familiar chords and repeated bars, and the beats got strange. It never judges the musician's own playing, and lets a beat through after two rewrites.
+- **What a song does over time is listened to as well.** Loudness, balance and single notes were all fine in a song whose guitar loop was silent nearly half the time and came back eleven times. `listen` and the release check name silent recordings, and `listen` also names bars where nothing carries a tune, tracks that never change and parts that are copies.
+- **The instrument that was heard decides, then its colour.** Ranked by colour alone, the sounds closest to Lil Peep's guitars were a siren and a church bell, and a dark rap song got a koto and a mandolin. Only the kind of instrument the song has is suggested, and never an imitation of a folk instrument.
+- **No single right level for the main instrument.** In 68 released songs it lies between 14 dB under the drums (dancehall, Berlin rap) and 3 dB over them (guitar and piano songs). Balance goes by the song that was heard, or by what carries the beat.
+- **Who asks for a song gets a song.** Eight bars first is for beats and ideas.
 - **Every sound has a plain description of what it's really like.** Claude can't hear, and preset names mislead: "Frozen Bells" for a dark beat came out as Christmas.
 - **Claude may search the web and read pages, nothing else outside Composr.** Asked about a song it could only guess.
 - **Claude listens to the song you name instead of reading about it.** Asked for a beat like a song it knew, it searched five times, found no chords and guessed. Tempo websites were its best source; the recording is a better one.

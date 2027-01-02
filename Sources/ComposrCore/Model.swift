@@ -1112,6 +1112,8 @@ public struct Song: Codable, Hashable, Sendable {
     public var meterTrack: [MeterChange]?
     /// Where the song ends, if that's later than its last region.
     public var end: Double?
+    /// Which of Composr's own changes in sound this song was made with. Songs from before 5.31 have none and keep sounding as they did.
+    public var made: Int?
 
     public init(name: String, tempo: Double = 100, key: Key = Key(0, .minor)) {
         self.name = name
@@ -1126,6 +1128,22 @@ public struct Song: Codable, Hashable, Sendable {
         feels = []
         files = []
         notes = ""
+        made = 1
+    }
+    /// Plucked strings that vary from strike to strike since 5.31.
+    public static let strung: Set<String> = [
+        "Nylon Guitar", "Clean Electric", "Crunch Guitar", "Lead Guitar", "Lo-fi Guitar", "Harp", "Ukulele", "Steel Guitar", "Finger Bass",
+        "Pick Bass", "Muted Bass",
+    ]
+    /// A song somebody finished doesn't change by itself. What's new in the sound is switched off on the tracks it has, where anybody can turn it up.
+    public mutating func keepItsSound() {
+        guard made == nil else { return }
+        made = 1
+        func still(_ s: inout Sound) { if Song.strung.contains(s.preset), s.params["vary"] == nil { s.params["vary"] = 0 } }
+        for i in tracks.indices {
+            if tracks[i].sound != nil { still(&tracks[i].sound!) }
+            for k in (tracks[i].layers ?? []).indices { still(&tracks[i].layers![k].sound) }
+        }
     }
 
     public static let masterID: ID = "master"

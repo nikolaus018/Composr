@@ -107,7 +107,7 @@ import Testing
             }
             if let l = s.tracks[0].automation?.first {
                 let q = l.points.sorted { $0.beat < $1.beat }
-                here += q.last { $0.beat <= z }?.off == true ? " off" : " vol \(r(AutomationLane(target: "", points: q).value(at: z)!))"
+                here += q.last { $0.beat <= z }?.off == true ? " off" : " vol \((AutomationLane(target: "", points: q).value(at: z)! * 20 + 0.137).rounded() / 20)"
             }
             here += " \(s.chords(from: z, to: z + 0.01).first?.chord.symbol() ?? "-") \(s.key(at: z).name) \(r(s.bpm(at: z))) \(s.barLines.run(at: z).top)"
             here += " beat \(r(z - s.barLines.down(z)))"

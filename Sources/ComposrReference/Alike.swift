@@ -9,10 +9,34 @@ public enum Alike {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var known: [URL: Timbre] = [:]
 
-    /// Every melodic sound in Composr plays the song's own loop, so register and rhythm are the same and only the sound differs.
-    static func sounds(_ t: Timbre, notes: [GridNote], bars: Int, meter: Int, tempo: Double, most: Int = 8) -> [Near] {
+    /// Sounds nobody builds a song on. By colour alone a siren and a church bell came out as the closest thing to Lil Peep's guitars.
+    static let novel: Set<String> = [
+        "Siren", "Church Bell", "Tubular Bells", "Horror Bell", "Timpani", "Gamelan", "Celesta", "Glockenspiel", "Toy Piano", "Xylophone",
+        "Ukulele", "Banjo", "Mandolin", "Engine Room", "Ocean", "Slow Weather", "Frozen Air", "Didgeridoo", "G-Funk Whistle", "Tuba",
+    ]
+    /// The instruments that carry a song, as they were heard, loudest first. What lies 7 dB under the loudest only leaked over from it or decorates.
+    static func heard(_ h: Heard) -> [String] {
+        let l = ["guitar", "piano", "other"].compactMap { k in h.parts[k].map { (k, $0.loud) } }.sorted { $0.1 > $1.1 }
+        guard let top = l.first?.1 else { return [] }
+        return l.filter { $0.1 > top - 7 }.map(\.0)
+    }
+    /// Whether a sound belongs to one of the instruments that were heard. Synths and samples can be anything.
+    static func fits(_ p: Preset, _ heard: [String]) -> Bool {
+        // Imitations of folk instruments and sounds out of games are close in colour to many things and in character to nothing. A dark rap song was answered with a koto, a mandolin and "Computer".
+        if novel.contains(p.name) || p.category == "World" { return false }
+        let about = SoundNotes.about(p).lowercased()
+        if ["imitation", "game", "folk", "scifi", "cartoon", "fairy", "christmas"].contains(where: about.contains) { return false }
+        if heard.isEmpty { return true }
+        switch p.category {
+        case "Guitars": return heard.contains("guitar")
+        case "Keys": return heard.contains("piano") || heard == ["other"]
+        default: return heard.contains("other") || heard.isEmpty
+        }
+    }
+    /// Every melodic sound in Composr that could be meant plays the song's own loop, so register and rhythm are the same and only the sound differs.
+    static func sounds(_ t: Timbre, notes: [GridNote], bars: Int, meter: Int, tempo: Double, heard: [String] = [], most: Int = 8) -> [Near] {
         guard !notes.isEmpty else { return [] }
-        let list = Library.presets.filter { !$0.isDrums && !["Bass", "Effects", "FX"].contains($0.category) }
+        let list = Library.presets.filter { !$0.isDrums && !["Bass", "Effects", "FX", "Textures"].contains($0.category) && fits($0, heard) }
         let text = Notation.text(notes, bar: Double(meter), flats: false)
         var bare = Song(name: "alike", tempo: tempo, key: Key(0, .minor))
         bare.sections = [Section(name: "Loop", bars: bars)]
@@ -59,13 +83,32 @@ public enum Alike {
         let taken = Set(o.map(\.url))
         return o + hit.filter { !taken.contains($0.url) }
     }
-    static func loops(_ t: Timbre, tempo: Double, key: Key?, _ roots: [String], most: Int = 10) -> [Near] {
+    /// The same for a loop, by the instrument it's tagged with.
+    static func fits(_ e: SampleIndex.Entry, _ heard: [String]) -> Bool {
+        let w = (e.tags.instrument + " " + e.name).lowercased()
+        if heard.isEmpty { return true }
+        if w.contains("guitar") || w.contains("dobro") { return heard.contains("guitar") }
+        if w.contains("piano") || w.contains("keys") { return heard.contains("piano") || heard == ["other"] }
+        return heard.contains("other") || heard.isEmpty
+    }
+    /// How much of a loop is silent. One that's four strums and then nothing measures like any other.
+    public static func empty(_ u: URL) -> Double {
+        if let v = lock.withLock({ holes[u] }) { return v }
+        guard let x = try? AudioFiles.read(u).channels, let n = x.first?.count, n > 0 else { return 1 }
+        let k = max(4, Int(Double(n) / engineRate / 0.5))
+        let q = Gaps.quiet(x, each: Double(n) / engineRate / Double(k), count: k)
+        let v = Double(q.filter { $0 }.count) / Double(max(1, q.count))
+        lock.withLock { holes[u] = v }
+        return v
+    }
+    nonisolated(unsafe) private static var holes: [URL: Double] = [:]
+    static func loops(_ t: Timbre, tempo: Double, key: Key?, _ roots: [String], heard: [String] = [], most: Int = 10) -> [Near] {
         let l = SampleIndex.shared.entries(roots).filter { e in
-            guard melodic(e) else { return false }
+            guard melodic(e), fits(e, heard) else { return false }
             let f = LoopFit(e.tags, tempo: tempo, key: key)
             return (0.84...1.2).contains(f.speed) && abs(f.semitones) <= 3
         }
-        return order(l, by: t, tempo: tempo, key: key).prefix(most).map { e, d in
+        return order(l, by: t, tempo: tempo, key: key).prefix(most * 3).filter { empty($0.0.url) < 0.25 }.prefix(most).map { e, d in
             Near(name: e.name, detail: SampleWords.fit(e, tempo: tempo, key: key), far: d)
         }
     }
@@ -92,8 +135,9 @@ public enum Alike {
     public static func text(_ s: Score, _ roots: [String]) -> String {
         guard let t = s.h.tune else { return "" }
         let n = s.loopNotes
-        let a = sounds(t, notes: n.notes, bars: n.bars, meter: s.meter, tempo: s.tempo)
-        let b = roots.isEmpty ? [] : loops(t, tempo: s.tempo, key: s.key, roots)
+        let on = heard(s.h)
+        let a = sounds(t, notes: n.notes, bars: n.bars, meter: s.meter, tempo: s.tempo, heard: on)
+        let b = roots.isEmpty ? [] : loops(t, tempo: s.tempo, key: s.key, roots, heard: on)
         func line(_ x: Near) -> String { "- \(x.name) (\(Int(x.far.rounded())) dB apart): \(x.detail)" }
         var o = [
             "\nWHAT COMES CLOSEST HERE to the parts that carry the tune, measured by colour, how notes die away and how busy it is. Under 5 dB is a close relative, over 10 something else. It doesn't know whether the playing or the mood fits, so choose among these, don't just take the first."

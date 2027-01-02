@@ -17,9 +17,13 @@ public enum SampleWords {
             bend.isEmpty ? "fits as it is" : bend,
         ].filter { !$0.isEmpty }.joined(separator: "; ")
     }
+    /// What a loop with holes in it is good for.
+    public static func holes(_ n: Int, of bars: Int) -> String {
+        n * 4 >= bars ? ", so it can't carry a song: use its strikes as accents, or take another loop" : ""
+    }
     public static func list(
         _ hit: [SampleIndex.Entry], _ q: String, _ kind: SampleIndex.Kind?, tempo: Double?, key: Key?, all: [SampleIndex.Entry],
-        like: String? = nil
+        like: String? = nil, silent: [URL: Double] = [:]
     ) -> String {
         func count(_ k: SampleIndex.Kind, _ f: (SampleIndex.Entry) -> String) -> String {
             var n: [String: Int] = [:]
@@ -44,7 +48,11 @@ public enum SampleWords {
                 o.append(
                     "Loops, those \(like.map { "closest in sound to what carries \($0)" } ?? "that bend least") to fit \(tempo.map { "\(Notation.short($0)) bpm" } ?? "")\(key.map { " in \($0.name)" } ?? "") first:"
                 )
-                o += l.prefix(most).map { e in "- \(e.name): " + fit(e, tempo: tempo, key: key)
+                // Those with holes go last. They're good for accents, never to carry a song.
+                let (full, holed) = (l.prefix(most).filter { silent[$0.url] ?? 0 < 0.25 }, l.prefix(most).filter { silent[$0.url] ?? 0 >= 0.25 })
+                o += full.map { e in "- \(e.name): " + fit(e, tempo: tempo, key: key) }
+                o += holed.map { e in
+                    "- \(e.name): SILENT for \(Int((silent[e.url]! * 100).rounded()))% of its length, only for accents; " + fit(e, tempo: tempo, key: key)
                 }
             case .hit: o.append("Single sounds: " + l.prefix(most).map(\.name).joined(separator: "; "))
             }

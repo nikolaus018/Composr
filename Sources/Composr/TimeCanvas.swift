@@ -129,9 +129,12 @@ class TimeCanvas: NSView, EditSurface {
     var wholeSong: Bool { false }
     var headBeat: Double? { wholeSong ? app.flatMap { $0.live.on ? nil : $0.engine.beat() } : app.flatMap { local($0) } }
 
-    func snapped(_ b: Double, _ f: NSEvent.ModifierFlags) -> Double {
-        let s = f.contains(.command) ? 1.0 / 96 : snap
-        return (b / s).rounded() * s
+    /// How far past a bar line what's shown begins, in beats: the lines of the grid are the song's.
+    var lead: Double { wholeSong ? 0 : app?.leadIn ?? 0 }
+    func snapped(_ b: Double, _ f: NSEvent.ModifierFlags) -> Double { onGrid(b, f.contains(.command) ? 1.0 / 96 : snap) }
+    /// The nearest line of a grid that runs through the song, not from where the region happens to begin.
+    func onGrid(_ b: Double, _ s: Double, _ r: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> Double {
+        ((b + lead) / s).rounded(r) * s - lead
     }
     var key: String { "grid-\(ObjectIdentifier(self).hashValue)-\(serial)" }
 
@@ -330,16 +333,17 @@ class TimeCanvas: NSView, EditSurface {
             let bar = m.length
             let unit = wholeSong ? m.unit : self.unit
             let end = min(length, n + 1 < runs.count ? runs[n + 1].beat : length)
+            let begin = m.beat - lead
             let fine = ([1, 0.5, 0.25] as [Double]).last { $0 * Double(beatW) >= 13 } ?? (beatW * bar >= 20 ? bar : bar * 4)
-            var k = max(0, Int(((dirty.minX / beatW - m.beat) / fine).rounded(.down)))
-            let last = Int((min(dirty.maxX / beatW, end) - m.beat) / fine) + 1
+            var k = max(0, Int(((dirty.minX / beatW - begin) / fine).rounded(.down)))
+            let last = Int((min(dirty.maxX / beatW, end) - begin) / fine) + 1
             while k <= last {
                 let x = Double(k) * fine
                 let b = abs(x / bar - (x / bar).rounded()) < 0.001
                 let one = abs(x / unit - (x / unit).rounded()) < 0.001
-                if m.beat + x < end - 0.001 || n + 1 == runs.count && m.beat + x <= length {
+                if begin + x > -0.001, begin + x < end - 0.001 || n + 1 == runs.count && begin + x <= length {
                     ink.withAlphaComponent(b ? 0.17 : one ? 0.075 : 0.035).setFill()
-                    NSRect(x: (m.beat + x) * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver)
+                    NSRect(x: (begin + x) * beatW, y: y0, width: 1, height: h).fill(using: .sourceOver)
                 }
                 k += 1
             }
@@ -380,9 +384,10 @@ class TimeCanvas: NSView, EditSurface {
 
     /// "bar 3, beat 2.5"
     func placed(_ b: Double) -> String {
+        let b = b + lead
         let k = (lines.number(b) + 0.001).rounded(.down)
         let r = (b - lines.beat(k)) / (wholeSong ? lines.run(at: b).unit : unit)
-        return "bar \(Int(k) + 1), beat \(String(format: "%g", (max(0, r) * 100).rounded() / 100 + 1))"
+        return "bar \(Int(k) + 1 + (wholeSong ? 0 : app?.barsBefore ?? 0)), beat \(String(format: "%g", (max(0, r) * 100).rounded() / 100 + 1))"
     }
 
     /// Something in the drawing that can be pressed, for people who don't see it.
@@ -576,6 +581,8 @@ final class TimeRuler: NSView {
     var lines: BarLines?
     /// Bars of the song before this editor's first one, so the numbers are the same everywhere.
     var before = 0, whole: () -> Bool = { false }
+    /// How far past a bar line this editor begins, in beats.
+    var lead = 0.0
     private var last = -1.0
     init(app: AppModel?, _ s: NSScrollView) {
         self.app = app
@@ -606,27 +613,32 @@ final class TimeRuler: NSView {
             let one = CGFloat(unit) * w
             let beats = one >= 44 && bar > unit
             let end = min(length, n + 1 < runs.count ? runs[n + 1].beat : length)
-            let from = zero + CGFloat(m.beat) * w
+            let begin = m.beat - lead
+            let from = zero + CGFloat(begin) * w
             // Counted on from where the song is, so the numbers that are left out stay the same ones.
             var i = max(0, Int(-from / per) - 1)
             while (i + m.first) % every != 0, i > 0 { i -= 1 }
-            while m.beat + Double(i) * bar < end - 0.01 {
+            while begin + Double(i) * bar < end - 0.01 {
                 defer { i += 1 }
                 let number = i + 1 + m.first + before
                 guard i == 0 || (i + m.first) % every == 0 else { continue }
                 let x = from + CGFloat(i) * per
                 if x > bounds.width { break }
-                NSColor.secondaryLabelColor.setFill()
-                NSRect(x: x, y: 4, width: 1, height: bounds.height - 5).fill(using: .sourceOver)
-                NSAttributedString(
-                    string: "\(number)",
-                    attributes: [
-                        .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor,
-                    ]
-                ).draw(at: NSPoint(x: x + 4, y: 2))
+                // The bar a region begins in the middle of has its line before the region.
+                if x > zero - 0.5 {
+                    NSColor.secondaryLabelColor.setFill()
+                    NSRect(x: x, y: 4, width: 1, height: bounds.height - 5).fill(using: .sourceOver)
+                    NSAttributedString(
+                        string: "\(number)",
+                        attributes: [
+                            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor,
+                        ]
+                    ).draw(at: NSPoint(x: x + 4, y: 2))
+                }
                 guard beats else { continue }
                 for b in 1..<max(2, Int((bar / unit).rounded())) {
                     let q = x + CGFloat(b) * one
+                    if q < zero - 0.5 { continue }
                     NSColor.tertiaryLabelColor.setFill()
                     NSRect(x: q, y: 11, width: 1, height: bounds.height - 12).fill(using: .sourceOver)
                     if one >= 60 {
@@ -648,7 +660,7 @@ final class TimeRuler: NSView {
     }
     override func mouseDragged(with e: NSEvent) {
         let x = convert(e.locationInWindow, from: nil).x
-        let b = min(length - 0.01, max(0, ((x - zero) / beatW() * 4).rounded(.down) / 4))
+        let b = min(length - 0.01, max(0, (((x - zero) / beatW() + lead) * 4).rounded(.down) / 4 - lead))
         if b != last {
             last = b
             whole() ? app?.seek(b) : app?.seek(inRegion: b)
@@ -663,9 +675,9 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
     /// 3/4 and 6/8 have bars of the same length, so the state alone wouldn't tell them apart.
     var meter = AppModel.shared.map { [$0.meterHere] + $0.head.lines.runs } ?? []
     /// Which bar a region begins at. It moves without anything in the region changing when bars are put in before it.
-    var before = AppModel.shared?.barsBefore ?? 0
+    var before = AppModel.shared.map { [Double($0.barsBefore), $0.leadIn] } ?? []
     var make: (AppModel) -> V, show: (V, S) -> Void
-    final class Coordinator { var last: S?, meter: [BarLines.Run] = [], before = 0 }
+    final class Coordinator { var last: S?, meter: [BarLines.Run] = [], before: [Double] = [] }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> TimeHost<V> {
         let h = TimeHost(make(app))
@@ -678,6 +690,7 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
         h.ruler.lines = h.canvas.wholeSong ? app.head.lines : nil
         h.ruler.length = h.canvas.length
         h.ruler.before = h.canvas.wholeSong ? 0 : app.barsBefore
+        h.ruler.lead = h.canvas.lead
         h.ruler.whole = { [weak c = h.canvas] in c?.wholeSong == true }
         return h
     }
@@ -698,6 +711,7 @@ struct Timeline<V: TimeCanvas, S: Equatable>: NSViewRepresentable {
         h.ruler.lines = h.canvas.wholeSong ? app.head.lines : nil
         h.ruler.length = h.canvas.length
         h.ruler.before = h.canvas.wholeSong ? 0 : app.barsBefore
+        h.ruler.lead = h.canvas.lead
         h.ruler.whole = { [weak c = h.canvas] in c?.wholeSong == true }
         h.ruler.needsDisplay = true
     }

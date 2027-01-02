@@ -37,6 +37,8 @@ struct Unfetched: LocalizedError {
 public enum Finder {
     static let sites = ["youtube.com", "youtu.be", "soundcloud.com", "bandcamp.com"]
     static func tool(_ n: String) throws -> String {
+        // Test copies may only read songs that were heard before.
+        if ProcessInfo.processInfo.environment["COMPOSR_OFFLINE"] != nil { throw AssistError("No songs are fetched here. Read one that's stored, with stored true.") }
         guard
             let p = ["/opt/homebrew/bin/", "/usr/local/bin/"].map({ $0 + n }).first(where: {
                 FileManager.default.isExecutableFile(atPath: $0)

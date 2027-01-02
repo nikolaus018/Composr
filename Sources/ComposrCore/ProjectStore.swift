@@ -62,6 +62,7 @@ public final class ProjectStore: @unchecked Sendable {
             song = s
             whole = false
         }
+        song.keepItsSound()
         song.repair()
         song.numberTakes()
         queue.sync {

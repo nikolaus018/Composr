@@ -1071,7 +1071,7 @@ final class TuneCanvas: TimeCanvas {
         let n = s.notes[i]
         let old = was.start + b.heard(grip == .back ? n.end : n.start) * per
         var to = max(was.start, old + d)
-        let line = (to / snap).rounded() * snap
+        let line = onGrid(to, snap)
         if !f.contains(.command), abs(line - to) * Double(beatW) < 6 { to = line }
         to = min(to, length)
         let moved = (to - old) / per
@@ -1184,7 +1184,7 @@ final class TuneCanvas: TimeCanvas {
         var c = was
         for n in some {
             let at = c.start + c.bend(in: s.voice).heard(n.start) * c.tempo / 60
-            let to = at + ((at / snap).rounded() * snap - at) * much
+            let to = at + (onGrid(at, snap) - at) * much
             c.place(n.span, start: (to - c.start) * 60 / c.tempo, among: all, take: owner(n), voice: s.voice)
         }
         keep(c)

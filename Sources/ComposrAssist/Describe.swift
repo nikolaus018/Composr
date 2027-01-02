@@ -690,6 +690,22 @@ public enum Ear {
                 }
             }
         }
+        // What happens over the whole song: 9600 samples are a fifth of a second.
+        if only == nil, case .song = scope, s.isTracked {
+            let step = 9600 / engineRate
+            tips += list.compactMap { t in
+                tracks.first { $0.name == t.name }.flatMap { Sameness.holes(s, t, power: $0.power, step: step) }
+            }
+            func power(_ f: (Track) -> Bool) -> [[Double]] {
+                list.filter(f).compactMap { t in tracks.first { $0.name == t.name }?.power }
+            }
+            func bass(_ t: Track) -> Bool { Library.preset(t.sound?.preset ?? "").category == "Bass" }
+            if let x = Sameness.bare(s, tunes: power { carries($0) || s.isVoice($0) }, ground: power { $0.kind == .drums || bass($0) }, step: step)
+            {
+                tips.append(x)
+            }
+            tips += Sameness.report(s)
+        }
         // A voice is judged against everything else, and only while it sings.
         let voices = list.filter { t in
             t.kind == .audio

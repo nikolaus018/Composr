@@ -49,13 +49,14 @@ extension AutomationLane {
             return max(-1, min(1, -log(log(g) / log(0.5)) / log(4)))
         }
         let u = (x - a.beat) / (b.beat - a.beat)
-        let n = 4
+        // A bend that's steepest at its beginning needs its pieces there. Evenly spaced, they were up to 4% off; now it's about 1%.
+        let n = 6
+        let edge = (0...n).map { k in a.curve > 0 ? u * pow(1 / u, Double(k) / Double(n)) : u + (1 - u) * Double(k) / Double(n) }
         return (0..<n).map { k in
-            let from = u + (1 - u) * Double(k) / Double(n)
             var h = q
-            h.beat = (y ?? x) + (b.beat - x) * Double(k) / Double(n)
-            h.value = a.value + (b.value - a.value) * f(from)
-            h.curve = bend(from, u + (1 - u) * Double(k + 1) / Double(n))
+            h.beat = (y ?? x) + (edge[k] - u) * (b.beat - a.beat)
+            h.value = a.value + (b.value - a.value) * f(edge[k])
+            h.curve = bend(edge[k], edge[k + 1])
             return h
         }
     }

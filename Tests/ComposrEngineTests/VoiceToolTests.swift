@@ -194,6 +194,27 @@ private let scale = [57.0, 59, 60, 62, 64, 62, 60, 59, 57, 60, 64, 60]
         #expect(off(now) < off(s) * 0.4, "\(off(s)) \(off(now))")
         #expect(run("match", v.mapValues { Float($0) }.merging(["mix": 0]) { $1 }, dull).0[..<9000].elementsEqual(dull[..<9000]))
     }
+    /// A close, hollow, edgy voice, as one singer's takes measured: too much below 200 Hz and at 3.5 kHz, too little around 750. No preset may add to that.
+    @Test func presetsFitTheVoice() {
+        var hollow = VoiceTone.balanced
+        for i in 1...3 { hollow[i] += 9 }
+        for i in 8...10 { hollow[i] -= 5 }
+        for i in 14...17 { hollow[i] += 3.5 }
+        for p in VocalPreset.all where ["Clean", "Emo Rap", "Dark Trap", "Pop", "Wide Hook"].contains(p.name) {
+            let e = p.fitted(hollow).first { $0.0 == "eq" }!.1
+            let own = p.effects.first { $0.0 == "eq" }!.1
+            #expect(e["lowG"]! <= -6 && e["mid3G"]! >= 3.5 && e["mid2G"]! <= own["mid2G"]! - 3.5, "\(p.name) \(e)")
+            // A voice that lies where released ones do gets the preset's character and nothing else.
+            let fine = p.fitted(VoiceTone.balanced).first { $0.0 == "eq" }!.1
+            #expect(fine["lowG"] == 0 && fine["mid3G"] == 0 && abs(fine["mid2G"]! - (own["mid2G"]! - 2)) < 0.01)
+            let k = EffectKind.find("eq")!
+            for (n, v) in e.merging(fine, uniquingKeysWith: { a, _ in a }) {
+                let s = k.specs.first { $0.id == n }!
+                #expect(Float(v) >= s.min && Float(v) <= s.max, "\(n) \(v)")
+            }
+        }
+        #expect(VocalPreset.find("Telephone")!.fitted(hollow).first!.1["lowG"] == nil)
+    }
     @Test func everyPresetFitsItsEffects() {
         for p in VocalPreset.all {
             for (t, v) in p.effects {

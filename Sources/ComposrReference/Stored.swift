@@ -112,7 +112,7 @@ public actor Closest {
     static func key(_ h: Heard, _ count: Double?, _ roots: [String]) -> String {
         var s = SHA256()
         func add(_ t: String) { s.update(data: Data((t + "\n").utf8)) }
-        add("\(MCP.version) \(h.link ?? h.name) \(h.seconds) \(h.loud) \(count ?? 1)")
+        add("2 \(MCP.version) \(h.link ?? h.name) \(h.seconds) \(h.loud) \(count ?? 1)")
         for e in SampleIndex.shared.entries(roots) where Alike.melodic(e) { add(e.url.path) }
         return s.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
     }

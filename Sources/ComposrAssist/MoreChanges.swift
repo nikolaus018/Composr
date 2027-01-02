@@ -730,7 +730,13 @@ extension Changes {
                     throw AssistError("Tuning doesn't take \"\(e)\". It takes on, to, amount, retune, vibrato, transpose, formant, notes.")
                 }
                 var g = x.tuning
-                if u["on"] == nil, u["notes"] != nil, u["amount"] == nil { g.byHand() } else { g.turn(u["on"]?.bool ?? true) }
+                if u["on"] == nil, u["notes"] != nil, u["amount"] == nil {
+                    g.byHand()
+                } else if let on = u["on"]?.bool {
+                    g.turn(on)
+                } else if ["to", "amount", "retune", "vibrato"].contains(where: { u[$0] != nil }) {
+                    g.turn(true)
+                }  // Moved as a whole or given another size, nobody asked for its pitch to be corrected. It bent the chords of a piano.
                 if let v = u["to"]?.text {
                     guard let k = ["scale": PitchCorrection.Target.key, "chords": .chords, "chromatic": .chromatic][v.lowercased()] else {
                         throw AssistError("Tune \"to\" scale, chords or chromatic.")
@@ -792,8 +798,20 @@ extension Changes {
                     }
                 }
                 if g.on, x.stretch == .off { x.stretch = .voice }
-                did.append(
-                    g.on ? "pitch corrected \(Int((g.strength * 100).rounded()))%, retune \(Int(g.glide.rounded())) ms" : "pitch as sung")
+                if u["transpose"] != nil || u["formant"] != nil {
+                    let m = [
+                        u["transpose"].map { _ in
+                            g.transpose == 0 ? "at its own pitch" : "\(Notation.short(abs(g.transpose), 2)) semitones \(g.transpose > 0 ? "up" : "down")"
+                        },
+                        u["formant"].map { _ in "formant \(Notation.short(g.formant, 1))" },
+                    ].compactMap { $0 }
+                    did.append(m.joined(separator: ", "))
+                }
+                if g.on {
+                    did.append("pitch corrected \(Int((g.strength * 100).rounded()))%, retune \(Int(g.glide.rounded())) ms")
+                } else if u["on"] != nil || (u["transpose"] == nil && u["formant"] == nil) {
+                    did.append("pitch as sung")
+                }
             }
             if let f = c.text("fade_shape") {
                 let k = ["straight": nil, "slow": .slow, "fast": .fast, "smooth": .smooth] as [String: FadeCurve?]
@@ -871,6 +889,8 @@ extension Changes {
             c.said = "\(t.name): \(all.count) takes sound alike now (\(names.joined(separator: ", ")))"
         },
         "master": Op(keys: ["loudness", "like", "amount", "settings"]) { c in
+            // These were used when the song was measured, before it came here. Unread, they were reported as doing nothing.
+            for k in ["loudness", "like", "amount"] { _ = c.o[k] }
             guard let v = c.o["settings"].object, let l = v["effects"]?.list, let m = c.song.master else {
                 throw AssistError("Nothing plays yet, so there's nothing to master.")
             }

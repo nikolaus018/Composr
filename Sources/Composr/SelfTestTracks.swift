@@ -446,6 +446,21 @@ extension SelfTest {
             check(a.tracksPicked.isEmpty && a.trackID == p[0], "a plain click chooses just one again")
             if let chosen { a.trackID = chosen }
         }
+        // A region that begins off the bar line, as nearly every take does, is counted and lined up with the song all the same.
+        if let u = a.song.placed.first(where: { p in a.song.section(p.use.section)?.track != nil })?.use.id {
+            let was = a.song
+            let open = a.useID
+            a.edit(label: "Move Region") { $0.move([u], by: 16.7 - ($0.region(u)?.origin ?? 0)) }
+            a.open(region: u)
+            await wait(0.3)
+            check(a.barsBefore == 4 && abs(a.leadIn - 0.7) < 0.001, "a region at 16.7 begins in bar 5", "\(a.barsBefore) \(a.leadIn)")
+            let t = TimeCanvas(app: a)
+            t.snap = 1
+            check(abs(t.snapped(0.5, []) - 0.3) < 0.001 && t.placed(0.3) == "bar 5, beat 2", "and its grid is the song's", "\(t.snapped(0.5, [])) \(t.placed(0.3))")
+            a.undo()
+            check(a.song == was, "and back where it was")
+            if let open { a.open(region: open) }
+        }
         // What changes over time is seen on the lane, and can be hidden.
         if let id = a.song.parts.first?.id {
             let curves = a.showsCurves

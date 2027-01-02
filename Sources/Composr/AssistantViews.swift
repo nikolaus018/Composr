@@ -408,7 +408,13 @@ private struct Suggestions: View {
                     }
                 }
             } else {
-                ForEach(Tools.prompts, id: \.name) { p in Button(p.title) { app.assistant.chat.ask(p.text, shown: p.title) } }
+                // Drums for a song that has some, or a mix of vocals nobody sang, would only show that it isn't looking.
+                let head = app.head
+                ForEach(
+                    Tools.prompts.filter { p in
+                        p.name == "drums_for_this" ? !head.drums : p.name == "mix_vocals" ? head.sung : p.name == "variation" ? app.useID != nil : true
+                    }, id: \.name
+                ) { p in Button(p.title) { app.assistant.chat.ask(p.text, shown: p.title) } }
             }
         }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 10).frame(
             maxWidth: .infinity, alignment: .leading)

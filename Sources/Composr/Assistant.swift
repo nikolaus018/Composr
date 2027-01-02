@@ -292,8 +292,9 @@ import SwiftUI
             : need.joined(separator: " ") + " Beats written from memory all come out the same."
     }
     /// Melodic parts and drums the musician already had that would be gone afterwards.
-    private func replaced(_ ops: [JSON], _ new: Song) -> [String] {
-        let old = asked ?? app.song
+    private func replaced(_ ops: [JSON], _ new: Song, _ who: String) -> [String] {
+        // The song as it was at the last message only counts for the Claude who got that message. Others were told about tracks that were long gone.
+        let old = (chat.busy && inside(who) ? asked : nil) ?? app.song
         let hit = ops.filter { ["notes", "clear", "delete_track", "drums"].contains($0["op"].text ?? "") && $0["mode"].text != "add" }
         guard !hit.isEmpty else { return [] }
         func notes(_ s: Song, _ t: Track, _ x: SongSection) -> Set<Int> {
@@ -434,7 +435,8 @@ import SwiftUI
             try Changes.apply(Array(ops[..<i]), to: &s, focus, store: st)
         }
         let song = s
-        return await Task.detached { Balancer.levels(song, store: st) }.value
+        let like = target
+        return await Task.detached { Balancer.levels(song, store: st, like: like) }.value
     }
 
     private func run(_ tool: String, _ given: JSON, _ who: String) async throws -> String {
@@ -540,7 +542,7 @@ import SwiftUI
             guard s != app.song else {
                 return "Nothing changed: the song was already like that.\n" + said.map { "- " + $0 }.joined(separator: "\n")
             }
-            let lost = blank ? [] : replaced(ops, s)
+            let lost = blank ? [] : replaced(ops, s, who)
             if !sure, lost.count > 1 {
                 waiting = (ops, ops.count, [])
                 throw AssistError(

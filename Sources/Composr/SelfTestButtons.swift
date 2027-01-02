@@ -271,8 +271,12 @@ extension SelfTest {
         case "draw":
             // draw <file.png> [all]: every other window of the app, or this one too, drawn by itself, for when the display is asleep. Glass and materials are missing in it.
             var n = 0
-            for x in NSApp.windows where x.isVisible && (x != w || p.count > 2) {
-                guard let v = x.contentView, v.bounds.width > 100, let b = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            // Without any window on screen, all of them are drawn: nothing of theirs is visible then.
+            let hidden = ProcessInfo.processInfo.environment["COMPOSR_HIDDEN"] != nil
+            for x in NSApp.windows where (x.isVisible || hidden) && (x != w || p.count > 2) {
+                guard let v = x.contentView, v.bounds.width > 100 else { continue }
+                v.layoutSubtreeIfNeeded()
+                guard let b = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
                 v.cacheDisplay(in: v.bounds, to: b)
                 try? b.representation(using: .png, properties: [:])?.write(
                     to: URL(fileURLWithPath: p[1].replacingOccurrences(of: ".png", with: "\(n).png")))

@@ -44,6 +44,7 @@ public enum Critic {
                 if let x = Habits.stale(l.notes, bars: sec.bars, bar: new.barLength) {
                     add("\(l.track.name) \(x)", &v.serious)
                 }
+                if let x = Habits.climbs(l.notes, bars: sec.bars, bar: new.barLength) { add("\(l.track.name) \(x)", &v.minor) }
             }
         }
         return v
@@ -260,7 +261,15 @@ public enum Critic {
                 "Every note of \(l.track.name) is equally strong, which sounds typed in. Lean on the first of each group and play the ones between softer."
             )
         }
-        let busy = new.filter { !$0.bass && Double($0.notes.count) / Double(B) > bar * 1.4 }
+        // Played twice for width, left and right, it's one part. Claude was told to thin out its own double.
+        func double(_ a: Line, _ b: Line) -> Bool {
+            guard a.track.sound?.preset == b.track.sound?.preset else { return false }
+            let at = Set(b.notes.map { $0.pitch * 1000 + Int(($0.time * 4).rounded()) })
+            return a.notes.filter { at.contains($0.pitch * 1000 + Int(($0.time * 4).rounded())) }.count * 10 > a.notes.count * 7
+        }
+        let busy = new.filter { !$0.bass && Double($0.notes.count) / Double(B) > bar * 1.4 }.reduce(into: [Line]()) { o, l in
+            if !o.contains(where: { double(l, $0) }) { o.append(l) }
+        }
         if busy.count > 1 {
             v.minor.append(
                 "\(busy.map(\.track.name).joined(separator: " and ")) are both busy. If that crowds it, play one softer or thin it out where the other is loudest. Don't take a part away for this."

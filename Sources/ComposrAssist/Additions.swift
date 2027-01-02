@@ -128,9 +128,28 @@ public enum Additions {
         return
             "This adds \(what.joined(separator: ", ")), and the musician didn't clearly ask for \(what.count - swapped == 1 ? "it" : "all of that"). What people throw out again is nearly always something extra. Work on what's there: repair it, swap it for something better (mute or delete the old part first, or in the same request), or take it out. If they did ask for something new, or left it to you to decide, \(plus == nil ? "send fix true with an empty do and" : "send this again with") \"asked\": their own words for it, copied from their message, one quote for each new thing."
     }
+    /// Whether somebody asked for a song and not for a beat to begin with. "make a new song, title: …" was answered with eight bars, and they had to ask again, angrily.
+    public static func wantsSong(_ said: String) -> Bool {
+        let w = plain(said).split(separator: " ").map(String.init)
+        let make: Set<String> = ["make", "write", "build", "create", "produce", "finish", "do", "want", "need", "mach", "mache", "schreib", "bau", "erstell", "erstelle", "will", "brauch", "brauche"]
+        // What may stand between: "make me an entire new song". Not "a beat like this song", where the song is the model.
+        let between: Set<String> = [
+            "me", "us", "a", "an", "the", "new", "whole", "full", "entire", "complete", "finished", "real", "proper", "good", "sad", "great", "perfect", "actual", "actually", "just", "another", "emo", "rap",
+            "trap", "pop", "mir", "uns", "ein", "einen", "eine", "nen", "n", "neuen", "neues", "ganzen", "ganzes", "fertigen", "fertiges", "kompletten", "komplettes", "richtigen", "richtiges",
+        ]
+        for (i, x) in w.enumerated() where x == "song" || x == "track" || x == "lied" {
+            var k = i - 1
+            while k >= 0, between.contains(w[k]) { k -= 1 }
+            // A "track" for the voice or the drums is no song.
+            if x == "track", !(i > 0 && ["full", "whole", "entire", "complete", "finished"].contains(w[i - 1])) { continue }
+            if k >= 0, make.contains(w[k]) { return true }
+            if i > 0, ["full", "whole", "entire", "complete", "ganzen", "ganzes", "ganzer", "kompletten", "komplettes"].contains(w[i - 1]) { return true }
+        }
+        return false
+    }
     /// A new beat is its core first, so nobody has to wait for a whole song on the wrong loop.
     public static func tooMuch(_ s: Song, quotes: [String], said: String) -> String? {
-        guard real(quotes, in: said).isEmpty else { return nil }
+        guard real(quotes, in: said).isEmpty, !wantsSong(said) else { return nil }
         let s = s.withoutGuides()
         // Whoever sang first gets a beat as long as what they sang, and their voice is no part of the beat.
         // Nine bars of a voice alone were once sent back three times as too long a beat.

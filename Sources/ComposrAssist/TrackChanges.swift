@@ -36,6 +36,37 @@ extension Changes {
     }
     /// Finds the region an op is about, or makes one where there's none and the op writes something.
     /// - Returns: nil when it's about a pattern written in this request.
+    /// What makes sense on every region of a track at once. A feel set on the first region only left the rest of the song stiff.
+    static let throughout: Set<String> = ["groove", "quantize", "velocity", "note_length", "edit_notes"]
+    static func eachRegion(_ c: inout Call, _ op: String, _ f: Op) throws {
+        let every = op == "groove" && c.text("track")?.lowercased() == "all"
+        let tracks = every ? c.song.parts.filter { $0.guide != true } : [try c.track()]
+        var n = 0
+        var last = ""
+        var done: Set<ID> = []
+        for t in tracks {
+            for p in c.song.regions(on: t.id) where !done.contains(p.use.section) {
+                guard let x = c.song.section(p.use.section)?.parts[t.id], !x.lanes.isEmpty || (op == "groove" && !x.isEmpty) else { continue }
+                var one = c
+                var o = c.o.json.object ?? [:]
+                o["track"] = .string(t.name)
+                o["bar"] = nil
+                one.o = Fields(.object(o))
+                // Where a region differs from its linked copies, only it is meant. Everything else belongs to the region itself.
+                one.at = Place(p.use.section, use: p.use.variation.parts.isEmpty ? nil : p.use.id)
+                one.notes = []
+                try Notation.$before.withValue(p.origin) { try f.run(&one) }
+                c.song = one.song
+                for k in one.o.seen.keys { _ = c.o[k] }
+                // Linked regions share their music, so it's done once for all of them.
+                done.insert(p.use.section)
+                n += 1
+                last = one.said
+            }
+        }
+        guard n > 0 else { throw AssistError("\(every ? "The song" : tracks[0].name) has no notes yet.") }
+        c.said = "\(every ? "Every track" : tracks[0].name), all \(n) region\(n == 1 ? "" : "s"): " + (last.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? last)
+    }
     static func region(_ c: inout Call, _ op: String) throws -> (place: Place, from: Double)? {
         if let n = c.text("pattern"), c.song.sections.contains(where: { $0.track == nil && $0.name.lowercased() == n.lowercased() }) {
             return nil

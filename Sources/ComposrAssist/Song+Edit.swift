@@ -154,13 +154,20 @@ public enum Balancer {
         case .drums: -17
         case .bass: -19.5
         case .voice: -18
-        case .lead: -21
-        case .chords, .other: -22.5
-        case .pad: -26
+        case .lead, .chords, .other, .pad: -21  // set against the drums in levels
         }
     }
+    /// How far what carries the tune lies from the drums, in decibels. Measured in 68 released songs, where one number for all of them fits nobody:
+    /// songs built on a guitar or a piano (Lil Peep, t-low, Juice WRLD, Edwin Rosen, Berq) have it between 4 under and 3 over, dancehall and Berlin rap with synths and samples 6 to 14 under.
+    static func distance(_ star: Track?, like: Target?) -> Double {
+        if let t = like?.tunes, let d = like?.drums { return min(2, max(-9, t - d)) }
+        guard let star else { return -4.5 }
+        if star.kind == .audio { return -3 }
+        return ["Guitars", "Keys"].contains(Library.preset(star.sound?.preset ?? "").category) ? -2.5 : -6
+    }
     /// New volumes in decibels. Renders the busiest section, so call it off the main thread.
-    public static func levels(_ all: Song, store: AudioStore) -> [ID: Double] {
+    /// - Parameter like: a real song the beat is modelled on. Its distance between tune and drums is taken over.
+    public static func levels(_ all: Song, store: AudioStore, like: Target? = nil) -> [ID: Double] {
         let song = all.withoutGuides()
         guard
             let sec = song.sections.max(by: { a, b in
@@ -191,14 +198,37 @@ public enum Balancer {
         let got = parallel(jobs) { t, s -> Double in
             Exporter.measure(Exporter.render(song, store: store, scope: .section(s.id, use: nil), stem: t.id, tail: 0)).integrated
         }
-        // In released songs everything that carries a tune is together about 5 to 6 dB under the drums, however many parts it has. Each new one used to make them louder.
-        let tunes = zip(jobs, got).filter { q, m in m > -70 && [.lead, .chords, .pad, .other].contains(role(q.0, q.1.parts[q.0.id], song)) }
-        let sum = 10 * log10(max(1e-9, tunes.reduce(0) { $0 + pow(10, target($1.0.0, $1.0.1.parts[$1.0.0.id], song) / 10) }))
-        let back = tunes.isEmpty ? 0 : min(0, -21.5 - sum)
+        // One part is the star, and the others stand behind it. Every further part used to push the star down as well, until the guitar a song is built on lay 8 dB under the drums.
+        func tuneful(_ t: Track, _ x: Section) -> Bool { [.lead, .chords, .pad, .other].contains(role(t, x.parts[t.id], song)) }
+        var long: [ID: Double] = [:]
+        for p in song.placed where p.use.muted != true {
+            for (t, q) in song.section(p.use.section)?.parts ?? [:] where !q.isEmpty && !q.muted { long[t, default: 0] += p.length }
+        }
+        let tunes = zip(jobs, got).filter { q, m in m > -70 && tuneful(q.0, q.1) }.map(\.0)
+        // What plays longest carries the song. Pads only when there's nothing else.
+        let star = tunes.max { a, b in
+            func weight(_ x: (Track, Section)) -> Double {
+                (long[x.0.id] ?? 0) * (role(x.0, x.1.parts[x.0.id], song) == .pad ? 0.3 : 1)
+            }
+            return weight(a) < weight(b)
+        }?.0
+        // Two hands of one part, left and right, are one star.
+        func twin(_ t: Track) -> Bool {
+            guard let star, t.id != star.id, t.kind == star.kind, t.sound?.preset == star.sound?.preset, t.sound != nil else { return false }
+            return t.pan * star.pan < 0
+        }
+        func behind(_ t: Track, _ x: Section) -> Double {
+            t.id == star?.id || twin(t) ? 0 : role(t, x.parts[t.id], song) == .pad ? -7 : -4.5
+        }
+        let drums = -17.0
+        let away = distance(star, like: like)
+        // Together they make the distance, the star alone a little less.
+        let sum = 10 * log10(max(1e-9, tunes.reduce(0) { $0 + pow(10, behind($1.0, $1.1) / 10) }))
+        let lift = drums + away - (tunes.isEmpty ? 0 : min(2.5, sum))
         for ((t, s), m) in zip(jobs, got) where m > -70 {
             // Several drum tracks share one drummer's place in the mix.
-            let want = target(t, s.parts[t.id], song) - (t.kind == .drums && drumRows > 1 ? 10 * log10(drumRows) : 0)
-                + ([.lead, .chords, .pad, .other].contains(role(t, s.parts[t.id], song)) ? back : 0)
+            let want =
+                tuneful(t, s) ? lift + behind(t, s) : target(t, s.parts[t.id], song) - (t.kind == .drums && drumRows > 1 ? 10 * log10(drumRows) : 0)
             out[t.id] = tidy(t.volume + want - m)
         }
         return singing(over: out, song, store)
@@ -250,7 +280,7 @@ public enum Balancer {
     }
 }
 /// Runs `f` for every item at once, keeping the order.
-func parallel<A, B>(_ x: [A], _ f: (A) -> B) -> [B] {
+public func parallel<A, B>(_ x: [A], _ f: (A) -> B) -> [B] {
     var out = [B?](repeating: nil, count: x.count)
     out.withUnsafeMutableBufferPointer { b in
         nonisolated(unsafe) let o = b

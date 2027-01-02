@@ -1142,6 +1142,21 @@ private func fails(_ op: JSON, _ says: String, in s: Song = beat()) {
         }
         #expect(Changes.needsSinging([["op": "recording", "sung_notes": []]]) && !Changes.needsSinging([["op": "recording"]]))
     }
+    /// A take begins where somebody breathed in, not on a bar line. It was quantized to a grid that began there as well, which put every word off the beat.
+    @Test(arguments: [JSON.number(5), JSON.string("all")])
+    func quantizesToTheBeatOfTheSong(_ bar: JSON) throws {
+        let (p, st) = Self.song()
+        var s = Song(name: "t", tempo: 120)
+        s.tracked = true
+        s.files = p.files
+        s.tracks = p.tracks
+        // Sung at 16.7, 18.7 and 20.7 beats into the song.
+        let u = s.newRecording(p.sections[0].parts["v"]!.clips[0], on: "v", at: 16.7, name: "Voice")
+        try Changes.apply([["op": "recording", "track": "Voice", "bar": bar, "quantize_notes": "1/4"]], to: &s, Focus(), store: st)
+        let c = s.clip(in: u)!
+        let at = st.sung(c).notes.map { 16.7 + c.bend.heard($0.start) * 2 }
+        #expect(at.count == 3 && at.dropFirst().allSatisfy { abs($0 - $0.rounded()) < 0.05 }, "\(at)")
+    }
 }
 
 /// Effects that are kept for every song, and copied from one channel to another.
